@@ -112,7 +112,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const raw = String(value ?? '').trim().toUpperCase().replace(/\s+/g, '');
         const romanClasses = {
             I: '1ST', II: '2ND', III: '3RD', IV: '4TH', V: '5TH',
-            VI: '6TH', VII: '7TH', VIII: '8TH', IX: '9TH', X: '10TH'
+            VI: '6TH', VII: '7TH', VIII: '8TH', IX: '9TH', X: '10TH',
+            '1': '1ST', '2': '2ND', '3': '3RD', '4': '4TH', '5': '5TH',
+            '6': '6TH', '7': '7TH', '8': '8TH', '9': '9TH', '10': '10TH'
         };
         return romanClasses[raw] || raw;
     }
