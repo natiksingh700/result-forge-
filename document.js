@@ -2864,6 +2864,88 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    // Generate dropdown: Result and Admit Card
+    const generateActionsTrigger = document.getElementById('generateActionsTrigger');
+    const generateActionsMenu = document.getElementById('generateActionsMenu');
+    const generateActionsDropdown = document.getElementById('generateActionsDropdown');
+    const generateAdmitCardBtn = document.getElementById('generateAdmitCardBtn');
+
+    if (generateActionsTrigger && generateActionsMenu) {
+        generateActionsTrigger.addEventListener('click', () => {
+            const isOpen = !generateActionsMenu.classList.contains('hidden');
+            generateActionsMenu.classList.toggle('hidden', isOpen);
+            generateActionsTrigger.setAttribute('aria-expanded', String(!isOpen));
+        });
+        document.addEventListener('click', event => {
+            if (generateActionsDropdown && !generateActionsDropdown.contains(event.target)) {
+                generateActionsMenu.classList.add('hidden');
+                generateActionsTrigger.setAttribute('aria-expanded', 'false');
+            }
+        });
+    }
+
+    if (generateAdmitCardBtn) {
+        generateAdmitCardBtn.addEventListener('click', () => {
+            generateActionsMenu?.classList.add('hidden');
+            generateActionsTrigger?.setAttribute('aria-expanded', 'false');
+
+            const studentName = document.getElementById('studentName')?.value.trim() || '';
+            const className = document.getElementById('classSection')?.value.trim() || '';
+            if (!studentName || !className) {
+                alert('Please select a class and student first.');
+                return;
+            }
+
+            const read = id => document.getElementById(id)?.value?.trim() || '';
+            const schoolName = read('instName') || 'SCHOOL NAME';
+            const tagline = read('instTagline');
+            const affiliation = read('instAffiliation');
+            const board = read('boardSelect');
+            const logo = document.querySelector('#resultCard .school-logo')?.src || '';
+            const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[char]));
+            const popup = window.open('', '_blank', 'width=900,height=1100');
+            if (!popup) {
+                alert('Please allow pop-ups for Result Forge to print the admit card.');
+                return;
+            }
+
+            popup.document.write(`<!doctype html>
+<html><head><meta charset="utf-8"><title>Admit Card - ${escapeHtml(studentName)}</title>
+<style>
+@page{size:A4;margin:14mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#172033;margin:0;background:#fff}
+.card{border:2px solid #183b68;padding:18px;min-height:255mm;position:relative}
+.header{display:flex;align-items:center;gap:16px;border-bottom:3px double #183b68;padding-bottom:14px;text-align:center}
+.logo{width:82px;height:82px;object-fit:contain}.school{flex:1}.school h1{font-size:24px;margin:0 0 5px;text-transform:uppercase;color:#183b68}.school p{margin:3px;font-size:12px}
+.heading{text-align:center;margin:20px 0}.heading h2{display:inline-block;margin:0;padding:8px 28px;background:#183b68;color:white;font-size:18px;letter-spacing:1px}
+.session{text-align:center;font-weight:bold;margin-top:8px}.student{display:flex;gap:18px;margin-top:24px}.details{flex:1}.photo{width:115px;height:135px;border:1px solid #64748b;display:flex;align-items:center;justify-content:center;color:#64748b;font-size:12px;text-align:center}
+table{width:100%;border-collapse:collapse;margin-top:14px}td{border:1px solid #8290a4;padding:10px;font-size:13px}td:nth-child(odd){font-weight:bold;background:#f1f5f9;width:20%}
+.exam{margin-top:25px}.exam h3,.instructions h3{font-size:15px;color:#183b68;border-bottom:1px solid #183b68;padding-bottom:6px}
+.exam td{height:42px}.instructions{margin-top:22px;font-size:12px;line-height:1.6}.signatures{display:flex;justify-content:space-between;margin-top:70px;font-size:12px;text-align:center}.signatures span{border-top:1px solid #334155;padding-top:7px;width:180px}
+@media print{body{print-color-adjust:exact;-webkit-print-color-adjust:exact}.card{min-height:265mm}}
+</style></head><body><main class="card">
+<header class="header">${logo ? '<img class="logo" src="'+escapeHtml(logo)+'">' : ''}
+<div class="school"><h1>${escapeHtml(schoolName)}</h1><p>${escapeHtml(tagline)}</p><p>${escapeHtml(board === 'none' ? '' : board)} ${affiliation ? ' | Affiliation No.: '+escapeHtml(affiliation) : ''}</p></div></header>
+<div class="heading"><h2>ADMIT CARD</h2><div class="session">${escapeHtml(read('examName') || 'EXAMINATION')} — SESSION ${escapeHtml(read('sessionYear'))}</div></div>
+<section class="student"><div class="details"><table>
+<tr><td>Student Name</td><td>${escapeHtml(studentName)}</td></tr>
+<tr><td>Father's Name</td><td>${escapeHtml(read('fatherName'))}</td></tr>
+<tr><td>Mother's Name</td><td>${escapeHtml(read('motherName'))}</td></tr>
+<tr><td>Class / Section</td><td>${escapeHtml(className)}</td></tr>
+<tr><td>DOB</td><td>${escapeHtml(read('dob') || '—')}</td></tr>
+<tr><td>PAN / PEN ID</td><td>${escapeHtml(read('panId') || '—')}</td></tr>
+<tr><td>Term</td><td>${escapeHtml(read('termName') || '—')}</td></tr>
+</table></div><div class="photo">Affix<br>Student Photo</div></section>
+<section class="exam"><h3>EXAMINATION SCHEDULE</h3><table><tr><td>Subject</td><td>Date</td><td>Time</td><td>Room / Centre</td></tr>
+<tr><td style="height:48px"></td><td></td><td></td><td></td></tr><tr><td style="height:48px"></td><td></td><td></td><td></td></tr><tr><td style="height:48px"></td><td></td><td></td><td></td></tr><tr><td style="height:48px"></td><td></td><td></td><td></td></tr></table></section>
+<section class="instructions"><h3>IMPORTANT INSTRUCTIONS</h3><ol><li>Bring this admit card to the examination centre on every exam day.</li><li>Reach the examination centre at least 15 minutes before the reporting time.</li><li>Maintain discipline and follow all instructions given by the invigilator.</li><li>Do not carry any unauthorised material into the examination hall.</li></ol></section>
+<footer class="signatures"><span>Class Teacher's Signature</span><span>Principal's Signature</span></footer>
+</main><script>window.onload=()=>{window.focus();window.print();};</script></body></html>`);
+            popup.document.close();
+        });
+    }
+
     // Modal close and print handlers
     const closeModalBtn = document.getElementById('closeModalBtn');
     const modalPrintBtn = document.getElementById('modalPrintBtn');
