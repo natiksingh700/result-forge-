@@ -2864,10 +2864,10 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Generate dropdown: Result and Admit Card
-    const generateActionsTrigger = document.getElementById('generateActionsTrigger');
-    const generateActionsMenu = document.getElementById('generateActionsMenu');
-    const generateActionsDropdown = document.getElementById('generateActionsDropdown');
+    // Top navigation Admit Card dropdown (keeps the user in the same app view).
+    const generateActionsTrigger = document.getElementById('navAdmitTrigger');
+    const generateActionsMenu = document.getElementById('navAdmitMenu');
+    const generateActionsDropdown = document.getElementById('navAdmitDropdown');
     const generateAdmitCardBtn = document.getElementById('generateAdmitCardBtn');
 
     if (generateActionsTrigger && generateActionsMenu) {
@@ -2889,6 +2889,8 @@ document.addEventListener('DOMContentLoaded', () => {
         generateAdmitCardBtn.addEventListener('click', () => {
             generateActionsMenu?.classList.add('hidden');
             generateActionsTrigger?.setAttribute('aria-expanded', 'false');
+            // Switch the existing Generate Results workspace into view; do not open a new tab.
+            document.getElementById('tabGenerateBtn')?.click();
 
             const read = id => document.getElementById(id)?.value?.trim() || '';
             const studentName = read('studentName');
