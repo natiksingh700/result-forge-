@@ -2864,11 +2864,53 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Top navigation Admit Card dropdown (keeps the user in the same app view).
-    const generateActionsTrigger = document.getElementById('navAdmitTrigger');
-    const generateActionsMenu = document.getElementById('navAdmitMenu');
-    const generateActionsDropdown = document.getElementById('navAdmitDropdown');
+    // Generate Results navigation dropdown: switch views inside this same tab.
+    const generateActionsTrigger = document.getElementById('navGenerateTrigger');
+    const generateActionsMenu = document.getElementById('navGenerateMenu');
+    const generateActionsDropdown = document.getElementById('navGenerateDropdown');
     const generateAdmitCardBtn = document.getElementById('generateAdmitCardBtn');
+    const admitCardView = document.getElementById('admitCardView');
+    const admitClassSelect = document.getElementById('admitClassSelect');
+    const admitStudentSelect = document.getElementById('admitStudentSelect');
+    const admitStudentPreview = document.getElementById('admitStudentPreview');
+    const admitStudentPreviewText = document.getElementById('admitStudentPreviewText');
+    let selectedAdmitStudent = null;
+
+    function showAdmitCardView() {
+        document.getElementById('tabGenerateBtn')?.classList.remove('btn-primary');
+        document.getElementById('tabGenerateBtn')?.classList.add('btn-secondary');
+        document.getElementById('tabManageBtn')?.classList.remove('btn-primary');
+        document.getElementById('tabManageBtn')?.classList.add('btn-secondary');
+        document.getElementById('tabSavedBtn')?.classList.remove('btn-primary');
+        document.getElementById('tabSavedBtn')?.classList.add('btn-secondary');
+        document.getElementById('generateView')?.classList.add('hidden');
+        document.getElementById('manageView')?.classList.add('hidden');
+        document.getElementById('savedView')?.classList.add('hidden');
+        admitCardView?.classList.remove('hidden');
+        document.getElementById('resultCard')?.classList.add('hidden');
+        const bulk = document.getElementById('bulkPrintContainer');
+        if (bulk) bulk.innerHTML = '';
+        const appContainer = document.querySelector('#mainAppWrapper .app-container');
+        if (appContainer) appContainer.classList.remove('has-results');
+        if (admitClassSelect) {
+            const classes = [...new Set((currentDbState || []).map(s => String(s.classSection || '').split('/')[0].trim()).filter(Boolean))];
+            classes.sort((a,b) => a.localeCompare(b, undefined, {numeric:true,sensitivity:'base'}));
+            admitClassSelect.innerHTML = '<option value="">-- Choose Class --</option>';
+            classes.forEach(cls => {
+                const opt = document.createElement('option');
+                opt.value = cls;
+                opt.textContent = cls;
+                admitClassSelect.appendChild(opt);
+            });
+        }
+        if (admitStudentSelect) {
+            admitStudentSelect.innerHTML = '<option value="">-- Choose Student --</option>';
+            admitStudentSelect.disabled = true;
+        }
+        selectedAdmitStudent = null;
+        admitStudentPreview?.classList.add('hidden');
+        if (generateAdmitCardBtn) generateAdmitCardBtn.disabled = true;
+    }
 
     if (generateActionsTrigger && generateActionsMenu) {
         generateActionsTrigger.addEventListener('click', () => {
@@ -2883,6 +2925,45 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
     }
+    document.getElementById('navShowResultsBtn')?.addEventListener('click', () => {
+        generateActionsMenu?.classList.add('hidden');
+        generateActionsTrigger?.setAttribute('aria-expanded', 'false');
+        document.getElementById('tabGenerateBtn')?.click();
+    });
+    document.getElementById('navShowAdmitCardBtn')?.addEventListener('click', () => {
+        generateActionsMenu?.classList.add('hidden');
+        generateActionsTrigger?.setAttribute('aria-expanded', 'false');
+        showAdmitCardView();
+    });
+
+    admitClassSelect?.addEventListener('change', () => {
+        const cls = admitClassSelect.value;
+        const students = (currentDbState || []).filter(s => String(s.classSection || '').split('/')[0].trim().toUpperCase() === cls.toUpperCase())
+            .sort((a,b) => (a.studentName || '').localeCompare(b.studentName || '', undefined, {sensitivity:'base'}));
+        admitStudentSelect.innerHTML = '<option value="">-- Choose Student --</option>';
+        students.forEach(student => {
+            const opt = document.createElement('option');
+            opt.value = String(student.id);
+            opt.textContent = student.studentName || 'Unnamed Student';
+            admitStudentSelect.appendChild(opt);
+        });
+        admitStudentSelect.disabled = students.length === 0;
+        selectedAdmitStudent = null;
+        admitStudentPreview?.classList.add('hidden');
+        if (generateAdmitCardBtn) generateAdmitCardBtn.disabled = true;
+    });
+    admitStudentSelect?.addEventListener('change', () => {
+        selectedAdmitStudent = (currentDbState || []).find(s => String(s.id) === admitStudentSelect.value) || null;
+        if (!selectedAdmitStudent) {
+            admitStudentPreview?.classList.add('hidden');
+            if (generateAdmitCardBtn) generateAdmitCardBtn.disabled = true;
+            return;
+        }
+        if (admitStudentPreviewText) admitStudentPreviewText.textContent =
+            [selectedAdmitStudent.studentName, 'Class: ' + (selectedAdmitStudent.classSection || ''), "Father: " + (selectedAdmitStudent.fatherName || ''), "Mother: " + (selectedAdmitStudent.motherName || ''), "DOB: " + (selectedAdmitStudent.dob || ''), "PAN/PEN: " + (selectedAdmitStudent.panId || selectedAdmitStudent.studentPen || 'NA')].join('  |  ');
+        admitStudentPreview?.classList.remove('hidden');
+        if (generateAdmitCardBtn) generateAdmitCardBtn.disabled = false;
+    });
 
     // Admit-card setup form with an editable date sheet.
     if (generateAdmitCardBtn) {
@@ -2892,13 +2973,19 @@ document.addEventListener('DOMContentLoaded', () => {
             // Switch the existing Generate Results workspace into view; do not open a new tab.
             document.getElementById('tabGenerateBtn')?.click();
 
-            const read = id => document.getElementById(id)?.value?.trim() || '';
-            const studentName = read('studentName');
-            const className = read('classSection');
-            if (!studentName || !className) {
-                alert('Please select a class and student first.');
+            const student = selectedAdmitStudent;
+            if (!student) {
+                alert('Please select a class and student from the database first.');
                 return;
             }
+            // Reuse the existing admit-card generator, but populate its fields from the selected database record.
+            const setValue = (id, value) => { const el = document.getElementById(id); if (el) el.value = value ?? ''; };
+            setValue('studentName', student.studentName);
+            setValue('fatherName', student.fatherName);
+            setValue('motherName', student.motherName);
+            setValue('classSection', student.classSection);
+            setValue('dob', student.dob);
+            setValue('panId', student.panId || student.studentPen || 'NA');
 
             document.getElementById('admitCardSetupModal')?.remove();
             const modal = document.createElement('div');
