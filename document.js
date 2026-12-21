@@ -2894,8 +2894,16 @@ document.addEventListener('DOMContentLoaded', () => {
         const appContainer = document.querySelector('#mainAppWrapper .app-container');
         if (appContainer) appContainer.classList.remove('has-results');
         if (admitClassSelect) {
-            const classes = [...new Set((currentDbState || []).map(s => String(s.classSection || '').split('/')[0].trim()).filter(Boolean))];
-            classes.sort((a,b) => a.localeCompare(b, undefined, {numeric:true,sensitivity:'base'}));
+            const classes = [...new Set((currentDbState || []).map(s => {
+                const rawClass = String(s.classSection || '').split('/')[0].trim();
+                return normalizeClassValue(rawClass);
+            }).filter(Boolean))];
+            const classOrder = ['PG','NURSERY','LKG','UKG','1ST','2ND','3RD','4TH','5TH','6TH','7TH','8TH','9TH','10TH'];
+            classes.sort((a,b) => {
+                const ai = classOrder.indexOf(a), bi = classOrder.indexOf(b);
+                if (ai !== -1 || bi !== -1) return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
+                return a.localeCompare(b, undefined, {numeric:true,sensitivity:'base'});
+            });
             admitClassSelect.innerHTML = '<option value="">-- Choose Class --</option>';
             classes.forEach(cls => {
                 const opt = document.createElement('option');
@@ -2934,7 +2942,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     admitClassSelect?.addEventListener('change', () => {
         const cls = admitClassSelect.value;
-        const students = (currentDbState || []).filter(s => String(s.classSection || '').split('/')[0].trim().toUpperCase() === cls.toUpperCase())
+        const students = (currentDbState || []).filter(s => normalizeClassValue(String(s.classSection || '').split('/')[0].trim()) === normalizeClassValue(cls))
             .sort((a,b) => (a.studentName || '').localeCompare(b.studentName || '', undefined, {sensitivity:'base'}));
         admitStudentSelect.innerHTML = '<option value="">-- Choose Student --</option>';
         students.forEach(student => {
@@ -2971,14 +2979,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 alert('Please select a class and student from the database first.');
                 return;
             }
-            // Reuse the existing admit-card generator, but populate its fields from the selected database record.
-            const setValue = (id, value) => { const el = document.getElementById(id); if (el) el.value = value ?? ''; };
-            setValue('studentName', student.studentName);
-            setValue('fatherName', student.fatherName);
-            setValue('motherName', student.motherName);
-            setValue('classSection', student.classSection);
-            setValue('dob', student.dob);
-            setValue('panId', student.panId || student.studentPen || 'NA');
+            // Build safe values directly from the selected database record (no dependency on the Result form).
+            const safe = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+            const studentName = safe(student.studentName);
+            const className = safe(student.classSection);
+            const fatherName = safe(student.fatherName);
+            const motherName = safe(student.motherName);
+            const dob = safe(student.dob);
+            const panId = safe(student.panId || student.studentPen || 'NA');
 
             document.getElementById('admitCardSetupModal')?.remove();
             const modal = document.createElement('div');
@@ -3004,14 +3012,16 @@ document.addEventListener('DOMContentLoaded', () => {
                   <div class="ac-grid">
                     <div><label>Student Name</label><input id="acStudentName" value="${studentName.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"></div>
                     <div><label>Class / Section</label><input id="acClass" value="${className.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"></div>
-                    <div><label>Father's Name</label><input id="acFather" value="${read('fatherName').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"></div>
-                    <div><label>Mother's Name</label><input id="acMother" value="${read('motherName').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"></div>
-                    <div><label>Date of Birth</label><input id="acDob" value="${read('dob').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"></div>
-                    <div><label>PAN / PEN ID</label><input id="acPan" value="${read('panId').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"></div>
-                    <div><label>Examination Name</label><input id="acExam" value="${(read('examName') || 'ANNUAL EXAMINATION').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"></div>
-                    <div><label>Academic Session</label><input id="acSession" value="${read('sessionYear').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"></div>
+                    <div><label>Father's Name</label><input id="acFather" value="${fatherName}"></div>
+                    <div><label>Mother's Name</label><input id="acMother" value="${motherName}"></div>
+                    <div><label>Date of Birth</label><input id="acDob" value="${dob}"></div>
+                    <div><label>PAN / PEN ID</label><input id="acPan" value="${panId}"></div>
+                    <div><label>Examination Name</label><input id="acExam" value="ANNUAL EXAMINATION"></div>
+                    <div><label>Academic Session</label><input id="acSession" value=""></div>
+                    <div><label>Exam Start Date</label><input id="acStartDate" type="date"></div>
+                    <div><label>Exam End Date</label><input id="acEndDate" type="date"></div>
                     <div><label>Exam Centre / Room</label><input id="acCentre" placeholder="School campus / Room no."></div>
-                    <div><label>Reporting Time</label><input id="acReporting" placeholder="e.g. 8:30 AM"></div>
+                    <div><label>Reporting Time</label><input id="acReporting" type="time"></div>
                     <div><label>Student Photo (optional)</label><input id="acPhoto" type="file" accept="image/*"></div>
                     <div><label>Admit Card No. (optional)</label><input id="acNumber" placeholder="Enter roll / admit card no."></div>
                   </div>
@@ -3086,7 +3096,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     ${photoData ? '<img class="photo" src="'+photoData+'">' : '<div class="photo">Affix<br>Student Photo</div>'}</section>
                     <h3 class="section-title">EXAMINATION DATE SHEET</h3>
                     <table><thead><tr><th>S. No.</th><th>Subject</th><th>Date</th><th>Time</th><th>Room / Centre</th></tr></thead><tbody>${dateRows}</tbody></table>
-                    <p style="font-size:11px;margin:10px 0"><b>Exam Centre:</b> ${escapeHtml(value('acCentre') || '—')} &nbsp;&nbsp; <b>Reporting Time:</b> ${escapeHtml(value('acReporting') || '—')}</p>
+                    <p style="font-size:11px;margin:10px 0"><b>Exam Period:</b> ${escapeHtml(value('acStartDate') || '—')} to ${escapeHtml(value('acEndDate') || '—')} &nbsp;&nbsp; <b>Exam Centre:</b> ${escapeHtml(value('acCentre') || '—')} &nbsp;&nbsp; <b>Reporting Time:</b> ${escapeHtml(value('acReporting') || '—')}</p>
                     <section class="instructions"><b>IMPORTANT INSTRUCTIONS</b><ol><li>Bring this admit card on every examination day.</li><li>Reach the examination centre before the reporting time.</li><li>Carry only permitted stationery and follow the invigilator's instructions.</li><li>Maintain discipline and do not use unfair means.</li></ol></section>
                     <footer class="signatures"><span>Student's Signature</span><span>Class Teacher's Signature</span><span>Principal's Signature</span></footer>
                     </main><script>window.onload=()=>{window.focus();window.print();};<\/script></body></html>`);
