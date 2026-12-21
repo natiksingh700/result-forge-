@@ -283,7 +283,13 @@
                 <div class="form-actions sticky-actions">
                     <button type="button" class="btn-secondary" id="backwardBtn" disabled title="Previous Generated Result" style="padding: 0.85rem;"><i class="ph ph-caret-left" style="font-size: 20px;"></i></button>
                     <button type="button" class="btn-secondary" id="forwardBtn" disabled title="Next Generated Result" style="padding: 0.85rem;"><i class="ph ph-caret-right" style="font-size: 20px;"></i></button>
-                    <button type="submit" class="btn-primary" id="generateResultBtn"><i class="ph ph-magic-wand" style="font-size: 20px;"></i> Generate Result</button>
+                    <div class="generate-actions-dropdown" id="generateActionsDropdown">
+                        <button type="button" class="btn-primary generate-actions-trigger" id="generateActionsTrigger" aria-haspopup="true" aria-expanded="false"><i class="ph ph-magic-wand" style="font-size: 20px;"></i> Generate <i class="ph ph-caret-down"></i></button>
+                        <div class="generate-actions-menu hidden" id="generateActionsMenu">
+                            <button type="submit" class="generate-actions-item" id="generateResultBtn"><i class="ph ph-file-text"></i> Generate Result</button>
+                            <button type="button" class="generate-actions-item" id="generateAdmitCardBtn"><i class="ph ph-identification-card"></i> Generate Admit Card</button>
+                        </div>
+                    </div>
                     <button type="button" id="editResultBtn" class="btn-secondary hidden"><i class="ph ph-pencil" style="font-size: 20px;"></i> Edit Details</button>
                     <button type="button" id="printBtn" class="btn-success" disabled><i class="ph ph-printer" style="font-size: 20px;"></i> Print Result</button>
                 </div>
