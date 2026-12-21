@@ -2884,65 +2884,140 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    // Admit-card setup form with an editable date sheet.
     if (generateAdmitCardBtn) {
         generateAdmitCardBtn.addEventListener('click', () => {
             generateActionsMenu?.classList.add('hidden');
             generateActionsTrigger?.setAttribute('aria-expanded', 'false');
 
-            const studentName = document.getElementById('studentName')?.value.trim() || '';
-            const className = document.getElementById('classSection')?.value.trim() || '';
+            const read = id => document.getElementById(id)?.value?.trim() || '';
+            const studentName = read('studentName');
+            const className = read('classSection');
             if (!studentName || !className) {
                 alert('Please select a class and student first.');
                 return;
             }
 
-            const read = id => document.getElementById(id)?.value?.trim() || '';
-            const schoolName = read('instName') || 'SCHOOL NAME';
-            const tagline = read('instTagline');
-            const affiliation = read('instAffiliation');
-            const board = read('boardSelect');
-            const logo = document.querySelector('#resultCard .school-logo')?.src || '';
-            const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({
-                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-            }[char]));
-            const popup = window.open('', '_blank', 'width=900,height=1100');
-            if (!popup) {
-                alert('Please allow pop-ups for Result Forge to print the admit card.');
-                return;
-            }
+            document.getElementById('admitCardSetupModal')?.remove();
+            const modal = document.createElement('div');
+            modal.id = 'admitCardSetupModal';
+            modal.innerHTML = `
+                <style>
+                #admitCardSetupModal{position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,.72);display:flex;align-items:center;justify-content:center;padding:18px;overflow:auto}
+                #admitCardSetupModal .ac-dialog{background:#fff;color:#172033;width:min(900px,100%);max-height:94vh;overflow:auto;border-radius:16px;padding:24px;box-shadow:0 20px 60px #0005}
+                #admitCardSetupModal h2{margin:0 0 6px;color:#183b68}#admitCardSetupModal .ac-muted{color:#64748b;font-size:13px;margin:0 0 18px}
+                #admitCardSetupModal .ac-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+                #admitCardSetupModal label{display:block;font-size:12px;font-weight:700;margin-bottom:5px;color:#334155}
+                #admitCardSetupModal input{width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px;box-sizing:border-box;color:#172033;background:#fff}
+                #admitCardSetupModal .ac-section{margin:20px 0 10px;border-bottom:1px solid #dbe3ee;padding-bottom:7px;color:#183b68}
+                #admitCardSetupModal .ac-date-row{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr 40px;gap:8px;margin:8px 0}
+                #admitCardSetupModal button{border:0;border-radius:8px;padding:10px 14px;cursor:pointer;font-weight:700}
+                #admitCardSetupModal .ac-primary{background:#183b68;color:white}#admitCardSetupModal .ac-light{background:#e8eef6;color:#183b68}
+                #admitCardSetupModal .ac-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:22px}
+                @media(max-width:650px){#admitCardSetupModal .ac-grid{grid-template-columns:1fr}#admitCardSetupModal .ac-date-row{grid-template-columns:1fr 1fr}#admitCardSetupModal .ac-date-row input:first-child{grid-column:span 2}}
+                </style>
+                <div class="ac-dialog" role="dialog" aria-modal="true" aria-labelledby="acFormTitle">
+                  <h2 id="acFormTitle">Generate Student Admit Card</h2>
+                  <p class="ac-muted">Student details are pre-filled. Update the exam information and add the date sheet below.</p>
+                  <div class="ac-grid">
+                    <div><label>Student Name</label><input id="acStudentName" value="${studentName.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"></div>
+                    <div><label>Class / Section</label><input id="acClass" value="${className.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"></div>
+                    <div><label>Father's Name</label><input id="acFather" value="${read('fatherName').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"></div>
+                    <div><label>Mother's Name</label><input id="acMother" value="${read('motherName').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"></div>
+                    <div><label>Date of Birth</label><input id="acDob" value="${read('dob').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"></div>
+                    <div><label>PAN / PEN ID</label><input id="acPan" value="${read('panId').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"></div>
+                    <div><label>Examination Name</label><input id="acExam" value="${(read('examName') || 'ANNUAL EXAMINATION').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"></div>
+                    <div><label>Academic Session</label><input id="acSession" value="${read('sessionYear').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"></div>
+                    <div><label>Exam Centre / Room</label><input id="acCentre" placeholder="School campus / Room no."></div>
+                    <div><label>Reporting Time</label><input id="acReporting" placeholder="e.g. 8:30 AM"></div>
+                    <div><label>Student Photo (optional)</label><input id="acPhoto" type="file" accept="image/*"></div>
+                    <div><label>Admit Card No. (optional)</label><input id="acNumber" placeholder="Enter roll / admit card no."></div>
+                  </div>
+                  <h3 class="ac-section">Examination Date Sheet</h3>
+                  <p class="ac-muted">Add each subject with its exam date, time and room. This date sheet will print directly below the student's details.</p>
+                  <div id="acDateRows">
+                    <div class="ac-date-row"><input aria-label="Subject" placeholder="Subject"><input aria-label="Exam date" type="date"><input aria-label="Time" placeholder="Time"><input aria-label="Room" placeholder="Room"><button type="button" class="ac-light ac-remove-row" title="Remove row">×</button></div>
+                    <div class="ac-date-row"><input aria-label="Subject" placeholder="Subject"><input aria-label="Exam date" type="date"><input aria-label="Time" placeholder="Time"><input aria-label="Room" placeholder="Room"><button type="button" class="ac-light ac-remove-row" title="Remove row">×</button></div>
+                    <div class="ac-date-row"><input aria-label="Subject" placeholder="Subject"><input aria-label="Exam date" type="date"><input aria-label="Time" placeholder="Time"><input aria-label="Room" placeholder="Room"><button type="button" class="ac-light ac-remove-row" title="Remove row">×</button></div>
+                  </div>
+                  <button type="button" id="acAddDateRow" class="ac-light">+ Add Date Sheet Row</button>
+                  <div class="ac-actions"><button type="button" id="acCancel" class="ac-light">Cancel</button><button type="button" id="acGenerate" class="ac-primary">Generate & Print Admit Card</button></div>
+                </div>`;
+            document.body.appendChild(modal);
 
-            popup.document.write(`<!doctype html>
-<html><head><meta charset="utf-8"><title>Admit Card - ${escapeHtml(studentName)}</title>
-<style>
-@page{size:A4;margin:14mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#172033;margin:0;background:#fff}
-.card{border:2px solid #183b68;padding:18px;min-height:255mm;position:relative}
-.header{display:flex;align-items:center;gap:16px;border-bottom:3px double #183b68;padding-bottom:14px;text-align:center}
-.logo{width:82px;height:82px;object-fit:contain}.school{flex:1}.school h1{font-size:24px;margin:0 0 5px;text-transform:uppercase;color:#183b68}.school p{margin:3px;font-size:12px}
-.heading{text-align:center;margin:20px 0}.heading h2{display:inline-block;margin:0;padding:8px 28px;background:#183b68;color:white;font-size:18px;letter-spacing:1px}
-.session{text-align:center;font-weight:bold;margin-top:8px}.student{display:flex;gap:18px;margin-top:24px}.details{flex:1}.photo{width:115px;height:135px;border:1px solid #64748b;display:flex;align-items:center;justify-content:center;color:#64748b;font-size:12px;text-align:center}
-table{width:100%;border-collapse:collapse;margin-top:14px}td{border:1px solid #8290a4;padding:10px;font-size:13px}td:nth-child(odd){font-weight:bold;background:#f1f5f9;width:20%}
-.exam{margin-top:25px}.exam h3,.instructions h3{font-size:15px;color:#183b68;border-bottom:1px solid #183b68;padding-bottom:6px}
-.exam td{height:42px}.instructions{margin-top:22px;font-size:12px;line-height:1.6}.signatures{display:flex;justify-content:space-between;margin-top:70px;font-size:12px;text-align:center}.signatures span{border-top:1px solid #334155;padding-top:7px;width:180px}
-@media print{body{print-color-adjust:exact;-webkit-print-color-adjust:exact}.card{min-height:265mm}}
-</style></head><body><main class="card">
-<header class="header">${logo ? '<img class="logo" src="'+escapeHtml(logo)+'">' : ''}
-<div class="school"><h1>${escapeHtml(schoolName)}</h1><p>${escapeHtml(tagline)}</p><p>${escapeHtml(board === 'none' ? '' : board)} ${affiliation ? ' | Affiliation No.: '+escapeHtml(affiliation) : ''}</p></div></header>
-<div class="heading"><h2>ADMIT CARD</h2><div class="session">${escapeHtml(read('examName') || 'EXAMINATION')} — SESSION ${escapeHtml(read('sessionYear'))}</div></div>
-<section class="student"><div class="details"><table>
-<tr><td>Student Name</td><td>${escapeHtml(studentName)}</td></tr>
-<tr><td>Father's Name</td><td>${escapeHtml(read('fatherName'))}</td></tr>
-<tr><td>Mother's Name</td><td>${escapeHtml(read('motherName'))}</td></tr>
-<tr><td>Class / Section</td><td>${escapeHtml(className)}</td></tr>
-<tr><td>DOB</td><td>${escapeHtml(read('dob') || '—')}</td></tr>
-<tr><td>PAN / PEN ID</td><td>${escapeHtml(read('panId') || '—')}</td></tr>
-<tr><td>Term</td><td>${escapeHtml(read('termName') || '—')}</td></tr>
-</table></div><div class="photo">Affix<br>Student Photo</div></section>
-<section class="exam"><h3>EXAMINATION SCHEDULE</h3><table><tr><td>Subject</td><td>Date</td><td>Time</td><td>Room / Centre</td></tr>
-<tr><td style="height:48px"></td><td></td><td></td><td></td></tr><tr><td style="height:48px"></td><td></td><td></td><td></td></tr><tr><td style="height:48px"></td><td></td><td></td><td></td></tr><tr><td style="height:48px"></td><td></td><td></td><td></td></tr></table></section>
-<section class="instructions"><h3>IMPORTANT INSTRUCTIONS</h3><ol><li>Bring this admit card to the examination centre on every exam day.</li><li>Reach the examination centre at least 15 minutes before the reporting time.</li><li>Maintain discipline and follow all instructions given by the invigilator.</li><li>Do not carry any unauthorised material into the examination hall.</li></ol></section>
-<footer class="signatures"><span>Class Teacher's Signature</span><span>Principal's Signature</span></footer>
-</main><script>window.onload=()=>{window.focus();window.print();};</script></body></html>`);
-            popup.document.close();
+            const rows = modal.querySelector('#acDateRows');
+            modal.querySelector('#acAddDateRow').addEventListener('click', () => {
+                const row = document.createElement('div');
+                row.className = 'ac-date-row';
+                row.innerHTML = '<input aria-label="Subject" placeholder="Subject"><input aria-label="Exam date" type="date"><input aria-label="Time" placeholder="Time"><input aria-label="Room" placeholder="Room"><button type="button" class="ac-light ac-remove-row" title="Remove row">×</button>';
+                rows.appendChild(row);
+            });
+            rows.addEventListener('click', event => {
+                if (event.target.classList.contains('ac-remove-row') && rows.children.length > 1) event.target.closest('.ac-date-row').remove();
+            });
+            modal.querySelector('#acCancel').addEventListener('click', () => modal.remove());
+            modal.addEventListener('click', event => { if (event.target === modal) modal.remove(); });
+
+            modal.querySelector('#acGenerate').addEventListener('click', () => {
+                const value = id => modal.querySelector('#' + id).value.trim();
+                const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+                const schedule = [...rows.querySelectorAll('.ac-date-row')].map(row => [...row.querySelectorAll('input')].map(input => input.value.trim())).filter(row => row.some(Boolean));
+                if (!value('acStudentName') || !value('acClass') || !value('acExam')) {
+                    alert('Please enter student name, class and examination name.');
+                    return;
+                }
+                if (!schedule.length) {
+                    alert('Please add at least one date sheet entry.');
+                    return;
+                }
+
+                const schoolName = read('instName') || 'SCHOOL NAME';
+                const tagline = read('instTagline');
+                const affiliation = read('instAffiliation');
+                const board = read('boardSelect');
+                const logo = document.querySelector('#resultCard .school-logo')?.src || '';
+                const photoFile = modal.querySelector('#acPhoto').files[0];
+                const openPrintWindow = photoData => {
+                    const popup = window.open('', '_blank', 'width=900,height=1100');
+                    if (!popup) { alert('Please allow pop-ups for Result Forge to print the admit card.'); return; }
+                    const dateRows = schedule.map((r,index) => '<tr><td>'+(index+1)+'</td><td>'+escapeHtml(r[0] || '—')+'</td><td>'+escapeHtml(r[1] || '—')+'</td><td>'+escapeHtml(r[2] || '—')+'</td><td>'+escapeHtml(r[3] || value('acCentre') || '—')+'</td></tr>').join('');
+                    popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Admit Card - ${escapeHtml(value('acStudentName'))}</title>
+                    <style>
+                    @page{size:A4;margin:12mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#172033;margin:0;background:#fff}
+                    .card{border:2px solid #183b68;padding:15px;min-height:270mm}.header{display:flex;align-items:center;gap:14px;border-bottom:3px double #183b68;padding-bottom:12px;text-align:center}
+                    .logo{width:78px;height:78px;object-fit:contain}.school{flex:1}.school h1{font-size:23px;margin:0 0 5px;text-transform:uppercase;color:#183b68}.school p{margin:3px;font-size:11px}
+                    .heading{text-align:center;margin:14px 0}.heading h2{display:inline-block;margin:0;padding:7px 30px;background:#183b68;color:white;font-size:18px;letter-spacing:1px}
+                    .session{text-align:center;font-weight:bold;margin-top:7px;font-size:13px}.student{display:flex;gap:15px;margin-top:15px}.details{flex:1}.photo{width:105px;height:125px;border:1px solid #64748b;object-fit:cover;display:flex;align-items:center;justify-content:center;color:#64748b;font-size:11px;text-align:center}
+                    table{width:100%;border-collapse:collapse;margin-top:10px}th,td{border:1px solid #8290a4;padding:7px 8px;font-size:11px;text-align:left}th{background:#eaf0f7;color:#183b68}
+                    .details td:first-child{font-weight:bold;background:#f1f5f9;width:28%}.section-title{font-size:14px;color:#183b68;border-bottom:1px solid #183b68;padding-bottom:5px;margin:17px 0 5px}
+                    .instructions{font-size:10px;line-height:1.5;margin-top:12px}.signatures{display:flex;justify-content:space-between;margin-top:42px;font-size:11px;text-align:center}.signatures span{border-top:1px solid #334155;padding-top:6px;width:175px}
+                    @media print{body{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+                    </style></head><body><main class="card">
+                    <header class="header">${logo ? '<img class="logo" src="'+escapeHtml(logo)+'">' : ''}
+                    <div class="school"><h1>${escapeHtml(schoolName)}</h1><p>${escapeHtml(tagline)}</p><p>${escapeHtml(board === 'none' ? '' : board)} ${affiliation ? ' | Affiliation No.: '+escapeHtml(affiliation) : ''}</p></div></header>
+                    <div class="heading"><h2>ADMIT CARD</h2><div class="session">${escapeHtml(value('acExam'))} — SESSION ${escapeHtml(value('acSession') || '—')}</div></div>
+                    <section class="student"><div class="details"><table>
+                    <tr><td>Student Name</td><td>${escapeHtml(value('acStudentName'))}</td><td>Admit Card No.</td><td>${escapeHtml(value('acNumber') || '—')}</td></tr>
+                    <tr><td>Father's Name</td><td>${escapeHtml(value('acFather') || '—')}</td><td>Mother's Name</td><td>${escapeHtml(value('acMother') || '—')}</td></tr>
+                    <tr><td>Class / Section</td><td>${escapeHtml(value('acClass'))}</td><td>Date of Birth</td><td>${escapeHtml(value('acDob') || '—')}</td></tr>
+                    <tr><td>PAN / PEN ID</td><td colspan="3">${escapeHtml(value('acPan') || '—')}</td></tr></table></div>
+                    ${photoData ? '<img class="photo" src="'+photoData+'">' : '<div class="photo">Affix<br>Student Photo</div>'}</section>
+                    <h3 class="section-title">EXAMINATION DATE SHEET</h3>
+                    <table><thead><tr><th>S. No.</th><th>Subject</th><th>Date</th><th>Time</th><th>Room / Centre</th></tr></thead><tbody>${dateRows}</tbody></table>
+                    <p style="font-size:11px;margin:10px 0"><b>Exam Centre:</b> ${escapeHtml(value('acCentre') || '—')} &nbsp;&nbsp; <b>Reporting Time:</b> ${escapeHtml(value('acReporting') || '—')}</p>
+                    <section class="instructions"><b>IMPORTANT INSTRUCTIONS</b><ol><li>Bring this admit card on every examination day.</li><li>Reach the examination centre before the reporting time.</li><li>Carry only permitted stationery and follow the invigilator's instructions.</li><li>Maintain discipline and do not use unfair means.</li></ol></section>
+                    <footer class="signatures"><span>Student's Signature</span><span>Class Teacher's Signature</span><span>Principal's Signature</span></footer>
+                    </main><script>window.onload=()=>{window.focus();window.print();};<\/script></body></html>`);
+                    popup.document.close();
+                    modal.remove();
+                };
+                if (photoFile) {
+                    const reader = new FileReader();
+                    reader.onload = () => openPrintWindow(reader.result);
+                    reader.onerror = () => { alert('Could not read the selected photo.'); };
+                    reader.readAsDataURL(photoFile);
+                } else openPrintWindow('');
+            });
         });
     }
 
