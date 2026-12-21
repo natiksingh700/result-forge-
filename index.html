@@ -103,11 +103,11 @@
         <div class="top-nav no-print">
             <div class="brand-title">Result<span>Forge</span></div>
             <button class="btn-primary tab-btn" id="tabManageBtn"><i class="ph ph-database" style="font-size: 20px;"></i> Student Database</button>
-            <button class="btn-secondary tab-btn" id="tabGenerateBtn"><i class="ph ph-file-text" style="font-size: 20px;"></i> Generate Results</button>
-            <div class="generate-actions-dropdown nav-admit-dropdown" id="navAdmitDropdown">
-                <button type="button" class="btn-secondary generate-actions-trigger" id="navAdmitTrigger" aria-haspopup="true" aria-expanded="false"><i class="ph ph-identification-card" style="font-size: 20px;"></i> Admit Card <i class="ph ph-caret-down"></i></button>
-                <div class="generate-actions-menu hidden" id="navAdmitMenu">
-                    <button type="button" class="generate-actions-item" id="generateAdmitCardBtn"><i class="ph ph-identification-card"></i> Generate Admit Card</button>
+            <div class="generate-actions-dropdown nav-generate-dropdown" id="navGenerateDropdown">
+                <button type="button" class="btn-secondary tab-btn generate-actions-trigger" id="navGenerateTrigger" aria-haspopup="true" aria-expanded="false"><i class="ph ph-file-text" style="font-size: 20px;"></i> Generate Results <i class="ph ph-caret-down"></i></button>
+                <div class="generate-actions-menu hidden" id="navGenerateMenu">
+                    <button type="button" class="generate-actions-item" id="navShowResultsBtn"><i class="ph ph-file-text"></i> Generate Result</button>
+                    <button type="button" class="generate-actions-item" id="navShowAdmitCardBtn"><i class="ph ph-identification-card"></i> Generate Admit Card</button>
                 </div>
             </div>
             <button class="btn-secondary tab-btn" id="tabSavedBtn"><i class="ph ph-printer" style="font-size: 20px;"></i> Saved Results (Bulk Print)</button>
@@ -336,6 +336,29 @@
                     <div class="form-group half"><label>School Reopens On</label><input type="text" id="reopenDate" value="18th MARCH, 2024"></div>
                 </div>
             </form>
+            </div>
+
+            <!-- Admit Card workspace: students and classes are loaded from the same database as Results. -->
+            <div id="admitCardView" class="hidden">
+                <h2>Generate Admit Card</h2>
+                <p style="color:var(--text-muted);margin-top:-8px;">Select a class and student from your Student Database. Student details will be fetched automatically.</p>
+                <div class="form-row">
+                    <div class="form-group half">
+                        <label>Select Class</label>
+                        <select id="admitClassSelect"><option value="">-- Choose Class --</option></select>
+                    </div>
+                    <div class="form-group half">
+                        <label>Select Student</label>
+                        <select id="admitStudentSelect" disabled><option value="">-- Choose Student --</option></select>
+                    </div>
+                </div>
+                <div id="admitStudentPreview" class="option-card hidden" style="margin-top:12px;">
+                    <h3 style="margin-top:0;">Selected Student</h3>
+                    <div id="admitStudentPreviewText"></div>
+                </div>
+                <div class="form-actions" style="margin-top:18px;">
+                    <button type="button" class="btn-primary" id="generateAdmitCardBtn" disabled><i class="ph ph-identification-card"></i> Continue to Admit Card Details</button>
+                </div>
             </div>
 
             <!-- Manage Database View -->
