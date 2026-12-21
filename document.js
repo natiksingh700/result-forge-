@@ -207,6 +207,7 @@ document.addEventListener('DOMContentLoaded', () => {
             .then(data => {
                 currentDbState = Array.isArray(data) ? data : [];
                 if(typeof renderDbTable === 'function') renderDbTable();
+                if (typeof refreshAdmitClassOptions === 'function') refreshAdmitClassOptions();
             })
             .catch(err => console.error("Failed to load students:", err));
     }
@@ -2877,6 +2878,29 @@ document.addEventListener('DOMContentLoaded', () => {
     const admitStudentPreviewText = document.getElementById('admitStudentPreviewText');
     let selectedAdmitStudent = null;
 
+    function refreshAdmitClassOptions() {
+        if (!admitClassSelect) return;
+        const classes = [...new Set((currentDbState || []).map(s => {
+            const rawClass = String(s.classSection || '').split('/')[0].trim();
+            return normalizeClassValue(rawClass);
+        }).filter(Boolean))];
+        const classOrder = ['PG','NURSERY','LKG','UKG','1ST','2ND','3RD','4TH','5TH','6TH','7TH','8TH','9TH','10TH'];
+        classes.sort((a,b) => {
+            const ai = classOrder.indexOf(a), bi = classOrder.indexOf(b);
+            if (ai !== -1 || bi !== -1) return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
+            return a.localeCompare(b, undefined, {numeric:true,sensitivity:'base'});
+        });
+        const previous = admitClassSelect.value;
+        admitClassSelect.innerHTML = '<option value="">-- Choose Class --</option>';
+        classes.forEach(cls => {
+            const opt = document.createElement('option');
+            opt.value = cls;
+            opt.textContent = cls;
+            admitClassSelect.appendChild(opt);
+        });
+        if (classes.includes(previous)) admitClassSelect.value = previous;
+    }
+
     function showAdmitCardView() {
         document.getElementById('tabGenerateBtn')?.classList.remove('btn-primary');
         document.getElementById('tabGenerateBtn')?.classList.add('btn-secondary');
@@ -2893,25 +2917,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (bulk) bulk.innerHTML = '';
         const appContainer = document.querySelector('#mainAppWrapper .app-container');
         if (appContainer) appContainer.classList.remove('has-results');
-        if (admitClassSelect) {
-            const classes = [...new Set((currentDbState || []).map(s => {
-                const rawClass = String(s.classSection || '').split('/')[0].trim();
-                return normalizeClassValue(rawClass);
-            }).filter(Boolean))];
-            const classOrder = ['PG','NURSERY','LKG','UKG','1ST','2ND','3RD','4TH','5TH','6TH','7TH','8TH','9TH','10TH'];
-            classes.sort((a,b) => {
-                const ai = classOrder.indexOf(a), bi = classOrder.indexOf(b);
-                if (ai !== -1 || bi !== -1) return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
-                return a.localeCompare(b, undefined, {numeric:true,sensitivity:'base'});
-            });
-            admitClassSelect.innerHTML = '<option value="">-- Choose Class --</option>';
-            classes.forEach(cls => {
-                const opt = document.createElement('option');
-                opt.value = cls;
-                opt.textContent = cls;
-                admitClassSelect.appendChild(opt);
-            });
-        }
+        refreshAdmitClassOptions();
         if (admitStudentSelect) {
             admitStudentSelect.innerHTML = '<option value="">-- Choose Student --</option>';
             admitStudentSelect.disabled = true;
