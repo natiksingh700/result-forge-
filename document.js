@@ -2865,7 +2865,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // Generate Results navigation dropdown: switch views inside this same tab.
-    const generateActionsTrigger = document.getElementById('navGenerateTrigger');
+    const generateActionsTrigger = document.getElementById('tabGenerateBtn');
     const generateActionsMenu = document.getElementById('navGenerateMenu');
     const generateActionsDropdown = document.getElementById('navGenerateDropdown');
     const generateAdmitCardBtn = document.getElementById('generateAdmitCardBtn');
@@ -2925,11 +2925,6 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
     }
-    document.getElementById('navShowResultsBtn')?.addEventListener('click', () => {
-        generateActionsMenu?.classList.add('hidden');
-        generateActionsTrigger?.setAttribute('aria-expanded', 'false');
-        document.getElementById('tabGenerateBtn')?.click();
-    });
     document.getElementById('navShowAdmitCardBtn')?.addEventListener('click', () => {
         generateActionsMenu?.classList.add('hidden');
         generateActionsTrigger?.setAttribute('aria-expanded', 'false');
