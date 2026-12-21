@@ -389,6 +389,7 @@ document.addEventListener('DOMContentLoaded', () => {
             generateView.classList.add('hidden');
             manageView.classList.add('hidden');
             savedView.classList.add('hidden');
+            document.getElementById('admitCardView')?.classList.add('hidden');
             tabGenerateBtn.classList.replace('btn-primary', 'btn-secondary');
             tabManageBtn.classList.replace('btn-primary', 'btn-secondary');
             tabSavedBtn.classList.replace('btn-primary', 'btn-secondary');
@@ -2965,9 +2966,6 @@ document.addEventListener('DOMContentLoaded', () => {
         generateAdmitCardBtn.addEventListener('click', () => {
             generateActionsMenu?.classList.add('hidden');
             generateActionsTrigger?.setAttribute('aria-expanded', 'false');
-            // Switch the existing Generate Results workspace into view; do not open a new tab.
-            document.getElementById('tabGenerateBtn')?.click();
-
             const student = selectedAdmitStudent;
             if (!student) {
                 alert('Please select a class and student from the database first.');
