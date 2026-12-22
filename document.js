@@ -393,6 +393,7 @@ document.addEventListener('DOMContentLoaded', () => {
             manageView.classList.add('hidden');
             savedView.classList.add('hidden');
             document.getElementById('admitCardView')?.classList.add('hidden');
+            document.getElementById('savedAdmitView')?.classList.add('hidden');
             tabGenerateBtn.classList.replace('btn-primary', 'btn-secondary');
             tabManageBtn.classList.replace('btn-primary', 'btn-secondary');
             tabSavedBtn.classList.replace('btn-primary', 'btn-secondary');
@@ -419,19 +420,17 @@ document.addEventListener('DOMContentLoaded', () => {
             tabManageBtn.classList.replace('btn-secondary', 'btn-primary');
             renderDbTable();
         });
-        tabSavedBtn.addEventListener('click', () => {
+        function showSavedResultsView() {
             resetTabs();
             savedView.classList.remove('hidden');
             document.getElementById('savedAdmitView')?.classList.add('hidden');
             tabSavedBtn.classList.replace('btn-secondary', 'btn-primary');
-            
-            // Auto-refresh the saved results view by resetting class dropdown
             const selectClassBulk = document.getElementById('selectClassBulk');
             if (selectClassBulk) {
                 selectClassBulk.value = "";
                 selectClassBulk.dispatchEvent(new Event('change'));
             }
-        });
+        }
     }
 
     // Saved Bulk Admit Cards: account-scoped local archive with class/name filters.
@@ -500,7 +499,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     document.getElementById('navShowSavedResultsBtn')?.addEventListener('click', () => {
         savedMenu?.classList.add('hidden'); savedMenuTrigger?.setAttribute('aria-expanded','false');
-        document.getElementById('tabSavedBtn')?.click();
+        showSavedResultsView();
     });
     document.getElementById('navShowSavedAdmitsBtn')?.addEventListener('click', () => {
         savedMenu?.classList.add('hidden'); savedMenuTrigger?.setAttribute('aria-expanded','false');
@@ -3189,7 +3188,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     <p style="font-size:11px;margin:10px 0"><b>Exam Period:</b> ${escapeHtml(value('acStartDate') || '—')} to ${escapeHtml(value('acEndDate') || '—')} &nbsp;&nbsp; <b>Exam Centre:</b> ${escapeHtml(value('acCentre') || '—')} &nbsp;&nbsp; <b>Reporting Time:</b> ${escapeHtml(value('acReporting') || '—')}</p>
                     <section class="instructions"><b>IMPORTANT INSTRUCTIONS</b><ol><li>Bring this admit card on every examination day.</li><li>Reach the examination centre before the reporting time.</li><li>Carry only permitted stationery and follow the invigilator's instructions.</li><li>Maintain discipline and do not use unfair means.</li></ol></section>
                     <footer class="signatures"><span>Student's Signature</span><span>Class Teacher's Signature</span><span>Principal's Signature</span></footer>
-                    </main><script>window.onload=()=>{window.focus();window.print();};<\/script></body></html>`);
+                    </main><script>window.onload=()=>{window.focus();window.print();};<\/script></body></html>`;
                     const savedKey = 'resultForgeSavedAdmitCards_' + (sessionStorage.getItem('currentUser') || 'default');
                     let saved = [];
                     try { saved = JSON.parse(localStorage.getItem(savedKey) || '[]'); } catch (_) { saved = []; }
