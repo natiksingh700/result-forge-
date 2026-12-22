@@ -422,6 +422,7 @@ document.addEventListener('DOMContentLoaded', () => {
         tabSavedBtn.addEventListener('click', () => {
             resetTabs();
             savedView.classList.remove('hidden');
+            document.getElementById('savedAdmitView')?.classList.add('hidden');
             tabSavedBtn.classList.replace('btn-secondary', 'btn-primary');
             
             // Auto-refresh the saved results view by resetting class dropdown
@@ -432,6 +433,88 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
     }
+
+    // Saved Bulk Admit Cards: account-scoped local archive with class/name filters.
+    const savedAdmitKey = () => 'resultForgeSavedAdmitCards_' + (sessionStorage.getItem('currentUser') || 'default');
+    function readSavedAdmits() {
+        try { const value = JSON.parse(localStorage.getItem(savedAdmitKey()) || '[]'); return Array.isArray(value) ? value : []; }
+        catch (_) { return []; }
+    }
+    function refreshSavedAdmitCards() {
+        const list = document.getElementById('savedAdmitList');
+        const classFilter = document.getElementById('savedAdmitClassFilter');
+        if (!list || !classFilter) return;
+        const records = readSavedAdmits();
+        const classes = [...new Set(records.map(r => String(r.className || '').trim()).filter(Boolean))].sort((a,b) => a.localeCompare(b,undefined,{numeric:true,sensitivity:'base'}));
+        const previous = classFilter.value;
+        classFilter.innerHTML = '<option value="">All Classes</option>';
+        classes.forEach(cls => { const option=document.createElement('option'); option.value=cls; option.textContent=cls; classFilter.appendChild(option); });
+        if (classes.includes(previous)) classFilter.value = previous;
+        const query = (document.getElementById('savedAdmitNameFilter')?.value || '').trim().toLowerCase();
+        const selectedClass = classFilter.value;
+        const filtered = records.filter(r => (!selectedClass || r.className === selectedClass) && (!query || String(r.name || '').toLowerCase().includes(query)));
+        const count = document.getElementById('savedAdmitCount');
+        if (count) count.textContent = filtered.length + ' saved admit card(s)' + (selectedClass ? ' in ' + selectedClass : '');
+        list.innerHTML = '';
+        if (!filtered.length) { list.innerHTML = '<p style="color:var(--text-muted);">No saved admit cards match this filter.</p>'; return; }
+        filtered.sort((a,b) => String(a.name || '').localeCompare(String(b.name || '')));
+        filtered.forEach(record => {
+            const card=document.createElement('div');
+            card.style.cssText='border:1px solid var(--border-light);border-radius:12px;padding:14px;background:var(--surface-color,white);';
+            const title=document.createElement('strong'); title.textContent=record.name || 'Unnamed Student';
+            const meta=document.createElement('p'); meta.style.cssText='font-size:13px;color:var(--text-muted);margin:7px 0 12px;'; meta.textContent=(record.className || 'No class')+' · '+(record.examName || 'Exam')+' · '+(record.session || '');
+            const actions=document.createElement('div'); actions.style.cssText='display:flex;gap:8px;';
+            const print=document.createElement('button'); print.type='button'; print.className='btn-primary'; print.textContent='Print'; print.onclick=()=>printSavedAdmitRecords([record]);
+            const del=document.createElement('button'); del.type='button'; del.className='btn-secondary'; del.textContent='Delete'; del.onclick=()=>{ localStorage.setItem(savedAdmitKey(),JSON.stringify(readSavedAdmits().filter(x=>x.id!==record.id))); refreshSavedAdmitCards(); };
+            actions.append(print,del); card.append(title,meta,actions); list.appendChild(card);
+        });
+    }
+    function printSavedAdmitRecords(records) {
+        if (!records.length) { alert('No saved admit cards to print.'); return; }
+        const popup=window.open('','_blank','width=900,height=1100');
+        if (!popup) { alert('Please allow pop-ups to print saved admit cards.'); return; }
+        const bodies=records.map(r => { const match=String(r.html || '').match(/<body[^>]*>([\\s\\S]*?)<\\/body>/i); return match ? match[1].replace(/<script>[\\s\\S]*?<\\/script>/gi,'') : ''; }).join('<div style="page-break-after:always"></div>');
+        const styles=records.map(r => { const match=String(r.html || '').match(/<style>([\\s\\S]*?)<\\/style>/i); return match ? match[1] : ''; }).join('');
+        popup.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Saved Bulk Admit Cards</title><style>'+styles+'</style></head><body>'+bodies+'</body></html>');
+        popup.document.close(); popup.focus(); popup.print();
+    }
+    document.getElementById('savedAdmitClassFilter')?.addEventListener('change', refreshSavedAdmitCards);
+    document.getElementById('savedAdmitNameFilter')?.addEventListener('input', refreshSavedAdmitCards);
+    document.getElementById('printSavedAdmitsBtn')?.addEventListener('click', () => {
+        const cls=document.getElementById('savedAdmitClassFilter')?.value || '';
+        const query=(document.getElementById('savedAdmitNameFilter')?.value || '').trim().toLowerCase();
+        const records=readSavedAdmits().filter(r=>(!cls || r.className===cls) && (!query || String(r.name || '').toLowerCase().includes(query)));
+        printSavedAdmitRecords(records);
+    });
+    document.getElementById('deleteSavedAdmitsBtn')?.addEventListener('click', () => {
+        if (confirm('Delete all saved admit cards for this account?')) { localStorage.removeItem(savedAdmitKey()); refreshSavedAdmitCards(); }
+    });
+    const savedMenuTrigger=document.getElementById('tabSavedBtn');
+    const savedMenu=document.getElementById('navSavedMenu');
+    const savedDropdown=document.getElementById('navSavedDropdown');
+    savedMenuTrigger?.addEventListener('click', event => {
+        event.preventDefault();
+        const open=savedMenu?.classList.contains('hidden');
+        savedMenu?.classList.toggle('hidden',!open);
+        savedMenuTrigger.setAttribute('aria-expanded',String(!!open));
+    });
+    document.getElementById('navShowSavedResultsBtn')?.addEventListener('click', () => {
+        savedMenu?.classList.add('hidden'); savedMenuTrigger?.setAttribute('aria-expanded','false');
+        document.getElementById('tabSavedBtn')?.click();
+    });
+    document.getElementById('navShowSavedAdmitsBtn')?.addEventListener('click', () => {
+        savedMenu?.classList.add('hidden'); savedMenuTrigger?.setAttribute('aria-expanded','false');
+        resetTabs();
+        document.getElementById('savedView')?.classList.remove('hidden');
+        document.getElementById('savedAdmitView')?.classList.remove('hidden');
+        document.getElementById('tabSavedBtn')?.classList.replace('btn-secondary','btn-primary');
+        refreshSavedAdmitCards();
+    });
+    document.addEventListener('click', event => {
+        if (savedDropdown && !savedDropdown.contains(event.target)) {
+            savedMenu?.classList.add('hidden'); savedMenuTrigger?.setAttribute('aria-expanded','false');
+        }
+    });
 
     // --- Server Settings Sync ---
     let saveTimeout = null;
@@ -3041,7 +3124,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     <div class="ac-date-row"><input aria-label="Subject" placeholder="Subject"><input aria-label="Exam date" type="date"><input aria-label="Time" placeholder="Time"><input aria-label="Room" placeholder="Room"><button type="button" class="ac-light ac-remove-row" title="Remove row">×</button></div>
                   </div>
                   <button type="button" id="acAddDateRow" class="ac-light">+ Add Date Sheet Row</button>
-                  <div class="ac-actions"><button type="button" id="acCancel" class="ac-light">Cancel</button><button type="button" id="acGenerate" class="ac-primary">Generate & Print Admit Card</button></div>
+                  <div class="ac-actions"><button type="button" id="acCancel" class="ac-light">Cancel</button><button type="button" id="acSave" class="ac-light">Save Admit Card</button><button type="button" id="acGenerate" class="ac-primary">Generate & Print Admit Card</button></div>
                 </div>`;
             document.body.appendChild(modal);
 
@@ -3081,7 +3164,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     const popup = window.open('', '_blank', 'width=900,height=1100');
                     if (!popup) { alert('Please allow pop-ups for Result Forge to print the admit card.'); return; }
                     const dateRows = schedule.map((r,index) => '<tr><td>'+(index+1)+'</td><td>'+escapeHtml(r[0] || '—')+'</td><td>'+escapeHtml(r[1] || '—')+'</td><td>'+escapeHtml(r[2] || '—')+'</td><td>'+escapeHtml(r[3] || value('acCentre') || '—')+'</td></tr>').join('');
-                    popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Admit Card - ${escapeHtml(value('acStudentName'))}</title>
+                    const admitDocumentHtml = `<!doctype html><html><head><meta charset="utf-8"><title>Admit Card - ${escapeHtml(value('acStudentName'))}</title>
                     <style>
                     @page{size:A4;margin:12mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#172033;margin:0;background:#fff}
                     .card{border:2px solid #183b68;padding:15px;min-height:270mm}.header{display:flex;align-items:center;gap:14px;border-bottom:3px double #183b68;padding-bottom:12px;text-align:center}
@@ -3108,6 +3191,32 @@ document.addEventListener('DOMContentLoaded', () => {
                     <section class="instructions"><b>IMPORTANT INSTRUCTIONS</b><ol><li>Bring this admit card on every examination day.</li><li>Reach the examination centre before the reporting time.</li><li>Carry only permitted stationery and follow the invigilator's instructions.</li><li>Maintain discipline and do not use unfair means.</li></ol></section>
                     <footer class="signatures"><span>Student's Signature</span><span>Class Teacher's Signature</span><span>Principal's Signature</span></footer>
                     </main><script>window.onload=()=>{window.focus();window.print();};<\/script></body></html>`);
+                    `;
+                    const savedKey = 'resultForgeSavedAdmitCards_' + (sessionStorage.getItem('currentUser') || 'default');
+                    const saveCurrentAdmit = () => {
+                        let saved = [];
+                        try { saved = JSON.parse(localStorage.getItem(savedKey) || '[]'); } catch (_) { saved = []; }
+                        const record = {
+                            id: 'AC-' + Date.now() + '-' + Math.random().toString(36).slice(2,7),
+                            name: value('acStudentName'), className: value('acClass'), examName: value('acExam'),
+                            session: value('acSession'), savedAt: new Date().toISOString(), html: admitDocumentHtml.replace(/<script>[\\s\\S]*?<\\/script>/gi, '')
+                        };
+                        saved.push(record);
+                        try { localStorage.setItem(savedKey, JSON.stringify(saved)); }
+                        catch (_) { alert('Could not save this admit card. The photo may be too large; try a smaller photo.'); return false; }
+                        alert('Admit card saved for ' + record.name + ' (' + record.className + ').');
+                        refreshSavedAdmitCards();
+                        return true;
+                    };
+                    modal.querySelector('#acSave').onclick = () => { if (photoFile) { const reader = new FileReader(); reader.onload = () => saveCurrentAdmitWithPhoto(reader.result); reader.readAsDataURL(photoFile); } else saveCurrentAdmit(); };
+                    function saveCurrentAdmitWithPhoto(photoData) {
+                        const updatedHtml = admitDocumentHtml.replace('</section>\\n                    <h3 class="section-title">EXAMINATION DATE SHEET</h3>', '</section>\\n                    <h3 class="section-title">EXAMINATION DATE SHEET</h3>');
+                        let saved = []; try { saved = JSON.parse(localStorage.getItem(savedKey) || '[]'); } catch (_) {}
+                        saved.push({id:'AC-'+Date.now()+'-'+Math.random().toString(36).slice(2,7),name:value('acStudentName'),className:value('acClass'),examName:value('acExam'),session:value('acSession'),savedAt:new Date().toISOString(),html:updatedHtml});
+                        try { localStorage.setItem(savedKey,JSON.stringify(saved)); } catch (_) { alert('Could not save this admit card. Try a smaller photo.'); return; }
+                        alert('Admit card saved for '+value('acStudentName')+'.'); refreshSavedAdmitCards();
+                    }
+                    popup.document.write(admitDocumentHtml);
                     popup.document.close();
                     modal.remove();
                 };
