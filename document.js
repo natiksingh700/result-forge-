@@ -423,6 +423,7 @@ document.addEventListener('DOMContentLoaded', () => {
         function showSavedResultsView() {
             resetTabs();
             savedView.classList.remove('hidden');
+            activeSavedTermKey = null; renderSavedTermFolders();
             document.getElementById('savedAdmitView')?.classList.add('hidden');
             tabSavedBtn.classList.replace('btn-secondary', 'btn-primary');
             const selectClassBulk = document.getElementById('selectClassBulk');
@@ -504,6 +505,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('admitCardView')?.classList.add('hidden');
         document.getElementById('savedAdmitView')?.classList.add('hidden');
         document.getElementById('savedView')?.classList.remove('hidden');
+        activeSavedTermKey = null; renderSavedTermFolders();
         document.getElementById('tabGenerateBtn')?.classList.replace('btn-primary','btn-secondary');
         document.getElementById('tabManageBtn')?.classList.replace('btn-primary','btn-secondary');
         document.getElementById('tabSavedBtn')?.classList.replace('btn-secondary','btn-primary');
@@ -2656,6 +2658,57 @@ document.addEventListener('DOMContentLoaded', () => {
     // Initialize DB Table if Manage Database tab is active
     renderDbTable();
 
+    // Saved Results are grouped into exam/term/session folders.
+    let activeSavedTermKey = null;
+    const savedTermKey = student => [student.examName || 'Exam', student.termName || 'No Term', student.sessionYear || ''].join('||');
+    const savedTermLabel = student => [student.examName || 'Exam', student.termName || 'No Term', student.sessionYear || ''].filter(Boolean).join(' · ');
+    function renderSavedTermFolders() {
+        const grid = document.getElementById('savedTermFolderGrid');
+        const folderView = document.getElementById('savedTermFolders');
+        const detailHeader = document.getElementById('savedTermDetailHeader');
+        const filters = document.getElementById('savedResultFiltersPanel');
+        if (!grid || !folderView || !filters) return;
+        const groups = new Map();
+        getDb().filter(s => !!s.subjectsData).forEach(student => {
+            const key = savedTermKey(student);
+            if (!groups.has(key)) groups.set(key, { key, label: savedTermLabel(student), exam: student.examName || 'Exam', term: student.termName || 'No Term', session: student.sessionYear || '', count: 0 });
+            groups.get(key).count++;
+        });
+        grid.innerHTML = '';
+        [...groups.values()].sort((a,b) => a.label.localeCompare(b.label, undefined, {numeric:true,sensitivity:'base'})).forEach(folder => {
+            const button = document.createElement('button');
+            button.type = 'button'; button.className = 'option-card';
+            button.style.cssText = 'text-align:left;cursor:pointer;border:1px solid var(--border-light);padding:20px;display:flex;flex-direction:column;gap:8px;';
+            const icon = document.createElement('span'); icon.innerHTML = '<i class="ph ph-folder-open" style="font-size:30px;color:var(--primary-color);"></i>';
+            const title = document.createElement('strong'); title.textContent = folder.exam + ' — ' + folder.term;
+            const session = document.createElement('span'); session.style.cssText='font-size:13px;color:var(--text-muted);'; session.textContent = folder.session ? 'Session: ' + folder.session : 'Session not specified';
+            const count = document.createElement('span'); count.style.cssText='font-size:13px;color:var(--text-muted);'; count.textContent = folder.count + ' saved result(s)';
+            button.append(icon,title,session,count);
+            button.addEventListener('click', () => openSavedTermFolder(folder.key, folder.label));
+            grid.appendChild(button);
+        });
+        if (!groups.size) grid.innerHTML = '<p style="color:var(--text-muted);">No saved results yet. Generate and save a result to create an exam folder.</p>';
+        const showingFolder = !!activeSavedTermKey;
+        folderView.classList.toggle('hidden', showingFolder);
+        detailHeader?.classList.toggle('hidden', !showingFolder);
+        filters.classList.toggle('hidden', !showingFolder);
+        if (!showingFolder) {
+            document.getElementById('bulkPrintContainer').innerHTML = '';
+            document.getElementById('bulkPrintBtn')?.classList.add('hidden');
+        }
+    }
+    function openSavedTermFolder(key, label) {
+        activeSavedTermKey = key;
+        const title = document.getElementById('savedTermDetailTitle');
+        if (title) title.textContent = label;
+        ['searchNameBulk','searchParentBulk','selectClassBulk'].forEach(id => { const el=document.getElementById(id); if(el) el.value=''; });
+        renderSavedTermFolders();
+        document.getElementById('selectClassBulk')?.dispatchEvent(new Event('change'));
+    }
+    document.getElementById('backToSavedTermsBtn')?.addEventListener('click', () => {
+        activeSavedTermKey = null; renderSavedTermFolders();
+    });
+
     // --- Bulk Print Logic ---
     const selectClassBulk = document.getElementById('selectClassBulk');
     const bulkPrintBtn = document.getElementById('bulkPrintBtn');
@@ -2785,6 +2838,7 @@ document.addEventListener('DOMContentLoaded', () => {
             bulkPrintStudents = fullDb.filter(s => {
                 // A result is only "generated" if it has subjectsData
                 if(!s.classSection || !s.subjectsData) return false;
+                if (!activeSavedTermKey || savedTermKey(s) !== activeSavedTermKey) return false;
                 if(cls && !s.classSection.toUpperCase().includes(cls.toUpperCase())) return false;
                 
                 if(searchName) {
