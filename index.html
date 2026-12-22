@@ -109,7 +109,13 @@
                     <button type="button" class="generate-actions-item" id="navShowAdmitCardBtn"><i class="ph ph-identification-card"></i> Generate Admit Card</button>
                 </div>
             </div>
-            <button class="btn-secondary tab-btn" id="tabSavedBtn"><i class="ph ph-printer" style="font-size: 20px;"></i> Saved Results (Bulk Print)</button>
+            <div class="generate-actions-dropdown nav-generate-dropdown" id="navSavedDropdown">
+                <button type="button" class="btn-secondary tab-btn generate-actions-trigger" id="tabSavedBtn" aria-haspopup="true" aria-expanded="false"><i class="ph ph-printer" style="font-size: 20px;"></i> Saved Results (Bulk Print) <i class="ph ph-caret-down"></i></button>
+                <div class="generate-actions-menu hidden" id="navSavedMenu">
+                    <button type="button" class="generate-actions-item" id="navShowSavedResultsBtn"><i class="ph ph-files"></i> Saved Bulk Results</button>
+                    <button type="button" class="generate-actions-item" id="navShowSavedAdmitsBtn"><i class="ph ph-identification-card"></i> Saved Bulk Admit Cards</button>
+                </div>
+            </div>
             
             <div style="margin-left: auto; display: flex; gap: 15px; align-items: center;">
                 <div id="userProfileWidget" class="user-profile hidden">
@@ -558,6 +564,22 @@
                     </div>
                 </div>
                 <button type="button" class="btn-primary hidden" id="bulkPrintBtn" style="width: 100%; margin-top: 0.5rem;"><i class="ph ph-printer"></i> Print All</button>
+            </div>
+            <div id="savedAdmitView" class="hidden option-card no-print" style="margin-top:16px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:2px solid var(--border-light);padding-bottom:12px;margin-bottom:16px;">
+                    <h3 style="margin:0;">Saved Bulk Admit Cards</h3>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                        <button type="button" class="btn-primary" id="printSavedAdmitsBtn"><i class="ph ph-printer"></i> Print Filtered Admit Cards</button>
+                        <button type="button" id="deleteSavedAdmitsBtn" style="background:#ef4444;color:white;border:0;border-radius:9px;padding:9px 13px;"><i class="ph ph-trash"></i> Delete All</button>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group half"><label>Class Filter</label><select id="savedAdmitClassFilter"><option value="">All Classes</option></select></div>
+                    <div class="form-group half"><label>Search Student Name</label><input id="savedAdmitNameFilter" type="search" placeholder="Type student name..."></div>
+                </div>
+                <p id="savedAdmitCount" style="font-size:13px;color:var(--text-muted);margin:4px 0 12px;">0 saved admit cards</p>
+                <div id="savedAdmitList" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;"></div>
+                <div id="savedAdmitPrintContainer" class="hidden"></div>
             </div>
         </div>
     </div>
