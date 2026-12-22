@@ -264,19 +264,21 @@ document.addEventListener('DOMContentLoaded', () => {
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ email, pass })
                 });
-                const data = await res.json();
-                
-                if (res.ok) {
+                const data = await res.json().catch(() => ({}));
+
+                if (res.ok && data.email && data.token) {
                     sessionStorage.setItem('currentUser', data.email);
                     sessionStorage.setItem('authToken', data.token);
                     loginForm.reset();
                     window.location.reload();
                 } else {
-                    alert(data.error || 'Invalid email address or password!');
+                    alert(data.error || (res.status >= 500
+                        ? 'Server/database error. Please try again in a moment.'
+                        : 'Invalid email address or password!'));
                 }
             } catch (err) {
-                console.error(err);
-                alert('Failed to connect to the backend server.');
+                console.error('Login request failed:', err);
+                alert('Cannot reach the login server. Check your internet connection and try again.');
             }
         });
 
