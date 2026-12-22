@@ -392,7 +392,7 @@ async function initDb() {
     }
 }
 
-initDb();
+const dbReady = initDb();
 
 // Configure Email Transporter
 const transporter = nodemailer.createTransport({
@@ -473,22 +473,35 @@ app.post('/api/auth/signup', async (req, res) => {
 });
 
 app.post('/api/auth/login', async (req, res) => {
-    const { email, pass } = req.body;
-    
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const pass = typeof req.body?.pass === 'string' ? req.body.pass : '';
+
+    if (!email || !pass) {
+        return res.status(400).json({ error: "Please enter both email and password." });
+    }
+
     try {
-        const result = await pool.query(`SELECT * FROM users WHERE email = $1`, [email]);
+        // Wait for first-start database setup and demo-account seeding to finish.
+        await dbReady;
+        const result = await pool.query(
+            `SELECT * FROM users WHERE LOWER(BTRIM(email)) = $1 LIMIT 1`,
+            [email]
+        );
         const user = result.rows[0];
-        
-        if (!user) return res.status(400).json({ error: "Invalid email or password" });
-        
+
+        if (!user) return res.status(401).json({ error: "Invalid email or password" });
+
         const match = await bcrypt.compare(pass, user.password_hash);
-        if (match) {
-            res.json({ message: "Login successful", email: user.email, token: createAuthToken(user.email) });
-        } else {
-            res.status(400).json({ error: "Invalid email or password" });
-        }
-    } catch(err) {
-        res.status(500).json({ error: err.message });
+        if (!match) return res.status(401).json({ error: "Invalid email or password" });
+
+        res.json({
+            message: "Login successful",
+            email: String(user.email).trim().toLowerCase(),
+            token: createAuthToken(String(user.email).trim().toLowerCase())
+        });
+    } catch (err) {
+        console.error("Login error:", err);
+        res.status(503).json({ error: "Login service is temporarily unavailable. Please try again in a moment." });
     }
 });
 
