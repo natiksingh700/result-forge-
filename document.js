@@ -499,13 +499,26 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     document.getElementById('navShowSavedResultsBtn')?.addEventListener('click', () => {
         savedMenu?.classList.add('hidden'); savedMenuTrigger?.setAttribute('aria-expanded','false');
-        showSavedResultsView();
+        document.getElementById('generateView')?.classList.add('hidden');
+        document.getElementById('manageView')?.classList.add('hidden');
+        document.getElementById('admitCardView')?.classList.add('hidden');
+        document.getElementById('savedAdmitView')?.classList.add('hidden');
+        document.getElementById('savedView')?.classList.remove('hidden');
+        document.getElementById('tabGenerateBtn')?.classList.replace('btn-primary','btn-secondary');
+        document.getElementById('tabManageBtn')?.classList.replace('btn-primary','btn-secondary');
+        document.getElementById('tabSavedBtn')?.classList.replace('btn-secondary','btn-primary');
+        const classSelect=document.getElementById('selectClassBulk');
+        if(classSelect){classSelect.value='';classSelect.dispatchEvent(new Event('change'));}
     });
     document.getElementById('navShowSavedAdmitsBtn')?.addEventListener('click', () => {
         savedMenu?.classList.add('hidden'); savedMenuTrigger?.setAttribute('aria-expanded','false');
-        resetTabs();
+        document.getElementById('generateView')?.classList.add('hidden');
+        document.getElementById('manageView')?.classList.add('hidden');
+        document.getElementById('admitCardView')?.classList.add('hidden');
         document.getElementById('savedView')?.classList.remove('hidden');
         document.getElementById('savedAdmitView')?.classList.remove('hidden');
+        document.getElementById('tabGenerateBtn')?.classList.replace('btn-primary','btn-secondary');
+        document.getElementById('tabManageBtn')?.classList.replace('btn-primary','btn-secondary');
         document.getElementById('tabSavedBtn')?.classList.replace('btn-secondary','btn-primary');
         refreshSavedAdmitCards();
     });
