@@ -3160,9 +3160,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 const board = read('boardSelect');
                 const logo = document.querySelector('#resultCard .school-logo')?.src || '';
                 const photoFile = modal.querySelector('#acPhoto').files[0];
+                let saveOnly = false;
                 const openPrintWindow = photoData => {
-                    const popup = window.open('', '_blank', 'width=900,height=1100');
-                    if (!popup) { alert('Please allow pop-ups for Result Forge to print the admit card.'); return; }
                     const dateRows = schedule.map((r,index) => '<tr><td>'+(index+1)+'</td><td>'+escapeHtml(r[0] || '—')+'</td><td>'+escapeHtml(r[1] || '—')+'</td><td>'+escapeHtml(r[2] || '—')+'</td><td>'+escapeHtml(r[3] || value('acCentre') || '—')+'</td></tr>').join('');
                     const admitDocumentHtml = `<!doctype html><html><head><meta charset="utf-8"><title>Admit Card - ${escapeHtml(value('acStudentName'))}</title>
                     <style>
@@ -3191,35 +3190,37 @@ document.addEventListener('DOMContentLoaded', () => {
                     <section class="instructions"><b>IMPORTANT INSTRUCTIONS</b><ol><li>Bring this admit card on every examination day.</li><li>Reach the examination centre before the reporting time.</li><li>Carry only permitted stationery and follow the invigilator's instructions.</li><li>Maintain discipline and do not use unfair means.</li></ol></section>
                     <footer class="signatures"><span>Student's Signature</span><span>Class Teacher's Signature</span><span>Principal's Signature</span></footer>
                     </main><script>window.onload=()=>{window.focus();window.print();};<\/script></body></html>`);
-                    `;
                     const savedKey = 'resultForgeSavedAdmitCards_' + (sessionStorage.getItem('currentUser') || 'default');
-                    const saveCurrentAdmit = () => {
-                        let saved = [];
-                        try { saved = JSON.parse(localStorage.getItem(savedKey) || '[]'); } catch (_) { saved = []; }
-                        const record = {
+                    let saved = [];
+                    try { saved = JSON.parse(localStorage.getItem(savedKey) || '[]'); } catch (_) { saved = []; }
+                    if (saveOnly) {
+                        saved.push({
                             id: 'AC-' + Date.now() + '-' + Math.random().toString(36).slice(2,7),
                             name: value('acStudentName'), className: value('acClass'), examName: value('acExam'),
-                            session: value('acSession'), savedAt: new Date().toISOString(), html: admitDocumentHtml.replace(/<script>[\\s\\S]*?<\\/script>/gi, '')
-                        };
-                        saved.push(record);
+                            session: value('acSession'), savedAt: new Date().toISOString(), html: admitDocumentHtml
+                        });
                         try { localStorage.setItem(savedKey, JSON.stringify(saved)); }
-                        catch (_) { alert('Could not save this admit card. The photo may be too large; try a smaller photo.'); return false; }
-                        alert('Admit card saved for ' + record.name + ' (' + record.className + ').');
+                        catch (_) { alert('Could not save this admit card. The photo may be too large; try a smaller photo.'); return; }
+                        alert('Admit card saved for ' + value('acStudentName') + ' (' + value('acClass') + ').');
                         refreshSavedAdmitCards();
-                        return true;
-                    };
-                    modal.querySelector('#acSave').onclick = () => { if (photoFile) { const reader = new FileReader(); reader.onload = () => saveCurrentAdmitWithPhoto(reader.result); reader.readAsDataURL(photoFile); } else saveCurrentAdmit(); };
-                    function saveCurrentAdmitWithPhoto(photoData) {
-                        const updatedHtml = admitDocumentHtml.replace('</section>\\n                    <h3 class="section-title">EXAMINATION DATE SHEET</h3>', '</section>\\n                    <h3 class="section-title">EXAMINATION DATE SHEET</h3>');
-                        let saved = []; try { saved = JSON.parse(localStorage.getItem(savedKey) || '[]'); } catch (_) {}
-                        saved.push({id:'AC-'+Date.now()+'-'+Math.random().toString(36).slice(2,7),name:value('acStudentName'),className:value('acClass'),examName:value('acExam'),session:value('acSession'),savedAt:new Date().toISOString(),html:updatedHtml});
-                        try { localStorage.setItem(savedKey,JSON.stringify(saved)); } catch (_) { alert('Could not save this admit card. Try a smaller photo.'); return; }
-                        alert('Admit card saved for '+value('acStudentName')+'.'); refreshSavedAdmitCards();
+                        modal.remove();
+                        return;
                     }
+                    const popup = window.open('', '_blank', 'width=900,height=1100');
+                    if (!popup) { alert('Please allow pop-ups for Result Forge to print the admit card.'); return; }
                     popup.document.write(admitDocumentHtml);
                     popup.document.close();
                     modal.remove();
                 };
+                modal.querySelector('#acSave').addEventListener('click', () => {
+                    saveOnly = true;
+                    if (photoFile) {
+                        const reader = new FileReader();
+                        reader.onload = () => openPrintWindow(reader.result);
+                        reader.onerror = () => alert('Could not read the selected photo.');
+                        reader.readAsDataURL(photoFile);
+                    } else openPrintWindow('');
+                });
                 if (photoFile) {
                     const reader = new FileReader();
                     reader.onload = () => openPrintWindow(reader.result);
