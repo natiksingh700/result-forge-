@@ -388,7 +388,9 @@ async function initDb() {
         }
         console.log('✅ Demo account check and seeding completed');
     } catch (err) {
-        console.error('❌ Database initialization error:', err.message);
+        console.error('❌ Database initialization error:', err);
+        // Do not silently continue: authentication depends on these tables and demo seeding.
+        throw err;
     }
 }
 
@@ -1206,8 +1208,15 @@ app.post('/api/migrate', requireAuth, async (req, res) => {
 });
 
 
-// Start Server
-app.listen(PORT, () => {
-    console.log(`Server is running on http://localhost:${PORT}`);
-    console.log(`To access the app, open http://localhost:${PORT} in your browser.`);
-});
+// Start Server only after the database schema and demo account are ready.
+dbReady
+    .then(() => {
+        app.listen(PORT, () => {
+            console.log(`Server is running on http://localhost:${PORT}`);
+            console.log(`To access the app, open http://localhost:${PORT} in your browser.`);
+        });
+    })
+    .catch((err) => {
+        console.error('❌ Server startup aborted because database initialization failed:', err);
+        process.exit(1);
+    });
