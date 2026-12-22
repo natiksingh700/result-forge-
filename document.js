@@ -515,7 +515,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('generateView')?.classList.add('hidden');
         document.getElementById('manageView')?.classList.add('hidden');
         document.getElementById('admitCardView')?.classList.add('hidden');
-        document.getElementById('savedView')?.classList.remove('hidden');
+        document.getElementById('savedView')?.classList.add('hidden');
         document.getElementById('savedAdmitView')?.classList.remove('hidden');
         document.getElementById('tabGenerateBtn')?.classList.replace('btn-primary','btn-secondary');
         document.getElementById('tabManageBtn')?.classList.replace('btn-primary','btn-secondary');
