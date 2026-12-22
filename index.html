@@ -520,7 +520,16 @@
             </div>
         <!-- Saved Results / Bulk Print View -->
         <div id="savedView" class="hidden">
-            <div class="option-card no-print" style="margin-top: 0; margin-bottom: 0;">
+            <div id="savedTermFolders" class="no-print" style="width:100%;margin:0 0 18px;">
+                <h2 style="margin:0 0 8px;">Saved Results</h2>
+                <p style="color:var(--text-muted);margin:0 0 16px;">Choose an exam or term folder to view its saved student results.</p>
+                <div id="savedTermFolderGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;"></div>
+            </div>
+            <div id="savedTermDetailHeader" class="hidden no-print" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 14px;">
+                <button type="button" class="btn-secondary" id="backToSavedTermsBtn"><i class="ph ph-arrow-left"></i> All Exam Folders</button>
+                <h2 id="savedTermDetailTitle" style="margin:0;"></h2>
+            </div>
+            <div id="savedResultFiltersPanel" class="option-card no-print" style="margin-top: 0; margin-bottom: 0;">
                 <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; border-bottom: 2px solid var(--border-light); padding-bottom: 0.75rem; margin-bottom: 1.25rem;">
                     <h3 style="margin:0;">Bulk Print Results</h3>
                     <button type="button" id="deleteAllResultsBtn" style="background:#ef4444; color:white; border:none; padding:0.45rem 1rem; border-radius:10px; font-family:'Space Grotesk',sans-serif; font-weight:600; cursor:pointer; display:flex; align-items:center; gap:6px; font-size:0.82rem;">
