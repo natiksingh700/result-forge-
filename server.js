@@ -395,6 +395,26 @@ async function initDb() {
 }
 
 const dbReady = initDb();
+let dbInitError = null;
+dbReady.catch((err) => {
+    dbInitError = err;
+});
+
+// Health endpoint reports service/database readiness without exposing credentials.
+app.get('/api/health', async (req, res) => {
+    try {
+        await dbReady;
+        await pool.query('SELECT 1');
+        return res.json({ status: 'ok', database: 'connected' });
+    } catch (err) {
+        console.error('Health check database error:', dbInitError || err);
+        return res.status(503).json({
+            status: 'error',
+            database: 'unavailable',
+            message: 'Database is not ready. Check the Render service logs and DATABASE_URL configuration.'
+        });
+    }
+});
 
 // Configure Email Transporter
 const transporter = nodemailer.createTransport({
@@ -449,6 +469,12 @@ function requireAuth(req, res, next) {
 // ---------------- AUTHENTICATION ENDPOINTS ---------------- //
 
 app.post('/api/auth/signup', async (req, res) => {
+    try {
+        await dbReady;
+    } catch (err) {
+        console.error('Signup database initialization error:', err);
+        return res.status(503).json({ error: 'Database is temporarily unavailable. Please try again later.' });
+    }
     const { email, pass, inviteCode } = req.body;
     if (!email || !pass || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return res.status(400).json({ error: "A valid email and password are required." });
     if (pass.length < 8) return res.status(400).json({ error: "Password must be at least 8 characters long." });
@@ -1208,15 +1234,8 @@ app.post('/api/migrate', requireAuth, async (req, res) => {
 });
 
 
-// Start Server only after the database schema and demo account are ready.
-dbReady
-    .then(() => {
-        app.listen(PORT, () => {
-            console.log(`Server is running on http://localhost:${PORT}`);
-            console.log(`To access the app, open http://localhost:${PORT} in your browser.`);
-        });
-    })
-    .catch((err) => {
-        console.error('❌ Server startup aborted because database initialization failed:', err);
-        process.exit(1);
-    });
+// Keep the web service available so health checks and login can report database failures.
+app.listen(PORT, () => {
+    console.log(`Server is running on http://localhost:${PORT}`);
+    console.log('Database initialization is running; authentication waits for it to finish.');
+});
