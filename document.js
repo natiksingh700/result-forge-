@@ -1352,6 +1352,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     delete copy.minMarksVal;
                     delete copy.reopenDate;
                     delete copy.coScholasticData;
+                    delete copy.savedResults;
                     return copy;
                 });
                 saveDb(cleaned);
@@ -2532,23 +2533,61 @@ document.addEventListener('DOMContentLoaded', () => {
                 fullDb[dbIndex].address = ''; // Address is no longer collected or printed.
                 fullDb[dbIndex].dob = document.getElementById('dob').value;
                 fullDb[dbIndex].panId = (document.getElementById('panId')?.value || '').trim().toUpperCase();
-                fullDb[dbIndex].examName = document.getElementById('examName').value;
-                fullDb[dbIndex].sessionYear = document.getElementById('sessionYear').value;
-                
                 const termNameInputForSave = document.getElementById('termName');
-                fullDb[dbIndex].termName = termNameInputForSave ? termNameInputForSave.value : 'TERM II';
-                
-                fullDb[dbIndex].minMarksVal = minMarksVal;
-                fullDb[dbIndex].reopenDate = document.getElementById('reopenDate').value;
-                fullDb[dbIndex].coScholasticData = coScholasticString;
-                fullDb[dbIndex].subjectsData = subStrArr.join(' | ');
-                fullDb[dbIndex].grandTotal = grandTotal;
-                fullDb[dbIndex].maxTotalMarks = maxTotalMarks;
-                fullDb[dbIndex].percentage = percentage.toFixed(2);
-                fullDb[dbIndex].overallGrade = overallGrade;
-                fullDb[dbIndex].cgpa = cgpa;
-                fullDb[dbIndex].resultStatus = resultStatus;
-                fullDb[dbIndex].autoRemark = autoRemark;
+                const newTermValue = termNameInputForSave ? termNameInputForSave.value : 'Term - 1';
+                const newExamValue = document.getElementById('examName').value;
+                const newSessionValue = document.getElementById('sessionYear').value;
+                const newReopenValue = document.getElementById('reopenDate').value;
+                const newSubjectsData = subStrArr.join(' | ');
+
+                // Preserve existing saved results across different terms/sessions instead of overwriting them.
+                const savedMap = (fullDb[dbIndex].savedResults && typeof fullDb[dbIndex].savedResults === 'object' && !Array.isArray(fullDb[dbIndex].savedResults))
+                    ? { ...fullDb[dbIndex].savedResults }
+                    : {};
+                if (fullDb[dbIndex].subjectsData) {
+                    const prevKey = savedTermKey(fullDb[dbIndex]);
+                    if (!savedMap[prevKey]) {
+                        savedMap[prevKey] = {
+                            examName: fullDb[dbIndex].examName,
+                            sessionYear: fullDb[dbIndex].sessionYear,
+                            termName: fullDb[dbIndex].termName,
+                            minMarksVal: fullDb[dbIndex].minMarksVal,
+                            reopenDate: fullDb[dbIndex].reopenDate,
+                            coScholasticData: fullDb[dbIndex].coScholasticData,
+                            subjectsData: fullDb[dbIndex].subjectsData,
+                            grandTotal: fullDb[dbIndex].grandTotal,
+                            maxTotalMarks: fullDb[dbIndex].maxTotalMarks,
+                            percentage: fullDb[dbIndex].percentage,
+                            overallGrade: fullDb[dbIndex].overallGrade,
+                            cgpa: fullDb[dbIndex].cgpa,
+                            resultStatus: fullDb[dbIndex].resultStatus,
+                            autoRemark: fullDb[dbIndex].autoRemark
+                        };
+                    }
+                }
+
+                const newResultSnapshot = {
+                    examName: newExamValue,
+                    sessionYear: newSessionValue,
+                    termName: newTermValue,
+                    minMarksVal: minMarksVal,
+                    reopenDate: newReopenValue,
+                    coScholasticData: coScholasticString,
+                    subjectsData: newSubjectsData,
+                    grandTotal: grandTotal,
+                    maxTotalMarks: maxTotalMarks,
+                    percentage: percentage.toFixed(2),
+                    overallGrade: overallGrade,
+                    cgpa: cgpa,
+                    resultStatus: resultStatus,
+                    autoRemark: autoRemark
+                };
+                const newKey = savedTermKey(newResultSnapshot);
+                savedMap[newKey] = newResultSnapshot;
+                fullDb[dbIndex].savedResults = savedMap;
+
+                // Keep top-level fields synced with the latest generated result for compatibility with DB stats/exports.
+                Object.assign(fullDb[dbIndex], newResultSnapshot);
                 scheduleResultSave(fullDb);
             }
         }
@@ -2795,6 +2834,23 @@ document.addEventListener('DOMContentLoaded', () => {
         normalizeFolderPart(student.sessionYear || '')
     ].join('||');
     const savedTermLabel = student => [canonicalizeTermName(student), String(student.sessionYear || '').trim()].filter(Boolean).join(' · ');
+    const getStudentAllResults = student => {
+        const resultsByKey = new Map();
+        if (student && student.savedResults && typeof student.savedResults === 'object' && !Array.isArray(student.savedResults)) {
+            Object.values(student.savedResults).forEach(entry => {
+                if (!entry || !entry.subjectsData) return;
+                const merged = { ...student, ...entry };
+                resultsByKey.set(savedTermKey(merged), merged);
+            });
+        }
+        if (student && student.subjectsData) {
+            const legacyKey = savedTermKey(student);
+            if (!resultsByKey.has(legacyKey)) {
+                resultsByKey.set(legacyKey, student);
+            }
+        }
+        return [...resultsByKey.values()];
+    };
     function renderSavedTermFolders() {
         const grid = document.getElementById('savedTermFolderGrid');
         const folderView = document.getElementById('savedTermFolders');
@@ -2802,12 +2858,14 @@ document.addEventListener('DOMContentLoaded', () => {
         const filters = document.getElementById('savedResultFiltersPanel');
         if (!grid || !folderView || !filters) return;
         const groups = new Map();
-        getDb().filter(s => !!s.subjectsData).forEach(student => {
-            const key = savedTermKey(student);
-            const term = canonicalizeTermName(student);
-            const session = String(student.sessionYear || '').trim();
-            if (!groups.has(key)) groups.set(key, { key, label: savedTermLabel(student), term, session, count: 0 });
-            groups.get(key).count++;
+        getDb().forEach(student => {
+            getStudentAllResults(student).forEach(resultRecord => {
+                const key = savedTermKey(resultRecord);
+                const term = canonicalizeTermName(resultRecord);
+                const session = String(resultRecord.sessionYear || '').trim();
+                if (!groups.has(key)) groups.set(key, { key, label: savedTermLabel(resultRecord), term, session, count: 0 });
+                groups.get(key).count++;
+            });
         });
         grid.innerHTML = '';
         [...groups.values()].sort((a,b) => a.label.localeCompare(b.label, undefined, {numeric:true,sensitivity:'base'})).forEach(folder => {
@@ -2975,7 +3033,12 @@ document.addEventListener('DOMContentLoaded', () => {
             const searchParent = searchParentBulk ? searchParentBulk.value.toLowerCase().trim() : '';
             const fullDb = getDb();
             
-            bulkPrintStudents = fullDb.filter(s => {
+            const allTermResults = [];
+            fullDb.forEach(student => {
+                getStudentAllResults(student).forEach(record => allTermResults.push(record));
+            });
+
+            bulkPrintStudents = allTermResults.filter(s => {
                 // A result is only "generated" if it has subjectsData
                 if(!s.classSection || !s.subjectsData) return false;
                 if (!activeSavedTermKey || savedTermKey(s) !== activeSavedTermKey) return false;
