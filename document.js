@@ -2765,23 +2765,36 @@ document.addEventListener('DOMContentLoaded', () => {
     // Initialize DB Table if Manage Database tab is active
     renderDbTable();
 
-    // Saved Results are grouped into normalized exam/term/session folders.
+    // Saved Results are grouped into Term + Session folders.
     let activeSavedTermKey = null;
     const canonicalizeExamName = value => {
         const cleaned = String(value || '').trim().replace(/\s+/g, ' ');
         const norm = normalizeFolderPart(cleaned);
-        // Merge common spelling/typo variations of Term 1 exam names into one clean folder.
         if (/^(TA|TARM|TARN|TERM)\s+(I|IST|1ST)\s+EXAM(\s+MARKS\s+STATEMENT)?$/.test(norm)) {
             return 'TERM-I EXAM Marks Statement';
         }
         return cleaned || 'Exam';
     };
+    const isTermOneExamName = value => {
+        const norm = normalizeFolderPart(value || '');
+        return /^(TA|TARM|TARN|TERM)\s+(I|IST|1ST)\s+EXAM(\s+MARKS\s+STATEMENT)?$/.test(norm);
+    };
+    const canonicalizeTermName = student => {
+        // Fix records where a Term I exam (TA-I / TA-IST / TARM-IST / etc.) was mistakenly tagged as TERM II.
+        if (isTermOneExamName(student?.examName)) return 'Term - 1';
+        const rawTerm = String(student?.termName || '').trim();
+        const normTerm = normalizeFolderPart(rawTerm);
+        if (!normTerm || normTerm === 'NO TERM') return 'Other';
+        if (/^TERM\s*(I|1|1ST)$/.test(normTerm) || /^(1|1ST|FIRST)\s*TERM$/.test(normTerm)) return 'Term - 1';
+        if (/^TERM\s*(II|2|2ND)$/.test(normTerm) || /^(2|2ND|SECOND)\s*TERM$/.test(normTerm)) return 'Term - 2';
+        if (/^TERM\s*(III|3|3RD)$/.test(normTerm) || /^(3|3RD|THIRD)\s*TERM$/.test(normTerm)) return 'Term - 3';
+        return rawTerm.replace(/\s+/g, ' ');
+    };
     const savedTermKey = student => [
-        normalizeFolderPart(canonicalizeExamName(student.examName || 'Exam')),
-        normalizeFolderPart(student.termName || 'No Term'),
+        normalizeFolderPart(canonicalizeTermName(student)),
         normalizeFolderPart(student.sessionYear || '')
     ].join('||');
-    const savedTermLabel = student => [canonicalizeExamName(student.examName || 'Exam'), String(student.termName || 'No Term').trim() || 'No Term', String(student.sessionYear || '').trim()].filter(Boolean).join(' · ');
+    const savedTermLabel = student => [canonicalizeTermName(student), String(student.sessionYear || '').trim()].filter(Boolean).join(' · ');
     function renderSavedTermFolders() {
         const grid = document.getElementById('savedTermFolderGrid');
         const folderView = document.getElementById('savedTermFolders');
@@ -2791,10 +2804,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const groups = new Map();
         getDb().filter(s => !!s.subjectsData).forEach(student => {
             const key = savedTermKey(student);
-            const exam = canonicalizeExamName(student.examName || 'Exam');
-            const term = String(student.termName || 'No Term').trim() || 'No Term';
+            const term = canonicalizeTermName(student);
             const session = String(student.sessionYear || '').trim();
-            if (!groups.has(key)) groups.set(key, { key, label: savedTermLabel(student), exam, term, session, count: 0 });
+            if (!groups.has(key)) groups.set(key, { key, label: savedTermLabel(student), term, session, count: 0 });
             groups.get(key).count++;
         });
         grid.innerHTML = '';
@@ -2803,7 +2815,7 @@ document.addEventListener('DOMContentLoaded', () => {
             button.type = 'button'; button.className = 'option-card';
             button.style.cssText = 'text-align:left;cursor:pointer;border:1px solid var(--border-light);padding:20px;display:flex;flex-direction:column;gap:8px;';
             const icon = document.createElement('span'); icon.innerHTML = '<i class="ph ph-folder-open" style="font-size:30px;color:var(--primary-color);"></i>';
-            const title = document.createElement('strong'); title.textContent = folder.exam + ' — ' + folder.term;
+            const title = document.createElement('strong'); title.textContent = folder.term;
             const session = document.createElement('span'); session.style.cssText='font-size:13px;color:var(--text-muted);'; session.textContent = folder.session ? 'Session: ' + folder.session : 'Session not specified';
             const count = document.createElement('span'); count.style.cssText='font-size:13px;color:var(--text-muted);'; count.textContent = folder.count + ' saved result(s)';
             button.append(icon,title,session,count);
