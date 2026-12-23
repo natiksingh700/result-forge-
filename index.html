@@ -576,11 +576,21 @@
             </div>
         </div>
         <div id="savedAdmitView" class="hidden no-print" style="width:100%;margin:0;padding:0;">
+            <div id="savedAdmitFolders" style="width:100%;margin:0 0 18px;">
+                <h2 style="margin:0 0 8px;">Saved Admit Cards</h2>
+                <p style="color:var(--text-muted);margin:0 0 16px;">Choose an exam folder to view its saved student admit cards.</p>
+                <div id="savedAdmitFolderGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;"></div>
+            </div>
+            <div id="savedAdmitDetailHeader" class="hidden" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 14px;">
+                <button type="button" class="btn-secondary" id="backToSavedAdmitFoldersBtn"><i class="ph ph-arrow-left"></i> All Exam Folders</button>
+                <h2 id="savedAdmitDetailTitle" style="margin:0;"></h2>
+            </div>
+            <div id="savedAdmitDetailPanel" class="hidden">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:2px solid var(--border-light);padding-bottom:12px;margin-bottom:16px;">
                     <h3 style="margin:0;">Saved Bulk Admit Cards</h3>
                     <div style="display:flex;gap:8px;flex-wrap:wrap;">
                         <button type="button" class="btn-primary" id="printSavedAdmitsBtn"><i class="ph ph-printer"></i> Print Filtered Admit Cards</button>
-                        <button type="button" id="deleteSavedAdmitsBtn" style="background:#ef4444;color:white;border:0;border-radius:9px;padding:9px 13px;"><i class="ph ph-trash"></i> Delete All</button>
+                        <button type="button" id="deleteSavedAdmitsBtn" style="background:#ef4444;color:white;border:0;border-radius:9px;padding:9px 13px;"><i class="ph ph-trash"></i> Delete Folder</button>
                     </div>
                 </div>
                 <div class="form-row">
@@ -591,6 +601,7 @@
                 <div id="savedAdmitList" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;"></div>
                 <div id="savedAdmitPrintContainer" class="hidden"></div>
             </div>
+        </div>
         </div>
     </div>
 
