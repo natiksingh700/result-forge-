@@ -2034,7 +2034,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (panInput) panInput.value = (student.panId || student.studentPen || 'NA').toString().trim().toUpperCase();
         
         // Load existing term details if they exist in DB
-        if (student.termName) document.getElementById('termName').value = student.termName;
+        if (student.termName) document.getElementById('termName').value = typeof canonicalizeTermName === 'function' ? canonicalizeTermName(student) : student.termName;
         // Keep the exam name entered by the user when switching between students.
         if (student.sessionYear) document.getElementById('sessionYear').value = student.sessionYear;
         if (student.minMarksVal) document.getElementById('minMarks').value = student.minMarksVal;
@@ -2869,7 +2869,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if(q('#dispPanId')) q('#dispPanId').textContent = (student.panId || student.studentPen || 'NA').toString().trim().toUpperCase() || 'NA';
         renderExtraDetails(student.extraDetails || {});
         
-        if(q('#dispTermName')) q('#dispTermName').textContent = (student.termName || '').toUpperCase();
+        if(q('#dispTermName')) q('#dispTermName').textContent = (typeof canonicalizeTermName === 'function' ? canonicalizeTermName(student) : (student.termName || '')).toUpperCase();
         if(q('#dispExamName')) q('#dispExamName').textContent = student.examName || '';
         if(q('#dispSessionYear')) q('#dispSessionYear').textContent = student.sessionYear || '';
         if(q('#dispReopen')) q('#dispReopen').textContent = student.reopenDate || '';
