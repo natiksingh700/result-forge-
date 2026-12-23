@@ -2767,12 +2767,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Saved Results are grouped into normalized exam/term/session folders.
     let activeSavedTermKey = null;
+    const canonicalizeExamName = value => {
+        const cleaned = String(value || '').trim().replace(/\s+/g, ' ');
+        const norm = normalizeFolderPart(cleaned);
+        // Merge common spelling/typo variations of Term 1 exam names into one clean folder.
+        if (/^(TA|TARM|TARN|TERM)\s+(I|IST|1ST)\s+EXAM(\s+MARKS\s+STATEMENT)?$/.test(norm)) {
+            return 'TERM-I EXAM Marks Statement';
+        }
+        return cleaned || 'Exam';
+    };
     const savedTermKey = student => [
-        normalizeFolderPart(student.examName || 'Exam'),
+        normalizeFolderPart(canonicalizeExamName(student.examName || 'Exam')),
         normalizeFolderPart(student.termName || 'No Term'),
         normalizeFolderPart(student.sessionYear || '')
     ].join('||');
-    const savedTermLabel = student => [student.examName || 'Exam', student.termName || 'No Term', student.sessionYear || ''].filter(Boolean).join(' · ');
+    const savedTermLabel = student => [canonicalizeExamName(student.examName || 'Exam'), String(student.termName || 'No Term').trim() || 'No Term', String(student.sessionYear || '').trim()].filter(Boolean).join(' · ');
     function renderSavedTermFolders() {
         const grid = document.getElementById('savedTermFolderGrid');
         const folderView = document.getElementById('savedTermFolders');
@@ -2782,7 +2791,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const groups = new Map();
         getDb().filter(s => !!s.subjectsData).forEach(student => {
             const key = savedTermKey(student);
-            if (!groups.has(key)) groups.set(key, { key, label: savedTermLabel(student), exam: String(student.examName || 'Exam').trim() || 'Exam', term: String(student.termName || 'No Term').trim() || 'No Term', session: String(student.sessionYear || '').trim(), count: 0 });
+            const exam = canonicalizeExamName(student.examName || 'Exam');
+            const term = String(student.termName || 'No Term').trim() || 'No Term';
+            const session = String(student.sessionYear || '').trim();
+            if (!groups.has(key)) groups.set(key, { key, label: savedTermLabel(student), exam, term, session, count: 0 });
             groups.get(key).count++;
         });
         grid.innerHTML = '';
