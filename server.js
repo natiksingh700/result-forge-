@@ -387,6 +387,31 @@ async function initDb() {
             );
         }
         console.log('✅ Demo account check and seeding completed');
+
+        // One-time data repair: fix Term I exams (TA-I / TA-IST / TARM-IST / TARN-IST / TERM-IST)
+        // that were mistakenly saved with termName = "TERM II" so they are permanently "Term - 1".
+        try {
+            const fixedRows = await pool.query(`
+                UPDATE students
+                SET "resultData" = jsonb_set(
+                    "resultData"::jsonb,
+                    '{termName}',
+                    '"Term - 1"'::jsonb,
+                    true
+                )::text
+                WHERE user_email != 'demo@school.com'
+                  AND "resultData" IS NOT NULL
+                  AND "resultData" LIKE '{%'
+                  AND UPPER(COALESCE("resultData"::jsonb->>'termName', '')) IN ('TERM II', 'TERM 2', 'TERM-2', '2ND TERM')
+                  AND BTRIM(REGEXP_REPLACE(UPPER(COALESCE("resultData"::jsonb->>'examName', '')), '[.\\-_\\/\\s]+', ' ', 'g'))
+                      ~ '^(TA|TARM|TARN|TERM) (I|IST|1ST) EXAM( MARKS STATEMENT)?$'
+            `);
+            if (fixedRows.rowCount > 0) {
+                console.log(`✅ Fixed ${fixedRows.rowCount} mis-tagged Term I student result(s) to "Term - 1"`);
+            }
+        } catch (fixErr) {
+            console.error('⚠️ Non-fatal termName repair warning:', fixErr.message);
+        }
     } catch (err) {
         console.error('❌ Database initialization error:', err);
         // Do not silently continue: authentication depends on these tables and demo seeding.
