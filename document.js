@@ -123,10 +123,19 @@ document.addEventListener('DOMContentLoaded', () => {
         const token = sessionStorage.getItem('authToken');
         const headers = { ...(options.headers || {}) };
         if (token) headers.Authorization = 'Bearer ' + token;
-        return fetch(url, { ...options, headers }).then(response => {
+        return fetch(url, { ...options, headers }).then(async response => {
             if (response.status === 401) {
+                // Do not silently reload: preserve the actual endpoint error so auth failures
+                // can be diagnosed instead of appearing as a failed login.
+                let detail = 'Your session is no longer valid. Please log in again.';
+                try {
+                    const payload = await response.clone().json();
+                    if (payload && payload.error) detail = payload.error;
+                } catch (_) {}
+                console.error('Authentication rejected by API:', url, response.status, detail);
                 sessionStorage.removeItem('currentUser');
                 sessionStorage.removeItem('authToken');
+                alert('Session verification failed (' + url + '): ' + detail + '\\nPlease sign in again.');
                 window.location.reload();
             }
             return response;
