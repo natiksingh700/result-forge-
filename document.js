@@ -135,7 +135,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 console.error('Authentication rejected by API:', url, response.status, detail);
                 sessionStorage.removeItem('currentUser');
                 sessionStorage.removeItem('authToken');
-                alert('Session verification failed (' + url + '): ' + detail + '\\nPlease sign in again.');
+                alert('Session verification failed (' + url + '): ' + detail + '\nPlease sign in again.');
                 window.location.reload();
             }
             return response;
@@ -484,8 +484,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!records.length) { alert('No saved admit cards to print.'); return; }
         const popup=window.open('','_blank','width=900,height=1100');
         if (!popup) { alert('Please allow pop-ups to print saved admit cards.'); return; }
-        const bodies=records.map(r => { const match=String(r.html || '').match(/<body[^>]*>([\\s\\S]*?)<\\/body>/i); return match ? match[1].replace(/<script>[\\s\\S]*?<\\/script>/gi,'') : ''; }).join('<div style="page-break-after:always"></div>');
-        const styles=records.map(r => { const match=String(r.html || '').match(/<style>([\\s\\S]*?)<\\/style>/i); return match ? match[1] : ''; }).join('');
+        const bodies=records.map(r => { const match=String(r.html || '').match(/<body[^>]*>([\s\S]*?)<\/body>/i); return match ? match[1].replace(/<script>[\s\S]*?<\/script>/gi,'') : ''; }).join('<div style="page-break-after:always"></div>');
+        const styles=records.map(r => { const match=String(r.html || '').match(/<style>([\s\S]*?)<\/style>/i); return match ? match[1] : ''; }).join('');
         popup.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Saved Bulk Admit Cards</title><style>'+styles+'</style></head><body>'+bodies+'</body></html>');
         popup.document.close(); popup.focus(); popup.print();
     }
@@ -1663,7 +1663,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const currentUser = sessionStorage.getItem('currentUser');
                 const existingDb = getDb();
                 const mergeDatabase = confirm(
-                    "Found " + importedData.length + " unique student records.\\n\\nClick OK to ADD them to your existing students (recommended).\\nClick Cancel to REPLACE the entire database."
+                    "Found " + importedData.length + " unique student records.\n\nClick OK to ADD them to your existing students (recommended).\nClick Cancel to REPLACE the entire database."
                 );
                 const replaceDatabase = !mergeDatabase;
 
@@ -1676,7 +1676,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         return;
                     }
                     if (importedData.length > allowedCount) {
-                        alert(`🚫 Demo account allows a maximum of 10 students only!\\n\\nOnly ${allowedCount} of the ${importedData.length} imported students will be added.`);
+                        alert(`🚫 Demo account allows a maximum of 10 students only!\n\nOnly ${allowedCount} of the ${importedData.length} imported students will be added.`);
                         importedData.splice(allowedCount);
                     }
                 }
@@ -1886,7 +1886,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (_) { return {}; }
     }
     function classTemplateKey(value) {
-        return String(value || '').trim().toUpperCase().replace(/\\s+/g, ' ');
+        return String(value || '').trim().toUpperCase().replace(/\s+/g, ' ');
     }
     function saveClassSubjectTemplate() {
         const classValue = selectClassToGenerate?.value || document.getElementById('classSection')?.value || '';
@@ -2134,7 +2134,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const db = getDb();
         let addedCount = 0;
         excelImportedData.forEach(exS => {
-            const normalizeStudentKey = value => String(value || '').trim().toUpperCase().replace(/\\s+/g, ' ');
+            const normalizeStudentKey = value => String(value || '').trim().toUpperCase().replace(/\s+/g, ' ');
             const exists = db.find(s =>
                 normalizeStudentKey(s.studentName) === normalizeStudentKey(exS.name) &&
                 (!exS.classSection || !s.classSection || normalizeStudentKey(s.classSection) === normalizeStudentKey(exS.classSection))
