@@ -3145,13 +3145,20 @@ document.addEventListener('DOMContentLoaded', () => {
     const admitStudentPreviewText = document.getElementById('admitStudentPreviewText');
     let selectedAdmitStudent = null;
 
+    const normalizeAdmitClass = value => {
+        const raw = String(value || '').split(/[\/\-]/)[0].trim().toUpperCase().replace(/\s+/g, ' ');
+        const base = raw.replace(/\s+[A-Z]$/, '');
+        const normalized = normalizeClassValue(base);
+        if (normalized === 'LKG' || normalized === 'NUR' || normalized === 'NURSERY') return 'LKG';
+        return normalized;
+    };
+    const admitClassLabel = cls => cls === 'LKG' ? 'NURSERY / LKG' : cls;
+
     function refreshAdmitClassOptions() {
         if (!admitClassSelect) return;
-        const classes = [...new Set((currentDbState || []).map(s => {
-            const rawClass = String(s.classSection || '').split('/')[0].trim();
-            return normalizeClassValue(rawClass);
-        }).filter(Boolean))];
-        const classOrder = ['PG','NURSERY','LKG','UKG','1ST','2ND','3RD','4TH','5TH','6TH','7TH','8TH','9TH','10TH'];
+        const studentsList = (typeof getDb === 'function' ? getDb() : currentDbState) || [];
+        const classes = [...new Set(studentsList.map(s => normalizeAdmitClass(s.classSection)).filter(Boolean))];
+        const classOrder = ['PG','LKG','UKG','1ST','2ND','3RD','4TH','5TH','6TH','7TH','8TH','9TH','10TH'];
         classes.sort((a,b) => {
             const ai = classOrder.indexOf(a), bi = classOrder.indexOf(b);
             if (ai !== -1 || bi !== -1) return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
@@ -3162,7 +3169,7 @@ document.addEventListener('DOMContentLoaded', () => {
         classes.forEach(cls => {
             const opt = document.createElement('option');
             opt.value = cls;
-            opt.textContent = cls;
+            opt.textContent = admitClassLabel(cls);
             admitClassSelect.appendChild(opt);
         });
         if (classes.includes(previous)) admitClassSelect.value = previous;
@@ -3178,6 +3185,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('generateView')?.classList.add('hidden');
         document.getElementById('manageView')?.classList.add('hidden');
         document.getElementById('savedView')?.classList.add('hidden');
+        document.getElementById('savedAdmitView')?.classList.add('hidden');
         admitCardView?.classList.remove('hidden');
         document.getElementById('resultCard')?.classList.add('hidden');
         const bulk = document.getElementById('bulkPrintContainer');
@@ -3214,9 +3222,17 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     admitClassSelect?.addEventListener('change', () => {
-        const cls = admitClassSelect.value;
-        const students = (currentDbState || []).filter(s => normalizeClassValue(String(s.classSection || '').split('/')[0].trim()) === normalizeClassValue(cls))
-            .sort((a,b) => (a.studentName || '').localeCompare(b.studentName || '', undefined, {sensitivity:'base'}));
+        const cls = normalizeAdmitClass(admitClassSelect.value);
+        const studentsList = (typeof getDb === 'function' ? getDb() : currentDbState) || [];
+        // Include ALL students in the selected class (both Pending and Generated results).
+        const seenIds = new Set();
+        const students = studentsList.filter(s => {
+            if (!cls || normalizeAdmitClass(s.classSection) !== cls) return false;
+            const idKey = String(s.id ?? '');
+            if (idKey && seenIds.has(idKey)) return false;
+            if (idKey) seenIds.add(idKey);
+            return true;
+        }).sort((a,b) => (a.studentName || '').localeCompare(b.studentName || '', undefined, {sensitivity:'base'}));
         admitStudentSelect.innerHTML = '<option value="">-- Choose Student --</option>';
         students.forEach(student => {
             const opt = document.createElement('option');
