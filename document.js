@@ -560,8 +560,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const popup=window.open('','_blank','width=900,height=1100');
         if (!popup) { alert('Please allow pop-ups to print saved admit cards.'); return; }
         const bodies=records.map(r => { const match=String(r.html || '').match(/<body[^>]*>([\s\S]*?)<\/body>/i); return match ? match[1].replace(/<script>[\s\S]*?<\/script>/gi,'') : ''; }).join('<div style="page-break-after:always"></div>');
-        const styles=records.map(r => { const match=String(r.html || '').match(/<style>([\s\S]*?)<\/style>/i); return match ? match[1] : ''; }).join('');
-        popup.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Saved Bulk Admit Cards</title><style>'+styles+'</style></head><body>'+bodies+'</body></html>');
+        const styles=records.map(r => { const match=String(r.html || '').match(/<style>([\s\S]*?)<\/style>/i); return match ? match[1].replace(/@page\s*\{[^}]*\}/gi,'') : ''; }).join('');
+        // Setting @page margin to 0 hides browser-added print header/footer (date/time, title, URL).
+        const noHeaderFooterStyle = '@page{size:A4;margin:0 !important;}@media print{html,body{margin:0 !important;padding:10mm !important;}}body{margin:0;padding:10mm;}';
+        popup.document.write('<!doctype html><html><head><meta charset="utf-8"><title>&nbsp;</title><style>'+styles+noHeaderFooterStyle+'</style></head><body>'+bodies+'</body></html>');
         popup.document.close(); popup.focus(); popup.print();
     }
     document.getElementById('savedAdmitClassFilter')?.addEventListener('change', refreshSavedAdmitCards);
@@ -3462,7 +3464,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     const dateRows = schedule.map((r,index) => '<tr><td>'+(index+1)+'</td><td>'+escapeHtml(r[0] || '—')+'</td><td>'+escapeHtml(r[1] || '—')+'</td><td>'+escapeHtml(r[2] || '—')+'</td><td>'+escapeHtml(r[3] || value('acCentre') || '—')+'</td></tr>').join('');
                     const admitDocumentHtml = `<!doctype html><html><head><meta charset="utf-8"><title>Admit Card - ${escapeHtml(value('acStudentName'))}</title>
                     <style>
-                    @page{size:A4;margin:12mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#172033;margin:0;background:#fff}
+                    @page{size:A4;margin:0}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#172033;margin:0;padding:10mm;background:#fff}
                     .card{border:2px solid #183b68;padding:15px;min-height:270mm}.header{display:flex;align-items:center;gap:14px;border-bottom:3px double #183b68;padding-bottom:12px;text-align:center}
                     .logo{width:78px;height:78px;object-fit:contain}.school{flex:1}.school h1{font-size:23px;margin:0 0 5px;text-transform:uppercase;color:#183b68}.school p{margin:3px;font-size:11px}
                     .heading{text-align:center;margin:14px 0}.heading h2{display:inline-block;margin:0;padding:7px 30px;background:#183b68;color:white;font-size:18px;letter-spacing:1px}
