@@ -2018,6 +2018,214 @@ td:first-child {
 }
 
 
+/* ===== SCHOOL ACADEMIC UI REFRESH (LIGHT & CLEAN, EASY TO READ) ===== */
+:root {
+    --primary: #1d4ed8;
+    --primary-hover: #1e40af;
+    --primary-light: rgba(29, 78, 216, 0.10);
+    --accent: #0d9488;
+    --accent-hover: #0f766e;
+    --accent-light: rgba(13, 148, 136, 0.10);
+    --bg-body: #f1f5f9;
+    --bg-card: #ffffff;
+    --nav-bg: rgba(255, 255, 255, 0.96);
+    --nav-border: #dbe4f0;
+}
+
+body {
+    background: #f1f5f9;
+    color: #0f172a;
+}
+
+#waterBg {
+    background: radial-gradient(circle at 12% 10%, #e0ebff 0%, transparent 42%),
+                radial-gradient(circle at 88% 85%, #dcfce7 0%, transparent 42%),
+                linear-gradient(180deg, #f8fafc 0%, #eef2f7 100%) !important;
+}
+#waterBg::before,
+#waterBg::after,
+#waterBg .orb3 {
+    opacity: 0.28 !important;
+    filter: blur(95px) !important;
+}
+
+.top-nav {
+    background: rgba(255, 255, 255, 0.95) !important;
+    border: 1px solid #dbe4f0 !important;
+    box-shadow: 0 4px 20px rgba(15, 23, 42, 0.06) !important;
+    border-radius: 16px !important;
+    padding: 0.7rem 1.5rem !important;
+    gap: 0.75rem !important;
+}
+
+.brand-title {
+    background: linear-gradient(135deg, #1e3a8a, #2563eb) !important;
+    -webkit-background-clip: text !important;
+    -webkit-text-fill-color: transparent !important;
+    font-size: 21px !important;
+    letter-spacing: -0.02em !important;
+}
+
+.tab-btn {
+    min-width: auto !important;
+    padding: 0.6rem 1.1rem !important;
+    border-radius: 10px !important;
+    font-size: 13.5px !important;
+}
+
+.form-section {
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    border: 1px solid #e2e8f0 !important;
+    border-radius: 20px !important;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06) !important;
+}
+.form-section:hover {
+    transform: none !important;
+    box-shadow: 0 12px 34px rgba(15, 23, 42, 0.08) !important;
+}
+
+.form-section h2,
+h2 {
+    background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%) !important;
+    -webkit-background-clip: text !important;
+    -webkit-text-fill-color: transparent !important;
+    background-clip: text !important;
+    font-size: 1.75rem !important;
+    margin-bottom: 1.25rem !important;
+}
+
+.form-section h3 {
+    color: #1e3a8a !important;
+    border-bottom: 2px solid #e2e8f0 !important;
+    font-size: 1.08rem !important;
+    padding-bottom: 0.45rem !important;
+    margin-top: 1.75rem !important;
+    margin-bottom: 1.1rem !important;
+}
+
+.option-card {
+    background: #f8fafc !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    border: 1px solid #e2e8f0 !important;
+    border-radius: 14px !important;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03) !important;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease !important;
+}
+
+#savedTermFolderGrid .option-card:hover,
+#savedAdmitFolderGrid .option-card:hover {
+    background: #ffffff !important;
+    border-color: #2563eb !important;
+    box-shadow: 0 10px 24px rgba(37, 99, 235, 0.12) !important;
+    transform: translateY(-2px);
+}
+
+.stat-card {
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    border: 1px solid #e2e8f0 !important;
+    border-radius: 14px !important;
+    padding: 1.15rem 1.25rem !important;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04) !important;
+}
+.stat-card:hover {
+    transform: translateY(-3px) !important;
+    box-shadow: 0 10px 24px rgba(30, 58, 138, 0.10) !important;
+    border-color: #93c5fd !important;
+}
+
+.btn-primary {
+    background: linear-gradient(135deg, #1e40af, #2563eb) !important;
+    color: #ffffff !important;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.24) !important;
+    border: 1px solid rgba(255, 255, 255, 0.12) !important;
+}
+.btn-primary:hover {
+    background: linear-gradient(135deg, #1e3a8a, #1d4ed8) !important;
+    box-shadow: 0 6px 18px rgba(29, 78, 216, 0.32) !important;
+    transform: translateY(-1px) !important;
+}
+
+.btn-secondary {
+    background: #f1f5f9 !important;
+    color: #1e293b !important;
+    border: 1px solid #cbd5e1 !important;
+}
+.btn-secondary:hover {
+    background: #e2e8f0 !important;
+    border-color: #94a3b8 !important;
+}
+
+.btn-success {
+    background: linear-gradient(135deg, #047857, #10b981) !important;
+    color: #ffffff !important;
+    box-shadow: 0 4px 12px rgba(16, 185, 129, 0.22) !important;
+}
+
+.form-group label {
+    color: #475569 !important;
+    font-size: 11.5px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.04em !important;
+}
+
+input, select {
+    background: #ffffff !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 10px !important;
+    color: #0f172a !important;
+}
+input:focus, select:focus {
+    border-color: #2563eb !important;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14) !important;
+}
+
+.db-table {
+    border: 1px solid #e2e8f0 !important;
+    border-radius: 12px !important;
+}
+.db-table th {
+    background: #f1f5f9 !important;
+    color: #334155 !important;
+    font-size: 11.5px !important;
+}
+.db-table tr:nth-child(even) td {
+    background: #fafcff;
+}
+.db-table tr:hover td {
+    background: #eff6ff !important;
+}
+
+/* Keep Dark Mode usable if user toggles the moon button */
+[data-theme="dark"] .form-section {
+    background: rgba(17, 24, 39, 0.94) !important;
+    border-color: #1f2937 !important;
+}
+[data-theme="dark"] .option-card,
+[data-theme="dark"] .stat-card {
+    background: rgba(30, 41, 59, 0.85) !important;
+    border-color: #334155 !important;
+}
+[data-theme="dark"] .top-nav {
+    background: rgba(15, 23, 42, 0.92) !important;
+    border-color: #1e293b !important;
+}
+[data-theme="dark"] input,
+[data-theme="dark"] select {
+    background: #1f2937 !important;
+    border-color: #374151 !important;
+    color: #f8fafc !important;
+}
+[data-theme="dark"] .btn-secondary {
+    background: #1e293b !important;
+    color: #e2e8f0 !important;
+    border-color: #334155 !important;
+}
+
 /* Critical: the hidden master result template must never render below saved cards. */
 #resultCard.result-card.hidden,
 .result-card.hidden {
