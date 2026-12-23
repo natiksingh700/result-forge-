@@ -3311,14 +3311,14 @@ document.addEventListener('DOMContentLoaded', () => {
                   <h2 id="acFormTitle">Generate Student Admit Card</h2>
                   <p class="ac-muted">Student details are pre-filled. Update the exam information and add the date sheet below.</p>
                   <div class="ac-grid">
-                    <div><label>Student Name</label><input id="acStudentName" value="${studentName.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"></div>
-                    <div><label>Class / Section</label><input id="acClass" value="${className.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"></div>
+                    <div><label>Student Name</label><input id="acStudentName" value="${studentName}"></div>
+                    <div><label>Class / Section</label><input id="acClass" value="${className}"></div>
                     <div><label>Father's Name</label><input id="acFather" value="${fatherName}"></div>
                     <div><label>Mother's Name</label><input id="acMother" value="${motherName}"></div>
                     <div><label>Date of Birth</label><input id="acDob" value="${dob}"></div>
                     <div><label>PAN / PEN ID</label><input id="acPan" value="${panId}"></div>
                     <div><label>Examination Name</label><input id="acExam" value="ANNUAL EXAMINATION"></div>
-                    <div><label>Academic Session</label><input id="acSession" value=""></div>
+                    <div><label>Academic Session</label><input id="acSession" value="${safe(document.getElementById('sessionYear')?.value || '')}"></div>
                     <div><label>Exam Start Date</label><input id="acStartDate" type="date"></div>
                     <div><label>Exam End Date</label><input id="acEndDate" type="date"></div>
                     <div><label>Exam Centre / Room</label><input id="acCentre" placeholder="School campus / Room no."></div>
@@ -3351,9 +3351,19 @@ document.addEventListener('DOMContentLoaded', () => {
             modal.querySelector('#acCancel').addEventListener('click', () => modal.remove());
             modal.addEventListener('click', event => { if (event.target === modal) modal.remove(); });
 
-            modal.querySelector('#acGenerate').addEventListener('click', () => {
-                const value = id => modal.querySelector('#' + id).value.trim();
-                const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+            const handleAdmitAction = saveOnly => {
+                const value = id => (modal.querySelector('#' + id)?.value || '').trim();
+                const readInstField = id => {
+                    const el = document.getElementById(id);
+                    if (el && el.value && el.value.trim()) return el.value.trim();
+                    const user = sessionStorage.getItem('currentUser');
+                    if (user) {
+                        const saved = localStorage.getItem(`${id}_${user}`);
+                        if (saved && saved.trim()) return saved.trim();
+                    }
+                    return '';
+                };
+                const escapeHtml = val => String(val ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
                 const schedule = [...rows.querySelectorAll('.ac-date-row')].map(row => [...row.querySelectorAll('input')].map(input => input.value.trim())).filter(row => row.some(Boolean));
                 if (!value('acStudentName') || !value('acClass') || !value('acExam')) {
                     alert('Please enter student name, class and examination name.');
@@ -3364,14 +3374,16 @@ document.addEventListener('DOMContentLoaded', () => {
                     return;
                 }
 
-                const schoolName = read('instName') || 'SCHOOL NAME';
-                const tagline = read('instTagline');
-                const affiliation = read('instAffiliation');
-                const board = read('boardSelect');
-                const logo = document.querySelector('#resultCard .school-logo')?.src || '';
+                const schoolName = readInstField('instName') || 'SCHOOL NAME';
+                const tagline = readInstField('instTagline');
+                const affiliation = readInstField('instAffiliation');
+                const board = readInstField('boardSelect');
+                const logoEl = document.querySelector('#resultCard .school-logo');
+                const logoAttr = logoEl ? (logoEl.getAttribute('src') || '').trim() : '';
+                const logo = logoAttr && logoEl.style.display !== 'none' ? logoEl.src : '';
                 const photoFile = modal.querySelector('#acPhoto').files[0];
-                let saveOnly = false;
-                const openPrintWindow = photoData => {
+
+                const buildAndFinish = photoData => {
                     const dateRows = schedule.map((r,index) => '<tr><td>'+(index+1)+'</td><td>'+escapeHtml(r[0] || '—')+'</td><td>'+escapeHtml(r[1] || '—')+'</td><td>'+escapeHtml(r[2] || '—')+'</td><td>'+escapeHtml(r[3] || value('acCentre') || '—')+'</td></tr>').join('');
                     const admitDocumentHtml = `<!doctype html><html><head><meta charset="utf-8"><title>Admit Card - ${escapeHtml(value('acStudentName'))}</title>
                     <style>
@@ -3400,44 +3412,65 @@ document.addEventListener('DOMContentLoaded', () => {
                     <section class="instructions"><b>IMPORTANT INSTRUCTIONS</b><ol><li>Bring this admit card on every examination day.</li><li>Reach the examination centre before the reporting time.</li><li>Carry only permitted stationery and follow the invigilator's instructions.</li><li>Maintain discipline and do not use unfair means.</li></ol></section>
                     <footer class="signatures"><span>Student's Signature</span><span>Class Teacher's Signature</span><span>Principal's Signature</span></footer>
                     </main><script>window.onload=()=>{window.focus();window.print();};<\/script></body></html>`;
-                    const savedKey = 'resultForgeSavedAdmitCards_' + (sessionStorage.getItem('currentUser') || 'default');
+
+                    const savedKey = savedAdmitKey();
                     let saved = [];
-                    try { saved = JSON.parse(localStorage.getItem(savedKey) || '[]'); } catch (_) { saved = []; }
-                    if (saveOnly) {
-                        saved.push({
-                            id: 'AC-' + Date.now() + '-' + Math.random().toString(36).slice(2,7),
-                            name: value('acStudentName'), className: value('acClass'), examName: value('acExam'),
-                            session: value('acSession'), savedAt: new Date().toISOString(), html: admitDocumentHtml
-                        });
-                        try { localStorage.setItem(savedKey, JSON.stringify(saved)); }
-                        catch (_) { alert('Could not save this admit card. The photo may be too large; try a smaller photo.'); return; }
-                        alert('Admit card saved for ' + value('acStudentName') + ' (' + value('acClass') + ').');
+                    try { saved = JSON.parse(localStorage.getItem(savedKey) || '[]'); if (!Array.isArray(saved)) saved = []; } catch (_) { saved = []; }
+                    const newRecord = {
+                        id: 'AC-' + Date.now() + '-' + Math.random().toString(36).slice(2,7),
+                        name: value('acStudentName'),
+                        className: value('acClass'),
+                        examName: value('acExam'),
+                        session: value('acSession'),
+                        savedAt: new Date().toISOString(),
+                        html: admitDocumentHtml
+                    };
+                    // Replace duplicate if same student + class + exam + session already exists.
+                    saved = saved.filter(r => !(
+                        String(r.name || '').trim().toUpperCase() === newRecord.name.toUpperCase() &&
+                        normalizeAdmitClass(r.className) === normalizeAdmitClass(newRecord.className) &&
+                        normalizeFolderPart(r.examName) === normalizeFolderPart(newRecord.examName) &&
+                        normalizeFolderPart(r.session) === normalizeFolderPart(newRecord.session)
+                    ));
+                    saved.push(newRecord);
+                    try {
+                        localStorage.setItem(savedKey, JSON.stringify(saved));
                         refreshSavedAdmitCards();
+                    } catch (_) {
+                        if (saveOnly) {
+                            alert('Could not save this admit card. The photo may be too large; try a smaller photo.');
+                            return;
+                        }
+                    }
+
+                    if (saveOnly) {
+                        alert('Admit card saved for ' + newRecord.name + ' (' + newRecord.className + ').');
                         modal.remove();
                         return;
                     }
                     const popup = window.open('', '_blank', 'width=900,height=1100');
-                    if (!popup) { alert('Please allow pop-ups for Result Forge to print the admit card.'); return; }
+                    if (!popup) {
+                        alert('Admit card saved, but pop-ups are blocked. Please allow pop-ups to print.');
+                        modal.remove();
+                        return;
+                    }
                     popup.document.write(admitDocumentHtml);
                     popup.document.close();
                     modal.remove();
                 };
-                modal.querySelector('#acSave').addEventListener('click', () => {
-                    saveOnly = true;
-                    if (photoFile) {
-                        const reader = new FileReader();
-                        reader.onload = () => openPrintWindow(reader.result);
-                        reader.onerror = () => alert('Could not read the selected photo.');
-                        reader.readAsDataURL(photoFile);
-                    } else openPrintWindow('');
-                });
+
                 if (photoFile) {
                     const reader = new FileReader();
-                    reader.onload = () => openPrintWindow(reader.result);
-                    reader.onerror = () => { alert('Could not read the selected photo.'); };
+                    reader.onload = () => buildAndFinish(reader.result);
+                    reader.onerror = () => alert('Could not read the selected photo.');
                     reader.readAsDataURL(photoFile);
-                } else openPrintWindow('');
-            });
+                } else {
+                    buildAndFinish('');
+                }
+            };
+
+            modal.querySelector('#acSave').addEventListener('click', () => handleAdmitAction(true));
+            modal.querySelector('#acGenerate').addEventListener('click', () => handleAdmitAction(false));
         });
     }
 
