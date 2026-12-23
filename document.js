@@ -3310,26 +3310,47 @@ document.addEventListener('DOMContentLoaded', () => {
         showAdmitCardView();
     });
 
-    admitClassSelect?.addEventListener('change', () => {
-        const cls = normalizeAdmitClass(admitClassSelect.value);
+    function populateAdmitStudentOptions(cls, preserveValue = '') {
+        if (!admitStudentSelect) return;
+        const normalizedCls = normalizeAdmitClass(cls);
         const studentsList = (typeof getDb === 'function' ? getDb() : currentDbState) || [];
+        const savedAdmitKeys = new Set(
+            readSavedAdmits().map(r => [
+                String(r.name || '').trim().toUpperCase(),
+                normalizeAdmitClass(r.className)
+            ].join('||'))
+        );
         // Include ALL students in the selected class (both Pending and Generated results).
         const seenIds = new Set();
         const students = studentsList.filter(s => {
-            if (!cls || normalizeAdmitClass(s.classSection) !== cls) return false;
+            if (!normalizedCls || normalizeAdmitClass(s.classSection) !== normalizedCls) return false;
             const idKey = String(s.id ?? '');
             if (idKey && seenIds.has(idKey)) return false;
             if (idKey) seenIds.add(idKey);
             return true;
         }).sort((a,b) => (a.studentName || '').localeCompare(b.studentName || '', undefined, {sensitivity:'base'}));
         admitStudentSelect.innerHTML = '<option value="">-- Choose Student --</option>';
-        students.forEach(student => {
+        students.forEach((student, idx) => {
             const opt = document.createElement('option');
             opt.value = String(student.id);
-            opt.textContent = student.studentName || 'Unnamed Student';
+            const admitKey = [
+                String(student.studentName || '').trim().toUpperCase(),
+                normalizeAdmitClass(student.classSection)
+            ].join('||');
+            const isDone = savedAdmitKeys.has(admitKey);
+            const status = isDone ? '✅ Done' : '⏳ Pending';
+            opt.textContent = `${idx + 1}. ${student.studentName || 'Unnamed Student'} - ${status}`;
+            opt.style.color = isDone ? 'green' : 'red';
             admitStudentSelect.appendChild(opt);
         });
         admitStudentSelect.disabled = students.length === 0;
+        if (preserveValue && students.some(s => String(s.id) === String(preserveValue))) {
+            admitStudentSelect.value = String(preserveValue);
+        }
+    }
+
+    admitClassSelect?.addEventListener('change', () => {
+        populateAdmitStudentOptions(admitClassSelect.value);
         selectedAdmitStudent = null;
         admitStudentPreview?.classList.add('hidden');
         if (generateAdmitCardBtn) generateAdmitCardBtn.disabled = true;
@@ -3513,6 +3534,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     try {
                         localStorage.setItem(savedKey, JSON.stringify(saved));
                         refreshSavedAdmitCards();
+                        if (admitClassSelect?.value) populateAdmitStudentOptions(admitClassSelect.value, admitStudentSelect?.value || '');
                     } catch (_) {
                         if (saveOnly) {
                             alert('Could not save this admit card. The photo may be too large; try a smaller photo.');
