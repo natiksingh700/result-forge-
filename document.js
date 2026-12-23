@@ -445,17 +445,88 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    // Saved Bulk Admit Cards: account-scoped local archive with class/name filters.
+    // Saved Bulk Admit Cards: account-scoped local archive grouped into exam/session folders.
+    let activeSavedAdmitFolderKey = null;
+    const normalizeFolderPart = value => String(value || '')
+        .trim()
+        .replace(/[.\-_/]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .toUpperCase();
     const savedAdmitKey = () => 'resultForgeSavedAdmitCards_' + (sessionStorage.getItem('currentUser') || 'default');
+    const savedAdmitFolderKey = record => [
+        normalizeFolderPart(record.examName || 'Exam'),
+        normalizeFolderPart(record.session || '')
+    ].join('||');
+    const savedAdmitFolderLabel = record => [
+        String(record.examName || 'Exam').trim() || 'Exam',
+        String(record.session || '').trim()
+    ].filter(Boolean).join(' · ');
     function readSavedAdmits() {
         try { const value = JSON.parse(localStorage.getItem(savedAdmitKey()) || '[]'); return Array.isArray(value) ? value : []; }
         catch (_) { return []; }
     }
+    function openSavedAdmitFolder(key, label) {
+        activeSavedAdmitFolderKey = key;
+        const title = document.getElementById('savedAdmitDetailTitle');
+        if (title) title.textContent = label;
+        const classFilter = document.getElementById('savedAdmitClassFilter');
+        const nameFilter = document.getElementById('savedAdmitNameFilter');
+        if (classFilter) classFilter.value = '';
+        if (nameFilter) nameFilter.value = '';
+        refreshSavedAdmitCards();
+    }
     function refreshSavedAdmitCards() {
+        const folderView = document.getElementById('savedAdmitFolders');
+        const grid = document.getElementById('savedAdmitFolderGrid');
+        const detailHeader = document.getElementById('savedAdmitDetailHeader');
+        const detailPanel = document.getElementById('savedAdmitDetailPanel');
         const list = document.getElementById('savedAdmitList');
         const classFilter = document.getElementById('savedAdmitClassFilter');
         if (!list || !classFilter) return;
-        const records = readSavedAdmits();
+
+        const allRecords = readSavedAdmits();
+        if (grid && folderView && detailPanel) {
+            const groups = new Map();
+            allRecords.forEach(record => {
+                const key = savedAdmitFolderKey(record);
+                if (!groups.has(key)) {
+                    groups.set(key, {
+                        key,
+                        exam: String(record.examName || 'Exam').trim() || 'Exam',
+                        session: String(record.session || '').trim(),
+                        label: savedAdmitFolderLabel(record),
+                        count: 0
+                    });
+                }
+                groups.get(key).count++;
+            });
+            grid.innerHTML = '';
+            [...groups.values()].sort((a,b) => a.label.localeCompare(b.label, undefined, {numeric:true,sensitivity:'base'})).forEach(folder => {
+                const button = document.createElement('button');
+                button.type = 'button'; button.className = 'option-card';
+                button.style.cssText = 'text-align:left;cursor:pointer;border:1px solid var(--border-light);padding:20px;display:flex;flex-direction:column;gap:8px;';
+                const icon = document.createElement('span'); icon.innerHTML = '<i class="ph ph-folder-open" style="font-size:30px;color:var(--primary-color);"></i>';
+                const title = document.createElement('strong'); title.textContent = folder.exam;
+                const session = document.createElement('span'); session.style.cssText='font-size:13px;color:var(--text-muted);'; session.textContent = folder.session ? 'Session: ' + folder.session : 'Session not specified';
+                const count = document.createElement('span'); count.style.cssText='font-size:13px;color:var(--text-muted);'; count.textContent = folder.count + ' saved admit card(s)';
+                button.append(icon, title, session, count);
+                button.addEventListener('click', () => openSavedAdmitFolder(folder.key, folder.label));
+                grid.appendChild(button);
+            });
+            if (!groups.size) grid.innerHTML = '<p style="color:var(--text-muted);">No saved admit cards yet. Generate and save an admit card to create an exam folder.</p>';
+            if (activeSavedAdmitFolderKey && !groups.has(activeSavedAdmitFolderKey)) activeSavedAdmitFolderKey = null;
+            const showingFolder = !!activeSavedAdmitFolderKey;
+            folderView.classList.toggle('hidden', showingFolder);
+            detailHeader?.classList.toggle('hidden', !showingFolder);
+            detailPanel.classList.toggle('hidden', !showingFolder);
+            if (!showingFolder) {
+                const appContainer = document.querySelector('#mainAppWrapper .app-container');
+                if (appContainer) appContainer.classList.remove('has-results');
+                return;
+            }
+        }
+
+        const records = activeSavedAdmitFolderKey ? allRecords.filter(r => savedAdmitFolderKey(r) === activeSavedAdmitFolderKey) : allRecords;
         const classes = [...new Set(records.map(r => String(r.className || '').trim()).filter(Boolean))].sort((a,b) => a.localeCompare(b,undefined,{numeric:true,sensitivity:'base'}));
         const previous = classFilter.value;
         classFilter.innerHTML = '<option value="">All Classes</option>';
@@ -480,6 +551,10 @@ document.addEventListener('DOMContentLoaded', () => {
             actions.append(print,del); card.append(title,meta,actions); list.appendChild(card);
         });
     }
+    document.getElementById('backToSavedAdmitFoldersBtn')?.addEventListener('click', () => {
+        activeSavedAdmitFolderKey = null;
+        refreshSavedAdmitCards();
+    });
     function printSavedAdmitRecords(records) {
         if (!records.length) { alert('No saved admit cards to print.'); return; }
         const popup=window.open('','_blank','width=900,height=1100');
@@ -494,11 +569,21 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('printSavedAdmitsBtn')?.addEventListener('click', () => {
         const cls=document.getElementById('savedAdmitClassFilter')?.value || '';
         const query=(document.getElementById('savedAdmitNameFilter')?.value || '').trim().toLowerCase();
-        const records=readSavedAdmits().filter(r=>(!cls || r.className===cls) && (!query || String(r.name || '').toLowerCase().includes(query)));
+        const records=readSavedAdmits().filter(r=>(!activeSavedAdmitFolderKey || savedAdmitFolderKey(r)===activeSavedAdmitFolderKey) && (!cls || r.className===cls) && (!query || String(r.name || '').toLowerCase().includes(query)));
         printSavedAdmitRecords(records);
     });
     document.getElementById('deleteSavedAdmitsBtn')?.addEventListener('click', () => {
-        if (confirm('Delete all saved admit cards for this account?')) { localStorage.removeItem(savedAdmitKey()); refreshSavedAdmitCards(); }
+        const msg = activeSavedAdmitFolderKey ? 'Delete all saved admit cards in this exam folder?' : 'Delete all saved admit cards for this account?';
+        if (confirm(msg)) {
+            if (activeSavedAdmitFolderKey) {
+                const remaining = readSavedAdmits().filter(r => savedAdmitFolderKey(r) !== activeSavedAdmitFolderKey);
+                localStorage.setItem(savedAdmitKey(), JSON.stringify(remaining));
+                activeSavedAdmitFolderKey = null;
+            } else {
+                localStorage.removeItem(savedAdmitKey());
+            }
+            refreshSavedAdmitCards();
+        }
     });
     const savedMenuTrigger=document.getElementById('tabSavedBtn');
     const savedMenu=document.getElementById('navSavedMenu');
@@ -516,6 +601,10 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('admitCardView')?.classList.add('hidden');
         document.getElementById('savedAdmitView')?.classList.add('hidden');
         document.getElementById('savedView')?.classList.remove('hidden');
+        const resultCardElem = document.getElementById('resultCard');
+        if (resultCardElem) { resultCardElem.classList.add('hidden'); resultCardElem.style.setProperty('display', 'none', 'important'); }
+        const appContainer = document.querySelector('#mainAppWrapper .app-container');
+        if (appContainer) appContainer.classList.remove('has-results');
         activeSavedTermKey = null; renderSavedTermFolders();
         document.getElementById('tabGenerateBtn')?.classList.replace('btn-primary','btn-secondary');
         document.getElementById('tabManageBtn')?.classList.replace('btn-primary','btn-secondary');
@@ -530,6 +619,13 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('admitCardView')?.classList.add('hidden');
         document.getElementById('savedView')?.classList.add('hidden');
         document.getElementById('savedAdmitView')?.classList.remove('hidden');
+        const resultCardElem = document.getElementById('resultCard');
+        if (resultCardElem) { resultCardElem.classList.add('hidden'); resultCardElem.style.setProperty('display', 'none', 'important'); }
+        const bulkContainerElem = document.getElementById('bulkPrintContainer');
+        if (bulkContainerElem) bulkContainerElem.innerHTML = '';
+        const appContainer = document.querySelector('#mainAppWrapper .app-container');
+        if (appContainer) appContainer.classList.remove('has-results');
+        activeSavedAdmitFolderKey = null;
         document.getElementById('tabGenerateBtn')?.classList.replace('btn-primary','btn-secondary');
         document.getElementById('tabManageBtn')?.classList.replace('btn-primary','btn-secondary');
         document.getElementById('tabSavedBtn')?.classList.replace('btn-secondary','btn-primary');
@@ -2669,9 +2765,13 @@ document.addEventListener('DOMContentLoaded', () => {
     // Initialize DB Table if Manage Database tab is active
     renderDbTable();
 
-    // Saved Results are grouped into exam/term/session folders.
+    // Saved Results are grouped into normalized exam/term/session folders.
     let activeSavedTermKey = null;
-    const savedTermKey = student => [student.examName || 'Exam', student.termName || 'No Term', student.sessionYear || ''].join('||');
+    const savedTermKey = student => [
+        normalizeFolderPart(student.examName || 'Exam'),
+        normalizeFolderPart(student.termName || 'No Term'),
+        normalizeFolderPart(student.sessionYear || '')
+    ].join('||');
     const savedTermLabel = student => [student.examName || 'Exam', student.termName || 'No Term', student.sessionYear || ''].filter(Boolean).join(' · ');
     function renderSavedTermFolders() {
         const grid = document.getElementById('savedTermFolderGrid');
@@ -2682,7 +2782,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const groups = new Map();
         getDb().filter(s => !!s.subjectsData).forEach(student => {
             const key = savedTermKey(student);
-            if (!groups.has(key)) groups.set(key, { key, label: savedTermLabel(student), exam: student.examName || 'Exam', term: student.termName || 'No Term', session: student.sessionYear || '', count: 0 });
+            if (!groups.has(key)) groups.set(key, { key, label: savedTermLabel(student), exam: String(student.examName || 'Exam').trim() || 'Exam', term: String(student.termName || 'No Term').trim() || 'No Term', session: String(student.sessionYear || '').trim(), count: 0 });
             groups.get(key).count++;
         });
         grid.innerHTML = '';
@@ -2704,8 +2804,13 @@ document.addEventListener('DOMContentLoaded', () => {
         detailHeader?.classList.toggle('hidden', !showingFolder);
         filters.classList.toggle('hidden', !showingFolder);
         if (!showingFolder) {
-            document.getElementById('bulkPrintContainer').innerHTML = '';
+            const bulkContainer = document.getElementById('bulkPrintContainer');
+            if (bulkContainer) bulkContainer.innerHTML = '';
             document.getElementById('bulkPrintBtn')?.classList.add('hidden');
+            const resultCardElem = document.getElementById('resultCard');
+            if (resultCardElem) { resultCardElem.classList.add('hidden'); resultCardElem.style.setProperty('display', 'none', 'important'); }
+            const appContainer = document.querySelector('#mainAppWrapper .app-container');
+            if (appContainer) appContainer.classList.remove('has-results');
         }
     }
     function openSavedTermFolder(key, label) {
