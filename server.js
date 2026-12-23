@@ -476,7 +476,7 @@ app.post('/api/auth/signup', async (req, res) => {
         return res.status(503).json({ error: 'Database is temporarily unavailable. Please try again later.' });
     }
     const { email, pass, inviteCode } = req.body;
-    if (!email || !pass || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return res.status(400).json({ error: "A valid email and password are required." });
+    if (!email || !pass || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "A valid email and password are required." });
     if (pass.length < 8) return res.status(400).json({ error: "Password must be at least 8 characters long." });
     
     // Check invite code
