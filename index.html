@@ -300,7 +300,7 @@
                 
                 <div class="form-row">
                     <div class="form-group half"><label>Term Name</label><input type="text" id="termName" value="TERM II" required></div>
-                    <div class="form-group half"><label>Minimum Marks (per subject)</label><input type="number" id="minMarks" value="33" required></div>
+                    <div class="form-group half"><label>Minimum Marks (per subject)</label><input type="text" inputmode="numeric" pattern="[0-9]*" id="minMarks" value="33" required></div>
                 </div>
 
                 <div class="form-actions sticky-actions">
@@ -666,15 +666,16 @@
 
                 <div class="option-card fee-class-bar" style="margin:0 0 18px;">
                     <div class="form-row" style="align-items:flex-end;margin:0;">
-                        <div class="form-group" style="flex:1 1 200px;margin:0;">
-                            <label>Class Default Fee (₹)</label>
-                            <input type="number" id="feeClassDefaultInput" min="0" step="1" placeholder="e.g. 1500">
+                        <div class="form-group" style="flex:1 1 220px;margin:0;">
+                            <label>Class Fee for All Students (₹)</label>
+                            <input type="text" inputmode="numeric" pattern="[0-9]*" id="feeClassDefaultInput" placeholder="e.g. 1500">
                         </div>
                         <div style="display:flex;gap:8px;flex-wrap:wrap;">
                             <button type="button" class="btn-primary" id="saveFeeClassDefaultBtn"><i class="ph ph-floppy-disk"></i> Save Class Fee</button>
                             <button type="button" class="btn-secondary" id="applyFeeToClassBtn"><i class="ph ph-arrows-clockwise"></i> Apply to All Students</button>
                         </div>
                     </div>
+                    <p style="font-size:12.5px;color:var(--text-muted);margin:10px 0 0;">Tip: Typing or changing <strong>Fee (₹)</strong> here or on any student automatically updates the Fee for every student in this class (Discount &amp; Paid stay separate per student).</p>
                 </div>
 
                 <div class="stats-grid" style="margin-bottom:18px;">
@@ -882,6 +883,6 @@
         })();
     </script>
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-    <script src="document.js?v=2.32"></script>
+    <script src="document.js?v=2.33"></script>
 </body>
 </html>
