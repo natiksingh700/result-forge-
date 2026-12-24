@@ -372,8 +372,9 @@
                     <h3 style="margin-top:0;">Selected Student</h3>
                     <div id="admitStudentPreviewText"></div>
                 </div>
-                <div class="form-actions" style="margin-top:18px;">
-                    <button type="button" class="btn-primary" id="generateAdmitCardBtn" disabled><i class="ph ph-identification-card"></i> Continue to Admit Card Details</button>
+                <div class="form-actions" style="margin-top:18px;display:flex;gap:10px;flex-wrap:wrap;">
+                    <button type="button" class="btn-primary" id="generateAdmitCardBtn" disabled><i class="ph ph-identification-card"></i> Continue for Selected Student</button>
+                    <button type="button" class="btn-success" id="generateWholeClassAdmitBtn" disabled><i class="ph ph-users-three"></i> Generate for Whole Class</button>
                 </div>
             </div>
 
@@ -589,25 +590,34 @@
         <div id="savedAdmitView" class="hidden no-print" style="width:100%;margin:0;padding:0;">
             <div id="savedAdmitFolders" style="width:100%;margin:0 0 18px;">
                 <h2 style="margin:0 0 8px;">Saved Admit Cards</h2>
-                <p style="color:var(--text-muted);margin:0 0 16px;">Choose an exam folder to view its saved student admit cards.</p>
+                <p style="color:var(--text-muted);margin:0 0 16px;">Choose an exam folder, then pick a class folder to view or print admit cards.</p>
                 <div id="savedAdmitFolderGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;"></div>
             </div>
+            <div id="savedAdmitClassFolders" class="hidden" style="width:100%;margin:0 0 18px;">
+                <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 14px;">
+                    <button type="button" class="btn-secondary" id="backToSavedAdmitFoldersBtn"><i class="ph ph-arrow-left"></i> All Exam Folders</button>
+                    <h2 id="savedAdmitExamTitle" style="margin:0;"></h2>
+                </div>
+                <p style="color:var(--text-muted);margin:0 0 16px;">Choose a class folder to view its saved student admit cards.</p>
+                <div id="savedAdmitClassFolderGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;"></div>
+            </div>
             <div id="savedAdmitDetailHeader" class="hidden" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 14px;">
-                <button type="button" class="btn-secondary" id="backToSavedAdmitFoldersBtn"><i class="ph ph-arrow-left"></i> All Exam Folders</button>
+                <button type="button" class="btn-secondary" id="backToSavedAdmitClassesBtn"><i class="ph ph-arrow-left"></i> All Class Folders</button>
                 <h2 id="savedAdmitDetailTitle" style="margin:0;"></h2>
             </div>
             <div id="savedAdmitDetailPanel" class="hidden">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:2px solid var(--border-light);padding-bottom:12px;margin-bottom:16px;">
-                    <h3 style="margin:0;">Saved Bulk Admit Cards</h3>
+                    <h3 style="margin:0;">Class Admit Cards</h3>
                     <div style="display:flex;gap:8px;flex-wrap:wrap;">
                         <button type="button" class="btn-primary" id="printSavedAdmitsBtn"><i class="ph ph-printer"></i> Print Filtered Admit Cards</button>
-                        <button type="button" id="deleteSavedAdmitsBtn" style="background:#ef4444;color:white;border:0;border-radius:9px;padding:9px 13px;"><i class="ph ph-trash"></i> Delete Folder</button>
+                        <button type="button" id="deleteSavedAdmitsBtn" style="background:#ef4444;color:white;border:0;border-radius:9px;padding:9px 13px;"><i class="ph ph-trash"></i> Delete Class Folder</button>
                     </div>
                 </div>
                 <div class="form-row">
-                    <div class="form-group half"><label>Class Filter</label><select id="savedAdmitClassFilter"><option value="">All Classes</option></select></div>
                     <div class="form-group half"><label>Search Student Name</label><input id="savedAdmitNameFilter" type="search" placeholder="Type student name..."></div>
+                    <div class="form-group half"><label>Search Father Name</label><input id="savedAdmitFatherFilter" type="search" placeholder="Type father name..."></div>
                 </div>
+                <select id="savedAdmitClassFilter" class="hidden" aria-hidden="true"><option value="">All Classes</option></select>
                 <p id="savedAdmitCount" style="font-size:13px;color:var(--text-muted);margin:4px 0 12px;">0 saved admit cards</p>
                 <div id="savedAdmitList" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;"></div>
                 <div id="savedAdmitPrintContainer" class="hidden"></div>
@@ -761,6 +771,6 @@
         })();
     </script>
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-    <script src="document.js?v=2.30"></script>
+    <script src="document.js?v=2.31"></script>
 </body>
 </html>
