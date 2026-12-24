@@ -67,6 +67,7 @@ async function initDb() {
                 email TEXT PRIMARY KEY,
                 logo_img TEXT,
                 watermark_img TEXT,
+                principal_sig_img TEXT,
                 logo_settings TEXT,
                 school_name TEXT,
                 school_tagline TEXT,
@@ -75,6 +76,14 @@ async function initDb() {
                 result_theme TEXT,
                 remove_logo_bg BOOLEAN
             )
+        `);
+
+        // Add principal_sig_img column if it doesn't exist (for older databases)
+        await pool.query(`
+            DO $$ BEGIN
+                ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS principal_sig_img TEXT;
+            EXCEPTION WHEN duplicate_column THEN NULL;
+            END $$;
         `);
         
         console.log('✅ Database tables initialized successfully');
@@ -719,6 +728,7 @@ app.post('/api/settings', requireAuth, async (req, res) => {
     const { 
         logo_img, 
         watermark_img, 
+        principal_sig_img,
         logo_settings, 
         school_name, 
         school_tagline, 
@@ -733,23 +743,24 @@ app.post('/api/settings', requireAuth, async (req, res) => {
     try {
         await pool.query(
             `INSERT INTO user_settings (
-                email, logo_img, watermark_img, logo_settings, 
+                email, logo_img, watermark_img, principal_sig_img, logo_settings, 
                 school_name, school_tagline, school_affiliation, 
                 school_board, result_theme, remove_logo_bg
              ) 
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
              ON CONFLICT (email) DO UPDATE SET 
                 logo_img = $2,
                 watermark_img = $3,
-                logo_settings = $4,
-                school_name = $5,
-                school_tagline = $6,
-                school_affiliation = $7,
-                school_board = $8,
-                result_theme = $9,
-                remove_logo_bg = $10`,
+                principal_sig_img = $4,
+                logo_settings = $5,
+                school_name = $6,
+                school_tagline = $7,
+                school_affiliation = $8,
+                school_board = $9,
+                result_theme = $10,
+                remove_logo_bg = $11`,
             [
-                email, logo_img, watermark_img, logo_settings, 
+                email, logo_img, watermark_img, principal_sig_img || null, logo_settings, 
                 school_name, school_tagline, school_affiliation, 
                 school_board, result_theme, remove_logo_bg
             ]

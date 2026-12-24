@@ -169,6 +169,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (data.watermark_img) localStorage.setItem(`watermark_${email}`, data.watermark_img);
                 else localStorage.removeItem(`watermark_${email}`);
 
+                if (data.principal_sig_img) localStorage.setItem(`principalSig_${email}`, data.principal_sig_img);
+                else localStorage.removeItem(`principalSig_${email}`);
+
                 if (data.result_theme) localStorage.setItem(`resultTheme_${email}`, data.result_theme);
                 else localStorage.removeItem(`resultTheme_${email}`);
 
@@ -765,6 +768,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const boardSelect = document.getElementById('boardSelect')?.value || '';
         const resultTheme = document.getElementById('themeSelect')?.value || '';
         const watermark = localStorage.getItem(`watermark_${currentUser}`) || null;
+        const principalSigImg = localStorage.getItem(`principalSig_${currentUser}`) || null;
 
         try {
             await apiFetch('/api/settings', {
@@ -774,6 +778,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     email: currentUser,
                     logo_img: logoImg,
                     watermark_img: watermark,
+                    principal_sig_img: principalSigImg,
                     logo_settings: logoSettings,
                     school_name: instName,
                     school_tagline: instTagline,
@@ -799,13 +804,32 @@ document.addEventListener('DOMContentLoaded', () => {
         const activeUser = sessionStorage.getItem('currentUser');
         if (!activeUser) return;
         const savedLogo = localStorage.getItem(`logoImg_${activeUser}`);
-        if (!savedLogo) return;
+        const removeBg = localStorage.getItem(`removeLogoBgBtn_${activeUser}`) === 'true';
         const logo = cardNode.querySelector('.school-logo');
-        if (!logo) return;
-        logo.src = savedLogo;
-        logo.style.display = 'block';
-        logo.style.visibility = 'visible';
-        logo.style.opacity = '1';
+        if (logo) {
+            if (savedLogo) {
+                logo.src = savedLogo;
+                logo.style.display = 'block';
+                logo.style.visibility = 'visible';
+                logo.style.opacity = '1';
+                logo.style.mixBlendMode = removeBg ? 'multiply' : 'normal';
+            } else {
+                logo.src = '';
+                logo.style.display = 'none';
+            }
+        }
+        const savedSig = localStorage.getItem(`principalSig_${activeUser}`);
+        const sigImg = cardNode.querySelector('.principal-signature');
+        if (sigImg) {
+            if (savedSig) {
+                sigImg.src = savedSig;
+                sigImg.style.display = 'block';
+                sigImg.style.mixBlendMode = 'multiply';
+            } else {
+                sigImg.src = '';
+                sigImg.style.display = 'none';
+            }
+        }
     }
 
     let lX = 0, lY = 0, lScale = 1;
@@ -868,7 +892,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const file = e.target.files && e.target.files[0];
             if (!file) return;
             if (!file.type.startsWith('image/')) {
-                alert('Please choose a transparent PNG logo.');
+                alert('Please select a valid image file (PNG, JPG, WebP, etc.).');
                 uploadLogo.value = '';
                 return;
             }
@@ -878,53 +902,41 @@ document.addEventListener('DOMContentLoaded', () => {
                 const imageData = event.target.result;
                 const testImage = new Image();
                 testImage.onload = () => {
+                    let finalLogoData = imageData;
                     try {
-                        const canvas = document.createElement('canvas');
-                        const ctx = canvas.getContext('2d', { willReadFrequently: true });
-                        const scale = Math.min(160 / testImage.width, 160 / testImage.height, 1);
-                        canvas.width = Math.max(1, Math.round(testImage.width * scale));
-                        canvas.height = Math.max(1, Math.round(testImage.height * scale));
-                        ctx.drawImage(testImage, 0, 0, canvas.width, canvas.height);
-                        const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-                        let hasTransparentPixel = false;
-                        for (let i = 3; i < pixels.length; i += 4) {
-                            if (pixels[i] < 250) {
-                                hasTransparentPixel = true;
-                                break;
-                            }
+                        // Resize only very large logos so storage & server sync stay fast.
+                        const maxDim = 600;
+                        if (testImage.width > maxDim || testImage.height > maxDim) {
+                            const canvas = document.createElement('canvas');
+                            const ctx = canvas.getContext('2d');
+                            const scale = Math.min(maxDim / testImage.width, maxDim / testImage.height, 1);
+                            canvas.width = Math.max(1, Math.round(testImage.width * scale));
+                            canvas.height = Math.max(1, Math.round(testImage.height * scale));
+                            ctx.drawImage(testImage, 0, 0, canvas.width, canvas.height);
+                            finalLogoData = canvas.toDataURL('image/png');
                         }
-                        if (!hasTransparentPixel) {
-                            alert('Logo background transparent nahi hai. Please transparent PNG upload karo.');
-                            uploadLogo.value = '';
-                            return;
-                        }
-                    } catch (err) {
-                        console.warn('Could not verify logo transparency:', err);
-                        alert('Logo transparency verify nahi ho paayi. Please transparent PNG upload karo.');
-                        uploadLogo.value = '';
-                        return;
-                    }
+                    } catch (_) {}
 
                     document.querySelectorAll('.school-logo').forEach(img => {
-                        img.src = imageData;
+                        img.src = finalLogoData;
                         img.style.display = 'block';
                         img.style.visibility = 'visible';
                     });
                     const activeUser = sessionStorage.getItem('currentUser');
                     if (activeUser) {
-                        localStorage.setItem(`logoImg_${activeUser}`, imageData);
+                        localStorage.setItem(`logoImg_${activeUser}`, finalLogoData);
                         // Save immediately so the logo survives refresh, logout and another device.
                         saveSettingsToServer();
                     }
                 };
                 testImage.onerror = () => {
-                    alert('Logo image open nahi ho paayi. Please transparent PNG try karo.');
+                    alert('Logo image could not be opened. Please try another PNG or JPG file.');
                     uploadLogo.value = '';
                 };
                 testImage.src = imageData;
             };
             reader.onerror = () => {
-                alert('Logo file read nahi ho paayi. Dobara try karo.');
+                alert('Could not read the selected logo file. Please try again.');
                 uploadLogo.value = '';
             };
             reader.readAsDataURL(file);
@@ -958,15 +970,72 @@ document.addEventListener('DOMContentLoaded', () => {
     if(removeLogoBgBtn) {
         removeLogoBgBtn.addEventListener('change', (e) => {
             const currentUser = sessionStorage.getItem('currentUser');
-            if (logoImg) {
-                if (e.target.checked) {
-                    logoImg.style.mixBlendMode = 'multiply';
-                    if(currentUser) localStorage.setItem(`removeLogoBgBtn_${currentUser}`, 'true');
-                } else {
-                    logoImg.style.mixBlendMode = 'normal';
-                    if(currentUser) localStorage.removeItem(`removeLogoBgBtn_${currentUser}`);
-                }
+            document.querySelectorAll('.school-logo').forEach(l => {
+                l.style.mixBlendMode = e.target.checked ? 'multiply' : 'normal';
+            });
+            if (currentUser) {
+                if (e.target.checked) localStorage.setItem(`removeLogoBgBtn_${currentUser}`, 'true');
+                else localStorage.removeItem(`removeLogoBgBtn_${currentUser}`);
                 triggerServerSave();
+            }
+        });
+    }
+
+    const uploadPrincipalSig = document.getElementById('uploadPrincipalSig');
+    const removePrincipalSigBtn = document.getElementById('removePrincipalSigBtn');
+    if (uploadPrincipalSig) {
+        uploadPrincipalSig.addEventListener('change', (e) => {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+            if (!file.type.startsWith('image/')) {
+                alert('Please select a valid image file for Principal Signature.');
+                uploadPrincipalSig.value = '';
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                const img = new Image();
+                img.onload = () => {
+                    let finalSig = event.target.result;
+                    try {
+                        const maxW = 420;
+                        if (img.width > maxW) {
+                            const canvas = document.createElement('canvas');
+                            const ctx = canvas.getContext('2d');
+                            const scale = maxW / img.width;
+                            canvas.width = maxW;
+                            canvas.height = Math.max(1, Math.round(img.height * scale));
+                            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                            finalSig = canvas.toDataURL('image/png');
+                        }
+                    } catch (_) {}
+                    document.querySelectorAll('.principal-signature').forEach(el => {
+                        el.src = finalSig;
+                        el.style.display = 'block';
+                        el.style.mixBlendMode = 'multiply';
+                    });
+                    const activeUser = sessionStorage.getItem('currentUser');
+                    if (activeUser) {
+                        localStorage.setItem(`principalSig_${activeUser}`, finalSig);
+                        saveSettingsToServer();
+                    }
+                };
+                img.src = event.target.result;
+            };
+            reader.readAsDataURL(file);
+        });
+    }
+    if (removePrincipalSigBtn) {
+        removePrincipalSigBtn.addEventListener('click', () => {
+            document.querySelectorAll('.principal-signature').forEach(el => {
+                el.src = '';
+                el.style.display = 'none';
+            });
+            if (uploadPrincipalSig) uploadPrincipalSig.value = '';
+            const currentUser = sessionStorage.getItem('currentUser');
+            if (currentUser) {
+                localStorage.removeItem(`principalSig_${currentUser}`);
+                saveSettingsToServer();
             }
         });
     }
@@ -995,11 +1064,23 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             
             const removeBg = localStorage.getItem(`removeLogoBgBtn_${currentUser}`);
-            if (removeBg === 'true' && primaryLogo) {
+            if (removeBg === 'true') {
                 const removeLogoBgBtn = document.getElementById('removeLogoBgBtn');
                 if(removeLogoBgBtn) removeLogoBgBtn.checked = true;
-                primaryLogo.style.mixBlendMode = 'multiply';
+                document.querySelectorAll('.school-logo').forEach(l => { l.style.mixBlendMode = 'multiply'; });
             }
+
+            const savedPrincipalSig = localStorage.getItem(`principalSig_${currentUser}`);
+            document.querySelectorAll('.principal-signature').forEach(el => {
+                if (savedPrincipalSig) {
+                    el.src = savedPrincipalSig;
+                    el.style.display = 'block';
+                    el.style.mixBlendMode = 'multiply';
+                } else {
+                    el.src = '';
+                    el.style.display = 'none';
+                }
+            });
             
             // Load School Details
             const instName = document.getElementById('instName');
@@ -1065,7 +1146,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if(instName) instName.addEventListener('input', (e) => {
             localStorage.setItem(`instName_${currentUser}`, e.target.value);
             document.querySelectorAll('#dispInstName').forEach(disp => {
-                disp.textContent = e.target.value || 'S. TAGORE ACADEMY PUBLIC SCHOOL';
+                disp.textContent = e.target.value || 'YOUR SCHOOL NAME';
             });
             triggerServerSave();
         });
@@ -2472,7 +2553,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         // Assign top student info
-        const instName = document.getElementById('instName') ? document.getElementById('instName').value : 'S. TAGORE ACADEMY PUBLIC SCHOOL';
+        const instName = document.getElementById('instName') ? document.getElementById('instName').value : 'YOUR SCHOOL NAME';
         const instTagline = document.getElementById('instTagline') ? document.getElementById('instTagline').value : 'A SCHOOL OF EXCELLENCE';
         
         document.getElementById('dispInstName').textContent = instName;
@@ -3738,20 +3819,24 @@ document.addEventListener('DOMContentLoaded', () => {
                 schedule
             });
 
+            const activeUser = sessionStorage.getItem('currentUser');
             const schoolName = readInstField('instName') || 'SCHOOL NAME';
             const tagline = readInstField('instTagline');
             const affiliation = readInstField('instAffiliation');
             const board = readInstField('boardSelect');
             const logoEl = document.querySelector('#resultCard .school-logo');
             const logoAttr = logoEl ? (logoEl.getAttribute('src') || '').trim() : '';
-            const logo = logoAttr && logoEl.style.display !== 'none' ? logoEl.src : '';
+            const savedLogo = activeUser ? (localStorage.getItem(`logoImg_${activeUser}`) || '') : '';
+            const logo = (logoAttr && logoEl.style.display !== 'none' ? logoEl.src : '') || savedLogo;
+            const mixBlendLogo = activeUser ? localStorage.getItem(`removeLogoBgBtn_${activeUser}`) === 'true' : false;
+            const principalSig = activeUser ? (localStorage.getItem(`principalSig_${activeUser}`) || '') : '';
             const dateRows = schedule.map((r,index) => '<tr><td>'+(index+1)+'</td><td>'+escapeHtml(r[0] || '—')+'</td><td>'+escapeHtml(r[1] || '—')+'</td><td>'+escapeHtml(r[2] || '—')+'</td><td>'+escapeHtml(r[3] || value('acCentre') || '—')+'</td></tr>').join('');
 
             const buildSingleAdmitHtml = (info, photoData) => `<!doctype html><html><head><meta charset="utf-8"><title>Admit Card - ${escapeHtml(info.name)}</title>
                 <style>
                 @page{size:A4;margin:0}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#172033;margin:0;padding:10mm;background:#fff}
                 .card{border:2px solid #183b68;padding:15px;min-height:270mm}.header{display:flex;align-items:center;gap:14px;border-bottom:3px double #183b68;padding-bottom:12px;text-align:center}
-                .logo{width:78px;height:78px;object-fit:contain}.school{flex:1}.school h1{font-size:23px;margin:0 0 5px;text-transform:uppercase;color:#183b68}.school p{margin:3px;font-size:11px}
+                .logo{width:78px;height:78px;object-fit:contain;${mixBlendLogo ? 'mix-blend-mode:multiply;' : ''}}.school{flex:1}.school h1{font-size:23px;margin:0 0 5px;text-transform:uppercase;color:#183b68}.school p{margin:3px;font-size:11px}
                 .heading{text-align:center;margin:14px 0}.heading h2{display:inline-block;margin:0;padding:7px 30px;background:#183b68;color:white;font-size:18px;letter-spacing:1px}
                 .session{text-align:center;font-weight:bold;margin-top:7px;font-size:13px}.student{display:flex;gap:15px;margin-top:15px}.details{flex:1}.photo{width:105px;height:125px;border:1px solid #64748b;object-fit:cover;display:flex;align-items:center;justify-content:center;color:#64748b;font-size:11px;text-align:center}
                 table{width:100%;border-collapse:collapse;margin-top:10px}th,td{border:1px solid #8290a4;padding:7px 8px;font-size:11px;text-align:left}th{background:#eaf0f7;color:#183b68}
@@ -3772,7 +3857,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 <table><thead><tr><th>S. No.</th><th>Subject</th><th>Date</th><th>Time</th><th>Room / Centre</th></tr></thead><tbody>${dateRows}</tbody></table>
                 <p style="font-size:11px;margin:10px 0"><b>Exam Period:</b> ${escapeHtml(value('acStartDate') || '—')} to ${escapeHtml(value('acEndDate') || '—')} &nbsp;&nbsp; <b>Exam Centre:</b> ${escapeHtml(value('acCentre') || '—')} &nbsp;&nbsp; <b>Reporting Time:</b> ${escapeHtml(value('acReporting') || '—')}</p>
                 <section class="instructions"><b>IMPORTANT INSTRUCTIONS</b><ol><li>Bring this admit card on every examination day.</li><li>Reach the examination centre before the reporting time.</li><li>Carry only permitted stationery and follow the invigilator's instructions.</li><li>Maintain discipline and do not use unfair means.</li></ol></section>
-                <footer class="signatures"><div class="sig-item"><span>Student's Signature</span></div><div class="sig-item"><span>Class Teacher's Signature</span></div><div class="sig-item"><img class="principal-sig-img" src="data:image/png;base64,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" alt="Principal Signature"><span>Principal's Signature</span></div></footer>
+                <footer class="signatures"><div class="sig-item"><span>Student's Signature</span></div><div class="sig-item"><span>Class Teacher's Signature</span></div><div class="sig-item">${principalSig ? '<img class="principal-sig-img" src="'+escapeHtml(principalSig)+'" alt="Principal Signature">' : ''}<span>Principal's Signature</span></div></footer>
                 </main><script>window.onload=()=>{window.focus();window.print();};<\/script></body></html>`;
 
             const savedKey = savedAdmitKey();
