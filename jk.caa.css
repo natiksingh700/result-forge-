@@ -2839,6 +2839,17 @@ input[type="file"]::file-selector-button:hover {
     border-top-color: #334155;
 }
 
+/* Hide browser up/down spinner arrows on number inputs */
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+
 /* Critical: the hidden master result template must never render below saved cards. */
 #resultCard.result-card.hidden,
 .result-card.hidden {
