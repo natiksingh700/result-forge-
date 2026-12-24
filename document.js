@@ -217,6 +217,9 @@ document.addEventListener('DOMContentLoaded', () => {
             .then(res => res.json())
             .then(data => {
                 currentDbState = Array.isArray(data) ? data : [];
+                if (typeof ensureAllStudentsAdmitCardNumbers === 'function') {
+                    ensureAllStudentsAdmitCardNumbers(currentDbState, currentUser !== 'demo@school.com');
+                }
                 if(typeof renderDbTable === 'function') renderDbTable();
                 if (typeof refreshAdmitClassOptions === 'function') refreshAdmitClassOptions();
             })
@@ -1057,6 +1060,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     
     async function saveDb(data) {
+        if (typeof ensureAllStudentsAdmitCardNumbers === 'function') {
+            ensureAllStudentsAdmitCardNumbers(data, false);
+        }
         const previousState = currentDbState; // Save previous state for rollback
         currentDbState = data; // Optimistic update
         const currentUser = sessionStorage.getItem('currentUser');
@@ -3372,6 +3378,28 @@ document.addEventListener('DOMContentLoaded', () => {
         if (generateAdmitCardBtn) generateAdmitCardBtn.disabled = false;
     });
 
+    function ensureAllStudentsAdmitCardNumbers(list, persist = false) {
+        if (!Array.isArray(list) || !list.length) return false;
+        const used = new Set(
+            list.map(s => String(s?.admitCardNo || '').trim()).filter(Boolean)
+        );
+        let changed = false;
+        list.forEach(s => {
+            if (!s || String(s.admitCardNo || '').trim()) return;
+            let code = '';
+            do {
+                code = String(Math.floor(100000 + Math.random() * 900000));
+            } while (used.has(code));
+            used.add(code);
+            s.admitCardNo = code;
+            changed = true;
+        });
+        if (changed && persist && typeof saveDb === 'function') {
+            saveDb(list);
+        }
+        return changed;
+    }
+
     const admitClassTemplatesKey = () => 'resultForgeAdmitClassTemplates_' + (sessionStorage.getItem('currentUser') || 'default');
     function readAdmitClassTemplates() {
         try {
@@ -3419,6 +3447,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const motherName = safe(student.motherName);
             const dob = safe(student.dob);
             const panId = safe(student.panId || student.studentPen || 'NA');
+            ensureAllStudentsAdmitCardNumbers(currentDbState, sessionStorage.getItem('currentUser') !== 'demo@school.com');
+            const defaultAdmitNo = safe(student.admitCardNo || '');
             const classTemplate = getAdmitClassTemplate(student.classSection);
             const defaultExam = safe(classTemplate?.examName || 'ANNUAL EXAMINATION');
             const defaultSession = safe(classTemplate?.session ?? (document.getElementById('sessionYear')?.value || ''));
@@ -3473,7 +3503,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     <div><label>Exam Centre / Room</label><input id="acCentre" placeholder="School campus / Room no." value="${defaultCentre}"></div>
                     <div><label>Reporting Time</label><input id="acReporting" type="time" value="${defaultReporting}"></div>
                     <div><label>Student Photo (optional)</label><input id="acPhoto" type="file" accept="image/*"></div>
-                    <div><label>Admit Card No. (optional)</label><input id="acNumber" placeholder="Enter roll / admit card no."></div>
+                    <div><label>Admit Card No.</label><input id="acNumber" value="${defaultAdmitNo}" placeholder="Auto-generated permanent no."></div>
                   </div>
                   <h3 class="ac-section">Examination Date Sheet</h3>
                   <p class="ac-muted">Add each subject with its exam date, time and room. This date sheet will print directly below the student's details.</p>
@@ -3564,6 +3594,20 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (!schedule.length) {
                     alert('Please add at least one date sheet entry.');
                     return;
+                }
+
+                // Persist Admit Card No. permanently on this student's database record if changed/missing.
+                const enteredAdmitNo = value('acNumber');
+                if (enteredAdmitNo && student.admitCardNo !== enteredAdmitNo) {
+                    student.admitCardNo = enteredAdmitNo;
+                    const dbList = getDb();
+                    const targetRow = dbList.find(s => String(s.id) === String(student.id));
+                    if (targetRow) {
+                        targetRow.admitCardNo = enteredAdmitNo;
+                        if (sessionStorage.getItem('currentUser') !== 'demo@school.com') {
+                            saveDb(dbList);
+                        }
+                    }
                 }
 
                 // Save common exam details + date sheet for this class so the next student auto-fills.
