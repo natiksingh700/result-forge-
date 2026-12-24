@@ -2556,6 +2556,163 @@ input:focus, select:focus {
     }
 }
 
+/* ===== POLISHED SCHOOL PORTAL UI (CLEAN, ATTRACTIVE & BALANCED) ===== */
+#waterBg {
+    background:
+        radial-gradient(900px 500px at 8% -5%, rgba(37, 99, 235, 0.12), transparent 60%),
+        radial-gradient(800px 500px at 95% 105%, rgba(13, 148, 136, 0.10), transparent 60%),
+        linear-gradient(180deg, #f8fafc 0%, #eff4fb 100%) !important;
+}
+
+#authWrapper {
+    padding: 2rem 1.25rem !important;
+}
+
+#authWrapper .form-section {
+    max-width: 430px !important;
+    padding: 2.4rem 2.2rem !important;
+    border-radius: 24px !important;
+    border: 1px solid rgba(226, 232, 240, 0.95) !important;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.09), 0 4px 16px rgba(37, 99, 235, 0.06) !important;
+}
+
+#authWrapper .form-section h2 {
+    font-size: 1.55rem !important;
+    margin-bottom: 1.35rem !important;
+}
+
+.sidebar-nav.top-nav {
+    background: linear-gradient(180deg, #ffffff 0%, #f8fafd 100%) !important;
+    border-right: 1px solid #e2e8f0 !important;
+    box-shadow: 4px 0 28px rgba(15, 23, 42, 0.04) !important;
+}
+
+.sidebar-item.tab-btn {
+    position: relative;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
+}
+
+.sidebar-item.tab-btn.active-nav,
+.sidebar-item.tab-btn.btn-primary {
+    background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%) !important;
+    box-shadow: 0 8px 18px rgba(37, 99, 235, 0.25) !important;
+}
+
+.sidebar-item.tab-btn.btn-secondary:hover {
+    background: #eef4ff !important;
+    color: #1e40af !important;
+}
+
+#mainAppWrapper > .app-container > .form-section {
+    border-radius: 22px !important;
+    border: 1px solid #e2e8f0 !important;
+    box-shadow: 0 12px 36px rgba(15, 23, 42, 0.05), 0 2px 8px rgba(15, 23, 42, 0.02) !important;
+}
+
+.stats-grid {
+    gap: 1.15rem !important;
+    margin-bottom: 1.75rem !important;
+}
+
+.stat-card {
+    border-radius: 16px !important;
+    border: 1px solid #e2e8f0 !important;
+    padding: 1.25rem 1.35rem !important;
+    background: linear-gradient(135deg, #ffffff 0%, #f8fafc 100%) !important;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04) !important;
+}
+
+.stat-card::before {
+    width: 5px !important;
+    border-radius: 16px 0 0 16px;
+}
+
+.stat-value {
+    font-size: 1.85rem !important;
+    color: #0f172a !important;
+}
+
+.option-card {
+    background: #f8fafd !important;
+    border: 1px solid #e2e8f0 !important;
+    border-radius: 16px !important;
+    padding: 1.35rem !important;
+}
+
+#savedTermFolderGrid .option-card,
+#savedAdmitFolderGrid .option-card {
+    background: #ffffff !important;
+    border: 1px solid #e2e8f0 !important;
+    border-top: 3px solid #2563eb !important;
+    border-radius: 16px !important;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04) !important;
+    transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease !important;
+}
+
+#savedTermFolderGrid .option-card:hover,
+#savedAdmitFolderGrid .option-card:hover {
+    transform: translateY(-3px) !important;
+    box-shadow: 0 14px 28px rgba(37, 99, 235, 0.12) !important;
+    border-color: #1d4ed8 !important;
+}
+
+input[type="file"] {
+    padding: 0.5rem 0.65rem !important;
+    background: #f8fafc !important;
+    border: 1px dashed #cbd5e1 !important;
+}
+
+input[type="file"]::file-selector-button {
+    background: #e0e7ff;
+    color: #1e40af;
+    border: none;
+    padding: 0.45rem 0.85rem;
+    border-radius: 8px;
+    font-weight: 600;
+    font-size: 12.5px;
+    margin-right: 10px;
+    cursor: pointer;
+    transition: background 0.2s ease;
+}
+
+input[type="file"]::file-selector-button:hover {
+    background: #c7d2fe;
+}
+
+.db-table {
+    border-radius: 14px !important;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04) !important;
+}
+
+.db-table th {
+    background: #f1f5f9 !important;
+    padding: 13px 16px !important;
+    font-size: 11px !important;
+    letter-spacing: 0.06em !important;
+}
+
+.db-table td {
+    padding: 12px 16px !important;
+}
+
+[data-theme="dark"] .stat-card {
+    background: #1e293b !important;
+    border-color: #334155 !important;
+}
+[data-theme="dark"] .stat-value {
+    color: #f8fafc !important;
+}
+[data-theme="dark"] #savedTermFolderGrid .option-card,
+[data-theme="dark"] #savedAdmitFolderGrid .option-card {
+    background: #1e293b !important;
+    border-color: #334155 !important;
+    border-top-color: #60a5fa !important;
+}
+[data-theme="dark"] input[type="file"] {
+    background: #1f2937 !important;
+    border-color: #475569 !important;
+}
+
 /* Critical: the hidden master result template must never render below saved cards. */
 #resultCard.result-card.hidden,
 .result-card.hidden {
