@@ -3368,6 +3368,35 @@ document.addEventListener('DOMContentLoaded', () => {
         if (generateAdmitCardBtn) generateAdmitCardBtn.disabled = false;
     });
 
+    const admitTemplateStoreKey = () => 'resultForgeAdmitClassTemplates_' + (sessionStorage.getItem('currentUser') || 'default');
+    function readAdmitClassTemplates() {
+        try {
+            const parsed = JSON.parse(localStorage.getItem(admitTemplateStoreKey()) || '{}');
+            return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+        } catch (_) {
+            return {};
+        }
+    }
+    function getAdmitClassTemplate(cls) {
+        const key = normalizeAdmitClass(cls);
+        if (!key) return null;
+        return readAdmitClassTemplates()[key] || null;
+    }
+    function saveAdmitClassTemplate(cls, template) {
+        const key = normalizeAdmitClass(cls);
+        if (!key) return;
+        const all = readAdmitClassTemplates();
+        all[key] = template;
+        try { localStorage.setItem(admitTemplateStoreKey(), JSON.stringify(all)); } catch (_) {}
+    }
+    function clearAdmitClassTemplate(cls) {
+        const key = normalizeAdmitClass(cls);
+        if (!key) return;
+        const all = readAdmitClassTemplates();
+        delete all[key];
+        try { localStorage.setItem(admitTemplateStoreKey(), JSON.stringify(all)); } catch (_) {}
+    }
+
     // Admit-card setup form with an editable date sheet.
     if (generateAdmitCardBtn) {
         generateAdmitCardBtn.addEventListener('click', () => {
@@ -3386,6 +3415,14 @@ document.addEventListener('DOMContentLoaded', () => {
             const motherName = safe(student.motherName);
             const dob = safe(student.dob);
             const panId = safe(student.panId || student.studentPen || 'NA');
+            const templateClassKey = normalizeAdmitClass(admitClassSelect?.value || student.classSection);
+            const savedTemplate = getAdmitClassTemplate(templateClassKey);
+            const defaultExam = safe(savedTemplate?.examName || 'ANNUAL EXAMINATION');
+            const defaultSession = safe(savedTemplate?.session ?? (document.getElementById('sessionYear')?.value || ''));
+            const defaultStartDate = safe(savedTemplate?.startDate || '');
+            const defaultEndDate = safe(savedTemplate?.endDate || '');
+            const defaultCentre = safe(savedTemplate?.centre || '');
+            const defaultReporting = safe(savedTemplate?.reporting || '');
 
             document.getElementById('admitCardSetupModal')?.remove();
             const modal = document.createElement('div');
@@ -3395,6 +3432,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 #admitCardSetupModal{position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,.72);display:flex;align-items:center;justify-content:center;padding:18px;overflow:auto}
                 #admitCardSetupModal .ac-dialog{background:#fff;color:#172033;width:min(900px,100%);max-height:94vh;overflow:auto;border-radius:16px;padding:24px;box-shadow:0 20px 60px #0005}
                 #admitCardSetupModal h2{margin:0 0 6px;color:#183b68}#admitCardSetupModal .ac-muted{color:#64748b;font-size:13px;margin:0 0 18px}
+                #admitCardSetupModal .ac-template-banner{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;padding:10px 14px;border-radius:10px;font-size:12.5px;font-weight:600;margin:0 0 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
                 #admitCardSetupModal .ac-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
                 #admitCardSetupModal label{display:block;font-size:12px;font-weight:700;margin-bottom:5px;color:#334155}
                 #admitCardSetupModal input{width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px;box-sizing:border-box;color:#172033;background:#fff}
@@ -3407,7 +3445,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 </style>
                 <div class="ac-dialog" role="dialog" aria-modal="true" aria-labelledby="acFormTitle">
                   <h2 id="acFormTitle">Generate Student Admit Card</h2>
-                  <p class="ac-muted">Student details are pre-filled. Update the exam information and add the date sheet below.</p>
+                  <p class="ac-muted">Student details are pre-filled. Common exam details &amp; date sheet save automatically for this class.</p>
+                  ${savedTemplate ? `<div class="ac-template-banner" id="acTemplateBanner"><span>✅ Saved class template loaded for <b>${safe(admitClassLabel(templateClassKey))}</b> — no need to re-enter common details or date sheet!</span><button type="button" id="acResetTemplate" class="ac-light" style="padding:6px 10px;font-size:12px;">Reset Class Template</button></div>` : ''}
                   <div class="ac-grid">
                     <div><label>Student Name</label><input id="acStudentName" value="${studentName}"></div>
                     <div><label>Class / Section</label><input id="acClass" value="${className}"></div>
@@ -3415,34 +3454,52 @@ document.addEventListener('DOMContentLoaded', () => {
                     <div><label>Mother's Name</label><input id="acMother" value="${motherName}"></div>
                     <div><label>Date of Birth</label><input id="acDob" value="${dob}"></div>
                     <div><label>PAN / PEN ID</label><input id="acPan" value="${panId}"></div>
-                    <div><label>Examination Name</label><input id="acExam" value="ANNUAL EXAMINATION"></div>
-                    <div><label>Academic Session</label><input id="acSession" value="${safe(document.getElementById('sessionYear')?.value || '')}"></div>
-                    <div><label>Exam Start Date</label><input id="acStartDate" type="date"></div>
-                    <div><label>Exam End Date</label><input id="acEndDate" type="date"></div>
-                    <div><label>Exam Centre / Room</label><input id="acCentre" placeholder="School campus / Room no."></div>
-                    <div><label>Reporting Time</label><input id="acReporting" type="time"></div>
+                    <div><label>Examination Name</label><input id="acExam" value="${defaultExam}"></div>
+                    <div><label>Academic Session</label><input id="acSession" value="${defaultSession}"></div>
+                    <div><label>Exam Start Date</label><input id="acStartDate" type="date" value="${defaultStartDate}"></div>
+                    <div><label>Exam End Date</label><input id="acEndDate" type="date" value="${defaultEndDate}"></div>
+                    <div><label>Exam Centre / Room</label><input id="acCentre" placeholder="School campus / Room no." value="${defaultCentre}"></div>
+                    <div><label>Reporting Time</label><input id="acReporting" type="time" value="${defaultReporting}"></div>
                     <div><label>Student Photo (optional)</label><input id="acPhoto" type="file" accept="image/*"></div>
                     <div><label>Admit Card No. (optional)</label><input id="acNumber" placeholder="Enter roll / admit card no."></div>
                   </div>
                   <h3 class="ac-section">Examination Date Sheet</h3>
-                  <p class="ac-muted">Add each subject with its exam date, time and room. This date sheet will print directly below the student's details.</p>
-                  <div id="acDateRows">
-                    <div class="ac-date-row"><input aria-label="Subject" placeholder="Subject"><input aria-label="Exam date" type="date"><input aria-label="Time" placeholder="Time"><input aria-label="Room" placeholder="Room"><button type="button" class="ac-light ac-remove-row" title="Remove row">×</button></div>
-                    <div class="ac-date-row"><input aria-label="Subject" placeholder="Subject"><input aria-label="Exam date" type="date"><input aria-label="Time" placeholder="Time"><input aria-label="Room" placeholder="Room"><button type="button" class="ac-light ac-remove-row" title="Remove row">×</button></div>
-                    <div class="ac-date-row"><input aria-label="Subject" placeholder="Subject"><input aria-label="Exam date" type="date"><input aria-label="Time" placeholder="Time"><input aria-label="Room" placeholder="Room"><button type="button" class="ac-light ac-remove-row" title="Remove row">×</button></div>
-                  </div>
+                  <p class="ac-muted">Add each subject with its exam date, time and room. Once saved, it will auto-fill for all students in this class.</p>
+                  <div id="acDateRows"></div>
                   <button type="button" id="acAddDateRow" class="ac-light">+ Add Date Sheet Row</button>
                   <div class="ac-actions"><button type="button" id="acCancel" class="ac-light">Cancel</button><button type="button" id="acSave" class="ac-light">Save Admit Card</button><button type="button" id="acGenerate" class="ac-primary">Generate & Print Admit Card</button></div>
                 </div>`;
             document.body.appendChild(modal);
 
             const rows = modal.querySelector('#acDateRows');
-            modal.querySelector('#acAddDateRow').addEventListener('click', () => {
+            const appendDateRow = (vals = ['', '', '', '']) => {
                 const row = document.createElement('div');
                 row.className = 'ac-date-row';
                 row.innerHTML = '<input aria-label="Subject" placeholder="Subject"><input aria-label="Exam date" type="date"><input aria-label="Time" placeholder="Time"><input aria-label="Room" placeholder="Room"><button type="button" class="ac-light ac-remove-row" title="Remove row">×</button>';
+                const inputs = row.querySelectorAll('input');
+                vals.forEach((v, i) => { if (inputs[i]) inputs[i].value = v || ''; });
                 rows.appendChild(row);
+            };
+            const initialRows = (savedTemplate && Array.isArray(savedTemplate.schedule) && savedTemplate.schedule.length)
+                ? savedTemplate.schedule
+                : [['', '', '', ''], ['', '', '', ''], ['', '', '', '']];
+            initialRows.forEach(r => appendDateRow(r));
+
+            modal.querySelector('#acResetTemplate')?.addEventListener('click', () => {
+                if (!confirm(`Clear the saved common details and date sheet for ${admitClassLabel(templateClassKey)}?`)) return;
+                clearAdmitClassTemplate(templateClassKey);
+                modal.querySelector('#acExam').value = 'ANNUAL EXAMINATION';
+                modal.querySelector('#acSession').value = document.getElementById('sessionYear')?.value || '';
+                modal.querySelector('#acStartDate').value = '';
+                modal.querySelector('#acEndDate').value = '';
+                modal.querySelector('#acCentre').value = '';
+                modal.querySelector('#acReporting').value = '';
+                rows.innerHTML = '';
+                [['', '', '', ''], ['', '', '', ''], ['', '', '', '']].forEach(r => appendDateRow(r));
+                modal.querySelector('#acTemplateBanner')?.remove();
             });
+
+            modal.querySelector('#acAddDateRow').addEventListener('click', () => appendDateRow());
             rows.addEventListener('click', event => {
                 if (event.target.classList.contains('ac-remove-row') && rows.children.length > 1) event.target.closest('.ac-date-row').remove();
             });
@@ -3471,6 +3528,17 @@ document.addEventListener('DOMContentLoaded', () => {
                     alert('Please add at least one date sheet entry.');
                     return;
                 }
+
+                // Persist common exam details & date sheet for this class so the next student auto-fills.
+                saveAdmitClassTemplate(templateClassKey || value('acClass'), {
+                    examName: value('acExam'),
+                    session: value('acSession'),
+                    startDate: value('acStartDate'),
+                    endDate: value('acEndDate'),
+                    centre: value('acCentre'),
+                    reporting: value('acReporting'),
+                    schedule
+                });
 
                 const schoolName = readInstField('instName') || 'SCHOOL NAME';
                 const tagline = readInstField('instTagline');
