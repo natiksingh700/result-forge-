@@ -183,7 +183,7 @@
                         <div style="display: flex; gap: 15px; align-items: center; flex-wrap: wrap;">
                             <div class="form-group" style="flex: 1; margin-bottom: 0;">
                                 <label>Upload Custom Logo</label>
-                                <input type="file" id="uploadLogo" accept="image/png, image/jpeg">
+                                <input type="file" id="uploadLogo" accept="image/*">
                             </div>
                             <div style="display: flex; flex-direction: column; gap: 5px;">
                                 <label style="font-size: 0.85rem; font-weight: 600; color: var(--text-main);">Logo Options</label>
@@ -205,6 +205,17 @@
                                 <input type="file" id="uploadWatermark" accept="image/*" style="flex: 1;">
                                 <button type="button" id="removeWatermarkBtn" class="btn-secondary" style="padding: 0.4rem 0.8rem; font-size: 0.85rem;"><i class="ph ph-trash"></i> Remove</button>
                             </div>
+                        </div>
+                    </div>
+
+                    <div class="option-card">
+                        <div class="form-group" style="width: 100%; margin-bottom: 0;">
+                            <label>UPLOAD PRINCIPAL SIGNATURE (OPTIONAL)</label>
+                            <div style="display: flex; gap: 10px; align-items: center;">
+                                <input type="file" id="uploadPrincipalSig" accept="image/*" style="flex: 1;">
+                                <button type="button" id="removePrincipalSigBtn" class="btn-secondary" style="padding: 0.4rem 0.8rem; font-size: 0.85rem;"><i class="ph ph-trash"></i> Remove</button>
+                            </div>
+                            <small style="color: var(--text-muted); margin-top: 6px; display: block;">Applies to both Result Cards and Admit Cards for your school account.</small>
                         </div>
                     </div>
                     
@@ -755,7 +766,7 @@
                                 <path id="curve-path" d="M 50 110 Q 500 0 950 110" fill="transparent" />
                                 <text class="school-name-curved-text">
                                     <textPath id="dispInstName" href="#curve-path" startOffset="50%" text-anchor="middle">
-                                        S. TAGORE ACADEMY PUBLIC SCHOOL
+                                        YOUR SCHOOL NAME
                                     </textPath>
                                 </text>
                             </svg>
@@ -851,7 +862,7 @@
                         <p>Class Teacher Signature</p>
                     </div>
                     <div class="sig-box principal-sig-box">
-                        <img class="principal-signature" src="assets/principal-signature.svg" alt="Principal signature">
+                        <img class="principal-signature" src="" alt="Principal signature" style="display: none;">
                         <p>Principal Signature</p>
                     </div>
                 </div>
@@ -883,6 +894,6 @@
         })();
     </script>
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-    <script src="document.js?v=2.33"></script>
+    <script src="document.js?v=2.34"></script>
 </body>
 </html>
