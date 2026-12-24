@@ -887,6 +887,129 @@ document.addEventListener('DOMContentLoaded', () => {
         }, { passive: false });
     }
 
+    function autoRemoveImageBackground(img, { maxDim = 600, isSignature = false } = {}) {
+        const scale = Math.min(maxDim / Math.max(img.width, 1), maxDim / Math.max(img.height, 1), 1);
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0, w, h);
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const data = imgData.data;
+
+        const colorDist = (r1, g1, b1, r2, g2, b2) =>
+            Math.sqrt((r1 - r2) ** 2 + (g1 - g2) ** 2 + (b1 - b2) ** 2);
+
+        if (isSignature) {
+            // For signatures on paper: turn near-white/light-gray pixels transparent, preserving ink strokes.
+            for (let i = 0; i < data.length; i += 4) {
+                const a = data[i + 3];
+                if (a < 20) continue;
+                const r = data[i], g = data[i + 1], b = data[i + 2];
+                const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+                const sat = Math.max(r, g, b) - Math.min(r, g, b);
+                if (lum > 215 && sat < 35) {
+                    data[i + 3] = 0;
+                } else if (lum > 180 && sat < 40) {
+                    data[i + 3] = Math.round(a * ((215 - lum) / 35));
+                }
+            }
+        } else {
+            // Skip if border already has substantial transparency.
+            let transparentBorder = 0, totalBorder = 0;
+            for (let x = 0; x < w; x += Math.max(1, Math.floor(w / 40))) {
+                totalBorder += 2;
+                if (data[(x) * 4 + 3] < 200) transparentBorder++;
+                if (data[((h - 1) * w + x) * 4 + 3] < 200) transparentBorder++;
+            }
+            if (transparentBorder / Math.max(1, totalBorder) < 0.25) {
+                // Sample 4 corners to find the solid background color.
+                const corners = [
+                    [0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]
+                ].map(([cx, cy]) => {
+                    const idx = (cy * w + cx) * 4;
+                    return [data[idx], data[idx + 1], data[idx + 2]];
+                });
+                const avgR = Math.round(corners.reduce((s, c) => s + c[0], 0) / 4);
+                const avgG = Math.round(corners.reduce((s, c) => s + c[1], 0) / 4);
+                const avgB = Math.round(corners.reduce((s, c) => s + c[2], 0) / 4);
+                const allMatch = corners.every(c => colorDist(c[0], c[1], c[2], avgR, avgG, avgB) < 42);
+                const bgLum = 0.299 * avgR + 0.587 * avgG + 0.114 * avgB;
+
+                if (allMatch || bgLum > 220) {
+                    const hardTol = bgLum > 220 ? 38 : 32;
+                    const softTol = hardTol + 28;
+                    const visited = new Uint8Array(w * h);
+                    const queue = new Int32Array(w * h);
+                    let head = 0, tail = 0;
+
+                    const tryEnqueue = (x, y) => {
+                        const pos = y * w + x;
+                        if (visited[pos]) return;
+                        const idx = pos * 4;
+                        if (data[idx + 3] < 10) { visited[pos] = 1; queue[tail++] = pos; return; }
+                        const dist = colorDist(data[idx], data[idx + 1], data[idx + 2], avgR, avgG, avgB);
+                        if (dist <= softTol) {
+                            visited[pos] = 1;
+                            if (dist <= hardTol) {
+                                data[idx + 3] = 0;
+                                queue[tail++] = pos;
+                            } else {
+                                // Soft feather on boundary pixels without flooding inside the logo.
+                                const alphaFactor = (dist - hardTol) / (softTol - hardTol);
+                                data[idx + 3] = Math.round(data[idx + 3] * alphaFactor);
+                            }
+                        }
+                    };
+
+                    for (let x = 0; x < w; x++) { tryEnqueue(x, 0); tryEnqueue(x, h - 1); }
+                    for (let y = 1; y < h - 1; y++) { tryEnqueue(0, y); tryEnqueue(w - 1, y); }
+
+                    while (head < tail) {
+                        const pos = queue[head++];
+                        const x = pos % w;
+                        const y = (pos - x) / w;
+                        if (x > 0) tryEnqueue(x - 1, y);
+                        if (x < w - 1) tryEnqueue(x + 1, y);
+                        if (y > 0) tryEnqueue(x, y - 1);
+                        if (y < h - 1) tryEnqueue(x, y + 1);
+                    }
+                }
+            }
+        }
+
+        ctx.putImageData(imgData, 0, 0);
+
+        // Trim transparent whitespace so logo/signature sits cleanly without floating gap.
+        let minX = w, minY = h, maxX = 0, maxY = 0, hasOpaque = false;
+        for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+                if (data[(y * w + x) * 4 + 3] > 16) {
+                    hasOpaque = true;
+                    if (x < minX) minX = x;
+                    if (y < minY) minY = y;
+                    if (x > maxX) maxX = x;
+                    if (y > maxY) maxY = y;
+                }
+            }
+        }
+        if (hasOpaque && (minX > 2 || minY > 2 || maxX < w - 3 || maxY < h - 3)) {
+            const pad = 4;
+            const cx = Math.max(0, minX - pad);
+            const cy = Math.max(0, minY - pad);
+            const cw = Math.min(w - cx, (maxX - minX + 1) + pad * 2);
+            const ch = Math.min(h - cy, (maxY - minY + 1) + pad * 2);
+            const trimCanvas = document.createElement('canvas');
+            trimCanvas.width = cw;
+            trimCanvas.height = ch;
+            trimCanvas.getContext('2d').drawImage(canvas, cx, cy, cw, ch, 0, 0, cw, ch);
+            return trimCanvas.toDataURL('image/png');
+        }
+        return canvas.toDataURL('image/png');
+    }
+
     if (uploadLogo) {
         uploadLogo.addEventListener('change', (e) => {
             const file = e.target.files && e.target.files[0];
@@ -904,17 +1027,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 testImage.onload = () => {
                     let finalLogoData = imageData;
                     try {
-                        // Resize only very large logos so storage & server sync stay fast.
-                        const maxDim = 600;
-                        if (testImage.width > maxDim || testImage.height > maxDim) {
-                            const canvas = document.createElement('canvas');
-                            const ctx = canvas.getContext('2d');
-                            const scale = Math.min(maxDim / testImage.width, maxDim / testImage.height, 1);
-                            canvas.width = Math.max(1, Math.round(testImage.width * scale));
-                            canvas.height = Math.max(1, Math.round(testImage.height * scale));
-                            ctx.drawImage(testImage, 0, 0, canvas.width, canvas.height);
-                            finalLogoData = canvas.toDataURL('image/png');
-                        }
+                        finalLogoData = autoRemoveImageBackground(testImage, { maxDim: 600, isSignature: false });
                     } catch (_) {}
 
                     document.querySelectorAll('.school-logo').forEach(img => {
@@ -998,16 +1111,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 img.onload = () => {
                     let finalSig = event.target.result;
                     try {
-                        const maxW = 420;
-                        if (img.width > maxW) {
-                            const canvas = document.createElement('canvas');
-                            const ctx = canvas.getContext('2d');
-                            const scale = maxW / img.width;
-                            canvas.width = maxW;
-                            canvas.height = Math.max(1, Math.round(img.height * scale));
-                            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-                            finalSig = canvas.toDataURL('image/png');
-                        }
+                        finalSig = autoRemoveImageBackground(img, { maxDim: 420, isSignature: true });
                     } catch (_) {}
                     document.querySelectorAll('.principal-signature').forEach(el => {
                         el.src = finalSig;
