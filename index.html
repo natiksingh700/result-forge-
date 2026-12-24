@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Result Forge - Premium</title>
-    <link rel="stylesheet" href="jk.caa.css?v=8">
+    <link rel="stylesheet" href="jk.caa.css?v=9">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
@@ -21,7 +21,9 @@
             
             <!-- Login View -->
             <div id="loginView">
-                <div class="brand-title" style="position: relative; left: 0; text-align: center; margin-bottom: 2rem;">Result<span>Forge</span></div>
+                <div class="auth-portal-badge"><i class="ph-fill ph-graduation-cap"></i></div>
+                <div class="brand-title" style="position: relative; left: 0; text-align: center; margin-bottom: 0.35rem;">Result<span>Forge</span></div>
+                <p class="auth-subtitle">School Examination &amp; Result Portal</p>
                 <h2>Welcome Back</h2>
                 <form id="loginForm">
                     <div class="form-group">
@@ -99,38 +101,47 @@
 
     <!-- Main App Wrapper (Hidden by default until logged in) -->
     <div id="mainAppWrapper" class="hidden">
-        <!-- Main Navigation Bar -->
-        <div class="top-nav no-print">
-            <div class="brand-title">Result<span>Forge</span></div>
-            <button class="btn-primary tab-btn" id="tabManageBtn"><i class="ph ph-database" style="font-size: 20px;"></i> Student Database</button>
-            <div class="generate-actions-dropdown nav-generate-dropdown" id="navGenerateDropdown">
-                <button type="button" class="btn-secondary tab-btn generate-actions-trigger" id="tabGenerateBtn" aria-haspopup="true" aria-expanded="false"><i class="ph ph-file-text" style="font-size: 20px;"></i> Generate Results <i class="ph ph-caret-down"></i></button>
-                <div class="generate-actions-menu hidden" id="navGenerateMenu">
-                    <button type="button" class="generate-actions-item" id="navShowAdmitCardBtn"><i class="ph ph-identification-card"></i> Generate Admit Card</button>
+        <!-- Sidebar Navigation -->
+        <aside class="top-nav sidebar-nav no-print">
+            <div class="sidebar-brand">
+                <div class="sidebar-brand-icon"><i class="ph-fill ph-graduation-cap"></i></div>
+                <div>
+                    <div class="brand-title">Result<span>Forge</span></div>
+                    <div class="sidebar-brand-sub">Examination Portal</div>
                 </div>
             </div>
-            <div class="generate-actions-dropdown nav-generate-dropdown" id="navSavedDropdown">
-                <button type="button" class="btn-secondary tab-btn generate-actions-trigger" id="tabSavedBtn" aria-haspopup="true" aria-expanded="false"><i class="ph ph-printer" style="font-size: 20px;"></i> Saved Results (Bulk Print) <i class="ph ph-caret-down"></i></button>
-                <div class="generate-actions-menu hidden" id="navSavedMenu">
-                    <button type="button" class="generate-actions-item" id="navShowSavedResultsBtn"><i class="ph ph-files"></i> Saved Bulk Results</button>
-                    <button type="button" class="generate-actions-item" id="navShowSavedAdmitsBtn"><i class="ph ph-identification-card"></i> Saved Bulk Admit Cards</button>
-                </div>
+
+            <div class="sidebar-nav-section">
+                <span class="sidebar-section-label">Workspace</span>
+                <button class="btn-primary tab-btn sidebar-item active-nav" id="tabManageBtn"><i class="ph ph-users-three"></i><span>Student Database</span></button>
+                <button type="button" class="btn-secondary tab-btn sidebar-item" id="tabGenerateBtn"><i class="ph ph-file-text"></i><span>Generate Results</span></button>
+                <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowAdmitCardBtn"><i class="ph ph-identification-card"></i><span>Generate Admit Card</span></button>
             </div>
-            
-            <div style="margin-left: auto; display: flex; gap: 15px; align-items: center;">
+
+            <div class="sidebar-nav-section">
+                <span class="sidebar-section-label">Archives &amp; Print</span>
+                <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowSavedResultsBtn"><i class="ph ph-folder-open"></i><span>Saved Results</span></button>
+                <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowSavedAdmitsBtn"><i class="ph ph-printer"></i><span>Saved Admit Cards</span></button>
+                <!-- Compatibility trigger kept hidden for legacy handlers -->
+                <button type="button" class="hidden" id="tabSavedBtn" aria-hidden="true"></button>
+            </div>
+
+            <div class="sidebar-footer">
                 <div id="userProfileWidget" class="user-profile hidden">
                     <div class="avatar" id="userAvatar">U</div>
                     <div class="user-info">
                         <span class="user-email" id="userEmailText">admin@school.com</span>
-                        <span class="user-role">Administrator</span>
+                        <span class="user-role">School Admin</span>
                     </div>
                 </div>
-                <button class="btn-secondary" id="themeToggleBtn" style="padding: 0.5rem; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; border-radius: 50%; border: none; cursor: pointer; transition: all 0.3s;" title="Toggle Dark Mode">
-                    <i class="ph ph-moon" id="themeIcon" style="font-size: 20px;"></i>
-                </button>
-                <button class="btn-secondary tab-btn" id="logoutBtn" style="background: #ef4444; color: white; border: none; display: flex; align-items: center; justify-content: center; gap: 8px; min-width: auto; padding: 0.5rem 1rem;"><i class="ph ph-sign-out" style="font-size: 20px;"></i> Logout</button>
+                <div class="sidebar-footer-actions">
+                    <button class="btn-secondary" id="themeToggleBtn" title="Toggle Dark Mode">
+                        <i class="ph ph-moon" id="themeIcon" style="font-size: 18px;"></i>
+                    </button>
+                    <button class="btn-secondary tab-btn" id="logoutBtn"><i class="ph ph-sign-out" style="font-size: 18px;"></i><span>Logout</span></button>
+                </div>
             </div>
-        </div>
+        </aside>
     
     <div class="app-container">
 
@@ -750,6 +761,6 @@
         })();
     </script>
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-    <script src="document.js?v=2.26"></script>
+    <script src="document.js?v=2.27"></script>
 </body>
 </html>
