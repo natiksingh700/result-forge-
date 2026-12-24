@@ -220,6 +220,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (typeof ensureAllStudentsAdmitCardNumbers === 'function') {
                     ensureAllStudentsAdmitCardNumbers(currentDbState, currentUser !== 'demo@school.com');
                 }
+                if (typeof ensureClassFeesOnStudents === 'function') {
+                    ensureClassFeesOnStudents(currentDbState);
+                }
                 if(typeof renderDbTable === 'function') renderDbTable();
                 if (typeof refreshAdmitClassOptions === 'function') refreshAdmitClassOptions();
             })
@@ -1157,6 +1160,9 @@ document.addEventListener('DOMContentLoaded', () => {
     async function saveDb(data) {
         if (typeof ensureAllStudentsAdmitCardNumbers === 'function') {
             ensureAllStudentsAdmitCardNumbers(data, false);
+        }
+        if (typeof ensureClassFeesOnStudents === 'function') {
+            ensureClassFeesOnStudents(data);
         }
         const previousState = currentDbState; // Save previous state for rollback
         currentDbState = data; // Optimistic update
@@ -3890,6 +3896,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // ---------------- FEE MANAGEMENT (CLASS FOLDERS & PER-STUDENT LEDGER) ---------------- //
     let activeFeeClassKey = null;
+    let feeSaveTimer = null;
     const feeClassDefaultsKey = () => 'resultForgeClassFees_' + (sessionStorage.getItem('currentUser') || 'default');
     function readClassFeeDefaults() {
         try {
@@ -3907,6 +3914,39 @@ document.addEventListener('DOMContentLoaded', () => {
         const n = Number(val);
         return Number.isFinite(n) && n > 0 ? n : 0;
     };
+    function getEffectiveClassFee(clsKey, list = null, defaultsMap = null) {
+        const defaults = defaultsMap || readClassFeeDefaults();
+        if (Object.prototype.hasOwnProperty.call(defaults, clsKey)) {
+            return parseNonNegNum(defaults[clsKey]);
+        }
+        const studentsList = list || (typeof getDb === 'function' ? getDb() : currentDbState) || [];
+        for (const s of studentsList) {
+            if (normalizeAdmitClass(s.classSection) !== clsKey) continue;
+            if (s.feeAmount !== undefined && s.feeAmount !== null && s.feeAmount !== '') {
+                const v = parseNonNegNum(s.feeAmount);
+                if (v > 0) return v;
+            }
+        }
+        return 0;
+    }
+    function ensureClassFeesOnStudents(list) {
+        if (!Array.isArray(list) || !list.length) return false;
+        const defaults = readClassFeeDefaults();
+        let changed = false;
+        list.forEach(s => {
+            if (!s) return;
+            const hasCustom = s.feeAmount !== undefined && s.feeAmount !== null && s.feeAmount !== '';
+            if (hasCustom) return;
+            const clsKey = normalizeAdmitClass(s.classSection);
+            if (!clsKey) return;
+            const classFee = getEffectiveClassFee(clsKey, list, defaults);
+            if (classFee > 0) {
+                s.feeAmount = classFee;
+                changed = true;
+            }
+        });
+        return changed;
+    }
     const getStudentFeeValues = (student, classFeeDefault = 0) => {
         const hasCustomFee = student.feeAmount !== undefined && student.feeAmount !== null && student.feeAmount !== '';
         const fee = hasCustomFee ? parseNonNegNum(student.feeAmount) : parseNonNegNum(classFeeDefault);
@@ -3922,9 +3962,34 @@ document.addEventListener('DOMContentLoaded', () => {
         el.textContent = msg;
         el.style.color = isError ? '#dc2626' : '#059669';
     }
+    function scheduleFeeSave() {
+        if (sessionStorage.getItem('currentUser') === 'demo@school.com') {
+            setFeeSaveStatus('✓ Synced in demo mode');
+            return;
+        }
+        if (feeSaveTimer) clearTimeout(feeSaveTimer);
+        setFeeSaveStatus('Saving...');
+        feeSaveTimer = setTimeout(async () => {
+            feeSaveTimer = null;
+            await saveDb(getDb());
+            setFeeSaveStatus('✓ Saved automatically');
+        }, 650);
+    }
+    async function flushFeeSave() {
+        if (feeSaveTimer) {
+            clearTimeout(feeSaveTimer);
+            feeSaveTimer = null;
+        }
+        if (sessionStorage.getItem('currentUser') === 'demo@school.com') {
+            setFeeSaveStatus('✓ Saved locally (demo mode)');
+            return;
+        }
+        setFeeSaveStatus('Saving...');
+        await saveDb(getDb());
+        setFeeSaveStatus('✓ All fee records saved to database!');
+    }
     function updateFeeClassSummary(clsKey) {
-        const defaults = readClassFeeDefaults();
-        const classDefault = parseNonNegNum(defaults[clsKey]);
+        const classDefault = getEffectiveClassFee(clsKey);
         const students = getAdmitClassStudents(clsKey);
         let totalNet = 0, totalPaid = 0, totalRemaining = 0;
         students.forEach(s => {
@@ -3942,6 +4007,50 @@ document.addEventListener('DOMContentLoaded', () => {
         if (paidEl) paidEl.textContent = formatRupee(totalPaid);
         if (remEl) remEl.textContent = formatRupee(totalRemaining);
     }
+    function updateRemainingBadge(cell, remVal) {
+        if (!cell) return;
+        cell.innerHTML = remVal === 0
+            ? '<span class="fee-status-paid">₹0 · Paid</span>'
+            : `<span class="fee-status-due">${formatRupee(remVal)}</span>`;
+    }
+    // Sync ONLY the Fee (₹) across every student in clsKey; Discount & Paid remain untouched.
+    function applyClassWideFeeLive(clsKey, feeAmount, sourceInput = null) {
+        if (!clsKey) return;
+        const cleanFee = parseNonNegNum(feeAmount);
+        const defaults = readClassFeeDefaults();
+        defaults[clsKey] = cleanFee;
+        writeClassFeeDefaults(defaults);
+
+        const fullDb = getDb();
+        fullDb.forEach(s => {
+            if (normalizeAdmitClass(s.classSection) === clsKey) {
+                s.feeAmount = cleanFee;
+            }
+        });
+
+        const defaultInput = document.getElementById('feeClassDefaultInput');
+        if (defaultInput && defaultInput !== sourceInput) {
+            defaultInput.value = cleanFee;
+        }
+
+        const tbody = document.getElementById('feeTableBody');
+        if (tbody) {
+            tbody.querySelectorAll('tr[data-student-id]').forEach(tr => {
+                const sid = tr.dataset.studentId;
+                const st = fullDb.find(x => String(x.id) === String(sid));
+                const feeInput = tr.querySelector('input[data-fee-field="feeAmount"]');
+                if (feeInput && feeInput !== sourceInput) {
+                    feeInput.value = cleanFee;
+                }
+                if (st) {
+                    const next = getStudentFeeValues(st, cleanFee);
+                    updateRemainingBadge(tr.querySelector('td[data-rem-cell]'), next.remaining);
+                }
+            });
+        }
+        updateFeeClassSummary(clsKey);
+        scheduleFeeSave();
+    }
     function renderFeeClassFolders() {
         const foldersView = document.getElementById('feeFoldersView');
         const detailView = document.getElementById('feeDetailView');
@@ -3950,6 +4059,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const studentsList = (typeof getDb === 'function' ? getDb() : currentDbState) || [];
         ensureAllStudentsAdmitCardNumbers(studentsList, false);
+        ensureClassFeesOnStudents(studentsList);
         const defaults = readClassFeeDefaults();
         const classOrder = ['PG','LKG','UKG','1ST','2ND','3RD','4TH','5TH','6TH','7TH','8TH','9TH','10TH'];
         const groups = new Map();
@@ -3969,7 +4079,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         sortedKeys.forEach(clsKey => {
             const members = groups.get(clsKey);
-            const classFee = parseNonNegNum(defaults[clsKey]);
+            const classFee = getEffectiveClassFee(clsKey, studentsList, defaults);
             let clsNet = 0, clsPaid = 0, clsRem = 0;
             members.forEach(s => {
                 const v = getStudentFeeValues(s, classFee);
@@ -4022,8 +4132,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const defaultInput = document.getElementById('feeClassDefaultInput');
         const searchInput = document.getElementById('feeStudentSearch');
         if (titleEl) titleEl.textContent = 'Class: ' + admitClassLabel(clsKey) + ' — Fee Register';
-        const defaults = readClassFeeDefaults();
-        if (defaultInput) defaultInput.value = parseNonNegNum(defaults[clsKey]) || '';
+        const effectiveFee = getEffectiveClassFee(clsKey);
+        if (defaultInput) defaultInput.value = effectiveFee || '';
         if (searchInput) searchInput.value = '';
         setFeeSaveStatus('');
         foldersView?.classList.add('hidden');
@@ -4033,8 +4143,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function renderFeeTable() {
         const tbody = document.getElementById('feeTableBody');
         if (!tbody || !activeFeeClassKey) return;
-        const defaults = readClassFeeDefaults();
-        const classDefault = parseNonNegNum(defaults[activeFeeClassKey]);
+        const classDefault = getEffectiveClassFee(activeFeeClassKey);
         const query = (document.getElementById('feeStudentSearch')?.value || '').trim().toLowerCase();
         const students = getAdmitClassStudents(activeFeeClassKey).filter(s => {
             if (!query) return true;
@@ -4053,6 +4162,7 @@ document.addEventListener('DOMContentLoaded', () => {
         students.forEach(student => {
             const vals = getStudentFeeValues(student, classDefault);
             const tr = document.createElement('tr');
+            tr.dataset.studentId = String(student.id);
             const makeIdCell = document.createElement('td');
             const idBadge = document.createElement('span');
             idBadge.className = 'fee-uid-badge';
@@ -4068,33 +4178,37 @@ document.addEventListener('DOMContentLoaded', () => {
             nameCell.append(strong, sub);
 
             const remCell = document.createElement('td');
-            const updateRemCell = (remVal) => {
-                remCell.innerHTML = remVal === 0
-                    ? '<span class="fee-status-paid">₹0 · Paid</span>'
-                    : `<span class="fee-status-due">${formatRupee(remVal)}</span>`;
-            };
-            updateRemCell(vals.remaining);
+            remCell.dataset.remCell = '1';
+            updateRemainingBadge(remCell, vals.remaining);
 
             const makeNumInput = (val, field) => {
                 const td = document.createElement('td');
                 const input = document.createElement('input');
-                input.type = 'number';
-                input.min = '0';
-                input.step = '1';
+                input.type = 'text';
+                input.inputMode = 'numeric';
+                input.pattern = '[0-9]*';
                 input.className = 'fee-num-input';
+                input.dataset.feeField = field;
                 input.value = val;
                 input.addEventListener('input', () => {
-                    const num = parseNonNegNum(input.value);
+                    const digitsOnly = String(input.value || '').replace(/[^0-9]/g, '');
+                    if (input.value !== digitsOnly) input.value = digitsOnly;
+                    const num = parseNonNegNum(digitsOnly);
+                    if (field === 'feeAmount') {
+                        // Editing Fee on any student in the class automatically syncs Fee across all students in that class.
+                        applyClassWideFeeLive(activeFeeClassKey, num, input);
+                        return;
+                    }
                     const fullDb = getDb();
                     const row = fullDb.find(x => String(x.id) === String(student.id));
                     if (row) {
                         row[field] = num;
                         student[field] = num;
                     }
-                    const next = getStudentFeeValues(student, classDefault);
-                    updateRemCell(next.remaining);
+                    const next = getStudentFeeValues(student, getEffectiveClassFee(activeFeeClassKey));
+                    updateRemainingBadge(remCell, next.remaining);
                     updateFeeClassSummary(activeFeeClassKey);
-                    setFeeSaveStatus('Unsaved changes — click "Save All Fee Records"');
+                    scheduleFeeSave();
                 });
                 td.appendChild(input);
                 return td;
@@ -4130,48 +4244,43 @@ document.addEventListener('DOMContentLoaded', () => {
         setActiveSidebarNav('navShowFeeManagerBtn');
         renderFeeClassFolders();
     });
-    document.getElementById('backToFeeFoldersBtn')?.addEventListener('click', () => {
+    document.getElementById('backToFeeFoldersBtn')?.addEventListener('click', async () => {
+        if (feeSaveTimer) await flushFeeSave();
         activeFeeClassKey = null;
         renderFeeClassFolders();
     });
     document.getElementById('feeStudentSearch')?.addEventListener('input', renderFeeTable);
-    document.getElementById('saveFeeClassDefaultBtn')?.addEventListener('click', () => {
+    document.getElementById('feeClassDefaultInput')?.addEventListener('input', (e) => {
+        if (!activeFeeClassKey) return;
+        const digitsOnly = String(e.target.value || '').replace(/[^0-9]/g, '');
+        if (e.target.value !== digitsOnly) e.target.value = digitsOnly;
+        applyClassWideFeeLive(activeFeeClassKey, digitsOnly, e.target);
+    });
+    // Prevent mouse-wheel or ArrowUp/ArrowDown from ever altering any remaining number input.
+    document.addEventListener('wheel', () => {
+        const active = document.activeElement;
+        if (active && active.tagName === 'INPUT' && active.type === 'number') {
+            active.blur();
+        }
+    }, { passive: true });
+    document.addEventListener('keydown', (e) => {
+        if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target?.tagName === 'INPUT' && e.target.type === 'number') {
+            e.preventDefault();
+        }
+    });
+    document.getElementById('saveFeeClassDefaultBtn')?.addEventListener('click', async () => {
         if (!activeFeeClassKey) return;
         const val = parseNonNegNum(document.getElementById('feeClassDefaultInput')?.value);
-        const defaults = readClassFeeDefaults();
-        defaults[activeFeeClassKey] = val;
-        writeClassFeeDefaults(defaults);
-        setFeeSaveStatus(`✓ Class fee set to ${formatRupee(val)}`);
-        renderFeeTable();
+        applyClassWideFeeLive(activeFeeClassKey, val);
+        await flushFeeSave();
     });
     document.getElementById('applyFeeToClassBtn')?.addEventListener('click', async () => {
         if (!activeFeeClassKey) return;
         const val = parseNonNegNum(document.getElementById('feeClassDefaultInput')?.value);
-        if (!confirm(`Apply ${formatRupee(val)} fee to ALL students in Class ${admitClassLabel(activeFeeClassKey)}?`)) return;
-        const defaults = readClassFeeDefaults();
-        defaults[activeFeeClassKey] = val;
-        writeClassFeeDefaults(defaults);
-        const fullDb = getDb();
-        fullDb.forEach(s => {
-            if (normalizeAdmitClass(s.classSection) === activeFeeClassKey) {
-                s.feeAmount = val;
-            }
-        });
-        if (sessionStorage.getItem('currentUser') !== 'demo@school.com') {
-            await saveDb(fullDb);
-        }
-        setFeeSaveStatus(`✓ Applied ${formatRupee(val)} to all students & saved!`);
-        renderFeeTable();
+        applyClassWideFeeLive(activeFeeClassKey, val);
+        await flushFeeSave();
     });
-    document.getElementById('saveFeeChangesBtn')?.addEventListener('click', async () => {
-        if (sessionStorage.getItem('currentUser') === 'demo@school.com') {
-            setFeeSaveStatus('✓ Saved locally (demo mode)');
-            return;
-        }
-        setFeeSaveStatus('Saving...');
-        await saveDb(getDb());
-        setFeeSaveStatus('✓ All fee records saved to database!');
-    });
+    document.getElementById('saveFeeChangesBtn')?.addEventListener('click', flushFeeSave);
 
     // Modal close and print handlers
     const closeModalBtn = document.getElementById('closeModalBtn');
