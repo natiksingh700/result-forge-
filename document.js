@@ -398,6 +398,17 @@ document.addEventListener('DOMContentLoaded', () => {
     const manageView = document.getElementById('manageView');
     const savedView = document.getElementById('savedView');
 
+    function setActiveSidebarNav(activeId) {
+        ['tabManageBtn', 'tabGenerateBtn', 'navShowAdmitCardBtn', 'navShowSavedResultsBtn', 'navShowSavedAdmitsBtn'].forEach(id => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            const isActive = id === activeId;
+            el.classList.toggle('active-nav', isActive);
+            el.classList.toggle('btn-primary', isActive);
+            el.classList.toggle('btn-secondary', !isActive);
+        });
+    }
+
     if(tabGenerateBtn && tabManageBtn && tabSavedBtn) {
         function resetTabs() {
             generateView.classList.add('hidden');
@@ -405,9 +416,7 @@ document.addEventListener('DOMContentLoaded', () => {
             savedView.classList.add('hidden');
             document.getElementById('admitCardView')?.classList.add('hidden');
             document.getElementById('savedAdmitView')?.classList.add('hidden');
-            tabGenerateBtn.classList.replace('btn-primary', 'btn-secondary');
-            tabManageBtn.classList.replace('btn-primary', 'btn-secondary');
-            tabSavedBtn.classList.replace('btn-primary', 'btn-secondary');
+            setActiveSidebarNav('');
             
             // Hide result card and bulk print container when switching tabs
             const resultCardElem = document.getElementById('resultCard');
@@ -423,12 +432,12 @@ document.addEventListener('DOMContentLoaded', () => {
         tabGenerateBtn.addEventListener('click', () => {
             resetTabs();
             generateView.classList.remove('hidden');
-            tabGenerateBtn.classList.replace('btn-secondary', 'btn-primary');
+            setActiveSidebarNav('tabGenerateBtn');
         });
         tabManageBtn.addEventListener('click', () => {
             resetTabs();
             manageView.classList.remove('hidden');
-            tabManageBtn.classList.replace('btn-secondary', 'btn-primary');
+            setActiveSidebarNav('tabManageBtn');
             renderDbTable();
         });
         function showSavedResultsView() {
@@ -608,9 +617,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const appContainer = document.querySelector('#mainAppWrapper .app-container');
         if (appContainer) appContainer.classList.remove('has-results');
         activeSavedTermKey = null; renderSavedTermFolders();
-        document.getElementById('tabGenerateBtn')?.classList.replace('btn-primary','btn-secondary');
-        document.getElementById('tabManageBtn')?.classList.replace('btn-primary','btn-secondary');
-        document.getElementById('tabSavedBtn')?.classList.replace('btn-secondary','btn-primary');
+        setActiveSidebarNav('navShowSavedResultsBtn');
         const classSelect=document.getElementById('selectClassBulk');
         if(classSelect){classSelect.value='';classSelect.dispatchEvent(new Event('change'));}
     });
@@ -628,9 +635,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const appContainer = document.querySelector('#mainAppWrapper .app-container');
         if (appContainer) appContainer.classList.remove('has-results');
         activeSavedAdmitFolderKey = null;
-        document.getElementById('tabGenerateBtn')?.classList.replace('btn-primary','btn-secondary');
-        document.getElementById('tabManageBtn')?.classList.replace('btn-primary','btn-secondary');
-        document.getElementById('tabSavedBtn')?.classList.replace('btn-secondary','btn-primary');
+        setActiveSidebarNav('navShowSavedAdmitsBtn');
         refreshSavedAdmitCards();
     });
     document.addEventListener('click', event => {
@@ -3265,12 +3270,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function showAdmitCardView() {
-        document.getElementById('tabGenerateBtn')?.classList.remove('btn-primary');
-        document.getElementById('tabGenerateBtn')?.classList.add('btn-secondary');
-        document.getElementById('tabManageBtn')?.classList.remove('btn-primary');
-        document.getElementById('tabManageBtn')?.classList.add('btn-secondary');
-        document.getElementById('tabSavedBtn')?.classList.remove('btn-primary');
-        document.getElementById('tabSavedBtn')?.classList.add('btn-secondary');
+        setActiveSidebarNav('navShowAdmitCardBtn');
         document.getElementById('generateView')?.classList.add('hidden');
         document.getElementById('manageView')?.classList.add('hidden');
         document.getElementById('savedView')?.classList.add('hidden');
