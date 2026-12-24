@@ -2452,6 +2452,31 @@ input:focus, select:focus {
     padding: 2rem 2.25rem !important;
 }
 
+/* When results are visible, stack the full-width form cleanly above the centered preview (no squished columns or clipped card). */
+#mainAppWrapper > .app-container.has-results {
+    flex-direction: column !important;
+    align-items: center !important;
+    gap: 2rem !important;
+}
+
+#mainAppWrapper > .app-container.has-results > .form-section {
+    width: 100% !important;
+    max-width: 1200px !important;
+    margin: 0 auto !important;
+    padding: 2rem 2.25rem !important;
+}
+
+#mainAppWrapper > .app-container.has-results > .result-section {
+    position: static !important;
+    top: auto !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    align-items: center !important;
+    margin-bottom: 2.5rem !important;
+}
+
 @media (max-width: 980px) {
     #mainAppWrapper {
         flex-direction: column;
