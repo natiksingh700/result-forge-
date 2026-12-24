@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Result Forge - Premium</title>
-    <link rel="stylesheet" href="jk.caa.css?v=11">
+    <link rel="stylesheet" href="jk.caa.css?v=12">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
@@ -116,6 +116,7 @@
                 <button class="btn-primary tab-btn sidebar-item active-nav" id="tabManageBtn"><i class="ph ph-users-three"></i><span>Student Database</span></button>
                 <button type="button" class="btn-secondary tab-btn sidebar-item" id="tabGenerateBtn"><i class="ph ph-file-text"></i><span>Generate Results</span></button>
                 <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowAdmitCardBtn"><i class="ph ph-identification-card"></i><span>Generate Admit Card</span></button>
+                <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowFeeManagerBtn"><i class="ph ph-wallet"></i><span>Fee Management</span></button>
             </div>
 
             <div class="sidebar-nav-section">
@@ -623,6 +624,116 @@
                 <div id="savedAdmitPrintContainer" class="hidden"></div>
             </div>
         </div>
+        <!-- Fee Management View -->
+        <div id="feeManagerView" class="hidden no-print" style="width:100%;margin:0;padding:0;">
+            <div id="feeFoldersView">
+                <h2 style="margin:0 0 8px;">Fee Management</h2>
+                <p style="color:var(--text-muted);margin:0 0 18px;">Choose a class folder to view student fees, apply discounts, and track paid &amp; pending balances.</p>
+                <div class="stats-grid" id="feeOverviewStats">
+                    <div class="stat-card">
+                        <div class="stat-icon"><i class="ph ph-currency-inr" style="font-size:26px;"></i></div>
+                        <div class="stat-details">
+                            <span class="stat-label">Total Net Fee</span>
+                            <span class="stat-value" id="feeOverviewTotal">₹0</span>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon"><i class="ph ph-check-circle" style="font-size:26px;"></i></div>
+                        <div class="stat-details">
+                            <span class="stat-label">Total Collected</span>
+                            <span class="stat-value" id="feeOverviewPaid">₹0</span>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon"><i class="ph ph-clock" style="font-size:26px;"></i></div>
+                        <div class="stat-details">
+                            <span class="stat-label">Total Remaining</span>
+                            <span class="stat-value" id="feeOverviewPending">₹0</span>
+                        </div>
+                    </div>
+                </div>
+                <div id="feeClassFolderGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;"></div>
+            </div>
+
+            <div id="feeDetailView" class="hidden">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 16px;">
+                    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+                        <button type="button" class="btn-secondary" id="backToFeeFoldersBtn"><i class="ph ph-arrow-left"></i> All Class Folders</button>
+                        <h2 id="feeDetailClassTitle" style="margin:0;"></h2>
+                    </div>
+                    <span id="feeSaveStatus" class="fee-save-status"></span>
+                </div>
+
+                <div class="option-card fee-class-bar" style="margin:0 0 18px;">
+                    <div class="form-row" style="align-items:flex-end;margin:0;">
+                        <div class="form-group" style="flex:1 1 200px;margin:0;">
+                            <label>Class Default Fee (₹)</label>
+                            <input type="number" id="feeClassDefaultInput" min="0" step="1" placeholder="e.g. 1500">
+                        </div>
+                        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                            <button type="button" class="btn-primary" id="saveFeeClassDefaultBtn"><i class="ph ph-floppy-disk"></i> Save Class Fee</button>
+                            <button type="button" class="btn-secondary" id="applyFeeToClassBtn"><i class="ph ph-arrows-clockwise"></i> Apply to All Students</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="stats-grid" style="margin-bottom:18px;">
+                    <div class="stat-card">
+                        <div class="stat-icon"><i class="ph ph-users" style="font-size:24px;"></i></div>
+                        <div class="stat-details">
+                            <span class="stat-label">Students</span>
+                            <span class="stat-value" id="feeClassStudentCount">0</span>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon"><i class="ph ph-receipt" style="font-size:24px;"></i></div>
+                        <div class="stat-details">
+                            <span class="stat-label">Net Fee</span>
+                            <span class="stat-value" id="feeClassTotalNet">₹0</span>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon"><i class="ph ph-check-circle" style="font-size:24px;"></i></div>
+                        <div class="stat-details">
+                            <span class="stat-label">Paid</span>
+                            <span class="stat-value" id="feeClassTotalPaid">₹0</span>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon"><i class="ph ph-warning-circle" style="font-size:24px;"></i></div>
+                        <div class="stat-details">
+                            <span class="stat-label">Remaining</span>
+                            <span class="stat-value" id="feeClassTotalRemaining">₹0</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom:14px;">
+                    <label>Search Student</label>
+                    <input type="search" id="feeStudentSearch" placeholder="Search by Student Name, Father Name, or Unique ID...">
+                </div>
+
+                <div style="overflow-x:auto;width:100%;">
+                    <table class="db-table fee-table">
+                        <thead>
+                            <tr>
+                                <th>Unique ID</th>
+                                <th>Student Name</th>
+                                <th>Fee (₹)</th>
+                                <th>Discount (₹)</th>
+                                <th>Fee Paid (₹)</th>
+                                <th>Remaining (₹)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="feeTableBody"></tbody>
+                    </table>
+                </div>
+
+                <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;flex-wrap:wrap;">
+                    <button type="button" class="btn-success" id="saveFeeChangesBtn"><i class="ph ph-floppy-disk"></i> Save All Fee Records</button>
+                </div>
+            </div>
+        </div>
         </div>
 
         <!-- Result Card Section -->
@@ -771,6 +882,6 @@
         })();
     </script>
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-    <script src="document.js?v=2.31"></script>
+    <script src="document.js?v=2.32"></script>
 </body>
 </html>

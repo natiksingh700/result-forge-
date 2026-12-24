@@ -402,7 +402,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const savedView = document.getElementById('savedView');
 
     function setActiveSidebarNav(activeId) {
-        ['tabManageBtn', 'tabGenerateBtn', 'navShowAdmitCardBtn', 'navShowSavedResultsBtn', 'navShowSavedAdmitsBtn'].forEach(id => {
+        ['tabManageBtn', 'tabGenerateBtn', 'navShowAdmitCardBtn', 'navShowFeeManagerBtn', 'navShowSavedResultsBtn', 'navShowSavedAdmitsBtn'].forEach(id => {
             const el = document.getElementById(id);
             if (!el) return;
             const isActive = id === activeId;
@@ -419,6 +419,7 @@ document.addEventListener('DOMContentLoaded', () => {
             savedView.classList.add('hidden');
             document.getElementById('admitCardView')?.classList.add('hidden');
             document.getElementById('savedAdmitView')?.classList.add('hidden');
+            document.getElementById('feeManagerView')?.classList.add('hidden');
             setActiveSidebarNav('');
             
             // Hide result card and bulk print container when switching tabs
@@ -705,6 +706,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('manageView')?.classList.add('hidden');
         document.getElementById('admitCardView')?.classList.add('hidden');
         document.getElementById('savedAdmitView')?.classList.add('hidden');
+        document.getElementById('feeManagerView')?.classList.add('hidden');
         document.getElementById('savedView')?.classList.remove('hidden');
         const resultCardElem = document.getElementById('resultCard');
         if (resultCardElem) { resultCardElem.classList.add('hidden'); resultCardElem.style.setProperty('display', 'none', 'important'); }
@@ -721,6 +723,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('manageView')?.classList.add('hidden');
         document.getElementById('admitCardView')?.classList.add('hidden');
         document.getElementById('savedView')?.classList.add('hidden');
+        document.getElementById('feeManagerView')?.classList.add('hidden');
         document.getElementById('savedAdmitView')?.classList.remove('hidden');
         const resultCardElem = document.getElementById('resultCard');
         if (resultCardElem) { resultCardElem.classList.add('hidden'); resultCardElem.style.setProperty('display', 'none', 'important'); }
@@ -3374,6 +3377,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('manageView')?.classList.add('hidden');
         document.getElementById('savedView')?.classList.add('hidden');
         document.getElementById('savedAdmitView')?.classList.add('hidden');
+        document.getElementById('feeManagerView')?.classList.add('hidden');
         admitCardView?.classList.remove('hidden');
         document.getElementById('resultCard')?.classList.add('hidden');
         const bulk = document.getElementById('bulkPrintContainer');
@@ -3883,6 +3887,291 @@ document.addEventListener('DOMContentLoaded', () => {
             openAdmitCardSetupModal({ bulkStudents });
         });
     }
+
+    // ---------------- FEE MANAGEMENT (CLASS FOLDERS & PER-STUDENT LEDGER) ---------------- //
+    let activeFeeClassKey = null;
+    const feeClassDefaultsKey = () => 'resultForgeClassFees_' + (sessionStorage.getItem('currentUser') || 'default');
+    function readClassFeeDefaults() {
+        try {
+            const parsed = JSON.parse(localStorage.getItem(feeClassDefaultsKey()) || '{}');
+            return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+        } catch (_) {
+            return {};
+        }
+    }
+    function writeClassFeeDefaults(map) {
+        try { localStorage.setItem(feeClassDefaultsKey(), JSON.stringify(map)); } catch (_) {}
+    }
+    const formatRupee = num => '₹' + Math.round(Number(num) || 0).toLocaleString('en-IN');
+    const parseNonNegNum = val => {
+        const n = Number(val);
+        return Number.isFinite(n) && n > 0 ? n : 0;
+    };
+    const getStudentFeeValues = (student, classFeeDefault = 0) => {
+        const hasCustomFee = student.feeAmount !== undefined && student.feeAmount !== null && student.feeAmount !== '';
+        const fee = hasCustomFee ? parseNonNegNum(student.feeAmount) : parseNonNegNum(classFeeDefault);
+        const discount = parseNonNegNum(student.feeDiscount);
+        const paid = parseNonNegNum(student.feePaid);
+        const net = Math.max(0, fee - discount);
+        const remaining = Math.max(0, net - paid);
+        return { fee, discount, paid, net, remaining };
+    };
+    function setFeeSaveStatus(msg, isError = false) {
+        const el = document.getElementById('feeSaveStatus');
+        if (!el) return;
+        el.textContent = msg;
+        el.style.color = isError ? '#dc2626' : '#059669';
+    }
+    function updateFeeClassSummary(clsKey) {
+        const defaults = readClassFeeDefaults();
+        const classDefault = parseNonNegNum(defaults[clsKey]);
+        const students = getAdmitClassStudents(clsKey);
+        let totalNet = 0, totalPaid = 0, totalRemaining = 0;
+        students.forEach(s => {
+            const { net, paid, remaining } = getStudentFeeValues(s, classDefault);
+            totalNet += net;
+            totalPaid += paid;
+            totalRemaining += remaining;
+        });
+        const countEl = document.getElementById('feeClassStudentCount');
+        const netEl = document.getElementById('feeClassTotalNet');
+        const paidEl = document.getElementById('feeClassTotalPaid');
+        const remEl = document.getElementById('feeClassTotalRemaining');
+        if (countEl) countEl.textContent = String(students.length);
+        if (netEl) netEl.textContent = formatRupee(totalNet);
+        if (paidEl) paidEl.textContent = formatRupee(totalPaid);
+        if (remEl) remEl.textContent = formatRupee(totalRemaining);
+    }
+    function renderFeeClassFolders() {
+        const foldersView = document.getElementById('feeFoldersView');
+        const detailView = document.getElementById('feeDetailView');
+        const grid = document.getElementById('feeClassFolderGrid');
+        if (!foldersView || !detailView || !grid) return;
+
+        const studentsList = (typeof getDb === 'function' ? getDb() : currentDbState) || [];
+        ensureAllStudentsAdmitCardNumbers(studentsList, false);
+        const defaults = readClassFeeDefaults();
+        const classOrder = ['PG','LKG','UKG','1ST','2ND','3RD','4TH','5TH','6TH','7TH','8TH','9TH','10TH'];
+        const groups = new Map();
+        studentsList.forEach(s => {
+            const clsKey = normalizeAdmitClass(s.classSection) || 'UNASSIGNED';
+            if (!groups.has(clsKey)) groups.set(clsKey, []);
+            groups.get(clsKey).push(s);
+        });
+
+        let overviewNet = 0, overviewPaid = 0, overviewPending = 0;
+        grid.innerHTML = '';
+        const sortedKeys = [...groups.keys()].sort((a, b) => {
+            const ai = classOrder.indexOf(a), bi = classOrder.indexOf(b);
+            if (ai !== -1 || bi !== -1) return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
+            return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+        });
+
+        sortedKeys.forEach(clsKey => {
+            const members = groups.get(clsKey);
+            const classFee = parseNonNegNum(defaults[clsKey]);
+            let clsNet = 0, clsPaid = 0, clsRem = 0;
+            members.forEach(s => {
+                const v = getStudentFeeValues(s, classFee);
+                clsNet += v.net;
+                clsPaid += v.paid;
+                clsRem += v.remaining;
+            });
+            overviewNet += clsNet;
+            overviewPaid += clsPaid;
+            overviewPending += clsRem;
+
+            const card = document.createElement('button');
+            card.type = 'button';
+            card.className = 'option-card fee-folder-card';
+            const clsLabel = admitClassLabel(clsKey);
+            card.innerHTML = `
+                <div class="fee-folder-top">
+                    <span class="fee-folder-icon"><i class="ph ph-folder-open"></i></span>
+                    <span class="fee-badge">${classFee > 0 ? formatRupee(classFee) : 'Set Fee'}</span>
+                </div>
+                <strong class="fee-folder-title">Class: ${clsLabel}</strong>
+                <span class="fee-folder-meta">${members.length} student(s)</span>
+                <div class="fee-folder-summary">
+                    <span class="fee-pill-paid">Paid: ${formatRupee(clsPaid)}</span>
+                    <span class="fee-pill-due">Due: ${formatRupee(clsRem)}</span>
+                </div>
+            `;
+            card.addEventListener('click', () => openFeeClassFolder(clsKey));
+            grid.appendChild(card);
+        });
+
+        if (!sortedKeys.length) {
+            grid.innerHTML = '<p style="color:var(--text-muted);">No students in database yet. Add students in Student Database first.</p>';
+        }
+        const ovTotal = document.getElementById('feeOverviewTotal');
+        const ovPaid = document.getElementById('feeOverviewPaid');
+        const ovPending = document.getElementById('feeOverviewPending');
+        if (ovTotal) ovTotal.textContent = formatRupee(overviewNet);
+        if (ovPaid) ovPaid.textContent = formatRupee(overviewPaid);
+        if (ovPending) ovPending.textContent = formatRupee(overviewPending);
+
+        foldersView.classList.remove('hidden');
+        detailView.classList.add('hidden');
+    }
+    function openFeeClassFolder(clsKey) {
+        activeFeeClassKey = clsKey;
+        const foldersView = document.getElementById('feeFoldersView');
+        const detailView = document.getElementById('feeDetailView');
+        const titleEl = document.getElementById('feeDetailClassTitle');
+        const defaultInput = document.getElementById('feeClassDefaultInput');
+        const searchInput = document.getElementById('feeStudentSearch');
+        if (titleEl) titleEl.textContent = 'Class: ' + admitClassLabel(clsKey) + ' — Fee Register';
+        const defaults = readClassFeeDefaults();
+        if (defaultInput) defaultInput.value = parseNonNegNum(defaults[clsKey]) || '';
+        if (searchInput) searchInput.value = '';
+        setFeeSaveStatus('');
+        foldersView?.classList.add('hidden');
+        detailView?.classList.remove('hidden');
+        renderFeeTable();
+    }
+    function renderFeeTable() {
+        const tbody = document.getElementById('feeTableBody');
+        if (!tbody || !activeFeeClassKey) return;
+        const defaults = readClassFeeDefaults();
+        const classDefault = parseNonNegNum(defaults[activeFeeClassKey]);
+        const query = (document.getElementById('feeStudentSearch')?.value || '').trim().toLowerCase();
+        const students = getAdmitClassStudents(activeFeeClassKey).filter(s => {
+            if (!query) return true;
+            return String(s.studentName || '').toLowerCase().includes(query) ||
+                   String(s.fatherName || '').toLowerCase().includes(query) ||
+                   String(s.admitCardNo || '').toLowerCase().includes(query);
+        });
+
+        tbody.innerHTML = '';
+        if (!students.length) {
+            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:24px;">No students match your search.</td></tr>';
+            updateFeeClassSummary(activeFeeClassKey);
+            return;
+        }
+
+        students.forEach(student => {
+            const vals = getStudentFeeValues(student, classDefault);
+            const tr = document.createElement('tr');
+            const makeIdCell = document.createElement('td');
+            const idBadge = document.createElement('span');
+            idBadge.className = 'fee-uid-badge';
+            idBadge.textContent = student.admitCardNo || '—';
+            makeIdCell.appendChild(idBadge);
+
+            const nameCell = document.createElement('td');
+            const strong = document.createElement('strong');
+            strong.textContent = student.studentName || 'Unnamed Student';
+            const sub = document.createElement('div');
+            sub.style.cssText = 'font-size:12px;color:var(--text-muted);';
+            sub.textContent = 'Father: ' + (student.fatherName || '—');
+            nameCell.append(strong, sub);
+
+            const remCell = document.createElement('td');
+            const updateRemCell = (remVal) => {
+                remCell.innerHTML = remVal === 0
+                    ? '<span class="fee-status-paid">₹0 · Paid</span>'
+                    : `<span class="fee-status-due">${formatRupee(remVal)}</span>`;
+            };
+            updateRemCell(vals.remaining);
+
+            const makeNumInput = (val, field) => {
+                const td = document.createElement('td');
+                const input = document.createElement('input');
+                input.type = 'number';
+                input.min = '0';
+                input.step = '1';
+                input.className = 'fee-num-input';
+                input.value = val;
+                input.addEventListener('input', () => {
+                    const num = parseNonNegNum(input.value);
+                    const fullDb = getDb();
+                    const row = fullDb.find(x => String(x.id) === String(student.id));
+                    if (row) {
+                        row[field] = num;
+                        student[field] = num;
+                    }
+                    const next = getStudentFeeValues(student, classDefault);
+                    updateRemCell(next.remaining);
+                    updateFeeClassSummary(activeFeeClassKey);
+                    setFeeSaveStatus('Unsaved changes — click "Save All Fee Records"');
+                });
+                td.appendChild(input);
+                return td;
+            };
+
+            tr.append(
+                makeIdCell,
+                nameCell,
+                makeNumInput(vals.fee, 'feeAmount'),
+                makeNumInput(vals.discount, 'feeDiscount'),
+                makeNumInput(vals.paid, 'feePaid'),
+                remCell
+            );
+            tbody.appendChild(tr);
+        });
+        updateFeeClassSummary(activeFeeClassKey);
+    }
+
+    document.getElementById('navShowFeeManagerBtn')?.addEventListener('click', () => {
+        document.getElementById('generateView')?.classList.add('hidden');
+        document.getElementById('manageView')?.classList.add('hidden');
+        document.getElementById('savedView')?.classList.add('hidden');
+        document.getElementById('admitCardView')?.classList.add('hidden');
+        document.getElementById('savedAdmitView')?.classList.add('hidden');
+        document.getElementById('feeManagerView')?.classList.remove('hidden');
+        const resultCardElem = document.getElementById('resultCard');
+        if (resultCardElem) { resultCardElem.classList.add('hidden'); resultCardElem.style.setProperty('display', 'none', 'important'); }
+        const bulkContainerElem = document.getElementById('bulkPrintContainer');
+        if (bulkContainerElem) bulkContainerElem.innerHTML = '';
+        const appContainer = document.querySelector('#mainAppWrapper .app-container');
+        if (appContainer) appContainer.classList.remove('has-results');
+        activeFeeClassKey = null;
+        setActiveSidebarNav('navShowFeeManagerBtn');
+        renderFeeClassFolders();
+    });
+    document.getElementById('backToFeeFoldersBtn')?.addEventListener('click', () => {
+        activeFeeClassKey = null;
+        renderFeeClassFolders();
+    });
+    document.getElementById('feeStudentSearch')?.addEventListener('input', renderFeeTable);
+    document.getElementById('saveFeeClassDefaultBtn')?.addEventListener('click', () => {
+        if (!activeFeeClassKey) return;
+        const val = parseNonNegNum(document.getElementById('feeClassDefaultInput')?.value);
+        const defaults = readClassFeeDefaults();
+        defaults[activeFeeClassKey] = val;
+        writeClassFeeDefaults(defaults);
+        setFeeSaveStatus(`✓ Class fee set to ${formatRupee(val)}`);
+        renderFeeTable();
+    });
+    document.getElementById('applyFeeToClassBtn')?.addEventListener('click', async () => {
+        if (!activeFeeClassKey) return;
+        const val = parseNonNegNum(document.getElementById('feeClassDefaultInput')?.value);
+        if (!confirm(`Apply ${formatRupee(val)} fee to ALL students in Class ${admitClassLabel(activeFeeClassKey)}?`)) return;
+        const defaults = readClassFeeDefaults();
+        defaults[activeFeeClassKey] = val;
+        writeClassFeeDefaults(defaults);
+        const fullDb = getDb();
+        fullDb.forEach(s => {
+            if (normalizeAdmitClass(s.classSection) === activeFeeClassKey) {
+                s.feeAmount = val;
+            }
+        });
+        if (sessionStorage.getItem('currentUser') !== 'demo@school.com') {
+            await saveDb(fullDb);
+        }
+        setFeeSaveStatus(`✓ Applied ${formatRupee(val)} to all students & saved!`);
+        renderFeeTable();
+    });
+    document.getElementById('saveFeeChangesBtn')?.addEventListener('click', async () => {
+        if (sessionStorage.getItem('currentUser') === 'demo@school.com') {
+            setFeeSaveStatus('✓ Saved locally (demo mode)');
+            return;
+        }
+        setFeeSaveStatus('Saving...');
+        await saveDb(getDb());
+        setFeeSaveStatus('✓ All fee records saved to database!');
+    });
 
     // Modal close and print handlers
     const closeModalBtn = document.getElementById('closeModalBtn');
