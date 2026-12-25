@@ -1,3 +1,63 @@
+// Automatically audit browser-only school data (admit cards, templates and class fee defaults).
+(() => {
+    if (window.__resultForgeLocalAuditInstalled) return;
+    window.__resultForgeLocalAuditInstalled = true;
+    const proto = Storage.prototype;
+    const originalSet = proto.setItem;
+    const originalRemove = proto.removeItem;
+    const originalClear = proto.clear;
+    const originalGet = proto.getItem;
+    const tracked = key => /^(resultForgeSavedAdmitCards_|resultForgeAdmitClassTemplates_|resultForgeClassFees_|resultForgeSubjectTemplatesV1$|resultForgeSubjectTemplateVersion$)/.test(String(key));
+    const safe = raw => {
+        if (raw == null) return null;
+        let parsed = raw;
+        try { parsed = JSON.parse(raw); } catch (_) {}
+        const scrub = value => {
+            if (Array.isArray(value)) return value.slice(0, 300).map(scrub);
+            if (!value || typeof value !== 'object') return typeof value === 'string' && value.length > 1500 ? value.slice(0, 1500) + '…' : value;
+            const out = {};
+            Object.entries(value).forEach(([key, item]) => {
+                out[key] = /html|base64|photo|image|logo|signature|voucher|dataurl/i.test(key)
+                    ? (item ? '[content omitted]' : item) : scrub(item);
+            });
+            return out;
+        };
+        const result = scrub(parsed), json = JSON.stringify(result);
+        return json.length > 12000 ? { truncated: true, preview: json.slice(0, 12000) } : result;
+    };
+    const send = (key, action, before, after) => {
+        const token = sessionStorage.getItem('authToken');
+        if (!token || !tracked(key) || JSON.stringify(before) === JSON.stringify(after)) return;
+        fetch('/api/client-audit', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+            body: JSON.stringify({ key, action, before, after })
+        }).catch(error => console.warn('Local activity audit could not be sent:', error));
+    };
+    proto.setItem = function(key, value) {
+        const k = String(key), before = tracked(k) ? safe(originalGet.call(this, k)) : null;
+        const result = originalSet.call(this, key, value);
+        if (tracked(k)) send(k, before === null ? 'created' : 'edited', before, safe(String(value)));
+        return result;
+    };
+    proto.removeItem = function(key) {
+        const k = String(key), before = tracked(k) ? safe(originalGet.call(this, k)) : null;
+        const result = originalRemove.call(this, key);
+        if (tracked(k) && before !== null) send(k, 'deleted', before, null);
+        return result;
+    };
+    proto.clear = function() {
+        const changes = [];
+        for (let i = 0; i < this.length; i++) {
+            const key = this.key(i);
+            if (tracked(key)) changes.push([key, safe(originalGet.call(this, key))]);
+        }
+        const result = originalClear.call(this);
+        changes.forEach(([key, before]) => send(key, 'deleted', before, null));
+        return result;
+    };
+})();
+
 document.addEventListener('DOMContentLoaded', () => {
     // --- Theme Toggle Logic ---
     const themeToggleBtn = document.getElementById('themeToggleBtn');
