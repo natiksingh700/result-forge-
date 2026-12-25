@@ -5,6 +5,9 @@ const bcrypt = require('bcrypt');
 const nodemailer = require('nodemailer');
 const path = require('path');
 const crypto = require('crypto');
+const dns = require('dns');
+// Prefer IPv4 because some hosting environments cannot route Gmail's IPv6 SMTP endpoints.
+if (typeof dns.setDefaultResultOrder === 'function') dns.setDefaultResultOrder('ipv4first');
 require('dotenv').config();
 
 const app = express();
@@ -569,17 +572,17 @@ app.get('/api/health', async (req, res) => {
 });
 
 // Configure Email Transporter from Render environment variables.
-const smtpOptions = process.env.SMTP_HOST
-    ? {
-        host: process.env.SMTP_HOST,
-        port: Number(process.env.SMTP_PORT || 587),
-        secure: String(process.env.SMTP_SECURE || 'false').toLowerCase() === 'true',
-        auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
-      }
-    : {
-        service: 'gmail',
-        auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
-      };
+const smtpOptions = {
+    // Use explicit Gmail SMTP settings instead of Nodemailer's Gmail service
+    // defaults (which may select port 465 / IPv6 on some hosts).
+    host: process.env.SMTP_HOST || 'smtp.gmail.com',
+    port: Number(process.env.SMTP_PORT || 587),
+    secure: String(process.env.SMTP_SECURE || 'false').toLowerCase() === 'true',
+    auth: {
+        user: process.env.SMTP_USER,
+        pass: String(process.env.SMTP_PASS || '').replace(/\\s+/g, '')
+    }
+};
 const transporter = nodemailer.createTransport({
     ...smtpOptions,
     // Fail fast instead of leaving password-reset requests pending indefinitely.
