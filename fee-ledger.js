@@ -55,7 +55,7 @@ try{
 await api('/api/fee-ledger/'+encodeURIComponent(student.id)+'/payments/'+encodeURIComponent(paymentId),{method:'DELETE'});
 await load();
 renderMonth();
-if(typeof window.refreshFeeRegisterLedgerTotals==='function')await window.refreshFeeRegisterLedgerTotals();
+if(typeof window.refreshFeeRegisterLedgerTotals==='function')await window.refreshFeeRegisterLedgerTotals(true);
 alert('Payment deleted successfully.');
 }catch(err){alert(err.message||'Unable to delete payment.');}
 }
