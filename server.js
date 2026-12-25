@@ -1308,7 +1308,7 @@ app.post('/api/fee-ledger/:studentId/import', requireAuth, async (req, res) => {
     const studentId = String(req.params.studentId || '');
     const rows = Array.isArray(req.body?.payments) ? req.body.payments : [];
     const importedYears = Array.isArray(req.body?.years) ? req.body.years : [];
-    if (!rows.length || rows.length > 5000 || importedYears.length > 100) return res.status(400).json({ error: 'Provide between 1 and 5,000 payment rows and no more than 100 academic years.' });
+    if ((!rows.length && !importedYears.length) || rows.length > 5000 || importedYears.length > 100) return res.status(400).json({ error: 'Provide payment rows and/or academic-year opening balances within the import limits.' });
     const owned = await pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
     if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
     const client = await pool.connect();
