@@ -409,12 +409,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const data = await res.json();
                 
                 if (res.ok) {
-                    if (data.resetLink) {
-                        // Email not sent, show direct link
-                        alert(data.message + '\n\nReset link (copy and open in browser):\n' + data.resetLink);
-                    } else {
-                        alert('✅ ' + data.message);
-                    }
+                    alert('✅ ' + data.message);
                     forgotPasswordForm.reset();
                     hideAllAuthViews();
                     loginView.classList.remove('hidden');
