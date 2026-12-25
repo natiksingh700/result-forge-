@@ -4221,8 +4221,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const getStudentFeeValues = (student, classFeeDefault = 0) => {
         const hasCustomFee = student.feeAmount !== undefined && student.feeAmount !== null && student.feeAmount !== '';
         const fee = hasCustomFee ? parseNonNegNum(student.feeAmount) : parseNonNegNum(classFeeDefault);
-        const discount = ledgerTotals ? ledgerTotals.discount : parseNonNegNum(student.feeDiscount);
         const ledgerTotals = feeLedgerPaidTotals.get(String(student.id));
+        const discount = ledgerTotals ? ledgerTotals.discount : parseNonNegNum(student.feeDiscount);
         // For ledger-backed students, actual Fee Paid is only the sum of recorded receipts.
         // Opening balances are kept separate and never counted as payments.
         const paid = ledgerTotals ? ledgerTotals.payments : parseNonNegNum(student.feePaid);
