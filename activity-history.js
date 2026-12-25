@@ -9,7 +9,7 @@ let seen={};
 const account=()=>sessionStorage.getItem('currentUser')||'default';
 const seenKey=()=> 'resultForgeAuditSeen_'+account();
 const loadSeen=()=>{try{seen=JSON.parse(localStorage.getItem(seenKey())||'{}')||{};}catch(_){seen={};}};
-const saveSeen=key=>{seen[key]=Math.max(Number(seen[key]||0),...events.map(e=>Number(e.id)||0));try{localStorage.setItem(seenKey(),JSON.stringify(seen));}catch(_){}};
+const saveSeen=(key,list=events)=>{seen[key]=Math.max(Number(seen[key]||0),maxId(list));try{localStorage.setItem(seenKey(),JSON.stringify(seen));}catch(_){}};
 const maxId=list=>list.reduce((m,e)=>Math.max(m,Number(e.id)||0),0);
 const unread=(key,list)=>maxId(list)>Number(seen[key]||0);
 const folder=(title,sub,icon,key,list,attrs='')=>'<button type="button" class="option-card audit-folder '+(unread(key,list)?'audit-unread':'')+'" '+attrs+'><div class="audit-folder-top"><span class="audit-folder-icon"><i class="ph '+icon+'"></i></span><span class="fee-badge">'+list.length+'</span></div><strong class="fee-folder-title">'+esc(title)+'</strong>'+(unread(key,list)?'<span class="fee-payment-new-badge">NEW ACTIVITY</span>':'')+'<span class="fee-folder-meta">'+esc(sub)+'</span></button>';
@@ -24,7 +24,7 @@ function render(){
  let body='';
  if(level==='categories'){
   const cats=['fee','student','result','admit','import','settings','other'];
-  body='<div class="audit-stats"><div class="stat-card"><span class="stat-label">Total activities</span><span class="stat-value">'+events.length+'</span></div><div class="stat-card"><span class="stat-label">New activities</span><span class="stat-value">'+events.filter(e=>unread('page',events)).length+'</span></div><div class="stat-card"><span class="stat-label">Latest activity</span><span class="stat-value" style="font-size:15px;">'+(events[0]?esc(new Date(events[0].created_at).toLocaleString()):'—')+'</span></div></div><div class="audit-grid">'+cats.map(cat=>{const list=events.filter(e=>e.category===cat);return folder(labels[cat],list.length+' recorded change(s)',icons[cat],'cat:'+cat,list,'data-cat="'+cat+'"');}).join('')+'</div>';
+  body='<div class="audit-stats"><div class="stat-card"><span class="stat-label">Total activities</span><span class="stat-value">'+events.length+'</span></div><div class="stat-card"><span class="stat-label">New activities</span><span class="stat-value">'+events.filter(e=>Number(e.id)>Number(seen.page||0)).length+'</span></div><div class="stat-card"><span class="stat-label">Latest activity</span><span class="stat-value" style="font-size:15px;">'+(events[0]?esc(new Date(events[0].created_at).toLocaleString()):'—')+'</span></div></div><div class="audit-grid">'+cats.map(cat=>{const list=events.filter(e=>e.category===cat);return folder(labels[cat],list.length+' recorded change(s)',icons[cat],'cat:'+cat,list,'data-cat="'+cat+'"');}).join('')+'</div>';
  } else if(level==='classes'){
   const list=events.filter(e=>e.category===category);
   const classes=[...new Set(list.map(e=>e.class_section||'Unassigned'))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
@@ -42,10 +42,17 @@ function render(){
 </style>'+head+body;
  $('auditRefresh')?.addEventListener('click',refresh);
  $('auditBack')?.addEventListener('click',back);
- root.querySelectorAll('[data-cat]').forEach(b=>b.addEventListener('click',()=>{category=b.dataset.cat;saveSeen('cat:'+category);level='classes';render();}));
- root.querySelectorAll('[data-class]').forEach(b=>b.addEventListener('click',()=>{className=b.dataset.class;saveSeen('class:'+category+':'+className);level='students';render();}));
- root.querySelectorAll('[data-student]').forEach(b=>b.addEventListener('click',()=>{studentId=b.dataset.student;studentName=b.dataset.name;saveSeen('student:'+category+':'+className+':'+studentId);level='events';render();}));
+ root.querySelectorAll('[data-cat]').forEach(b=>b.addEventListener('click',()=>{category=b.dataset.cat;saveSeen('cat:'+category,events.filter(e=>e.category===category));level='classes';render();}));
+ root.querySelectorAll('[data-class]').forEach(b=>b.addEventListener('click',()=>{className=b.dataset.class;saveSeen('class:'+category+':'+className,events.filter(e=>e.category===category&&(e.class_section||'Unassigned')===className));level='students';render();}));
+ root.querySelectorAll('[data-student]').forEach(b=>b.addEventListener('click',()=>{studentId=b.dataset.student;studentName=b.dataset.name;saveSeen('student:'+category+':'+className+':'+studentId,events.filter(e=>e.category===category&&(e.class_section||'Unassigned')===className&&String(e.student_id||e.entity_id||e.id)===studentId));level='events';render();}));
 }
 async function refresh(){const root=$('activityHistoryView');if(root)root.innerHTML='<div class="option-card" style="padding:20px;">Loading activity history…</div>';try{await api();render();}catch(e){if(root)root.innerHTML='<div class="option-card" style="padding:20px;">'+esc(e.message)+' <button class="btn-secondary" id="auditRetry">Retry</button></div>';root?.querySelector('#auditRetry')?.addEventListener('click',refresh);}}
-window.openActivityHistory=async()=>{loadSeen();level='categories';category='';className='';studentId='';await refresh();saveSeen('page');};
+async function refreshBadge(){
+ const token=sessionStorage.getItem('authToken');const btn=$('navShowActivityHistoryBtn');const badge=$('activityHistoryBadge');
+ if(!token||!btn)return;
+ try{const r=await fetch('/api/audit-events?limit=1000',{headers:{Authorization:'Bearer '+token}});if(!r.ok)return;const d=await r.json();const list=Array.isArray(d.events)?d.events:[];loadSeen();const hasNew=maxId(list)>Number(seen.page||0);btn.classList.toggle('audit-nav-unread',hasNew);if(badge)badge.classList.toggle('hidden',!hasNew);}
+ catch(_){}
+}
+window.openActivityHistory=async()=>{loadSeen();level='categories';category='';className='';studentId='';await refresh();saveSeen('page');refreshBadge();};
+document.addEventListener('DOMContentLoaded',()=>{refreshBadge();setInterval(refreshBadge,20000);});
 })();
