@@ -4150,7 +4150,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (requestVersion !== feeLedgerTotalsRequestVersion) return;
                 const next = new Map();
                 (Array.isArray(payload.students) ? payload.students : []).forEach(item => {
-                    if (item.has_ledger) next.set(String(item.student_id), { openingBalance: parseNonNegNum(item.opening_balance_total), payments: parseNonNegNum(item.payments_total), latestPaymentId: item.latest_payment_id || null });
+                    if (item.has_ledger) next.set(String(item.student_id), { openingBalance: parseNonNegNum(item.opening_balance_total), payments: parseNonNegNum(item.payments_total), discount: parseNonNegNum(item.discount_total), discountMonths: Array.isArray(item.discount_months) ? item.discount_months : [], latestPaymentId: item.latest_payment_id || null });
                 });
                 feeLedgerPaidTotals = next;
                 if (activeFeeClassKey && !document.getElementById('feeDetailView')?.classList.contains('hidden')) {
@@ -4221,7 +4221,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const getStudentFeeValues = (student, classFeeDefault = 0) => {
         const hasCustomFee = student.feeAmount !== undefined && student.feeAmount !== null && student.feeAmount !== '';
         const fee = hasCustomFee ? parseNonNegNum(student.feeAmount) : parseNonNegNum(classFeeDefault);
-        const discount = parseNonNegNum(student.feeDiscount);
+        const discount = ledgerTotals ? ledgerTotals.discount : parseNonNegNum(student.feeDiscount);
         const ledgerTotals = feeLedgerPaidTotals.get(String(student.id));
         // For ledger-backed students, actual Fee Paid is only the sum of recorded receipts.
         // Opening balances are kept separate and never counted as payments.
@@ -4553,7 +4553,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 makeIdCell,
                 nameCell,
                 makeNumInput(vals.fee, 'feeAmount'),
-                makeNumInput(vals.discount, 'feeDiscount'),
+                (() => { const ledger = feeLedgerPaidTotals.get(String(student.id)); if (!ledger) return makeNumInput(vals.discount, 'feeDiscount'); const td = document.createElement('td'); const total = document.createElement('strong'); total.textContent = formatRupee(ledger.discount || 0); td.appendChild(total); if (ledger.discountMonths?.length) { const note = document.createElement('small'); note.style.cssText = 'display:block;margin-top:3px;font-size:10px;line-height:1.35;color:var(--text-muted);'; const labels = {'04':'April','05':'May','06':'June','07':'July','08':'August','09':'September','10':'October','11':'November','12':'December','01':'January','02':'February','03':'March'}; note.textContent = 'Discount months: ' + ledger.discountMonths.map(x => labels[x.month] || x.month).join(', '); td.appendChild(note); } return td; })(),
                 makeNumInput(vals.paid, 'feePaid'),
                 remCell
             );
