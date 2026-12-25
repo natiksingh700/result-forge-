@@ -4106,6 +4106,25 @@ document.addEventListener('DOMContentLoaded', () => {
         return String(readFeePaymentSeen()[String(studentId)] || '') !== String(latestPaymentId);
     }
     window.markFeePaymentSeen = markFeePaymentSeen;
+    function classPaymentSignature(members) {
+        return members.map(student => {
+            const latestId = feeLedgerPaidTotals.get(String(student.id))?.latestPaymentId;
+            return latestId ? String(student.id) + ':' + String(latestId) : '';
+        }).filter(Boolean).sort().join('|');
+    }
+    const feeClassSeenKey = () => 'resultForgeFeeClassSeen_' + (sessionStorage.getItem('currentUser') || 'default');
+    function readFeeClassSeen() {
+        try {
+            const value = JSON.parse(localStorage.getItem(feeClassSeenKey()) || '{}');
+            return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+        } catch (_) { return {}; }
+    }
+    function markFeeClassSeen(clsKey, signature) {
+        if (!signature) return;
+        const seen = readFeeClassSeen();
+        seen[String(clsKey)] = signature;
+        try { localStorage.setItem(feeClassSeenKey(), JSON.stringify(seen)); } catch (_) {}
+    }
     if (!document.getElementById('feePaymentUnreadStyles')) {
         const style = document.createElement('style');
         style.id = 'feePaymentUnreadStyles';
@@ -4336,9 +4355,12 @@ document.addEventListener('DOMContentLoaded', () => {
             overviewPaid += clsPaid;
             overviewPending += clsRem;
 
+            const paymentSignature = classPaymentSignature(members);
+            const hasUnreadClassPayment = !!paymentSignature && readFeeClassSeen()[String(clsKey)] !== paymentSignature;
             const card = document.createElement('button');
             card.type = 'button';
             card.className = 'option-card fee-folder-card';
+            if (hasUnreadClassPayment) card.classList.add('fee-payment-unread');
             const clsLabel = admitClassLabel(clsKey);
             card.innerHTML = `
                 <div class="fee-folder-top">
@@ -4346,13 +4368,17 @@ document.addEventListener('DOMContentLoaded', () => {
                     <span class="fee-badge">${classFee > 0 ? formatRupee(classFee) : 'Set Fee'}</span>
                 </div>
                 <strong class="fee-folder-title">Class: ${clsLabel}</strong>
+                ${hasUnreadClassPayment ? '<span class="fee-payment-new-badge">NEW PAYMENT</span>' : ''}
                 <span class="fee-folder-meta">${members.length} student(s)</span>
                 <div class="fee-folder-summary">
                     <span class="fee-pill-paid">Paid: ${formatRupee(clsPaid)}</span>
                     <span class="fee-pill-due">Due: ${formatRupee(clsRem)}</span>
                 </div>
             `;
-            card.addEventListener('click', () => openFeeClassFolder(clsKey));
+            card.addEventListener('click', () => {
+                markFeeClassSeen(clsKey, paymentSignature);
+                openFeeClassFolder(clsKey);
+            });
             grid.appendChild(card);
         });
 
