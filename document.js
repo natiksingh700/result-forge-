@@ -4341,30 +4341,6 @@ document.addEventListener('DOMContentLoaded', () => {
         updateFeeClassSummary(clsKey);
         scheduleFeeSave();
     }
-    function applyClassWideDiscountLive(clsKey, discountAmount, sourceInput = null) {
-        if (!clsKey) return;
-        const cleanDiscount = parseNonNegNum(discountAmount);
-        const fullDb = getDb();
-        fullDb.forEach(s => {
-            if (normalizeAdmitClass(s.classSection) === clsKey) s.feeDiscount = cleanDiscount;
-        });
-        const discountInput = document.getElementById('feeClassDiscountInput');
-        if (discountInput && discountInput !== sourceInput) discountInput.value = cleanDiscount;
-        const tbody = document.getElementById('feeTableBody');
-        if (tbody) {
-            tbody.querySelectorAll('tr[data-student-id]').forEach(tr => {
-                const st = fullDb.find(x => String(x.id) === String(tr.dataset.studentId));
-                const input = tr.querySelector('input[data-fee-field="feeDiscount"]');
-                if (input && input !== sourceInput) input.value = cleanDiscount;
-                if (st) {
-                    const next = getStudentFeeValues(st, getEffectiveClassFee(clsKey));
-                    updateRemainingBadge(tr.querySelector('td[data-rem-cell]'), next.remaining);
-                }
-            });
-        }
-        updateFeeClassSummary(clsKey);
-        scheduleFeeSave();
-    }
     function renderFeeClassFolders(skipLedgerRefresh = false) {
         const foldersView = document.getElementById('feeFoldersView');
         const detailView = document.getElementById('feeDetailView');
@@ -4651,16 +4627,6 @@ document.addEventListener('DOMContentLoaded', () => {
         const val = parseNonNegNum(document.getElementById('feeClassDefaultInput')?.value);
         applyClassWideFeeLive(activeFeeClassKey, val);
         await flushFeeSave();
-    });
-    document.getElementById('applyFeeDiscountToClassBtn')?.addEventListener('click', async () => {
-        if (!activeFeeClassKey) return;
-        const discountInput = document.getElementById('feeClassDiscountInput');
-        if (!discountInput || discountInput.value.trim() === '') return alert('Enter the monthly fee discount amount first.');
-        const val = parseNonNegNum(discountInput.value);
-        if (!confirm('Apply ₹' + val.toLocaleString('en-IN') + ' discount to every student in this class? Existing individual discounts will be replaced.')) return;
-        applyClassWideDiscountLive(activeFeeClassKey, val);
-        await flushFeeSave();
-        alert('Discount updated for all students in this class and synced to the Class Register Discount column.');
     });
     document.getElementById('saveFeeChangesBtn')?.addEventListener('click', flushFeeSave);
 
