@@ -50,7 +50,7 @@ async function refresh(){const root=$('activityHistoryView');if(root)root.innerH
 async function refreshBadge(){
  const token=sessionStorage.getItem('authToken');const btn=$('navShowActivityHistoryBtn');const badge=$('activityHistoryBadge');
  if(!token||!btn)return;
- try{const r=await fetch('/api/audit-events?limit=1000',{headers:{Authorization:'Bearer '+token}});if(!r.ok)return;const d=await r.json();const list=Array.isArray(d.events)?d.events:[];loadSeen();const hasNew=maxId(list)>Number(seen.page||0);btn.classList.toggle('audit-nav-unread',hasNew);if(badge)badge.classList.toggle('hidden',!hasNew);}
+ try{const r=await fetch('/api/audit-events?limit=1000',{headers:{Authorization:'Bearer '+token}});if(!r.ok)return;const d=await r.json();const list=Array.isArray(d.events)?d.events:[];loadSeen();const hasNew=maxId(list)>Number(seen.page||0);if(!document.getElementById('auditNavPulseStyle')){const style=document.createElement('style');style.id='auditNavPulseStyle';style.textContent='@keyframes auditNavPulse{0%,100%{box-shadow:0 0 0 0 rgba(34,197,94,.12)}50%{box-shadow:0 0 0 5px rgba(34,197,94,.25)}}.audit-nav-unread{animation:auditNavPulse 1.15s ease-in-out infinite;border-color:#22c55e!important}';document.head.appendChild(style);}btn.classList.toggle('audit-nav-unread',hasNew);if(badge)badge.classList.toggle('hidden',!hasNew);}
  catch(_){}
 }
 window.openActivityHistory=async()=>{loadSeen();level='categories';category='';className='';studentId='';await refresh();saveSeen('page');refreshBadge();};
