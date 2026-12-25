@@ -54,5 +54,22 @@ async function refreshBadge(){
  catch(_){}
 }
 window.openActivityHistory=async()=>{loadSeen();level='categories';category='';className='';studentId='';await refresh();saveSeen('page');refreshBadge();};
-document.addEventListener('DOMContentLoaded',()=>{refreshBadge();setInterval(refreshBadge,20000);});
+// Keep the open activity screen in sync with server-side audit events.
+window.refreshActivityHistory = refresh;
+const refreshIfVisible = () => {
+ const view = $('activityHistoryView');
+ if (view && !view.classList.contains('hidden')) refresh();
+ else refreshBadge();
+};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshIfVisible();});
+window.addEventListener('focus',refreshIfVisible);
+window.addEventListener('resultForge:activity-updated',refreshIfVisible);
+document.addEventListener('DOMContentLoaded',()=>{
+ refreshBadge();
+ setInterval(()=>{
+  const view=$('activityHistoryView');
+  if(view && !view.classList.contains('hidden')) refresh();
+  else refreshBadge();
+ },5000);
+});
 })();
