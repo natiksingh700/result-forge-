@@ -1440,6 +1440,26 @@ app.post('/api/fee-ledger/:studentId/payments', requireAuth, async (req, res) =>
     }
 });
 
+app.delete('/api/fee-ledger/:studentId/payments/:paymentId', requireAuth, async (req, res) => {
+    const email = req.user.email;
+    const studentId = String(req.params.studentId || '');
+    const paymentId = String(req.params.paymentId || '');
+    if (!/^\\d+$/.test(paymentId)) return res.status(400).json({ error: 'Invalid payment ID.' });
+    try {
+        const owned = await pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
+        if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
+        const deleted = await pool.query(
+            'DELETE FROM fee_ledger_payments WHERE id = $1 AND student_id = $2 AND user_email = $3 RETURNING id',
+            [paymentId, studentId, email]
+        );
+        if (!deleted.rows.length) return res.status(404).json({ error: 'Payment not found in this student account.' });
+        res.json({ success: true, deletedPaymentId: deleted.rows[0].id });
+    } catch (err) {
+        console.error('Fee ledger payment delete error:', err);
+        res.status(500).json({ error: 'Unable to delete this payment.' });
+    }
+});
+
 // Keep the web service available so health checks and login can report database failures.
 app.listen(PORT, () => {
     console.log(`Server is running on http://localhost:${PORT}`);
