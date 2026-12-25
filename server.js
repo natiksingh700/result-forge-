@@ -1302,6 +1302,50 @@ app.post('/api/migrate', requireAuth, async (req, res) => {
 
 
 
+
+app.post('/api/fee-ledger/:studentId/import', requireAuth, async (req, res) => {
+    const email = req.user.email;
+    const studentId = String(req.params.studentId || '');
+    const rows = Array.isArray(req.body?.payments) ? req.body.payments : [];
+    if (!rows.length || rows.length > 5000) return res.status(400).json({ error: 'Provide between 1 and 5,000 payment rows.' });
+    const owned = await pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
+    if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
+    const client = await pool.connect();
+    let imported = 0;
+    try {
+        await client.query('BEGIN');
+        for (const row of rows) {
+            const academicYear = String(row.academicYear || row.academic_year || '').trim();
+            const paymentDate = String(row.paymentDate || row.payment_date || '').slice(0, 10);
+            const paymentTime = String(row.paymentTime || row.payment_time || '12:00').slice(0, 5);
+            const amount = Number(row.amount);
+            const mode = String(row.paymentMode || row.payment_mode || 'Other').trim();
+            const transactionId = String(row.transactionId || row.transaction_id || '').slice(0, 120);
+            const remarks = String(row.remarks || '').slice(0, 500);
+            if (!/^\d{4}\s*[-–/]\s*\d{2,4}$/.test(academicYear) || !/^\d{4}-\d{2}-\d{2}$/.test(paymentDate) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(paymentTime) || !Number.isFinite(amount) || amount <= 0 || amount > 100000000 || !['Cash','UPI','Bank Transfer','Cheque','Card','Other'].includes(mode)) {
+                throw new Error('Invalid payment row found. Check academic year, date, time, amount and mode.');
+            }
+            await client.query(
+                'INSERT INTO fee_ledger_years (user_email, student_id, academic_year, opening_balance) VALUES ($1,$2,$3,0) ON CONFLICT (user_email, student_id, academic_year) DO NOTHING',
+                [email, studentId, academicYear]
+            );
+            await client.query(
+                'INSERT INTO fee_ledger_payments (user_email, student_id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, voucher_data) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NULL)',
+                [email, studentId, academicYear, paymentDate, paymentTime, amount, mode, transactionId || null, remarks || null]
+            );
+            imported++;
+        }
+        await client.query('COMMIT');
+        res.status(201).json({ imported });
+    } catch (err) {
+        await client.query('ROLLBACK');
+        console.error('Fee ledger import error:', err);
+        res.status(400).json({ error: err.message || 'Unable to import fee payments.' });
+    } finally {
+        client.release();
+    }
+});
+
 /* ---------------- STUDENT FEE LEDGER API ---------------- */
 app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
     const email = req.user.email;
