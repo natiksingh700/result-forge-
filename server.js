@@ -1322,7 +1322,7 @@ app.post('/api/fee-ledger/:studentId/import', requireAuth, async (req, res) => {
                 throw new Error('Invalid academic year or opening balance in import file.');
             }
             await client.query(
-                'INSERT INTO fee_ledger_years (user_email, student_id, academic_year, opening_balance) VALUES ($1,$2,$3,$4) ON CONFLICT (user_email, student_id, academic_year) DO UPDATE SET opening_balance = EXCLUDED.opening_balance',
+                'INSERT INTO fee_ledger_years (user_email, student_id, academic_year, opening_balance) VALUES ($1,$2,$3,$4) ON CONFLICT (user_email, student_id, academic_year) DO NOTHING',
                 [email, studentId, label, opening]
             );
         }
