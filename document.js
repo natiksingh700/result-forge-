@@ -4422,6 +4422,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 input.className = 'fee-num-input';
                 input.dataset.feeField = field;
                 input.value = val;
+                if (field === 'feePaid' && feeLedgerPaidTotals.has(String(student.id))) {
+                    input.readOnly = true;
+                    input.title = 'Auto-calculated from Payment History';
+                    input.style.background = 'rgba(148,163,184,0.12)';
+                    input.style.cursor = 'not-allowed';
+                }
                 input.addEventListener('input', () => {
                     const digitsOnly = String(input.value || '').replace(/[^0-9]/g, '');
                     if (input.value !== digitsOnly) input.value = digitsOnly;
