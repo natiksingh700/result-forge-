@@ -1451,6 +1451,32 @@ app.patch('/api/fee-ledger/:studentId/years/:academicYear', requireAuth, async (
     }
 });
 
+app.patch('/api/fee-ledger/:studentId/paid-total', requireAuth, async (req, res) => {
+    const email = req.user.email;
+    const studentId = String(req.params.studentId || '');
+    const paidTotal = Number(req.body?.paidTotal);
+    if (!Number.isFinite(paidTotal) || paidTotal < 0 || paidTotal > 100000000) return res.status(400).json({ error: 'Enter a valid Fee Paid amount.' });
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const owned = await client.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
+        if (!owned.rows.length) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Student not found in this account.' }); }
+        const years = await client.query('SELECT academic_year, opening_balance FROM fee_ledger_years WHERE user_email = $1 AND student_id = $2 ORDER BY created_at DESC, academic_year DESC FOR UPDATE', [email, studentId]);
+        if (!years.rows.length) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'No fee ledger found.' }); }
+        const payments = await client.query('SELECT COALESCE(SUM(amount), 0) AS total FROM fee_ledger_payments WHERE user_email = $1 AND student_id = $2', [email, studentId]);
+        const otherOpening = years.rows.slice(1).reduce((sum, row) => sum + Number(row.opening_balance || 0), 0);
+        const requiredOpening = paidTotal - Number(payments.rows[0].total || 0) - otherOpening;
+        if (requiredOpening < 0) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Fee Paid cannot be less than recorded Payment History plus other academic-year opening balances. Correct the history/opening balances first.' }); }
+        await client.query('UPDATE fee_ledger_years SET opening_balance = $1 WHERE user_email = $2 AND student_id = $3 AND academic_year = $4', [requiredOpening, email, studentId, years.rows[0].academic_year]);
+        await client.query('COMMIT');
+        res.json({ paidTotal });
+    } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        console.error('Fee ledger paid total update error:', err);
+        res.status(500).json({ error: 'Unable to update Fee Paid.' });
+    } finally { client.release(); }
+});
+
 app.post('/api/fee-ledger/:studentId/payments', requireAuth, async (req, res) => {
     const email = req.user.email;
     const studentId = String(req.params.studentId || '');

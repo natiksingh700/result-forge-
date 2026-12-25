@@ -4498,12 +4498,32 @@ document.addEventListener('DOMContentLoaded', () => {
                 input.className = 'fee-num-input';
                 input.dataset.feeField = field;
                 input.value = val;
-                if (field === 'feePaid' && feeLedgerPaidTotals.has(String(student.id))) {
-                    input.readOnly = true;
-                    input.title = 'Auto-calculated from Payment History';
-                    input.style.background = 'rgba(148,163,184,0.12)';
-                    input.style.cursor = 'not-allowed';
+                const hasFeeLedger = field === 'feePaid' && feeLedgerPaidTotals.has(String(student.id));
+                if (hasFeeLedger) {
+                    input.title = 'Editable. Saving adjusts the opening balance while preserving recorded payments.';
                 }
+                input.addEventListener('change', async () => {
+                    if (!hasFeeLedger) return;
+                    const desiredPaid = parseNonNegNum(input.value);
+                    const previous = feeLedgerPaidTotals.get(String(student.id));
+                    try {
+                        input.disabled = true;
+                        const token = sessionStorage.getItem('authToken');
+                        const response = await fetch('/api/fee-ledger/' + encodeURIComponent(student.id) + '/paid-total', {
+                            method: 'PATCH',
+                            headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+                            body: JSON.stringify({ paidTotal: desiredPaid })
+                        });
+                        const payload = await response.json().catch(() => ({}));
+                        if (!response.ok) throw new Error(payload.error || 'Unable to update Fee Paid.');
+                        await refreshFeeRegisterLedgerTotals(true);
+                    } catch (err) {
+                        alert(err.message);
+                        input.value = String(previous ? previous.openingBalance + previous.payments : 0);
+                    } finally {
+                        input.disabled = false;
+                    }
+                });
                 input.addEventListener('input', () => {
                     const digitsOnly = String(input.value || '').replace(/[^0-9]/g, '');
                     if (input.value !== digitsOnly) input.value = digitsOnly;
