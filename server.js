@@ -61,6 +61,37 @@ async function initDb() {
             END $$;
         `);
 
+        // Student fee ledger: academic-year folders and immutable individual payment entries.
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS fee_ledger_years (
+                id BIGSERIAL PRIMARY KEY,
+                user_email TEXT NOT NULL,
+                student_id TEXT NOT NULL,
+                academic_year TEXT NOT NULL,
+                opening_balance NUMERIC(12,2) NOT NULL DEFAULT 0,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE (user_email, student_id, academic_year)
+            )
+        `);
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS fee_ledger_payments (
+                id BIGSERIAL PRIMARY KEY,
+                user_email TEXT NOT NULL,
+                student_id TEXT NOT NULL,
+                academic_year TEXT NOT NULL,
+                payment_date DATE NOT NULL,
+                payment_time TEXT NOT NULL,
+                amount NUMERIC(12,2) NOT NULL CHECK (amount > 0),
+                payment_mode TEXT NOT NULL,
+                transaction_id TEXT,
+                remarks TEXT,
+                voucher_data TEXT,
+                receipt_no TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        `);
+        await pool.query(`CREATE INDEX IF NOT EXISTS idx_fee_ledger_payments_student_year ON fee_ledger_payments (user_email, student_id, academic_year, payment_date, payment_time)`);
+
         // Create user_settings table
         await pool.query(`
             CREATE TABLE IF NOT EXISTS user_settings (
@@ -1269,6 +1300,83 @@ app.post('/api/migrate', requireAuth, async (req, res) => {
     }
 });
 
+
+
+/* ---------------- STUDENT FEE LEDGER API ---------------- */
+app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
+    const email = req.user.email;
+    const studentId = String(req.params.studentId || '');
+    try {
+        const owned = await pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
+        if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
+        const [years, payments] = await Promise.all([
+            pool.query('SELECT academic_year, opening_balance, created_at FROM fee_ledger_years WHERE user_email = $1 AND student_id = $2 ORDER BY created_at DESC', [email, studentId]),
+            pool.query('SELECT id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, voucher_data, receipt_no, created_at FROM fee_ledger_payments WHERE user_email = $1 AND student_id = $2 ORDER BY payment_date DESC, payment_time DESC, id DESC', [email, studentId])
+        ]);
+        res.json({ years: years.rows, payments: payments.rows });
+    } catch (err) {
+        console.error('Fee ledger fetch error:', err);
+        res.status(500).json({ error: 'Unable to load fee history right now.' });
+    }
+});
+
+app.post('/api/fee-ledger/:studentId/years', requireAuth, async (req, res) => {
+    const email = req.user.email;
+    const studentId = String(req.params.studentId || '');
+    const academicYear = String(req.body?.academicYear || '').trim();
+    const openingBalance = Number(req.body?.openingBalance || 0);
+    if (!/^\d{4}\s*[-–/]\s*\d{2,4}$/.test(academicYear) || !Number.isFinite(openingBalance) || openingBalance < 0 || openingBalance > 100000000) {
+        return res.status(400).json({ error: 'Enter a valid academic year and opening balance.' });
+    }
+    try {
+        const owned = await pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
+        if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
+        const result = await pool.query(
+            'INSERT INTO fee_ledger_years (user_email, student_id, academic_year, opening_balance) VALUES ($1, $2, $3, $4) ON CONFLICT (user_email, student_id, academic_year) DO NOTHING RETURNING academic_year, opening_balance, created_at',
+            [email, studentId, academicYear, openingBalance]
+        );
+        if (!result.rows.length) return res.status(409).json({ error: 'This academic year folder already exists.' });
+        res.status(201).json({ year: result.rows[0] });
+    } catch (err) {
+        console.error('Fee ledger year create error:', err);
+        res.status(500).json({ error: 'Unable to create academic year.' });
+    }
+});
+
+app.post('/api/fee-ledger/:studentId/payments', requireAuth, async (req, res) => {
+    const email = req.user.email;
+    const studentId = String(req.params.studentId || '');
+    const academicYear = String(req.body?.academicYear || '').trim();
+    const paymentDate = String(req.body?.paymentDate || '');
+    const paymentTime = String(req.body?.paymentTime || '');
+    const amount = Number(req.body?.amount);
+    const paymentMode = String(req.body?.paymentMode || '').trim();
+    const transactionId = String(req.body?.transactionId || '').trim().slice(0, 120);
+    const remarks = String(req.body?.remarks || '').trim().slice(0, 500);
+    const voucherData = typeof req.body?.voucherData === 'string' ? req.body.voucherData : null;
+    if (!/^\d{4}\s*[-–/]\s*\d{2,4}$/.test(academicYear) || !/^\d{4}-\d{2}-\d{2}$/.test(paymentDate) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(paymentTime) || !Number.isFinite(amount) || amount <= 0 || amount > 100000000 || !['Cash','UPI','Bank Transfer','Cheque','Card','Other'].includes(paymentMode)) {
+        return res.status(400).json({ error: 'Check payment date, time, amount and payment mode.' });
+    }
+    if (voucherData && (!/^data:(image\/(png|jpeg|jpg|webp)|application\/pdf);base64,/.test(voucherData) || voucherData.length > 12 * 1024 * 1024)) {
+        return res.status(400).json({ error: 'Voucher must be a PNG, JPG, WEBP or PDF under 9 MB.' });
+    }
+    try {
+        const owned = await pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
+        if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
+        const yearExists = await pool.query('SELECT 1 FROM fee_ledger_years WHERE user_email = $1 AND student_id = $2 AND academic_year = $3', [email, studentId, academicYear]);
+        if (!yearExists.rows.length) return res.status(404).json({ error: 'Create the academic-year folder first.' });
+        const inserted = await pool.query(
+            'INSERT INTO fee_ledger_payments (user_email, student_id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, voucher_data) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, voucher_data, created_at',
+            [email, studentId, academicYear, paymentDate, paymentTime, amount, paymentMode, transactionId || null, remarks || null, voucherData]
+        );
+        const receiptNo = 'RF-' + new Date().getFullYear() + '-' + String(inserted.rows[0].id).padStart(6, '0');
+        const saved = await pool.query('UPDATE fee_ledger_payments SET receipt_no = $1 WHERE id = $2 RETURNING id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, voucher_data, receipt_no, created_at', [receiptNo, inserted.rows[0].id]);
+        res.status(201).json({ payment: saved.rows[0] });
+    } catch (err) {
+        console.error('Fee ledger payment save error:', err);
+        res.status(500).json({ error: 'Unable to save this payment. Please try again.' });
+    }
+});
 
 // Keep the web service available so health checks and login can report database failures.
 app.listen(PORT, () => {
