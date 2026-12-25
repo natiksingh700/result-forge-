@@ -1372,11 +1372,10 @@ app.get('/api/fee-ledger/class-summary', requireAuth, async (req, res) => {
             SELECT s.id AS student_id,
                 (SELECT COALESCE(SUM(y.opening_balance), 0)
                  FROM fee_ledger_years y
-                 WHERE y.user_email = s.user_email AND y.student_id = s.id)
-                +
+                 WHERE y.user_email = s.user_email AND y.student_id = s.id) AS opening_balance_total,
                 (SELECT COALESCE(SUM(p.amount), 0)
                  FROM fee_ledger_payments p
-                 WHERE p.user_email = s.user_email AND p.student_id = s.id) AS paid_total,
+                 WHERE p.user_email = s.user_email AND p.student_id = s.id) AS payments_total,
                 EXISTS (
                     SELECT 1 FROM fee_ledger_years y
                     WHERE y.user_email = s.user_email AND y.student_id = s.id
