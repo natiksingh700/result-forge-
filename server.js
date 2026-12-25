@@ -973,18 +973,7 @@ app.post('/api/settings', requireAuth, async (req, res) => {
                 school_board, result_theme, remove_logo_bg
             ]
         );
-        await writeAuditEvent(req, {
-            category:'settings', action:previous?'edited':'created', entityType:'school_settings',
-            entityId:email, summary:'School settings saved',
-            beforeData:previous,
-            afterData:{
-                school_name:school_name||null, school_tagline:school_tagline||null,
-                school_affiliation:school_affiliation||null, school_board:school_board||null,
-                result_theme:result_theme||null, remove_logo_bg:!!remove_logo_bg,
-                logo_settings:logo_settings||null, has_logo:!!logo_img,
-                has_watermark:!!watermark_img, has_principal_signature:!!principal_sig_img
-            }
-        });
+        ;
         res.json({ message: "Settings saved successfully" });
     } catch(err) {
         res.status(500).json({ error: err.message });
@@ -1349,7 +1338,7 @@ app.patch('/api/students/:id', requireAuth, async (req, res) => {
             return res.status(404).json({ error: "Student not found in this account." });
         }
         const before = beforeResult.rows[0] || {};
-        await writeAuditEvent(req, { category:'student', action:'edited', entityType:'student', entityId:studentId, studentId, studentName:studentName.trim(), classSection, summary:'Student details updated: '+studentName.trim(), beforeData:{studentName:before.studentName,classSection:before.classSection,fatherName:before.fatherName,motherName:before.motherName,dob:before.dob}, afterData:{studentName:studentName.trim(),classSection,fatherName,motherName,dob,panId} });
+        ;
         return res.json({ message: "Student details updated successfully.", id: result.rows[0].id });
     } catch (err) {
         console.error("Student update error:", err);
@@ -1385,7 +1374,7 @@ app.delete('/api/students/:id', requireAuth, async (req, res) => {
         }
 
         const old = previous.rows[0] || {};
-        await writeAuditEvent(req, { category:'student', action:'deleted', entityType:'student', entityId:studentId, studentId, studentName:old.studentName, classSection:old.classSection, summary:'Student record deleted: '+(old.studentName||studentId), beforeData:old });
+        ;
         return res.json({ message: "Student deleted successfully.", id: result.rows[0].id });
     } catch (err) {
         console.error("Student deletion error:", err);
@@ -1687,7 +1676,7 @@ app.post('/api/fee-ledger/:studentId/years', requireAuth, async (req, res) => {
         );
         if (!result.rows.length) return res.status(409).json({ error: 'This academic year folder already exists.' });
         const student = await pool.query('SELECT "studentName", "classSection" FROM students WHERE id = $1 AND user_email = $2', [studentId, email]);
-        await writeAuditEvent(req, { category:'fee', action:'created', entityType:'academic_year', entityId:academicYear, studentId, studentName:student.rows[0]?.studentName, classSection:student.rows[0]?.classSection, summary:'Academic-year fee folder created; opening balance ₹'+openingBalance, afterData:result.rows[0] });
+        ;
         res.status(201).json({ year: result.rows[0] });
     } catch (err) {
         console.error('Fee ledger year create error:', err);
@@ -1708,7 +1697,7 @@ app.patch('/api/fee-ledger/:studentId/years/:academicYear', requireAuth, async (
         const updated = await pool.query('UPDATE fee_ledger_years SET opening_balance = $1 WHERE user_email = $2 AND student_id = $3 AND academic_year = $4 RETURNING academic_year, opening_balance, created_at', [openingBalance, email, studentId, academicYear]);
         if (!updated.rows.length) return res.status(404).json({ error: 'Academic year folder not found.' });
         const student = await pool.query('SELECT "studentName", "classSection" FROM students WHERE id = $1 AND user_email = $2', [studentId, email]);
-        await writeAuditEvent(req, { category:'fee', action:'edited', entityType:'opening_balance', entityId:academicYear, studentId, studentName:student.rows[0]?.studentName, classSection:student.rows[0]?.classSection, summary:'Opening balance changed from ₹'+Number(previous.rows[0]?.opening_balance||0)+' to ₹'+openingBalance, beforeData:previous.rows[0], afterData:updated.rows[0] });
+        ;
         res.json({ year: updated.rows[0] });
     } catch (err) {
         console.error('Fee ledger opening balance update error:', err);
@@ -1767,7 +1756,7 @@ app.put('/api/fee-ledger/:studentId/discounts/:academicYear/:month', requireAuth
             VALUES ($1,$2,$3,$4,$5,NOW()) ON CONFLICT (user_email,student_id,academic_year,month)
             DO UPDATE SET amount=EXCLUDED.amount,updated_at=NOW() RETURNING academic_year,month,amount,updated_at`,
             [email,studentId,academicYear,month,amount]);
-        await writeAuditEvent(req,{category:'fee',action:previous.rows.length?'edited':'created',entityType:'monthly_discount',entityId:academicYear+'-'+month,studentId,studentName:owned.rows[0]?.studentName,classSection:owned.rows[0]?.classSection,summary:'Monthly fee discount ₹'+amount+' · '+academicYear+' · '+month,beforeData:previous.rows[0]||null,afterData:saved.rows[0]});
+        ;
         res.json({discount:saved.rows[0]});
     } catch(err) { console.error('Monthly discount save error:',err); res.status(500).json({error:'Unable to save this monthly discount.'}); }
 });
@@ -1801,7 +1790,7 @@ app.post('/api/fee-ledger/:studentId/payments', requireAuth, async (req, res) =>
         const receiptNo = 'RF-' + new Date().getFullYear() + '-' + String(inserted.rows[0].id).padStart(6, '0');
         const saved = await pool.query('UPDATE fee_ledger_payments SET receipt_no = $1 WHERE id = $2 RETURNING id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, voucher_data, receipt_no, created_at', [receiptNo, inserted.rows[0].id]);
         const student = await pool.query('SELECT "studentName", "classSection" FROM students WHERE id = $1 AND user_email = $2', [studentId, email]);
-        await writeAuditEvent(req, { category:'fee', action:'added', entityType:'payment', entityId:saved.rows[0].id, studentId, studentName:student.rows[0]?.studentName, classSection:student.rows[0]?.classSection, summary:'Fee payment added: ₹'+amount+' ('+paymentMode+') · '+academicYear, afterData:saved.rows[0] });
+        ;
         res.status(201).json({ payment: saved.rows[0] });
     } catch (err) {
         console.error('Fee ledger payment save error:', err);
@@ -1824,7 +1813,7 @@ app.delete('/api/fee-ledger/:studentId/payments/:paymentId', requireAuth, async 
             [paymentId, studentId, email]
         );
         if (!deleted.rows.length) return res.status(404).json({ error: 'Payment not found in this student account.' });
-        await writeAuditEvent(req, { category:'fee', action:'deleted', entityType:'payment', entityId:deleted.rows[0].id, studentId, studentName:student.rows[0]?.studentName, classSection:student.rows[0]?.classSection, summary:'Fee payment deleted: ₹'+Number(previous.rows[0]?.amount||0)+' ('+(previous.rows[0]?.payment_mode||'')+') · '+(previous.rows[0]?.academic_year||''), beforeData:previous.rows[0] });
+        ;
         res.json({ success: true, deletedPaymentId: deleted.rows[0].id });
     } catch (err) {
         console.error('Fee ledger payment delete error:', err);
