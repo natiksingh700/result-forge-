@@ -1417,6 +1417,7 @@ app.post('/api/students', requireAuth, async (req, res) => {
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
+        await client.query("SET LOCAL app.audit_suppress = 'on'");
         const oldRowsResult = await client.query('SELECT * FROM students WHERE user_email = $1 FOR UPDATE', [user_email]);
         const oldStudents = new Map(oldRowsResult.rows.map(r => [String(r.id), r]));
         
