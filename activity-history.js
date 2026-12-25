@@ -73,7 +73,7 @@ async function api(){
   const batch=Array.isArray(d.events)?d.events:[];all.push(...batch);total=Number(d.total)||0;offset+=batch.length;
   if(!batch.length)break;
  }while(offset<total);
- events=all;totalEvents=total;
+ events=all.filter(e=>String(e.category||'').toLowerCase()!=='settings');totalEvents=events.length;
 }
 function eventCard(e){
  return '<article class="audit-event"><div class="audit-event-line"><span class="audit-action">'+esc(actionLabel(e))+' · '+esc(categoryLabel(e.category))+'</span><time class="audit-time">'+esc(formatTime(e.created_at))+'</time></div><h3>'+esc(friendlyTitle(e))+'</h3><p class="audit-meta">'+(e.student_name?'Student: '+esc(e.student_name)+' · ':'')+(e.class_section?'Class: '+esc(e.class_section)+' · ':'')+'Updated by: '+esc(e.actor_email||'School account')+'</p>'+changes(e)+'</article>';
