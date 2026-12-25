@@ -4088,6 +4088,29 @@ document.addEventListener('DOMContentLoaded', () => {
     let feeSaveTimer = null;
     let feeLedgerPaidTotals = new Map();
     let feeLedgerTotalsRequest = null;
+    const feePaymentSeenKey = () => 'resultForgeFeePaymentSeen_' + (sessionStorage.getItem('currentUser') || 'default');
+    function readFeePaymentSeen() {
+        try {
+            const value = JSON.parse(localStorage.getItem(feePaymentSeenKey()) || '{}');
+            return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+        } catch (_) { return {}; }
+    }
+    function markFeePaymentSeen(studentId, latestPaymentId) {
+        if (!latestPaymentId) return;
+        const seen = readFeePaymentSeen();
+        seen[String(studentId)] = String(latestPaymentId);
+        try { localStorage.setItem(feePaymentSeenKey(), JSON.stringify(seen)); } catch (_) {}
+    }
+    function hasUnopenedFeePayment(studentId, latestPaymentId) {
+        if (!latestPaymentId) return false;
+        return String(readFeePaymentSeen()[String(studentId)] || '') !== String(latestPaymentId);
+    }
+    if (!document.getElementById('feePaymentUnreadStyles')) {
+        const style = document.createElement('style');
+        style.id = 'feePaymentUnreadStyles';
+        style.textContent = '@keyframes feePaymentPulse{0%,100%{background-color:rgba(34,197,94,.05);box-shadow:inset 0 0 0 1px rgba(34,197,94,.12)}50%{background-color:rgba(34,197,94,.24);box-shadow:inset 0 0 0 2px rgba(34,197,94,.45)}}.fee-payment-unread{animation:feePaymentPulse 1.15s ease-in-out infinite!important}.fee-payment-new-badge{display:inline-block;margin-left:7px;padding:2px 7px;border-radius:999px;background:#dcfce7;color:#166534;font-size:10px;font-weight:800;vertical-align:middle}@media(prefers-reduced-motion:reduce){.fee-payment-unread{animation:none!important;background:rgba(34,197,94,.18)!important}}';
+        document.head.appendChild(style);
+    }
     async function refreshFeeRegisterLedgerTotals() {
         if (feeLedgerTotalsRequest) return feeLedgerTotalsRequest;
         feeLedgerTotalsRequest = (async () => {
@@ -4100,7 +4123,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const payload = await response.json();
                 const next = new Map();
                 (Array.isArray(payload.students) ? payload.students : []).forEach(item => {
-                    if (item.has_ledger) next.set(String(item.student_id), { openingBalance: parseNonNegNum(item.opening_balance_total), payments: parseNonNegNum(item.payments_total) });
+                    if (item.has_ledger) next.set(String(item.student_id), { openingBalance: parseNonNegNum(item.opening_balance_total), payments: parseNonNegNum(item.payments_total), latestPaymentId: item.latest_payment_id || null });
                 });
                 feeLedgerPaidTotals = next;
                 if (activeFeeClassKey && !document.getElementById('feeDetailView')?.classList.contains('hidden')) {
@@ -4386,6 +4409,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const vals = getStudentFeeValues(student, classDefault);
             const tr = document.createElement('tr');
             tr.dataset.studentId = String(student.id);
+            const ledgerNotice = feeLedgerPaidTotals.get(String(student.id));
+            const hasUnreadPayment = hasUnopenedFeePayment(student.id, ledgerNotice?.latestPaymentId);
+            if (hasUnreadPayment) tr.classList.add('fee-payment-unread');
             const makeIdCell = document.createElement('td');
             const idBadge = document.createElement('span');
             idBadge.className = 'fee-uid-badge';
@@ -4395,6 +4421,12 @@ document.addEventListener('DOMContentLoaded', () => {
             const nameCell = document.createElement('td');
             const strong = document.createElement('strong');
             strong.textContent = student.studentName || 'Unnamed Student';
+            if (hasUnreadPayment) {
+                const newBadge = document.createElement('span');
+                newBadge.className = 'fee-payment-new-badge';
+                newBadge.textContent = 'NEW PAYMENT';
+                strong.appendChild(newBadge);
+            }
             const sub = document.createElement('div');
             sub.style.cssText = 'font-size:12px;color:var(--text-muted);';
             sub.textContent = 'Father: ' + (student.fatherName || '—');
@@ -4405,8 +4437,14 @@ document.addEventListener('DOMContentLoaded', () => {
             ledgerBtn.style.cssText = 'margin-top:7px;padding:6px 10px;font-size:12px;';
             ledgerBtn.innerHTML = '<i class="ph ph-folder-open"></i> Payment History';
             ledgerBtn.addEventListener('click', () => {
+                const latestPaymentId = feeLedgerPaidTotals.get(String(student.id))?.latestPaymentId;
+                markFeePaymentSeen(student.id, latestPaymentId);
                 if (typeof window.openStudentFeeLedger === 'function') window.openStudentFeeLedger(student);
                 else alert('Fee ledger is loading. Please try again.');
+                if (hasUnreadPayment) {
+                    tr.classList.remove('fee-payment-unread');
+                    renderFeeTable();
+                }
             });
             nameCell.appendChild(ledgerBtn);
 
