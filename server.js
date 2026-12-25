@@ -833,6 +833,16 @@ app.post('/api/settings', requireAuth, async (req, res) => {
     if(!email) return res.status(400).json({ error: "Email required" });
     
     try {
+        const previousResult = await pool.query(
+            `SELECT school_name, school_tagline, school_affiliation, school_board,
+                    result_theme, remove_logo_bg, logo_settings,
+                    (logo_img IS NOT NULL AND logo_img <> '') AS has_logo,
+                    (watermark_img IS NOT NULL AND watermark_img <> '') AS has_watermark,
+                    (principal_sig_img IS NOT NULL AND principal_sig_img <> '') AS has_principal_signature
+             FROM user_settings WHERE email = $1`,
+            [email]
+        );
+        const previous = previousResult.rows[0] || null;
         await pool.query(
             `INSERT INTO user_settings (
                 email, logo_img, watermark_img, principal_sig_img, logo_settings, 
@@ -857,6 +867,18 @@ app.post('/api/settings', requireAuth, async (req, res) => {
                 school_board, result_theme, remove_logo_bg
             ]
         );
+        await writeAuditEvent(req, {
+            category:'settings', action:previous?'edited':'created', entityType:'school_settings',
+            entityId:email, summary:'School settings saved',
+            beforeData:previous,
+            afterData:{
+                school_name:school_name||null, school_tagline:school_tagline||null,
+                school_affiliation:school_affiliation||null, school_board:school_board||null,
+                result_theme:result_theme||null, remove_logo_bg:!!remove_logo_bg,
+                logo_settings:logo_settings||null, has_logo:!!logo_img,
+                has_watermark:!!watermark_img, has_principal_signature:!!principal_sig_img
+            }
+        });
         res.json({ message: "Settings saved successfully" });
     } catch(err) {
         res.status(500).json({ error: err.message });
@@ -1176,7 +1198,13 @@ app.get('/api/students', requireAuth, async (req, res) => {
 app.post('/api/demo/reset', requireAuth, async (req, res) => {
     if (req.user.email !== 'demo@school.com') return res.status(403).json({ error: 'Forbidden.' });
     try {
+        const previous = await pool.query(`SELECT id, "studentName", "classSection" FROM students WHERE user_email = 'demo@school.com'`);
         await pool.query(`DELETE FROM students WHERE user_email = 'demo@school.com'`);
+        await writeAuditEvent(req, {
+            category:'student', action:'reset', entityType:'demo_account',
+            entityId:'demo@school.com', summary:'Demo account student data reset ('+previous.rows.length+' student records removed)',
+            beforeData:{students:previous.rows}
+        });
         res.json({ message: 'Demo account reset successfully' });
     } catch(err) {
         res.status(500).json({ error: err.message });
@@ -1358,15 +1386,17 @@ app.post('/api/students', requireAuth, async (req, res) => {
             }
             const keys = new Set([...Object.keys(oldResult),...Object.keys(newResult)]);
             const feeKeys = ['feeAmount','feeDiscount','feePaid','feeStructure','fee'];
-            const feeBefore={}, feeAfter={}, resultBefore={}, resultAfter={};
-            let feeChanged=false, resultChanged=false;
+            const feeBefore={}, feeAfter={}, resultBefore={}, resultAfter={}, admitBefore={}, admitAfter={};
+            let feeChanged=false, resultChanged=false, admitChanged=false;
             for (const key of keys) {
                 if (JSON.stringify(oldResult[key])===JSON.stringify(newResult[key])) continue;
                 if (feeKeys.includes(key)) {feeChanged=true;feeBefore[key]=oldResult[key]??null;feeAfter[key]=newResult[key]??null;}
+                else if (/admit|admission|hall.?ticket/i.test(key)) {admitChanged=true;admitBefore[key]=oldResult[key]??null;admitAfter[key]=newResult[key]??null;}
                 else {resultChanged=true;resultBefore[key]=oldResult[key]??null;resultAfter[key]=newResult[key]??null;}
             }
             if (feeChanged) await auditInsert({category:'fee',action:'edited',entityType:'fee_record',studentId:row.id,studentName:row.studentName,classSection:row.classSection,summary:'Fee details changed for '+(row.studentName||row.id),beforeData:feeBefore,afterData:feeAfter});
             if (resultChanged) await auditInsert({category:'result',action:'edited',entityType:'result',studentId:row.id,studentName:row.studentName,classSection:row.classSection,summary:'Result / academic details changed for '+(row.studentName||row.id),beforeData:resultBefore,afterData:resultAfter});
+            if (admitChanged) await auditInsert({category:'admit',action:'edited',entityType:'admit_card',studentId:row.id,studentName:row.studentName,classSection:row.classSection,summary:'Admit card details changed for '+(row.studentName||row.id),beforeData:admitBefore,afterData:admitAfter});
         }
         for (const [id, old] of oldStudents) {
             if (!newIds.has(id)) await auditInsert({category:'student',action:'deleted',entityType:'student',studentId:id,studentName:old.studentName,classSection:old.classSection,summary:'Student record removed: '+(old.studentName||id),beforeData:old});
@@ -1393,16 +1423,23 @@ app.post('/api/migrate', requireAuth, async (req, res) => {
     }
     
     try {
+        let migrated = 0;
         for (const s of students) {
             const { id, user_email: ue, studentName, classSection, fatherName, motherName, address, dob, subjects, ...resultData } = s;
-            await pool.query(
+            const inserted = await pool.query(
                 `INSERT INTO students (id, user_email, "studentName", "classSection", "fatherName", "motherName", address, dob, subjects, "resultData") 
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-                 ON CONFLICT (id) DO NOTHING`,
+                 ON CONFLICT (id) DO NOTHING RETURNING id`,
                 [s.id, email, s.studentName, s.classSection, s.fatherName, s.motherName, s.address, s.dob, JSON.stringify(s.subjects || []), JSON.stringify(resultData)]
             );
+            migrated += inserted.rowCount;
         }
-        res.json({ message: "Migration completed" });
+        await writeAuditEvent(req, {
+            category:'import', action:'imported', entityType:'student_migration',
+            entityId:email, summary:'Migrated '+migrated+' student record(s)',
+            afterData:{recordsReceived:students.length,recordsCreated:migrated}
+        });
+        res.json({ message: "Migration completed", migrated });
     } catch(err) {
         res.status(500).json({ error: err.message });
     }
