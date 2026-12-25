@@ -1444,7 +1444,7 @@ app.delete('/api/fee-ledger/:studentId/payments/:paymentId', requireAuth, async 
     const email = req.user.email;
     const studentId = String(req.params.studentId || '');
     const paymentId = String(req.params.paymentId || '');
-    if (!/^\\d+$/.test(paymentId)) return res.status(400).json({ error: 'Invalid payment ID.' });
+    if (!/^\d+$/.test(paymentId)) return res.status(400).json({ error: 'Invalid payment ID.' });
     try {
         const owned = await pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
         if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
