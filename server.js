@@ -545,20 +545,29 @@ async function writeAuditEvent(req, event) {
 
 app.get('/api/audit-events', requireAuth, async (req, res) => {
     const limit = Math.min(1000, Math.max(1, Number(req.query.limit) || 500));
+    const offset = Math.max(0, Math.min(10000000, Number(req.query.offset) || 0));
     const category = String(req.query.category || '').trim();
     const classSection = String(req.query.classSection || '').trim();
     const studentId = String(req.query.studentId || '').trim();
     try {
-        const result = await pool.query(
-            `SELECT id, category, action, entity_type, entity_id, student_id, student_name,
-                    class_section, summary, before_data, after_data, actor_email, created_at
-             FROM audit_events
-             WHERE user_email = $1 AND ($2 = '' OR category = $2)
-               AND ($3 = '' OR class_section = $3) AND ($4 = '' OR student_id = $4)
-             ORDER BY created_at DESC, id DESC LIMIT $5`,
-            [req.user.email, category, classSection, studentId, limit]
-        );
-        res.json({ events: result.rows });
+        const [result, count] = await Promise.all([
+            pool.query(
+                `SELECT id, category, action, entity_type, entity_id, student_id, student_name,
+                        class_section, summary, before_data, after_data, actor_email, created_at
+                 FROM audit_events
+                 WHERE user_email = $1 AND ($2 = '' OR category = $2)
+                   AND ($3 = '' OR class_section = $3) AND ($4 = '' OR student_id = $4)
+                 ORDER BY created_at DESC, id DESC LIMIT $5 OFFSET $6`,
+                [req.user.email, category, classSection, studentId, limit, offset]
+            ),
+            pool.query(
+                `SELECT COUNT(*)::int AS total FROM audit_events
+                 WHERE user_email = $1 AND ($2 = '' OR category = $2)
+                   AND ($3 = '' OR class_section = $3) AND ($4 = '' OR student_id = $4)`,
+                [req.user.email, category, classSection, studentId]
+            )
+        ]);
+        res.json({ events: result.rows, total: count.rows[0]?.total || 0, limit, offset });
     } catch (err) {
         console.error('Audit history fetch error:', err);
         res.status(500).json({ error: 'Unable to load activity history.' });
