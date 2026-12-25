@@ -580,7 +580,13 @@ const smtpOptions = process.env.SMTP_HOST
         service: 'gmail',
         auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
       };
-const transporter = nodemailer.createTransport(smtpOptions);
+const transporter = nodemailer.createTransport({
+    ...smtpOptions,
+    // Fail fast instead of leaving password-reset requests pending indefinitely.
+    connectionTimeout: 15000,
+    greetingTimeout: 10000,
+    socketTimeout: 20000
+});
 const passwordResetEmailConfigured = Boolean(process.env.SMTP_USER && process.env.SMTP_PASS);
 
 
