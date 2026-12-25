@@ -90,6 +90,17 @@ async function initDb() {
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
         `);
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS audit_events (
+                id BIGSERIAL PRIMARY KEY, user_email TEXT NOT NULL, actor_email TEXT NOT NULL,
+                category TEXT NOT NULL, action TEXT NOT NULL, entity_type TEXT NOT NULL,
+                entity_id TEXT, student_id TEXT, student_name TEXT, class_section TEXT,
+                summary TEXT NOT NULL, before_data JSONB, after_data JSONB,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        `);
+        await pool.query(`CREATE INDEX IF NOT EXISTS idx_audit_events_account_created ON audit_events (user_email, created_at DESC)`);
+        await pool.query(`CREATE INDEX IF NOT EXISTS idx_audit_events_student ON audit_events (user_email, student_id, created_at DESC)`);
         await pool.query(`CREATE INDEX IF NOT EXISTS idx_fee_ledger_payments_student_year ON fee_ledger_payments (user_email, student_id, academic_year, payment_date, payment_time)`);
 
         // Create user_settings table
@@ -503,6 +514,46 @@ function createAuthToken(email) {
     const signature = crypto.createHmac('sha256', AUTH_TOKEN_SECRET).update(payload).digest('base64url');
     return payload + '.' + signature;
 }
+
+async function writeAuditEvent(req, event) {
+    const account = req.user?.email;
+    if (!account) return;
+    const e = event || {};
+    await pool.query(
+        `INSERT INTO audit_events
+         (user_email, actor_email, category, action, entity_type, entity_id, student_id,
+          student_name, class_section, summary, before_data, after_data)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12::jsonb)`,
+        [account, account, String(e.category || 'other'), String(e.action || 'changed'),
+         String(e.entityType || 'record'), e.entityId == null ? null : String(e.entityId),
+         e.studentId == null ? null : String(e.studentId), e.studentName || null,
+         e.classSection || null, String(e.summary || 'Record changed'),
+         e.beforeData == null ? null : JSON.stringify(e.beforeData),
+         e.afterData == null ? null : JSON.stringify(e.afterData)]
+    );
+}
+
+app.get('/api/audit-events', requireAuth, async (req, res) => {
+    const limit = Math.min(1000, Math.max(1, Number(req.query.limit) || 500));
+    const category = String(req.query.category || '').trim();
+    const classSection = String(req.query.classSection || '').trim();
+    const studentId = String(req.query.studentId || '').trim();
+    try {
+        const result = await pool.query(
+            `SELECT id, category, action, entity_type, entity_id, student_id, student_name,
+                    class_section, summary, before_data, after_data, actor_email, created_at
+             FROM audit_events
+             WHERE user_email = $1 AND ($2 = '' OR category = $2)
+               AND ($3 = '' OR class_section = $3) AND ($4 = '' OR student_id = $4)
+             ORDER BY created_at DESC, id DESC LIMIT $5`,
+            [req.user.email, category, classSection, studentId, limit]
+        );
+        res.json({ events: result.rows });
+    } catch (err) {
+        console.error('Audit history fetch error:', err);
+        res.status(500).json({ error: 'Unable to load activity history.' });
+    }
+});
 
 function requireAuth(req, res, next) {
     const header = req.headers.authorization || '';
