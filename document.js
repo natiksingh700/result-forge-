@@ -4365,6 +4365,16 @@ document.addEventListener('DOMContentLoaded', () => {
             sub.style.cssText = 'font-size:12px;color:var(--text-muted);';
             sub.textContent = 'Father: ' + (student.fatherName || '—');
             nameCell.append(strong, sub);
+            const ledgerBtn = document.createElement('button');
+            ledgerBtn.type = 'button';
+            ledgerBtn.className = 'btn-secondary';
+            ledgerBtn.style.cssText = 'margin-top:7px;padding:6px 10px;font-size:12px;';
+            ledgerBtn.innerHTML = '<i class="ph ph-folder-open"></i> Payment History';
+            ledgerBtn.addEventListener('click', () => {
+                if (typeof window.openStudentFeeLedger === 'function') window.openStudentFeeLedger(student.id);
+                else alert('Fee ledger is loading. Please try again.');
+            });
+            nameCell.appendChild(ledgerBtn);
 
             const remCell = document.createElement('td');
             remCell.dataset.remCell = '1';
