@@ -1318,7 +1318,7 @@ app.post('/api/fee-ledger/:studentId/import', requireAuth, async (req, res) => {
         for (const y of importedYears) {
             const label = String(y.academic_year || y.academicYear || '').trim();
             const opening = Number(y.opening_balance ?? y.openingBalance ?? 0);
-            if (!/^\\d{4}\\s*[-–/]\\s*\\d{2,4}$/.test(label) || !Number.isFinite(opening) || opening < 0 || opening > 100000000) {
+            if (!/^\d{4}\s*[-–/]\s*\d{2,4}$/.test(label) || !Number.isFinite(opening) || opening < 0 || opening > 100000000) {
                 throw new Error('Invalid academic year or opening balance in import file.');
             }
             await client.query(
@@ -1342,7 +1342,7 @@ app.post('/api/fee-ledger/:studentId/import', requireAuth, async (req, res) => {
                 [email, studentId, academicYear]
             );
             const voucherData = typeof row.voucherData === 'string' ? row.voucherData : (typeof row.voucher_data === 'string' ? row.voucher_data : null);
-            if (voucherData && (!/^data:(image\\/(png|jpeg|jpg|webp)|application\\/pdf);base64,/.test(voucherData) || voucherData.length > 12 * 1024 * 1024)) {
+            if (voucherData && (!/^data:(image\/(png|jpeg|jpg|webp)|application\/pdf);base64,/.test(voucherData) || voucherData.length > 12 * 1024 * 1024)) {
                 throw new Error('An imported voucher is invalid or exceeds the 9 MB file limit.');
             }
             const inserted = await client.query(
