@@ -1279,6 +1279,8 @@ app.post('/api/students', requireAuth, async (req, res) => {
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
+        const oldRowsResult = await client.query('SELECT * FROM students WHERE user_email = $1 FOR UPDATE', [user_email]);
+        const oldStudents = new Map(oldRowsResult.rows.map(r => [String(r.id), r]));
         
         // Delete existing students for this user
         await client.query(`DELETE FROM students WHERE user_email = $1`, [user_email]);
@@ -1319,6 +1321,45 @@ app.post('/api/students', requireAuth, async (req, res) => {
                 )`,
                 [JSON.stringify(rows), user_email]
             );
+        }
+        // Capture adds, removals and meaningful edits from the bulk-save path (results, fee fields and student details).
+        const newIds = new Set(rows.map(r => String(r.id)));
+        const auditInsert = async (event) => client.query(
+            `INSERT INTO audit_events (user_email, actor_email, category, action, entity_type, entity_id, student_id, student_name, class_section, summary, before_data, after_data)
+             VALUES ($1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb)`,
+            [user_email, event.category, event.action, event.entityType, event.studentId, event.studentId,
+             event.studentName, event.classSection, event.summary,
+             event.beforeData == null ? null : JSON.stringify(event.beforeData),
+             event.afterData == null ? null : JSON.stringify(event.afterData)]
+        );
+        for (const row of rows) {
+            const old = oldStudents.get(String(row.id));
+            const current = { studentName:row.studentName, classSection:row.classSection, fatherName:row.fatherName, motherName:row.motherName, dob:row.dob, address:row.address, subjects:row.subjects, resultData:row.resultData };
+            if (!old) {
+                await auditInsert({category:'student',action:'added',entityType:'student',studentId:row.id,studentName:row.studentName,classSection:row.classSection,summary:'New student added: '+(row.studentName||row.id),afterData:current});
+                continue;
+            }
+            const oldResult = (()=>{try{return JSON.parse(old.resultData||'{}')}catch(_){return {}}})();
+            const newResult = (()=>{try{return JSON.parse(row.resultData||'{}')}catch(_){return {}}})();
+            const oldStudent = {studentName:old.studentName,classSection:old.classSection,fatherName:old.fatherName,motherName:old.motherName,dob:old.dob,address:old.address,subjects:old.subjects};
+            const newStudent = {studentName:row.studentName,classSection:row.classSection,fatherName:row.fatherName,motherName:row.motherName,dob:row.dob,address:row.address,subjects:row.subjects};
+            if (JSON.stringify(oldStudent)!==JSON.stringify(newStudent)) {
+                await auditInsert({category:'student',action:'edited',entityType:'student',studentId:row.id,studentName:row.studentName,classSection:row.classSection,summary:'Student details changed: '+(row.studentName||row.id),beforeData:oldStudent,afterData:newStudent});
+            }
+            const keys = new Set([...Object.keys(oldResult),...Object.keys(newResult)]);
+            const feeKeys = ['feeAmount','feeDiscount','feePaid','feeStructure','fee'];
+            const feeBefore={}, feeAfter={}, resultBefore={}, resultAfter={};
+            let feeChanged=false, resultChanged=false;
+            for (const key of keys) {
+                if (JSON.stringify(oldResult[key])===JSON.stringify(newResult[key])) continue;
+                if (feeKeys.includes(key)) {feeChanged=true;feeBefore[key]=oldResult[key]??null;feeAfter[key]=newResult[key]??null;}
+                else {resultChanged=true;resultBefore[key]=oldResult[key]??null;resultAfter[key]=newResult[key]??null;}
+            }
+            if (feeChanged) await auditInsert({category:'fee',action:'edited',entityType:'fee_record',studentId:row.id,studentName:row.studentName,classSection:row.classSection,summary:'Fee details changed for '+(row.studentName||row.id),beforeData:feeBefore,afterData:feeAfter});
+            if (resultChanged) await auditInsert({category:'result',action:'edited',entityType:'result',studentId:row.id,studentName:row.studentName,classSection:row.classSection,summary:'Result / academic details changed for '+(row.studentName||row.id),beforeData:resultBefore,afterData:resultAfter});
+        }
+        for (const [id, old] of oldStudents) {
+            if (!newIds.has(id)) await auditInsert({category:'student',action:'deleted',entityType:'student',studentId:id,studentName:old.studentName,classSection:old.classSection,summary:'Student record removed: '+(old.studentName||id),beforeData:old});
         }
         await client.query('COMMIT');
         res.json({ message: "Database saved successfully" });
