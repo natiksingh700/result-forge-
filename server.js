@@ -114,7 +114,7 @@ async function initDb() {
 
         // Automatic DB audit: every row-level insert/update/delete is recorded.
         await pool.query(`
-          CREATE OR REPLACE FUNCTION rf_capture_audit_change() RETURNS trigger AS $
+          CREATE OR REPLACE FUNCTION rf_capture_audit_change() RETURNS trigger AS $$
           DECLARE o JSONB; n JSONB; r JSONB; owner_email TEXT; sid TEXT; sname TEXT; sclass TEXT;
                   cat TEXT; ent TEXT; eid TEXT; act TEXT; summary_text TEXT;
           BEGIN
@@ -163,12 +163,12 @@ async function initDb() {
             END IF;
             IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
           END;
-          $ LANGUAGE plpgsql
+          $$ LANGUAGE plpgsql
         `);
         await pool.query(`
-          CREATE OR REPLACE FUNCTION rf_prevent_audit_mutation() RETURNS trigger AS $
+          CREATE OR REPLACE FUNCTION rf_prevent_audit_mutation() RETURNS trigger AS $$
           BEGIN RAISE EXCEPTION 'Audit history is append-only and cannot be edited or deleted'; END;
-          $ LANGUAGE plpgsql
+          $$ LANGUAGE plpgsql
         `);
         await pool.query('DROP TRIGGER IF EXISTS rf_audit_events_append_only ON audit_events');
         await pool.query('CREATE TRIGGER rf_audit_events_append_only BEFORE UPDATE OR DELETE ON audit_events FOR EACH ROW EXECUTE FUNCTION rf_prevent_audit_mutation()');
