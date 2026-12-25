@@ -1365,6 +1365,32 @@ app.post('/api/fee-ledger/:studentId/import', requireAuth, async (req, res) => {
 });
 
 /* ---------------- STUDENT FEE LEDGER API ---------------- */
+app.get('/api/fee-ledger/class-summary', requireAuth, async (req, res) => {
+    const email = req.user.email;
+    try {
+        const result = await pool.query(`
+            SELECT s.id AS student_id,
+                (SELECT COALESCE(SUM(y.opening_balance), 0)
+                 FROM fee_ledger_years y
+                 WHERE y.user_email = s.user_email AND y.student_id = s.id)
+                +
+                (SELECT COALESCE(SUM(p.amount), 0)
+                 FROM fee_ledger_payments p
+                 WHERE p.user_email = s.user_email AND p.student_id = s.id) AS paid_total,
+                EXISTS (
+                    SELECT 1 FROM fee_ledger_years y
+                    WHERE y.user_email = s.user_email AND y.student_id = s.id
+                ) AS has_ledger
+            FROM students s
+            WHERE s.user_email = $1
+        `, [email]);
+        res.json({ students: result.rows });
+    } catch (err) {
+        console.error('Fee ledger class summary error:', err);
+        res.status(500).json({ error: 'Unable to refresh class fee totals.' });
+    }
+});
+
 app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
     const email = req.user.email;
     const studentId = String(req.params.studentId || '');
