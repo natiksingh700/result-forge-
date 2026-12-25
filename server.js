@@ -111,6 +111,67 @@ async function initDb() {
         `);
         await pool.query(`CREATE INDEX IF NOT EXISTS idx_audit_events_account_created ON audit_events (user_email, created_at DESC)`);
         await pool.query(`CREATE INDEX IF NOT EXISTS idx_audit_events_student ON audit_events (user_email, student_id, created_at DESC)`);
+
+        // Automatic DB audit: every row-level insert/update/delete is recorded.
+        await pool.query(`
+          CREATE OR REPLACE FUNCTION rf_capture_audit_change() RETURNS trigger AS $
+          DECLARE o JSONB; n JSONB; r JSONB; owner_email TEXT; sid TEXT; sname TEXT; sclass TEXT;
+                  cat TEXT; ent TEXT; eid TEXT; act TEXT; summary_text TEXT;
+          BEGIN
+            IF current_setting('app.audit_suppress', true) = 'on' THEN
+              IF TG_OP = 'DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
+            END IF;
+            o := CASE WHEN TG_OP IN ('UPDATE','DELETE') THEN to_jsonb(OLD) ELSE NULL END;
+            n := CASE WHEN TG_OP IN ('INSERT','UPDATE') THEN to_jsonb(NEW) ELSE NULL END;
+            r := COALESCE(n,o);
+            IF TG_TABLE_NAME = 'user_settings' THEN
+              owner_email := COALESCE(r->>'email',''); cat := 'settings'; ent := 'school_settings'; eid := owner_email;
+              summary_text := 'School settings changed';
+              o := CASE WHEN o IS NULL THEN NULL ELSE o-'logo_img'-'watermark_img'-'principal_sig_img' END;
+              n := CASE WHEN n IS NULL THEN NULL ELSE n-'logo_img'-'watermark_img'-'principal_sig_img' END;
+            ELSIF TG_TABLE_NAME = 'students' THEN
+              owner_email := COALESCE(r->>'user_email',''); sid := r->>'id'; sname := r->>'studentName'; sclass := r->>'classSection';
+              cat := 'student'; ent := 'student'; eid := sid; summary_text := 'Student record changed: '||COALESCE(sname,sid,'');
+            ELSE
+              owner_email := COALESCE(r->>'user_email',''); sid := r->>'student_id'; eid := COALESCE(r->>'id',r->>'academic_year');
+              IF TG_TABLE_NAME = 'fee_ledger_payments' THEN
+                cat := 'fee'; ent := 'payment';
+                o := CASE WHEN o IS NULL THEN NULL ELSE o-'voucher_data' END;
+                n := CASE WHEN n IS NULL THEN NULL ELSE n-'voucher_data' END;
+                summary_text := 'Fee payment ₹'||COALESCE(r->>'amount','0')||' ('||COALESCE(r->>'payment_mode','')||')';
+              ELSIF TG_TABLE_NAME = 'fee_ledger_years' THEN
+                cat := 'fee'; ent := 'opening_balance';
+                summary_text := 'Opening balance ₹'||COALESCE(r->>'opening_balance','0')||' · '||COALESCE(r->>'academic_year','');
+              ELSE
+                cat := 'fee'; ent := 'monthly_discount'; eid := COALESCE(r->>'academic_year','')||'-'||COALESCE(r->>'month','');
+                summary_text := 'Monthly discount ₹'||COALESCE(r->>'amount','0')||' · '||COALESCE(r->>'academic_year','')||' · '||COALESCE(r->>'month','');
+              END IF;
+              IF sid IS NOT NULL THEN
+                SELECT "studentName","classSection" INTO sname,sclass FROM students WHERE id=sid AND user_email=owner_email LIMIT 1;
+              END IF;
+            END IF;
+            act := CASE TG_OP WHEN 'INSERT' THEN 'added' WHEN 'UPDATE' THEN 'edited' ELSE 'deleted' END;
+            IF TG_TABLE_NAME IN ('fee_ledger_years','fee_ledger_month_discounts') AND TG_OP='INSERT' THEN act := 'created'; END IF;
+            IF owner_email <> '' THEN
+              INSERT INTO audit_events(user_email,actor_email,category,action,entity_type,entity_id,student_id,student_name,class_section,summary,before_data,after_data)
+              VALUES(owner_email,owner_email,cat,act,ent,eid,sid,sname,sclass,summary_text||' · '||act,o,n);
+            END IF;
+            IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
+          END;
+          $ LANGUAGE plpgsql
+        `);
+        await pool.query(`
+          CREATE OR REPLACE FUNCTION rf_prevent_audit_mutation() RETURNS trigger AS $
+          BEGIN RAISE EXCEPTION 'Audit history is append-only and cannot be edited or deleted'; END;
+          $ LANGUAGE plpgsql
+        `);
+        await pool.query('DROP TRIGGER IF EXISTS rf_audit_events_append_only ON audit_events');
+        await pool.query('CREATE TRIGGER rf_audit_events_append_only BEFORE UPDATE OR DELETE ON audit_events FOR EACH ROW EXECUTE FUNCTION rf_prevent_audit_mutation()');
+        for (const table of ['students','user_settings','fee_ledger_years','fee_ledger_payments','fee_ledger_month_discounts']) {
+          await pool.query('DROP TRIGGER IF EXISTS rf_auto_audit_change ON '+table);
+          await pool.query('CREATE TRIGGER rf_auto_audit_change AFTER INSERT OR UPDATE OR DELETE ON '+table+' FOR EACH ROW EXECUTE FUNCTION rf_capture_audit_change()');
+        }
+
         await pool.query(`CREATE INDEX IF NOT EXISTS idx_fee_ledger_payments_student_year ON fee_ledger_payments (user_email, student_id, academic_year, payment_date, payment_time)`);
 
         // Create user_settings table
@@ -542,6 +603,42 @@ async function writeAuditEvent(req, event) {
          e.afterData == null ? null : JSON.stringify(e.afterData)]
     );
 }
+
+
+app.post('/api/client-audit', requireAuth, async (req, res) => {
+    const key = String(req.body?.key || '').slice(0,180);
+    const action = String(req.body?.action || '');
+    if (!/^(resultForgeSavedAdmitCards_|resultForgeAdmitClassTemplates_|resultForgeClassFees_|resultForgeSubjectTemplatesV1$|resultForgeSubjectTemplateVersion$)/.test(key) ||
+        !['created','edited','deleted'].includes(action)) return res.status(400).json({error:'Unsupported client audit event.'});
+    const clean = value => {
+        if (value == null) return null;
+        let parsed=value;
+        if (typeof value==='string') { try { parsed=JSON.parse(value); } catch (_) {} }
+        const scrub=v=>{
+            if(Array.isArray(v)) return v.slice(0,300).map(scrub);
+            if(!v || typeof v!=='object') return typeof v==='string' && v.length>1500 ? v.slice(0,1500)+'…' : v;
+            const out={};
+            for(const [k,val] of Object.entries(v)) out[k]=/html|base64|photo|image|logo|signature|voucher|dataurl/i.test(k) ? (val?'[content omitted]':val) : scrub(val);
+            return out;
+        };
+        const out=scrub(parsed), json=JSON.stringify(out);
+        return json.length>12000 ? {truncated:true,preview:json.slice(0,12000)} : out;
+    };
+    const beforeData=clean(req.body?.before), afterData=clean(req.body?.after);
+    const category=/Admit|SavedAdmit/.test(key)?'admit':'settings';
+    const entityType=key.startsWith('resultForgeSavedAdmitCards_')?'saved_admit_cards':
+      key.startsWith('resultForgeAdmitClassTemplates_')?'admit_class_templates':
+      key.startsWith('resultForgeClassFees_')?'class_fee_defaults':'subject_templates';
+    try {
+      await pool.query(
+        `INSERT INTO audit_events(user_email,actor_email,category,action,entity_type,entity_id,summary,before_data,after_data)
+         VALUES($1,$1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb)`,
+        [req.user.email,category,action,entityType,key,'Browser-only data changed: '+key+' · '+action,
+         beforeData==null?null:JSON.stringify(beforeData),afterData==null?null:JSON.stringify(afterData)]
+      );
+      res.status(201).json({success:true});
+    } catch(err) { console.error('Client audit write error:',err); res.status(500).json({error:'Unable to record browser-side activity.'}); }
+});
 
 app.get('/api/audit-events', requireAuth, async (req, res) => {
     const limit = Math.min(1000, Math.max(1, Number(req.query.limit) || 500));
