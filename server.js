@@ -1821,6 +1821,30 @@ app.post('/api/fee-ledger/:studentId/payments', requireAuth, async (req, res) =>
     }
 });
 
+app.put('/api/fee-ledger/:studentId/payments/:paymentId/mode', requireAuth, async (req, res) => {
+    const email = req.user.email;
+    const studentId = String(req.params.studentId || '');
+    const paymentId = String(req.params.paymentId || '');
+    const paymentMode = String(req.body.paymentMode || '').trim();
+    if (/^\d+$/.test(paymentId) === false) return res.status(400).json({ error: 'Invalid payment ID.' });
+    if (!['Cash','UPI','Bank Transfer','Cheque','Card','Other'].includes(paymentMode)) {
+        return res.status(400).json({ error: 'Select a valid payment mode.' });
+    }
+    try {
+        const owned = await pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
+        if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
+        const updated = await pool.query(
+            'UPDATE fee_ledger_payments SET payment_mode = $1 WHERE id = $2 AND student_id = $3 AND user_email = $4 RETURNING id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, voucher_data, receipt_no, created_at',
+            [paymentMode, paymentId, studentId, email]
+        );
+        if (!updated.rows.length) return res.status(404).json({ error: 'Payment not found in this student account.' });
+        res.json({ success: true, payment: updated.rows[0] });
+    } catch (err) {
+        console.error('Fee payment mode update error:', err);
+        res.status(500).json({ error: 'Unable to update payment mode.' });
+    }
+});
+
 app.delete('/api/fee-ledger/:studentId/payments/:paymentId', requireAuth, async (req, res) => {
     const email = req.user.email;
     const studentId = String(req.params.studentId || '');
