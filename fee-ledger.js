@@ -1,0 +1,67 @@
+(() => {
+'use strict';
+const months=[['April','04'],['May','05'],['June','06'],['July','07'],['August','08'],['September','09'],['October','10'],['November','11'],['December','12'],['January','01'],['February','02'],['March','03']];
+const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=v=>'₹'+Number(v||0).toLocaleString('en-IN',{maximumFractionDigits:2});
+const day=v=>String(v||'').slice(0,10);
+const dateLabel=v=>{const d=new Date(day(v)+'T00:00:00');return isNaN(d)?day(v):d.toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'});};
+const api=async(url,opts={})=>{const h={...(opts.headers||{})};const t=sessionStorage.getItem('authToken');if(t)h.Authorization='Bearer '+t;const r=await fetch(url,{...opts,headers:h});const x=await r.json().catch(()=>({}));if(!r.ok)throw Error(x.error||'Request failed');return x;};
+let root=null,student=null,data={years:[],payments:[]},year=null,month=null;
+function ensure(){if(root)return root;const m=document.getElementById('feeManagerView');if(!m)return null;root=document.createElement('section');root.id='feeLedgerView';root.className='hidden';root.style.marginTop='18px';m.appendChild(root);return root;}
+function backClass(){root.classList.add('hidden');document.getElementById('feeDetailView')?.classList.remove('hidden');year=null;month=null;}
+function forYear(y){return data.payments.filter(p=>p.academic_year===y);}
+function total(y){return forYear(y).reduce((s,p)=>s+Number(p.amount||0),0);}
+async function load(){data=await api('/api/fee-ledger/'+encodeURIComponent(student.id));}
+function renderYears(){
+year=null;month=null;
+const years=[...data.years].sort((a,b)=>String(b.academic_year).localeCompare(String(a.academic_year)));
+let cards=years.map(y=>'<button type="button" class="option-card fee-folder-card" data-year="'+esc(y.academic_year)+'" style="text-align:left;cursor:pointer;"><div class="fee-folder-top"><span class="fee-folder-icon"><i class="ph ph-folder-open"></i></span><span class="fee-badge">'+money(Number(y.opening_balance)+total(y.academic_year))+'</span></div><strong class="fee-folder-title">'+esc(y.academic_year)+'</strong><span class="fee-folder-meta">'+forYear(y.academic_year).length+' payment(s) · Opening '+money(y.opening_balance)+'</span></button>').join('');
+root.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;"><div><button class="btn-secondary" id="ledgerBackClass">← Back to Class</button><h2 style="margin:12px 0 4px;">'+esc(student.studentName)+' — Fee History</h2><p style="margin:0;color:var(--text-muted);">'+esc(student.classSection)+' · Father: '+esc(student.fatherName||'—')+'</p></div><button class="btn-primary" id="createLedgerYear"><i class="ph ph-folder-plus"></i> Create Academic Year</button></div><div class="stats-grid" style="margin-bottom:16px;"><div class="stat-card"><div class="stat-details"><span class="stat-label">Academic Years</span><span class="stat-value">'+years.length+'</span></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Recorded Payments</span><span class="stat-value">'+money(data.payments.reduce((s,p)=>s+Number(p.amount||0),0))+'</span></div></div></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;">'+(cards||'<div class="option-card" style="padding:22px;color:var(--text-muted);">No academic year yet. Create one to automatically generate 12 month folders.</div>')+'</div>';
+root.querySelector('#ledgerBackClass').onclick=backClass;root.querySelector('#createLedgerYear').onclick=createYear;
+root.querySelectorAll('[data-year]').forEach(b=>b.onclick=()=>{year=b.dataset.year;renderMonths();});
+}
+async function createYear(){
+const now=new Date(),start=now.getMonth()>=3?now.getFullYear():now.getFullYear()-1,def=start+'-'+String(start+1).slice(-2);
+const y=prompt('Academic year (example: 2026-27):',def);if(!y)return;
+if(!/^\d{4}\s*[-–/]\s*\d{2,4}$/.test(y.trim()))return alert('Enter a valid academic year, e.g. 2026-27.');
+let opening=0;if(!data.years.length){const v=prompt('Existing Fee Paid ko Opening Balance banayein. Amount edit kar sakte hain:',String(Number(student.feePaid||0)));if(v===null)return;opening=Number(v);if(!Number.isFinite(opening)||opening<0)return alert('Invalid opening balance.');}
+try{await api('/api/fee-ledger/'+encodeURIComponent(student.id)+'/years',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({academicYear:y.trim(),openingBalance:opening})});await load();renderYears();}catch(e){alert(e.message);}
+}
+function renderMonths(){
+const y=data.years.find(x=>x.academic_year===year);if(!y)return renderYears();
+const cards=months.map(m=>{const ps=forYear(year).filter(p=>day(p.payment_date).slice(5,7)===m[1]);return '<button type="button" class="option-card fee-folder-card" data-month="'+m[1]+'" style="text-align:left;cursor:pointer;"><div class="fee-folder-top"><span class="fee-folder-icon"><i class="ph ph-folder"></i></span><span class="fee-badge">'+money(ps.reduce((s,p)=>s+Number(p.amount||0),0))+'</span></div><strong class="fee-folder-title">'+m[0]+'</strong><span class="fee-folder-meta">'+ps.length+' payment(s)</span></button>';}).join('');
+root.innerHTML='<div style="margin-bottom:16px;"><button class="btn-secondary" id="ledgerBackYears">← Academic Years</button><h2 style="margin:12px 0 4px;">'+esc(student.studentName)+' · '+esc(year)+'</h2><p style="margin:0;color:var(--text-muted);">Opening balance: '+money(y.opening_balance)+' · Payments: '+money(total(year))+'</p></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;">'+cards+'</div>';
+root.querySelector('#ledgerBackYears').onclick=renderYears;root.querySelectorAll('[data-month]').forEach(b=>b.onclick=()=>{month=b.dataset.month;renderMonth();});
+}
+function renderMonth(){
+const m=months.find(x=>x[1]===month),entries=forYear(year).filter(p=>day(p.payment_date).slice(5,7)===month).sort((a,b)=>(day(a.payment_date)+a.payment_time).localeCompare(day(b.payment_date)+b.payment_time));
+const rows=entries.map(p=>'<tr><td>'+dateLabel(p.payment_date)+'<div style="font-size:12px;color:var(--text-muted);">'+esc(p.payment_time)+'</div></td><td><strong>'+money(p.amount)+'</strong></td><td>'+esc(p.payment_mode)+'</td><td>'+esc(p.transaction_id||'—')+'<div style="font-size:12px;color:var(--text-muted);">'+esc(p.remarks||'')+'</div></td><td><button class="btn-secondary" data-receipt="'+p.id+'">Receipt</button></td><td>'+(p.voucher_data?'<button class="btn-secondary" data-voucher="'+p.id+'">View</button>':'—')+'</td></tr>').join('');
+root.innerHTML='<div style="margin-bottom:16px;"><button class="btn-secondary" id="ledgerBackMonths">← '+esc(year)+' Months</button><h2 style="margin:12px 0 4px;">'+esc(student.studentName)+' · '+m[0]+' '+esc(year)+'</h2><p style="margin:0;color:var(--text-muted);">'+entries.length+' payment(s) · Total '+money(entries.reduce((s,p)=>s+Number(p.amount||0),0))+'</p></div><div class="option-card" style="padding:16px;margin-bottom:16px;"><h3>Add Fee Payment</h3><form id="ledgerPaymentForm"><div class="form-row"><div class="form-group"><label>Payment Date</label><input required type="date" name="paymentDate" value="'+new Date().toLocaleDateString('en-CA')+'"></div><div class="form-group"><label>Payment Time</label><input required type="time" name="paymentTime" value="'+new Date().toTimeString().slice(0,5)+'"></div><div class="form-group"><label>Amount (₹)</label><input required min="0.01" step="0.01" type="number" name="amount" placeholder="Enter amount"></div><div class="form-group"><label>Payment Mode</label><select name="paymentMode" required><option>Cash</option><option>UPI</option><option>Bank Transfer</option><option>Cheque</option><option>Card</option><option>Other</option></select></div><div class="form-group"><label>Transaction ID / UTR</label><input name="transactionId" maxlength="120"></div><div class="form-group"><label>Remarks</label><input name="remarks" maxlength="500"></div><div class="form-group" style="flex:1 1 100%;"><label>Screenshot / Voucher (PNG, JPG, WEBP or PDF; max 9 MB)</label><input type="file" name="voucher" accept="image/png,image/jpeg,image/webp,application/pdf"></div></div><button class="btn-primary" type="submit">Save Payment & Generate Receipt</button></form></div><div class="option-card" style="padding:16px;"><h3>Payment History — '+m[0]+'</h3>'+(entries.length?'<div style="overflow-x:auto;"><table class="fee-table"><thead><tr><th>Date & Time</th><th>Amount</th><th>Mode</th><th>Transaction / Remarks</th><th>Receipt</th><th>Voucher</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<p style="color:var(--text-muted);">No payments recorded for this month.</p>')+'</div>';
+root.querySelector('#ledgerBackMonths').onclick=renderMonths;root.querySelector('#ledgerPaymentForm').onsubmit=savePayment;
+root.querySelectorAll('[data-receipt]').forEach(b=>b.onclick=()=>{const p=entries.find(x=>String(x.id)===b.dataset.receipt);if(p)printReceipt(p);});
+root.querySelectorAll('[data-voucher]').forEach(b=>b.onclick=()=>{const p=entries.find(x=>String(x.id)===b.dataset.voucher);if(p&&p.voucher_data){const w=window.open();if(w){const f=w.document.createElement('iframe');f.src=p.voucher_data;f.style.cssText='border:0;width:100%;height:100vh';w.document.body.appendChild(f);}}});
+}
+async function savePayment(e){
+e.preventDefault();const f=e.currentTarget,d=new FormData(f),amount=Number(d.get('amount')),file=f.elements.voucher.files[0];
+if(String(d.get('paymentDate')||'').slice(5,7)!==month)return alert('Payment date must be in the month folder currently open.');
+if(!Number.isFinite(amount)||amount<=0)return alert('Enter a valid amount.');
+if(file&&file.size>9*1024*1024)return alert('Voucher must be under 9 MB.');
+if(file&&!['image/png','image/jpeg','image/webp','application/pdf'].includes(file.type))return alert('Only PNG, JPG, WEBP or PDF files are supported.');
+try{
+const voucherData=file?await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file);}):null;
+const payload={academicYear:year,paymentDate:d.get('paymentDate'),paymentTime:d.get('paymentTime'),amount,paymentMode:d.get('paymentMode'),transactionId:d.get('transactionId'),remarks:d.get('remarks'),voucherData};
+const result=await api('/api/fee-ledger/'+encodeURIComponent(student.id)+'/payments',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+await load();renderMonth();const saved=data.payments.find(p=>String(p.id)===String(result.payment.id));if(saved)printReceipt(saved);alert('Payment saved. Receipt '+result.payment.receipt_no+' generated.');
+}catch(err){alert(err.message);}
+}
+function printReceipt(p){
+const w=window.open('','_blank','width=760,height=800');if(!w)return alert('Allow pop-ups to print receipt.');
+const html='<!doctype html><html><head><title>Fee Receipt</title><style>body{font-family:Arial;padding:28px;color:#111}.receipt{max-width:680px;margin:auto;border:2px solid #222;padding:24px}h1{text-align:center;margin:0 0 5px}.sub{text-align:center;color:#555;margin:0 0 22px}.row{display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding:11px 0;gap:18px}.amount{font-size:24px;font-weight:bold}.foot{display:flex;justify-content:space-between;margin-top:65px}@media print{body{padding:0}}</style></head><body><div class="receipt"><h1>FEE PAYMENT RECEIPT</h1><p class="sub">Result Forge · School Fee Management</p><div class="row"><b>Receipt No.</b><span>'+esc(p.receipt_no)+'</span></div><div class="row"><b>Student</b><span>'+esc(student.studentName)+'</span></div><div class="row"><b>Class</b><span>'+esc(student.classSection)+'</span></div><div class="row"><b>Father</b><span>'+esc(student.fatherName||'—')+'</span></div><div class="row"><b>Academic Year</b><span>'+esc(p.academic_year)+'</span></div><div class="row"><b>Date & Time</b><span>'+dateLabel(p.payment_date)+' · '+esc(p.payment_time)+'</span></div><div class="row"><b>Mode</b><span>'+esc(p.payment_mode)+'</span></div><div class="row"><b>Transaction ID</b><span>'+esc(p.transaction_id||'—')+'</span></div><div class="row"><b>Remarks</b><span>'+esc(p.remarks||'—')+'</span></div><div class="row"><b>Amount Received</b><span class="amount">'+money(p.amount)+'</span></div><div class="foot"><span>Parent / Guardian</span><span>Authorized Signature</span></div><p style="text-align:center;margin-top:28px;font-size:12px;">Computer-generated receipt</p></div></body></html>';
+w.document.open();w.document.write(html);w.document.close();w.focus();setTimeout(()=>w.print(),300);
+}
+window.openStudentFeeLedger=async record=>{
+student=record&&typeof record==='object'?record:null;if(!student)return alert('Student not found. Refresh the page.');
+root=ensure();document.getElementById('feeFoldersView')?.classList.add('hidden');document.getElementById('feeDetailView')?.classList.add('hidden');root.classList.remove('hidden');root.innerHTML='<div class="option-card" style="padding:24px;">Loading fee history...</div>';
+try{await load();renderYears();}catch(e){root.innerHTML='<div class="option-card" style="padding:20px;">'+esc(e.message)+'<p><button class="btn-secondary" id="ledgerBackClass">Back</button></p></div>';root.querySelector('#ledgerBackClass').onclick=backClass;}
+};
+})();
