@@ -4655,7 +4655,10 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     document.getElementById('applyFeeDiscountToClassBtn')?.addEventListener('click', async () => {
         if (!activeFeeClassKey) return;
-        const val = parseNonNegNum(document.getElementById('feeClassDiscountInput')?.value);
+        const discountInput = document.getElementById('feeClassDiscountInput');
+        if (!discountInput || discountInput.value.trim() === '') return alert('Enter the monthly fee discount amount first.');
+        const val = parseNonNegNum(discountInput.value);
+        if (!confirm('Apply ₹' + val.toLocaleString('en-IN') + ' discount to every student in this class? Existing individual discounts will be replaced.')) return;
         applyClassWideDiscountLive(activeFeeClassKey, val);
         await flushFeeSave();
         alert('Discount updated for all students in this class and synced to the Class Register Discount column.');
