@@ -4155,7 +4155,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (activeFeeClassKey && !document.getElementById('feeDetailView')?.classList.contains('hidden')) {
                     renderFeeTable();
                 } else if (!document.getElementById('feeFoldersView')?.classList.contains('hidden')) {
-                    renderFeeClassFolders();
+                    renderFeeClassFolders(true);
                 }
             } catch (err) {
                 console.warn('Fee ledger register sync:', err);
@@ -4341,7 +4341,7 @@ document.addEventListener('DOMContentLoaded', () => {
         updateFeeClassSummary(clsKey);
         scheduleFeeSave();
     }
-    function renderFeeClassFolders() {
+    function renderFeeClassFolders(skipLedgerRefresh = false) {
         const foldersView = document.getElementById('feeFoldersView');
         const detailView = document.getElementById('feeDetailView');
         const grid = document.getElementById('feeClassFolderGrid');
@@ -4420,7 +4420,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         foldersView.classList.remove('hidden');
         detailView.classList.add('hidden');
-        refreshFeeRegisterLedgerTotals();
+        if (!skipLedgerRefresh) refreshFeeRegisterLedgerTotals();
     }
     function openFeeClassFolder(clsKey) {
         activeFeeClassKey = clsKey;
