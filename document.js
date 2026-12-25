@@ -4088,6 +4088,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let feeSaveTimer = null;
     let feeLedgerPaidTotals = new Map();
     let feeLedgerTotalsRequest = null;
+    let feeLedgerTotalsRequestVersion = 0;
     const feePaymentSeenKey = () => 'resultForgeFeePaymentSeen_' + (sessionStorage.getItem('currentUser') || 'default');
     function readFeePaymentSeen() {
         try {
@@ -4131,16 +4132,21 @@ document.addEventListener('DOMContentLoaded', () => {
         style.textContent = '@keyframes feePaymentPulse{0%,100%{background-color:rgba(34,197,94,.05);box-shadow:inset 0 0 0 1px rgba(34,197,94,.12)}50%{background-color:rgba(34,197,94,.24);box-shadow:inset 0 0 0 2px rgba(34,197,94,.45)}}.fee-payment-unread{animation:feePaymentPulse 1.15s ease-in-out infinite!important}.fee-payment-new-badge{display:inline-block;margin-left:7px;padding:2px 7px;border-radius:999px;background:#dcfce7;color:#166534;font-size:10px;font-weight:800;vertical-align:middle}@media(prefers-reduced-motion:reduce){.fee-payment-unread{animation:none!important;background:rgba(34,197,94,.18)!important}}';
         document.head.appendChild(style);
     }
-    async function refreshFeeRegisterLedgerTotals() {
-        if (feeLedgerTotalsRequest) return feeLedgerTotalsRequest;
-        feeLedgerTotalsRequest = (async () => {
+    async function refreshFeeRegisterLedgerTotals(force = false) {
+        // A delete can happen while an older summary request is still in flight.
+        // Force a new read after mutations and ignore any older response that arrives later.
+        if (feeLedgerTotalsRequest && !force) return feeLedgerTotalsRequest;
+        const requestVersion = ++feeLedgerTotalsRequestVersion;
+        const request = (async () => {
             try {
                 const token = sessionStorage.getItem('authToken');
                 const response = await fetch('/api/fee-ledger/class-summary', {
+                    cache: 'no-store',
                     headers: token ? { Authorization: 'Bearer ' + token } : {}
                 });
                 if (!response.ok) throw new Error('Unable to refresh fee ledger totals.');
                 const payload = await response.json();
+                if (requestVersion !== feeLedgerTotalsRequestVersion) return;
                 const next = new Map();
                 (Array.isArray(payload.students) ? payload.students : []).forEach(item => {
                     if (item.has_ledger) next.set(String(item.student_id), { openingBalance: parseNonNegNum(item.opening_balance_total), payments: parseNonNegNum(item.payments_total), latestPaymentId: item.latest_payment_id || null });
@@ -4154,10 +4160,11 @@ document.addEventListener('DOMContentLoaded', () => {
             } catch (err) {
                 console.warn('Fee ledger register sync:', err);
             } finally {
-                feeLedgerTotalsRequest = null;
+                if (requestVersion === feeLedgerTotalsRequestVersion) feeLedgerTotalsRequest = null;
             }
         })();
-        return feeLedgerTotalsRequest;
+        feeLedgerTotalsRequest = request;
+        return request;
     }
     window.refreshFeeRegisterLedgerTotals = refreshFeeRegisterLedgerTotals;
     const feeClassDefaultsKey = () => 'resultForgeClassFees_' + (sessionStorage.getItem('currentUser') || 'default');
