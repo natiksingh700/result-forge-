@@ -4371,7 +4371,7 @@ document.addEventListener('DOMContentLoaded', () => {
             ledgerBtn.style.cssText = 'margin-top:7px;padding:6px 10px;font-size:12px;';
             ledgerBtn.innerHTML = '<i class="ph ph-folder-open"></i> Payment History';
             ledgerBtn.addEventListener('click', () => {
-                if (typeof window.openStudentFeeLedger === 'function') window.openStudentFeeLedger(student.id);
+                if (typeof window.openStudentFeeLedger === 'function') window.openStudentFeeLedger(student);
                 else alert('Fee ledger is loading. Please try again.');
             });
             nameCell.appendChild(ledgerBtn);
