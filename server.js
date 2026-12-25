@@ -1452,6 +1452,8 @@ app.post('/api/fee-ledger/:studentId/import', requireAuth, async (req, res) => {
             imported++;
         }
         await client.query('COMMIT');
+        const student = await pool.query('SELECT "studentName", "classSection" FROM students WHERE id = $1 AND user_email = $2', [studentId, email]);
+        await writeAuditEvent(req, { category:'import', action:'imported', entityType:'fee_history', entityId:studentId, studentId, studentName:student.rows[0]?.studentName, classSection:student.rows[0]?.classSection, summary:'Imported '+imported+' fee payment(s) and '+importedYears.length+' academic-year record(s) for '+(student.rows[0]?.studentName||studentId), afterData:{paymentsImported:imported,yearsImported:importedYears.length} });
         res.status(201).json({ imported });
     } catch (err) {
         await client.query('ROLLBACK');
