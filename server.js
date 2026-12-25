@@ -1307,13 +1307,25 @@ app.post('/api/fee-ledger/:studentId/import', requireAuth, async (req, res) => {
     const email = req.user.email;
     const studentId = String(req.params.studentId || '');
     const rows = Array.isArray(req.body?.payments) ? req.body.payments : [];
-    if (!rows.length || rows.length > 5000) return res.status(400).json({ error: 'Provide between 1 and 5,000 payment rows.' });
+    const importedYears = Array.isArray(req.body?.years) ? req.body.years : [];
+    if (!rows.length || rows.length > 5000 || importedYears.length > 100) return res.status(400).json({ error: 'Provide between 1 and 5,000 payment rows and no more than 100 academic years.' });
     const owned = await pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
     if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
     const client = await pool.connect();
     let imported = 0;
     try {
         await client.query('BEGIN');
+        for (const y of importedYears) {
+            const label = String(y.academic_year || y.academicYear || '').trim();
+            const opening = Number(y.opening_balance ?? y.openingBalance ?? 0);
+            if (!/^\\d{4}\\s*[-–/]\\s*\\d{2,4}$/.test(label) || !Number.isFinite(opening) || opening < 0 || opening > 100000000) {
+                throw new Error('Invalid academic year or opening balance in import file.');
+            }
+            await client.query(
+                'INSERT INTO fee_ledger_years (user_email, student_id, academic_year, opening_balance) VALUES ($1,$2,$3,$4) ON CONFLICT (user_email, student_id, academic_year) DO UPDATE SET opening_balance = EXCLUDED.opening_balance',
+                [email, studentId, label, opening]
+            );
+        }
         for (const row of rows) {
             const academicYear = String(row.academicYear || row.academic_year || '').trim();
             const paymentDate = String(row.paymentDate || row.payment_date || '').slice(0, 10);
@@ -1329,10 +1341,16 @@ app.post('/api/fee-ledger/:studentId/import', requireAuth, async (req, res) => {
                 'INSERT INTO fee_ledger_years (user_email, student_id, academic_year, opening_balance) VALUES ($1,$2,$3,0) ON CONFLICT (user_email, student_id, academic_year) DO NOTHING',
                 [email, studentId, academicYear]
             );
-            await client.query(
-                'INSERT INTO fee_ledger_payments (user_email, student_id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, voucher_data) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NULL)',
-                [email, studentId, academicYear, paymentDate, paymentTime, amount, mode, transactionId || null, remarks || null]
+            const voucherData = typeof row.voucherData === 'string' ? row.voucherData : (typeof row.voucher_data === 'string' ? row.voucher_data : null);
+            if (voucherData && (!/^data:(image\\/(png|jpeg|jpg|webp)|application\\/pdf);base64,/.test(voucherData) || voucherData.length > 12 * 1024 * 1024)) {
+                throw new Error('An imported voucher is invalid or exceeds the 9 MB file limit.');
+            }
+            const inserted = await client.query(
+                'INSERT INTO fee_ledger_payments (user_email, student_id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, voucher_data) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id',
+                [email, studentId, academicYear, paymentDate, paymentTime, amount, mode, transactionId || null, remarks || null, voucherData]
             );
+            const receiptNo = 'RF-' + new Date().getFullYear() + '-' + String(inserted.rows[0].id).padStart(6, '0');
+            await client.query('UPDATE fee_ledger_payments SET receipt_no = $1 WHERE id = $2', [receiptNo, inserted.rows[0].id]);
             imported++;
         }
         await client.query('COMMIT');
