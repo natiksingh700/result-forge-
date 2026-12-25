@@ -568,14 +568,20 @@ app.get('/api/health', async (req, res) => {
     }
 });
 
-// Configure Email Transporter
-const transporter = nodemailer.createTransport({
-    service: 'gmail',
-    auth: {
-        user: process.env.SMTP_USER || 'YOUR_EMAIL@gmail.com',
-        pass: process.env.SMTP_PASS || 'YOUR_APP_PASSWORD'
-    }
-});
+// Configure Email Transporter from Render environment variables.
+const smtpOptions = process.env.SMTP_HOST
+    ? {
+        host: process.env.SMTP_HOST,
+        port: Number(process.env.SMTP_PORT || 587),
+        secure: String(process.env.SMTP_SECURE || 'false').toLowerCase() === 'true',
+        auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
+      }
+    : {
+        service: 'gmail',
+        auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
+      };
+const transporter = nodemailer.createTransport(smtpOptions);
+const passwordResetEmailConfigured = Boolean(process.env.SMTP_USER && process.env.SMTP_PASS);
 
 
 // Signed bearer tokens: API identity comes from the verified token, never a client-supplied email.
@@ -788,71 +794,78 @@ app.post('/api/auth/login', async (req, res) => {
 });
 
 app.post('/api/auth/forgot-password', async (req, res) => {
-    const { email } = req.body;
-    
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.status(400).json({ error: 'Please enter a valid registered email address.' });
+    }
+
     try {
-        const result = await pool.query(`SELECT * FROM users WHERE email = $1`, [email]);
-        const user = result.rows[0];
-        
-        if (!user) return res.status(404).json({ error: "No account found with this email address." });
-        
-        // Generate secure reset token
-        const crypto = require('crypto');
-        const token = crypto.randomBytes(32).toString('hex');
-        const expiresAt = new Date(Date.now() + 3600000); // 1 hour se expire
-        
-        // Save token in database
+        await dbReady;
+        if (!passwordResetEmailConfigured) {
+            console.error('Password reset email is not configured. Set SMTP_USER and SMTP_PASS in Render.');
+            return res.status(503).json({ error: 'Password reset email service is not configured yet. Please contact the administrator.' });
+        }
+
+        const result = await pool.query(
+            'SELECT email FROM users WHERE LOWER(BTRIM(email)) = $1 LIMIT 1',
+            [email]
+        );
+        // Use the same public response whether or not the account exists.
+        if (!result.rows[0]) {
+            return res.json({ message: 'If an account exists for this email, a password reset link will be sent shortly.' });
+        }
+
+        const accountEmail = result.rows[0].email;
+        const rawToken = crypto.randomBytes(32).toString('hex');
+        const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+        const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+
         await pool.query(`
             CREATE TABLE IF NOT EXISTS password_resets (
                 id SERIAL PRIMARY KEY,
                 email TEXT NOT NULL,
                 token TEXT NOT NULL,
-                expires_at TIMESTAMP NOT NULL,
+                expires_at TIMESTAMPTZ NOT NULL,
                 used BOOLEAN DEFAULT FALSE
             )
         `);
-        
-        // Delete old tokens for this email
-        await pool.query(`DELETE FROM password_resets WHERE email = $1`, [email]);
-        
-        // Insert new token
+        await pool.query('DELETE FROM password_resets WHERE LOWER(email) = LOWER($1)', [accountEmail]);
         await pool.query(
-            `INSERT INTO password_resets (email, token, expires_at) VALUES ($1, $2, $3)`,
-            [email, token, expiresAt]
+            'INSERT INTO password_resets (email, token, expires_at) VALUES ($1, $2, $3)',
+            [accountEmail, tokenHash, expiresAt]
         );
-        
-        // Build reset link
-        const baseUrl = `${req.protocol}://${req.get('host')}`;
-        const resetLink = `${baseUrl}/reset-password.html?token=${token}`;
-        
-        const mailOptions = {
-            from: process.env.SMTP_USER || 'schooladmin@gmail.com',
-            to: email,
-            subject: '🔐 Result Forge - Password Reset',
-            html: `
-                <div style="font-family: Arial, sans-serif; max-width: 500px; margin: 0 auto; background: #1e293b; color: #e2e8f0; padding: 30px; border-radius: 12px;">
-                    <h1 style="color: #f97316; text-align: center; margin-bottom: 10px;">Result<span style="color: #38bdf8;">Forge</span></h1>
-                    <h2 style="text-align: center; color: #e2e8f0; font-size: 18px;">Password Reset Request</h2>
-                    <p style="color: #94a3b8; text-align: center;">You requested a password reset. Click the button below to set your new password:</p>
-                    <div style="text-align: center; margin: 25px 0;">
-                        <a href="${resetLink}" style="background: #f97316; color: white; padding: 14px 35px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 16px; display: inline-block;">🔑 Set New Password</a>
-                    </div>
-                    <p style="color: #64748b; font-size: 13px; text-align: center;">This link will expire in <strong>1 hour</strong>.</p>
-                    <p style="color: #64748b; font-size: 12px; text-align: center; margin-top: 20px;">If you did not request this, please ignore this email.</p>
-                </div>
-            `
-        };
-        
-        transporter.sendMail(mailOptions, (error, info) => {
-            if (error) {
-                console.error("Email Error:", error);
-                return res.json({ message: "Error sending email. Please check server logs.", resetLink: resetLink });
-            }
-            res.json({ message: "A password reset link has been sent to your email address! Please check your inbox." });
-        });
-    } catch(err) {
-        console.error("Forgot password error:", err);
-        res.status(500).json({ error: err.message });
+
+        const configuredBase = String(process.env.APP_BASE_URL || process.env.RENDER_EXTERNAL_URL || '').trim().replace(/\/$/, '');
+        const baseUrl = configuredBase || `${req.protocol}://${req.get('host')}`;
+        const resetLink = `${baseUrl}/reset-password.html?token=${encodeURIComponent(rawToken)}`;
+        const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER;
+
+        try {
+            await transporter.sendMail({
+                from: fromAddress,
+                to: accountEmail,
+                subject: 'Result Forge - Password Reset',
+                text: `You requested a Result Forge password reset. Open this link within 1 hour to set a new password: ${resetLink}\n\nIf you did not request this, ignore this email.`,
+                html: `
+                    <div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;background:#1e293b;color:#e2e8f0;padding:30px;border-radius:12px">
+                        <h1 style="color:#f97316;text-align:center">Result<span style="color:#38bdf8">Forge</span></h1>
+                        <h2 style="text-align:center;font-size:19px">Password Reset Request</h2>
+                        <p style="color:#cbd5e1;text-align:center">Click below to securely set a new password for your account.</p>
+                        <p style="text-align:center;margin:28px 0"><a href="${resetLink}" style="background:#f97316;color:white;padding:14px 28px;text-decoration:none;border-radius:8px;font-weight:bold;display:inline-block">Set New Password</a></p>
+                        <p style="color:#94a3b8;text-align:center;font-size:13px">This link expires in 1 hour and can be used only once.</p>
+                        <p style="color:#64748b;text-align:center;font-size:12px">If you did not request this, you can safely ignore this email.</p>
+                    </div>`
+            });
+        } catch (mailError) {
+            console.error('Password reset email delivery failed:', mailError);
+            await pool.query('DELETE FROM password_resets WHERE email = $1 AND token = $2', [accountEmail, tokenHash]);
+            return res.status(503).json({ error: 'Unable to send the recovery email right now. Please check the email service configuration and try again.' });
+        }
+
+        return res.json({ message: 'If an account exists for this email, a password reset link will be sent shortly. Please check your inbox and spam folder.' });
+    } catch (err) {
+        console.error('Forgot password error:', err);
+        return res.status(500).json({ error: 'Unable to process the password reset request right now.' });
     }
 });
 
@@ -888,9 +901,10 @@ app.post('/api/auth/reset-password', async (req, res) => {
         `);
 
         // Find a matching, unused, unexpired token.
+        const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
         const result = await pool.query(
-            `SELECT * FROM password_resets WHERE BTRIM(token) = $1 AND used = FALSE AND expires_at > NOW() ORDER BY id DESC LIMIT 1`,
-            [token]
+            `SELECT * FROM password_resets WHERE token = $1 AND used = FALSE AND expires_at > NOW() ORDER BY id DESC LIMIT 1`,
+            [tokenHash]
         );
         
         const resetRecord = result.rows[0];
