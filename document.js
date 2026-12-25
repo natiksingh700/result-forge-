@@ -4223,10 +4223,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const fee = hasCustomFee ? parseNonNegNum(student.feeAmount) : parseNonNegNum(classFeeDefault);
         const discount = parseNonNegNum(student.feeDiscount);
         const ledgerTotals = feeLedgerPaidTotals.get(String(student.id));
-        // Once a student has a fee ledger, it is the source of truth.
-        // Do not fall back to the legacy feePaid field when opening balance is zero,
-        // otherwise deleted ledger payments remain visible as Paid in the class register.
-        const paid = ledgerTotals ? ledgerTotals.openingBalance + ledgerTotals.payments : parseNonNegNum(student.feePaid);
+        // For ledger-backed students, actual Fee Paid is only the sum of recorded receipts.
+        // Opening balances are kept separate and never counted as payments.
+        const paid = ledgerTotals ? ledgerTotals.payments : parseNonNegNum(student.feePaid);
         const net = Math.max(0, fee - discount);
         const remaining = Math.max(0, net - paid);
         return { fee, discount, paid, net, remaining };
@@ -4335,6 +4334,30 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
                 if (st) {
                     const next = getStudentFeeValues(st, cleanFee);
+                    updateRemainingBadge(tr.querySelector('td[data-rem-cell]'), next.remaining);
+                }
+            });
+        }
+        updateFeeClassSummary(clsKey);
+        scheduleFeeSave();
+    }
+    function applyClassWideDiscountLive(clsKey, discountAmount, sourceInput = null) {
+        if (!clsKey) return;
+        const cleanDiscount = parseNonNegNum(discountAmount);
+        const fullDb = getDb();
+        fullDb.forEach(s => {
+            if (normalizeAdmitClass(s.classSection) === clsKey) s.feeDiscount = cleanDiscount;
+        });
+        const discountInput = document.getElementById('feeClassDiscountInput');
+        if (discountInput && discountInput !== sourceInput) discountInput.value = cleanDiscount;
+        const tbody = document.getElementById('feeTableBody');
+        if (tbody) {
+            tbody.querySelectorAll('tr[data-student-id]').forEach(tr => {
+                const st = fullDb.find(x => String(x.id) === String(tr.dataset.studentId));
+                const input = tr.querySelector('input[data-fee-field="feeDiscount"]');
+                if (input && input !== sourceInput) input.value = cleanDiscount;
+                if (st) {
+                    const next = getStudentFeeValues(st, getEffectiveClassFee(clsKey));
                     updateRemainingBadge(tr.querySelector('td[data-rem-cell]'), next.remaining);
                 }
             });
@@ -4517,38 +4540,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 input.value = val;
                 const hasFeeLedger = field === 'feePaid' && feeLedgerPaidTotals.has(String(student.id));
                 if (hasFeeLedger) {
-                    const ledgerBreakdown = feeLedgerPaidTotals.get(String(student.id));
-                    const openingPart = ledgerBreakdown?.openingBalance || 0;
-                    const receiptPart = ledgerBreakdown?.payments || 0;
-                    input.title = 'Paid total = Opening Balance ₹' + openingPart.toLocaleString('en-IN') + ' + recorded receipts ₹' + receiptPart.toLocaleString('en-IN') + '. Edit this field to adjust Opening Balance; receipts remain unchanged.';
+                    const receiptPart = feeLedgerPaidTotals.get(String(student.id))?.payments || 0;
+                    input.readOnly = true;
+                    input.title = 'Actual Fee Paid = total of recorded receipts only. Add or delete payments in Payment History.';
+                    input.setAttribute('aria-label', 'Actual receipts paid; read-only');
                     const breakdown = document.createElement('small');
                     breakdown.style.cssText = 'display:block;margin-top:3px;font-size:10px;line-height:1.35;color:var(--text-muted);white-space:nowrap;';
-                    breakdown.textContent = 'Opening ' + formatRupee(openingPart) + ' + Receipts ' + formatRupee(receiptPart);
-                    if (vals.paid > vals.net) breakdown.textContent += ' · Advance ' + formatRupee(vals.paid - vals.net);
+                    breakdown.textContent = 'Receipts recorded: ' + formatRupee(receiptPart);
                     td.appendChild(breakdown);
                 }
-                input.addEventListener('change', async () => {
-                    if (!hasFeeLedger) return;
-                    const desiredPaid = parseNonNegNum(input.value);
-                    const previous = feeLedgerPaidTotals.get(String(student.id));
-                    try {
-                        input.disabled = true;
-                        const token = sessionStorage.getItem('authToken');
-                        const response = await fetch('/api/fee-ledger/' + encodeURIComponent(student.id) + '/paid-total', {
-                            method: 'PATCH',
-                            headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
-                            body: JSON.stringify({ paidTotal: desiredPaid })
-                        });
-                        const payload = await response.json().catch(() => ({}));
-                        if (!response.ok) throw new Error(payload.error || 'Unable to update Fee Paid.');
-                        await refreshFeeRegisterLedgerTotals(true);
-                    } catch (err) {
-                        alert(err.message);
-                        input.value = String(previous ? previous.openingBalance + previous.payments : 0);
-                    } finally {
-                        input.disabled = false;
-                    }
-                });
                 input.addEventListener('input', () => {
                     const digitsOnly = String(input.value || '').replace(/[^0-9]/g, '');
                     if (input.value !== digitsOnly) input.value = digitsOnly;
@@ -4651,6 +4651,16 @@ document.addEventListener('DOMContentLoaded', () => {
         const val = parseNonNegNum(document.getElementById('feeClassDefaultInput')?.value);
         applyClassWideFeeLive(activeFeeClassKey, val);
         await flushFeeSave();
+    });
+    document.getElementById('applyFeeDiscountToClassBtn')?.addEventListener('click', async () => {
+        if (!activeFeeClassKey) return;
+        const discountInput = document.getElementById('feeClassDiscountInput');
+        if (!discountInput || discountInput.value.trim() === '') return alert('Enter the monthly fee discount amount first.');
+        const val = parseNonNegNum(discountInput.value);
+        if (!confirm('Apply ₹' + val.toLocaleString('en-IN') + ' discount to every student in this class? Existing individual discounts will be replaced.')) return;
+        applyClassWideDiscountLive(activeFeeClassKey, val);
+        await flushFeeSave();
+        alert('Discount updated for all students in this class and synced to the Class Register Discount column.');
     });
     document.getElementById('saveFeeChangesBtn')?.addEventListener('click', flushFeeSave);
 
