@@ -124,11 +124,16 @@ async function initDb() {
             o := CASE WHEN TG_OP IN ('UPDATE','DELETE') THEN to_jsonb(OLD) ELSE NULL END;
             n := CASE WHEN TG_OP IN ('INSERT','UPDATE') THEN to_jsonb(NEW) ELSE NULL END;
             r := COALESCE(n,o);
-            IF TG_TABLE_NAME = 'user_settings' THEN
+            IF TG_TABLE_NAME = 'users' THEN
+              owner_email := COALESCE(r->>'email',''); cat := 'settings'; ent := 'user_account'; eid := owner_email;
+              summary_text := 'Account credentials or account record changed';
+              o := CASE WHEN o IS NULL THEN NULL ELSE o-'password_hash' END;
+              n := CASE WHEN n IS NULL THEN NULL ELSE n-'password_hash' END;
+            ELSIF TG_TABLE_NAME = 'user_settings' THEN
               owner_email := COALESCE(r->>'email',''); cat := 'settings'; ent := 'school_settings'; eid := owner_email;
               summary_text := 'School settings changed';
-              o := CASE WHEN o IS NULL THEN NULL ELSE o-'logo_img'-'watermark_img'-'principal_sig_img' END;
-              n := CASE WHEN n IS NULL THEN NULL ELSE n-'logo_img'-'watermark_img'-'principal_sig_img' END;
+              o := CASE WHEN o IS NULL THEN NULL ELSE (o-'logo_img'-'watermark_img'-'principal_sig_img') || jsonb_build_object('has_logo',COALESCE((o->>'logo_img')<>'',false),'has_watermark',COALESCE((o->>'watermark_img')<>'',false),'has_principal_signature',COALESCE((o->>'principal_sig_img')<>'',false)) END;
+              n := CASE WHEN n IS NULL THEN NULL ELSE (n-'logo_img'-'watermark_img'-'principal_sig_img') || jsonb_build_object('has_logo',COALESCE((n->>'logo_img')<>'',false),'has_watermark',COALESCE((n->>'watermark_img')<>'',false),'has_principal_signature',COALESCE((n->>'principal_sig_img')<>'',false)) END;
             ELSIF TG_TABLE_NAME = 'students' THEN
               owner_email := COALESCE(r->>'user_email',''); sid := r->>'id'; sname := r->>'studentName'; sclass := r->>'classSection';
               cat := 'student'; ent := 'student'; eid := sid; summary_text := 'Student record changed: '||COALESCE(sname,sid,'');
@@ -167,7 +172,7 @@ async function initDb() {
         `);
         await pool.query('DROP TRIGGER IF EXISTS rf_audit_events_append_only ON audit_events');
         await pool.query('CREATE TRIGGER rf_audit_events_append_only BEFORE UPDATE OR DELETE ON audit_events FOR EACH ROW EXECUTE FUNCTION rf_prevent_audit_mutation()');
-        for (const table of ['students','user_settings','fee_ledger_years','fee_ledger_payments','fee_ledger_month_discounts']) {
+        for (const table of ['users','students','user_settings','fee_ledger_years','fee_ledger_payments','fee_ledger_month_discounts']) {
           await pool.query('DROP TRIGGER IF EXISTS rf_auto_audit_change ON '+table);
           await pool.query('CREATE TRIGGER rf_auto_audit_change AFTER INSERT OR UPDATE OR DELETE ON '+table+' FOR EACH ROW EXECUTE FUNCTION rf_capture_audit_change()');
         }
@@ -625,7 +630,7 @@ app.post('/api/client-audit', requireAuth, async (req, res) => {
         return json.length>12000 ? {truncated:true,preview:json.slice(0,12000)} : out;
     };
     const beforeData=clean(req.body?.before), afterData=clean(req.body?.after);
-    const category=/Admit|SavedAdmit/.test(key)?'admit':'settings';
+    const category=/Admit|SavedAdmit/.test(key)?'admit':(/ClassFees/.test(key)?'fee':'settings');
     const entityType=key.startsWith('resultForgeSavedAdmitCards_')?'saved_admit_cards':
       key.startsWith('resultForgeAdmitClassTemplates_')?'admit_class_templates':
       key.startsWith('resultForgeClassFees_')?'class_fee_defaults':'subject_templates';
