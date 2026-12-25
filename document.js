@@ -4105,6 +4105,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!latestPaymentId) return false;
         return String(readFeePaymentSeen()[String(studentId)] || '') !== String(latestPaymentId);
     }
+    window.markFeePaymentSeen = markFeePaymentSeen;
     if (!document.getElementById('feePaymentUnreadStyles')) {
         const style = document.createElement('style');
         style.id = 'feePaymentUnreadStyles';
