@@ -4086,6 +4086,37 @@ document.addEventListener('DOMContentLoaded', () => {
     // ---------------- FEE MANAGEMENT (CLASS FOLDERS & PER-STUDENT LEDGER) ---------------- //
     let activeFeeClassKey = null;
     let feeSaveTimer = null;
+    let feeLedgerPaidTotals = new Map();
+    let feeLedgerTotalsRequest = null;
+    async function refreshFeeRegisterLedgerTotals() {
+        if (feeLedgerTotalsRequest) return feeLedgerTotalsRequest;
+        feeLedgerTotalsRequest = (async () => {
+            try {
+                const token = sessionStorage.getItem('authToken');
+                const response = await fetch('/api/fee-ledger/class-summary', {
+                    headers: token ? { Authorization: 'Bearer ' + token } : {}
+                });
+                if (!response.ok) throw new Error('Unable to refresh fee ledger totals.');
+                const payload = await response.json();
+                const next = new Map();
+                (Array.isArray(payload.students) ? payload.students : []).forEach(item => {
+                    if (item.has_ledger) next.set(String(item.student_id), parseNonNegNum(item.paid_total));
+                });
+                feeLedgerPaidTotals = next;
+                if (activeFeeClassKey && !document.getElementById('feeDetailView')?.classList.contains('hidden')) {
+                    renderFeeTable();
+                } else if (!document.getElementById('feeFoldersView')?.classList.contains('hidden')) {
+                    renderFeeClassFolders();
+                }
+            } catch (err) {
+                console.warn('Fee ledger register sync:', err);
+            } finally {
+                feeLedgerTotalsRequest = null;
+            }
+        })();
+        return feeLedgerTotalsRequest;
+    }
+    window.refreshFeeRegisterLedgerTotals = refreshFeeRegisterLedgerTotals;
     const feeClassDefaultsKey = () => 'resultForgeClassFees_' + (sessionStorage.getItem('currentUser') || 'default');
     function readClassFeeDefaults() {
         try {
@@ -4140,7 +4171,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const hasCustomFee = student.feeAmount !== undefined && student.feeAmount !== null && student.feeAmount !== '';
         const fee = hasCustomFee ? parseNonNegNum(student.feeAmount) : parseNonNegNum(classFeeDefault);
         const discount = parseNonNegNum(student.feeDiscount);
-        const paid = parseNonNegNum(student.feePaid);
+        const paid = feeLedgerPaidTotals.has(String(student.id)) ? feeLedgerPaidTotals.get(String(student.id)) : parseNonNegNum(student.feePaid);
         const net = Math.max(0, fee - discount);
         const remaining = Math.max(0, net - paid);
         return { fee, discount, paid, net, remaining };
@@ -4312,6 +4343,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         foldersView.classList.remove('hidden');
         detailView.classList.add('hidden');
+        refreshFeeRegisterLedgerTotals();
     }
     function openFeeClassFolder(clsKey) {
         activeFeeClassKey = clsKey;
@@ -4328,6 +4360,7 @@ document.addEventListener('DOMContentLoaded', () => {
         foldersView?.classList.add('hidden');
         detailView?.classList.remove('hidden');
         renderFeeTable();
+        refreshFeeRegisterLedgerTotals();
     }
     function renderFeeTable() {
         const tbody = document.getElementById('feeTableBody');
