@@ -400,11 +400,14 @@ document.addEventListener('DOMContentLoaded', () => {
             submitBtn.textContent = 'Sending...';
             submitBtn.disabled = true;
 
+            const requestController = new AbortController();
+            const requestTimeout = setTimeout(() => requestController.abort(), 30000);
             try {
                 const res = await fetch('/api/auth/forgot-password', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ email })
+                    body: JSON.stringify({ email }),
+                    signal: requestController.signal
                 });
                 const data = await res.json();
                 
@@ -418,8 +421,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             } catch (err) {
                 console.error(err);
-                alert('Failed to connect to the backend server.');
+                alert(err.name === 'AbortError'
+                    ? 'Password reset request timed out. Please check Render logs and SMTP settings, then try again.'
+                    : 'Failed to connect to the backend server.');
             } finally {
+                clearTimeout(requestTimeout);
                 submitBtn.textContent = originalText;
                 submitBtn.disabled = false;
             }
