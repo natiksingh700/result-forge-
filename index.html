@@ -123,6 +123,7 @@
                 <span class="sidebar-section-label">Archives &amp; Print</span>
                 <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowSavedResultsBtn"><i class="ph ph-folder-open"></i><span>Saved Results</span></button>
                 <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowSavedAdmitsBtn"><i class="ph ph-printer"></i><span>Saved Admit Cards</span></button>
+                <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowActivityHistoryBtn"><i class="ph ph-clock-counter-clockwise"></i><span>History &amp; Activity</span><span id="activityHistoryBadge" class="hidden" style="margin-left:auto;background:#16a34a;color:white;border-radius:20px;padding:2px 7px;font-size:10px;">NEW</span></button>
                 <!-- Compatibility trigger kept hidden for legacy handlers -->
                 <button type="button" class="hidden" id="tabSavedBtn" aria-hidden="true"></button>
             </div>
@@ -635,6 +636,8 @@
                 <div id="savedAdmitPrintContainer" class="hidden"></div>
             </div>
         </div>
+        <!-- History & Activity Center -->
+        <div id="activityHistoryView" class="hidden no-print" style="width:100%;margin:0;padding:0;"></div>
         <!-- Fee Management View -->
         <div id="feeManagerView" class="hidden no-print" style="width:100%;margin:0;padding:0;">
             <div id="feeFoldersView">
@@ -896,6 +899,7 @@
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
     <script src="document.js?v=2.35"></script>
     <script src="fee-ledger.js?v=1.0"></script>
+    <script src="activity-history.js?v=1.0"></script>
     <script src="transfer-tools.js?v=1.0"></script>
 </body>
 </html>

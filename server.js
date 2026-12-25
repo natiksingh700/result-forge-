@@ -90,6 +90,17 @@ async function initDb() {
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
         `);
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS audit_events (
+                id BIGSERIAL PRIMARY KEY, user_email TEXT NOT NULL, actor_email TEXT NOT NULL,
+                category TEXT NOT NULL, action TEXT NOT NULL, entity_type TEXT NOT NULL,
+                entity_id TEXT, student_id TEXT, student_name TEXT, class_section TEXT,
+                summary TEXT NOT NULL, before_data JSONB, after_data JSONB,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        `);
+        await pool.query(`CREATE INDEX IF NOT EXISTS idx_audit_events_account_created ON audit_events (user_email, created_at DESC)`);
+        await pool.query(`CREATE INDEX IF NOT EXISTS idx_audit_events_student ON audit_events (user_email, student_id, created_at DESC)`);
         await pool.query(`CREATE INDEX IF NOT EXISTS idx_fee_ledger_payments_student_year ON fee_ledger_payments (user_email, student_id, academic_year, payment_date, payment_time)`);
 
         // Create user_settings table
@@ -503,6 +514,46 @@ function createAuthToken(email) {
     const signature = crypto.createHmac('sha256', AUTH_TOKEN_SECRET).update(payload).digest('base64url');
     return payload + '.' + signature;
 }
+
+async function writeAuditEvent(req, event) {
+    const account = req.user?.email;
+    if (!account) return;
+    const e = event || {};
+    await pool.query(
+        `INSERT INTO audit_events
+         (user_email, actor_email, category, action, entity_type, entity_id, student_id,
+          student_name, class_section, summary, before_data, after_data)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12::jsonb)`,
+        [account, account, String(e.category || 'other'), String(e.action || 'changed'),
+         String(e.entityType || 'record'), e.entityId == null ? null : String(e.entityId),
+         e.studentId == null ? null : String(e.studentId), e.studentName || null,
+         e.classSection || null, String(e.summary || 'Record changed'),
+         e.beforeData == null ? null : JSON.stringify(e.beforeData),
+         e.afterData == null ? null : JSON.stringify(e.afterData)]
+    );
+}
+
+app.get('/api/audit-events', requireAuth, async (req, res) => {
+    const limit = Math.min(1000, Math.max(1, Number(req.query.limit) || 500));
+    const category = String(req.query.category || '').trim();
+    const classSection = String(req.query.classSection || '').trim();
+    const studentId = String(req.query.studentId || '').trim();
+    try {
+        const result = await pool.query(
+            `SELECT id, category, action, entity_type, entity_id, student_id, student_name,
+                    class_section, summary, before_data, after_data, actor_email, created_at
+             FROM audit_events
+             WHERE user_email = $1 AND ($2 = '' OR category = $2)
+               AND ($3 = '' OR class_section = $3) AND ($4 = '' OR student_id = $4)
+             ORDER BY created_at DESC, id DESC LIMIT $5`,
+            [req.user.email, category, classSection, studentId, limit]
+        );
+        res.json({ events: result.rows });
+    } catch (err) {
+        console.error('Audit history fetch error:', err);
+        res.status(500).json({ error: 'Unable to load activity history.' });
+    }
+});
 
 function requireAuth(req, res, next) {
     const header = req.headers.authorization || '';
@@ -1136,6 +1187,7 @@ app.patch('/api/students/:id', requireAuth, async (req, res) => {
     }
 
     try {
+        const beforeResult = await pool.query('SELECT * FROM students WHERE id = $1 AND user_email = $2', [studentId, user_email]);
         const result = await pool.query(
             `UPDATE students
              SET "studentName" = $1,
@@ -1152,6 +1204,8 @@ app.patch('/api/students/:id', requireAuth, async (req, res) => {
         if (result.rowCount === 0) {
             return res.status(404).json({ error: "Student not found in this account." });
         }
+        const before = beforeResult.rows[0] || {};
+        await writeAuditEvent(req, { category:'student', action:'edited', entityType:'student', entityId:studentId, studentId, studentName:studentName.trim(), classSection, summary:'Student details updated: '+studentName.trim(), beforeData:{studentName:before.studentName,classSection:before.classSection,fatherName:before.fatherName,motherName:before.motherName,dob:before.dob}, afterData:{studentName:studentName.trim(),classSection,fatherName,motherName,dob,panId} });
         return res.json({ message: "Student details updated successfully.", id: result.rows[0].id });
     } catch (err) {
         console.error("Student update error:", err);
@@ -1176,6 +1230,7 @@ app.delete('/api/students/:id', requireAuth, async (req, res) => {
     }
 
     try {
+        const previous = await pool.query('SELECT * FROM students WHERE id = $1 AND user_email = $2', [studentId, user_email]);
         const result = await pool.query(
             'DELETE FROM students WHERE id = $1 AND user_email = $2 RETURNING id',
             [studentId, user_email]
@@ -1185,6 +1240,8 @@ app.delete('/api/students/:id', requireAuth, async (req, res) => {
             return res.status(404).json({ error: "Student not found in this account. Please refresh the database and try again." });
         }
 
+        const old = previous.rows[0] || {};
+        await writeAuditEvent(req, { category:'student', action:'deleted', entityType:'student', entityId:studentId, studentId, studentName:old.studentName, classSection:old.classSection, summary:'Student record deleted: '+(old.studentName||studentId), beforeData:old });
         return res.json({ message: "Student deleted successfully.", id: result.rows[0].id });
     } catch (err) {
         console.error("Student deletion error:", err);
@@ -1222,6 +1279,8 @@ app.post('/api/students', requireAuth, async (req, res) => {
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
+        const oldRowsResult = await client.query('SELECT * FROM students WHERE user_email = $1 FOR UPDATE', [user_email]);
+        const oldStudents = new Map(oldRowsResult.rows.map(r => [String(r.id), r]));
         
         // Delete existing students for this user
         await client.query(`DELETE FROM students WHERE user_email = $1`, [user_email]);
@@ -1262,6 +1321,45 @@ app.post('/api/students', requireAuth, async (req, res) => {
                 )`,
                 [JSON.stringify(rows), user_email]
             );
+        }
+        // Capture adds, removals and meaningful edits from the bulk-save path (results, fee fields and student details).
+        const newIds = new Set(rows.map(r => String(r.id)));
+        const auditInsert = async (event) => client.query(
+            `INSERT INTO audit_events (user_email, actor_email, category, action, entity_type, entity_id, student_id, student_name, class_section, summary, before_data, after_data)
+             VALUES ($1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb)`,
+            [user_email, event.category, event.action, event.entityType, event.studentId, event.studentId,
+             event.studentName, event.classSection, event.summary,
+             event.beforeData == null ? null : JSON.stringify(event.beforeData),
+             event.afterData == null ? null : JSON.stringify(event.afterData)]
+        );
+        for (const row of rows) {
+            const old = oldStudents.get(String(row.id));
+            const current = { studentName:row.studentName, classSection:row.classSection, fatherName:row.fatherName, motherName:row.motherName, dob:row.dob, address:row.address, subjects:row.subjects, resultData:row.resultData };
+            if (!old) {
+                await auditInsert({category:'student',action:'added',entityType:'student',studentId:row.id,studentName:row.studentName,classSection:row.classSection,summary:'New student added: '+(row.studentName||row.id),afterData:current});
+                continue;
+            }
+            const oldResult = (()=>{try{return JSON.parse(old.resultData||'{}')}catch(_){return {}}})();
+            const newResult = (()=>{try{return JSON.parse(row.resultData||'{}')}catch(_){return {}}})();
+            const oldStudent = {studentName:old.studentName,classSection:old.classSection,fatherName:old.fatherName,motherName:old.motherName,dob:old.dob,address:old.address,subjects:old.subjects};
+            const newStudent = {studentName:row.studentName,classSection:row.classSection,fatherName:row.fatherName,motherName:row.motherName,dob:row.dob,address:row.address,subjects:row.subjects};
+            if (JSON.stringify(oldStudent)!==JSON.stringify(newStudent)) {
+                await auditInsert({category:'student',action:'edited',entityType:'student',studentId:row.id,studentName:row.studentName,classSection:row.classSection,summary:'Student details changed: '+(row.studentName||row.id),beforeData:oldStudent,afterData:newStudent});
+            }
+            const keys = new Set([...Object.keys(oldResult),...Object.keys(newResult)]);
+            const feeKeys = ['feeAmount','feeDiscount','feePaid','feeStructure','fee'];
+            const feeBefore={}, feeAfter={}, resultBefore={}, resultAfter={};
+            let feeChanged=false, resultChanged=false;
+            for (const key of keys) {
+                if (JSON.stringify(oldResult[key])===JSON.stringify(newResult[key])) continue;
+                if (feeKeys.includes(key)) {feeChanged=true;feeBefore[key]=oldResult[key]??null;feeAfter[key]=newResult[key]??null;}
+                else {resultChanged=true;resultBefore[key]=oldResult[key]??null;resultAfter[key]=newResult[key]??null;}
+            }
+            if (feeChanged) await auditInsert({category:'fee',action:'edited',entityType:'fee_record',studentId:row.id,studentName:row.studentName,classSection:row.classSection,summary:'Fee details changed for '+(row.studentName||row.id),beforeData:feeBefore,afterData:feeAfter});
+            if (resultChanged) await auditInsert({category:'result',action:'edited',entityType:'result',studentId:row.id,studentName:row.studentName,classSection:row.classSection,summary:'Result / academic details changed for '+(row.studentName||row.id),beforeData:resultBefore,afterData:resultAfter});
+        }
+        for (const [id, old] of oldStudents) {
+            if (!newIds.has(id)) await auditInsert({category:'student',action:'deleted',entityType:'student',studentId:id,studentName:old.studentName,classSection:old.classSection,summary:'Student record removed: '+(old.studentName||id),beforeData:old});
         }
         await client.query('COMMIT');
         res.json({ message: "Database saved successfully" });
@@ -1354,6 +1452,8 @@ app.post('/api/fee-ledger/:studentId/import', requireAuth, async (req, res) => {
             imported++;
         }
         await client.query('COMMIT');
+        const student = await pool.query('SELECT "studentName", "classSection" FROM students WHERE id = $1 AND user_email = $2', [studentId, email]);
+        await writeAuditEvent(req, { category:'import', action:'imported', entityType:'fee_history', entityId:studentId, studentId, studentName:student.rows[0]?.studentName, classSection:student.rows[0]?.classSection, summary:'Imported '+imported+' fee payment(s) and '+importedYears.length+' academic-year record(s) for '+(student.rows[0]?.studentName||studentId), afterData:{paymentsImported:imported,yearsImported:importedYears.length} });
         res.status(201).json({ imported });
     } catch (err) {
         await client.query('ROLLBACK');
@@ -1426,6 +1526,8 @@ app.post('/api/fee-ledger/:studentId/years', requireAuth, async (req, res) => {
             [email, studentId, academicYear, openingBalance]
         );
         if (!result.rows.length) return res.status(409).json({ error: 'This academic year folder already exists.' });
+        const student = await pool.query('SELECT "studentName", "classSection" FROM students WHERE id = $1 AND user_email = $2', [studentId, email]);
+        await writeAuditEvent(req, { category:'fee', action:'created', entityType:'academic_year', entityId:academicYear, studentId, studentName:student.rows[0]?.studentName, classSection:student.rows[0]?.classSection, summary:'Academic-year fee folder created; opening balance ₹'+openingBalance, afterData:result.rows[0] });
         res.status(201).json({ year: result.rows[0] });
     } catch (err) {
         console.error('Fee ledger year create error:', err);
@@ -1442,8 +1544,11 @@ app.patch('/api/fee-ledger/:studentId/years/:academicYear', requireAuth, async (
     try {
         const owned = await pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
         if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
+        const previous = await pool.query('SELECT academic_year, opening_balance FROM fee_ledger_years WHERE user_email = $1 AND student_id = $2 AND academic_year = $3', [email, studentId, academicYear]);
         const updated = await pool.query('UPDATE fee_ledger_years SET opening_balance = $1 WHERE user_email = $2 AND student_id = $3 AND academic_year = $4 RETURNING academic_year, opening_balance, created_at', [openingBalance, email, studentId, academicYear]);
         if (!updated.rows.length) return res.status(404).json({ error: 'Academic year folder not found.' });
+        const student = await pool.query('SELECT "studentName", "classSection" FROM students WHERE id = $1 AND user_email = $2', [studentId, email]);
+        await writeAuditEvent(req, { category:'fee', action:'edited', entityType:'opening_balance', entityId:academicYear, studentId, studentName:student.rows[0]?.studentName, classSection:student.rows[0]?.classSection, summary:'Opening balance changed from ₹'+Number(previous.rows[0]?.opening_balance||0)+' to ₹'+openingBalance, beforeData:previous.rows[0], afterData:updated.rows[0] });
         res.json({ year: updated.rows[0] });
     } catch (err) {
         console.error('Fee ledger opening balance update error:', err);
@@ -1468,6 +1573,15 @@ app.patch('/api/fee-ledger/:studentId/paid-total', requireAuth, async (req, res)
         const requiredOpening = paidTotal - Number(payments.rows[0].total || 0) - otherOpening;
         if (requiredOpening < 0) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Fee Paid cannot be less than recorded Payment History plus other academic-year opening balances. Correct the history/opening balances first.' }); }
         await client.query('UPDATE fee_ledger_years SET opening_balance = $1 WHERE user_email = $2 AND student_id = $3 AND academic_year = $4', [requiredOpening, email, studentId, years.rows[0].academic_year]);
+        const studentInfo = await client.query('SELECT "studentName", "classSection" FROM students WHERE id = $1 AND user_email = $2', [studentId, email]);
+        await client.query(
+            `INSERT INTO audit_events (user_email, actor_email, category, action, entity_type, entity_id, student_id, student_name, class_section, summary, before_data, after_data)
+             VALUES ($1,$1,'fee','edited','fee_paid_total',$2,$2,$3,$4,$5,$6::jsonb,$7::jsonb)`,
+            [email, studentId, studentInfo.rows[0]?.studentName || null, studentInfo.rows[0]?.classSection || null,
+             'Fee Paid total changed to ₹'+paidTotal+' (Opening Balance adjusted)',
+             JSON.stringify({openingBalance:Number(years.rows[0].opening_balance||0),paidTotalBefore:Number(years.rows.reduce((sum,row)=>sum+Number(row.opening_balance||0),0)+Number(payments.rows[0].total||0))}),
+             JSON.stringify({openingBalance:requiredOpening,paidTotal})]
+        );
         await client.query('COMMIT');
         res.json({ paidTotal });
     } catch (err) {
@@ -1505,6 +1619,8 @@ app.post('/api/fee-ledger/:studentId/payments', requireAuth, async (req, res) =>
         );
         const receiptNo = 'RF-' + new Date().getFullYear() + '-' + String(inserted.rows[0].id).padStart(6, '0');
         const saved = await pool.query('UPDATE fee_ledger_payments SET receipt_no = $1 WHERE id = $2 RETURNING id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, voucher_data, receipt_no, created_at', [receiptNo, inserted.rows[0].id]);
+        const student = await pool.query('SELECT "studentName", "classSection" FROM students WHERE id = $1 AND user_email = $2', [studentId, email]);
+        await writeAuditEvent(req, { category:'fee', action:'added', entityType:'payment', entityId:saved.rows[0].id, studentId, studentName:student.rows[0]?.studentName, classSection:student.rows[0]?.classSection, summary:'Fee payment added: ₹'+amount+' ('+paymentMode+') · '+academicYear, afterData:saved.rows[0] });
         res.status(201).json({ payment: saved.rows[0] });
     } catch (err) {
         console.error('Fee ledger payment save error:', err);
@@ -1520,11 +1636,14 @@ app.delete('/api/fee-ledger/:studentId/payments/:paymentId', requireAuth, async 
     try {
         const owned = await pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
         if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
+        const previous = await pool.query('SELECT * FROM fee_ledger_payments WHERE id = $1 AND student_id = $2 AND user_email = $3', [paymentId, studentId, email]);
+        const student = await pool.query('SELECT "studentName", "classSection" FROM students WHERE id = $1 AND user_email = $2', [studentId, email]);
         const deleted = await pool.query(
             'DELETE FROM fee_ledger_payments WHERE id = $1 AND student_id = $2 AND user_email = $3 RETURNING id',
             [paymentId, studentId, email]
         );
         if (!deleted.rows.length) return res.status(404).json({ error: 'Payment not found in this student account.' });
+        await writeAuditEvent(req, { category:'fee', action:'deleted', entityType:'payment', entityId:deleted.rows[0].id, studentId, studentName:student.rows[0]?.studentName, classSection:student.rows[0]?.classSection, summary:'Fee payment deleted: ₹'+Number(previous.rows[0]?.amount||0)+' ('+(previous.rows[0]?.payment_mode||'')+') · '+(previous.rows[0]?.academic_year||''), beforeData:previous.rows[0] });
         res.json({ success: true, deletedPaymentId: deleted.rows[0].id });
     } catch (err) {
         console.error('Fee ledger payment delete error:', err);
