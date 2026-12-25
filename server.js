@@ -1573,6 +1573,15 @@ app.patch('/api/fee-ledger/:studentId/paid-total', requireAuth, async (req, res)
         const requiredOpening = paidTotal - Number(payments.rows[0].total || 0) - otherOpening;
         if (requiredOpening < 0) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Fee Paid cannot be less than recorded Payment History plus other academic-year opening balances. Correct the history/opening balances first.' }); }
         await client.query('UPDATE fee_ledger_years SET opening_balance = $1 WHERE user_email = $2 AND student_id = $3 AND academic_year = $4', [requiredOpening, email, studentId, years.rows[0].academic_year]);
+        const studentInfo = await client.query('SELECT "studentName", "classSection" FROM students WHERE id = $1 AND user_email = $2', [studentId, email]);
+        await client.query(
+            `INSERT INTO audit_events (user_email, actor_email, category, action, entity_type, entity_id, student_id, student_name, class_section, summary, before_data, after_data)
+             VALUES ($1,$1,'fee','edited','fee_paid_total',$2,$2,$3,$4,$5,$6::jsonb,$7::jsonb)`,
+            [email, studentId, studentInfo.rows[0]?.studentName || null, studentInfo.rows[0]?.classSection || null,
+             'Fee Paid total changed to ₹'+paidTotal+' (Opening Balance adjusted)',
+             JSON.stringify({openingBalance:Number(years.rows[0].opening_balance||0),paidTotalBefore:Number(years.rows.reduce((sum,row)=>sum+Number(row.opening_balance||0),0)+Number(payments.rows[0].total||0))}),
+             JSON.stringify({openingBalance:requiredOpening,paidTotal})]
+        );
         await client.query('COMMIT');
         res.json({ paidTotal });
     } catch (err) {
