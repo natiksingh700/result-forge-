@@ -684,12 +684,17 @@
                             <label>Class Fee for All Students (₹)</label>
                             <input type="text" inputmode="numeric" pattern="[0-9]*" id="feeClassDefaultInput" placeholder="e.g. 1500">
                         </div>
+                        <div class="form-group" style="flex:1 1 220px;margin:0;">
+                            <label>Discount for All Students (₹)</label>
+                            <input type="text" inputmode="numeric" pattern="[0-9]*" id="feeClassDiscountInput" placeholder="e.g. 200">
+                        </div>
                         <div style="display:flex;gap:8px;flex-wrap:wrap;">
                             <button type="button" class="btn-primary" id="saveFeeClassDefaultBtn"><i class="ph ph-floppy-disk"></i> Save Class Fee</button>
-                            <button type="button" class="btn-secondary" id="applyFeeToClassBtn"><i class="ph ph-arrows-clockwise"></i> Apply to All Students</button>
+                            <button type="button" class="btn-secondary" id="applyFeeToClassBtn"><i class="ph ph-arrows-clockwise"></i> Apply Fee to All</button>
+                            <button type="button" class="btn-secondary" id="applyFeeDiscountToClassBtn"><i class="ph ph-tag"></i> Apply Discount to All</button>
                         </div>
                     </div>
-                    <p style="font-size:12.5px;color:var(--text-muted);margin:10px 0 0;">Tip: Typing or changing <strong>Fee (₹)</strong> here or on any student automatically updates the Fee for every student in this class (Discount &amp; Paid stay separate per student).</p>
+                    <p style="font-size:12.5px;color:var(--text-muted);margin:10px 0 0;">Tip: Apply a class discount here to update every student's <strong>Discount (₹)</strong> in the Class Register. Individual discounts can still be edited student-wise afterward.</p>
                 </div>
 
                 <div class="stats-grid" style="margin-bottom:18px;">
