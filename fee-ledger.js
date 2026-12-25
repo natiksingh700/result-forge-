@@ -43,6 +43,7 @@ root.querySelectorAll('[data-voucher]').forEach(b=>b.onclick=()=>{const p=entrie
 }
 async function savePayment(e){
 e.preventDefault();const f=e.currentTarget,d=new FormData(f),amount=Number(d.get('amount')),file=f.elements.voucher.files[0];
+if(String(d.get('paymentDate')||'').slice(5,7)!==month)return alert('Payment date must be in the month folder currently open.');
 if(!Number.isFinite(amount)||amount<=0)return alert('Enter a valid amount.');
 if(file&&file.size>9*1024*1024)return alert('Voucher must be under 9 MB.');
 if(file&&!['image/png','image/jpeg','image/webp','application/pdf'].includes(file.type))return alert('Only PNG, JPG, WEBP or PDF files are supported.');
