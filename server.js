@@ -167,7 +167,7 @@ async function initDb() {
         `);
         await pool.query(`
           CREATE OR REPLACE FUNCTION rf_prevent_audit_mutation() RETURNS trigger AS $$
-          BEGIN RAISE EXCEPTION 'Audit history is append-only and cannot be edited or deleted'; END;
+          BEGIN IF TG_OP = 'DELETE' AND current_setting('app.audit_clear', true) = 'on' THEN RETURN OLD; END IF; RAISE EXCEPTION 'Audit history is append-only and cannot be edited or deleted'; END;
           $$ LANGUAGE plpgsql
         `);
         await pool.query('DROP TRIGGER IF EXISTS rf_audit_events_append_only ON audit_events');
@@ -643,6 +643,23 @@ app.post('/api/client-audit', requireAuth, async (req, res) => {
       );
       res.status(201).json({success:true});
     } catch(err) { console.error('Client audit write error:',err); res.status(500).json({error:'Unable to record browser-side activity.'}); }
+});
+
+app.delete('/api/audit-events', requireAuth, async (req, res) => {
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        await client.query("SELECT set_config('app.audit_clear', 'on', true)");
+        const result = await client.query('DELETE FROM audit_events WHERE user_email = $1', [req.user.email]);
+        await client.query('COMMIT');
+        res.json({ success: true, deleted: result.rowCount || 0 });
+    } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        console.error('Audit history clear error:', err);
+        res.status(500).json({ error: 'Unable to clear activity history.' });
+    } finally {
+        client.release();
+    }
 });
 
 app.get('/api/audit-events', requireAuth, async (req, res) => {
