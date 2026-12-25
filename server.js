@@ -1826,7 +1826,7 @@ app.put('/api/fee-ledger/:studentId/payments/:paymentId/mode', requireAuth, asyn
     const studentId = String(req.params.studentId || '');
     const paymentId = String(req.params.paymentId || '');
     const paymentMode = String(req.body.paymentMode || '').trim();
-    if (!/^\\d+$/.test(paymentId)) return res.status(400).json({ error: 'Invalid payment ID.' });
+    if (/^\d+$/.test(paymentId) === false) return res.status(400).json({ error: 'Invalid payment ID.' });
     if (!['Cash','UPI','Bank Transfer','Cheque','Card','Other'].includes(paymentMode)) {
         return res.status(400).json({ error: 'Select a valid payment mode.' });
     }
