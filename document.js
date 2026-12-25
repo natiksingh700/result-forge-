@@ -4222,7 +4222,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const fee = hasCustomFee ? parseNonNegNum(student.feeAmount) : parseNonNegNum(classFeeDefault);
         const discount = parseNonNegNum(student.feeDiscount);
         const ledgerTotals = feeLedgerPaidTotals.get(String(student.id));
-        const paid = ledgerTotals ? (ledgerTotals.openingBalance > 0 ? ledgerTotals.openingBalance + ledgerTotals.payments : parseNonNegNum(student.feePaid) + ledgerTotals.payments) : parseNonNegNum(student.feePaid);
+        // Once a student has a fee ledger, it is the source of truth.
+        // Do not fall back to the legacy feePaid field when opening balance is zero,
+        // otherwise deleted ledger payments remain visible as Paid in the class register.
+        const paid = ledgerTotals ? ledgerTotals.openingBalance + ledgerTotals.payments : parseNonNegNum(student.feePaid);
         const net = Math.max(0, fee - discount);
         const remaining = Math.max(0, net - paid);
         return { fee, discount, paid, net, remaining };
