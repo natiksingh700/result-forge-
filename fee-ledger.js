@@ -30,9 +30,12 @@ try{await api('/api/fee-ledger/'+encodeURIComponent(student.id)+'/years',{method
 }
 function renderMonths(){
 const y=data.years.find(x=>x.academic_year===year);if(!y)return renderYears();
-const cards=months.map(m=>{const ps=forYear(year).filter(p=>day(p.payment_date).slice(5,7)===m[1]);return '<button type="button" class="option-card fee-folder-card" data-month="'+m[1]+'" style="text-align:left;cursor:pointer;"><div class="fee-folder-top"><span class="fee-folder-icon"><i class="ph ph-folder"></i></span><span class="fee-badge">'+money(ps.reduce((s,p)=>s+Number(p.amount||0),0))+'</span></div><strong class="fee-folder-title">'+m[0]+'</strong><span class="fee-folder-meta">'+ps.length+' payment(s)</span></button>';}).join('');
+const seenKey='resultForgeFeeMonthSeen_'+(sessionStorage.getItem('currentUser')||'default')+'_'+String(student.id);
+let seenMonths={};try{seenMonths=JSON.parse(localStorage.getItem(seenKey)||'{}')||{};}catch(_){}
+const monthSignatures={};
+const cards=months.map(m=>{const ps=forYear(year).filter(p=>day(p.payment_date).slice(5,7)===m[1]);const signature=ps.map(p=>String(p.id)).sort().join('|');const unread=!!signature&&seenMonths[year+'_'+m[1]]!==signature;monthSignatures[m[1]]=signature;return '<button type="button" class="option-card fee-folder-card'+(unread?' fee-payment-unread':'')+'" data-month="'+m[1]+'" style="text-align:left;cursor:pointer;"><div class="fee-folder-top"><span class="fee-folder-icon"><i class="ph ph-folder"></i></span><span class="fee-badge">'+money(ps.reduce((s,p)=>s+Number(p.amount||0),0))+'</span></div><strong class="fee-folder-title">'+m[0]+'</strong>'+(unread?'<span class="fee-payment-new-badge">NEW PAYMENT</span>':'')+'<span class="fee-folder-meta">'+ps.length+' payment(s)</span></button>';}).join('');
 root.innerHTML='<div style="margin-bottom:16px;"><button class="btn-secondary" id="ledgerBackYears">← Academic Years</button><h2 style="margin:12px 0 4px;">'+esc(student.studentName)+' · '+esc(year)+'</h2><p style="margin:0;color:var(--text-muted);">Opening balance: '+money(y.opening_balance)+' · Payments: '+money(total(year))+'</p></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;">'+cards+'</div>';
-root.querySelector('#ledgerBackYears').onclick=renderYears;root.querySelectorAll('[data-month]').forEach(b=>b.onclick=()=>{month=b.dataset.month;renderMonth();});
+root.querySelector('#ledgerBackYears').onclick=renderYears;root.querySelectorAll('[data-month]').forEach(b=>b.onclick=()=>{month=b.dataset.month;const key=year+'_'+month;seenMonths[key]=monthSignatures[month]||'';try{localStorage.setItem(seenKey,JSON.stringify(seenMonths));}catch(_){}renderMonth();});
 }
 function renderMonth(){
 const m=months.find(x=>x[1]===month),entries=forYear(year).filter(p=>day(p.payment_date).slice(5,7)===month).sort((a,b)=>(day(a.payment_date)+a.payment_time).localeCompare(day(b.payment_date)+b.payment_time));
@@ -66,7 +69,7 @@ try{
 const voucherData=file?await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file);}):null;
 const payload={academicYear:year,paymentDate:d.get('paymentDate'),paymentTime:d.get('paymentTime'),amount,paymentMode:d.get('paymentMode'),transactionId:d.get('transactionId'),remarks:d.get('remarks'),voucherData};
 const result=await api('/api/fee-ledger/'+encodeURIComponent(student.id)+'/payments',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-await load();if(typeof window.markFeePaymentSeen==='function')window.markFeePaymentSeen(student.id,data.payments[0]?.id);renderMonth();if(typeof window.refreshFeeRegisterLedgerTotals==='function')await window.refreshFeeRegisterLedgerTotals();const saved=data.payments.find(p=>String(p.id)===String(result.payment.id));if(saved)printReceipt(saved);alert('Payment saved. Receipt '+result.payment.receipt_no+' generated.');
+await load();renderMonth();if(typeof window.refreshFeeRegisterLedgerTotals==='function')await window.refreshFeeRegisterLedgerTotals();const saved=data.payments.find(p=>String(p.id)===String(result.payment.id));if(saved)printReceipt(saved);alert('Payment saved. Receipt '+result.payment.receipt_no+' generated.');
 }catch(err){alert(err.message);}
 }
 function printReceipt(p){
