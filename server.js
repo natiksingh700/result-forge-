@@ -1433,6 +1433,24 @@ app.post('/api/fee-ledger/:studentId/years', requireAuth, async (req, res) => {
     }
 });
 
+app.patch('/api/fee-ledger/:studentId/years/:academicYear', requireAuth, async (req, res) => {
+    const email = req.user.email;
+    const studentId = String(req.params.studentId || '');
+    const academicYear = decodeURIComponent(String(req.params.academicYear || '')).trim();
+    const openingBalance = Number(req.body?.openingBalance);
+    if (!/^\\d{4}\\s*[-–/]\\s*\\d{2,4}$/.test(academicYear) || !Number.isFinite(openingBalance) || openingBalance < 0 || openingBalance > 100000000) return res.status(400).json({ error: 'Enter a valid opening balance.' });
+    try {
+        const owned = await pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
+        if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
+        const updated = await pool.query('UPDATE fee_ledger_years SET opening_balance = $1 WHERE user_email = $2 AND student_id = $3 AND academic_year = $4 RETURNING academic_year, opening_balance, created_at', [openingBalance, email, studentId, academicYear]);
+        if (!updated.rows.length) return res.status(404).json({ error: 'Academic year folder not found.' });
+        res.json({ year: updated.rows[0] });
+    } catch (err) {
+        console.error('Fee ledger opening balance update error:', err);
+        res.status(500).json({ error: 'Unable to update opening balance.' });
+    }
+});
+
 app.post('/api/fee-ledger/:studentId/payments', requireAuth, async (req, res) => {
     const email = req.user.email;
     const studentId = String(req.params.studentId || '');
