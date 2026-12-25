@@ -408,7 +408,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const savedView = document.getElementById('savedView');
 
     function setActiveSidebarNav(activeId) {
-        ['tabManageBtn', 'tabGenerateBtn', 'navShowAdmitCardBtn', 'navShowFeeManagerBtn', 'navShowSavedResultsBtn', 'navShowSavedAdmitsBtn'].forEach(id => {
+        ['tabManageBtn', 'tabGenerateBtn', 'navShowAdmitCardBtn', 'navShowFeeManagerBtn', 'navShowSavedResultsBtn', 'navShowSavedAdmitsBtn', 'navShowActivityHistoryBtn'].forEach(id => {
             const el = document.getElementById(id);
             if (!el) return;
             const isActive = id === activeId;
@@ -426,6 +426,7 @@ document.addEventListener('DOMContentLoaded', () => {
             document.getElementById('admitCardView')?.classList.add('hidden');
             document.getElementById('savedAdmitView')?.classList.add('hidden');
             document.getElementById('feeManagerView')?.classList.add('hidden');
+            document.getElementById('activityHistoryView')?.classList.add('hidden');
             setActiveSidebarNav('');
             
             // Hide result card and bulk print container when switching tabs
@@ -4593,6 +4594,18 @@ document.addEventListener('DOMContentLoaded', () => {
         activeFeeClassKey = null;
         setActiveSidebarNav('navShowFeeManagerBtn');
         renderFeeClassFolders();
+    });
+    document.getElementById('navShowActivityHistoryBtn')?.addEventListener('click', async () => {
+        ['generateView','manageView','savedView','admitCardView','savedAdmitView','feeManagerView'].forEach(id => document.getElementById(id)?.classList.add('hidden'));
+        document.getElementById('activityHistoryView')?.classList.remove('hidden');
+        const resultCardElem = document.getElementById('resultCard');
+        if (resultCardElem) { resultCardElem.classList.add('hidden'); resultCardElem.style.setProperty('display','none','important'); }
+        const bulkContainerElem = document.getElementById('bulkPrintContainer');
+        if (bulkContainerElem) bulkContainerElem.innerHTML = '';
+        const appContainer = document.querySelector('#mainAppWrapper .app-container');
+        if (appContainer) appContainer.classList.remove('has-results');
+        setActiveSidebarNav('navShowActivityHistoryBtn');
+        if (typeof window.openActivityHistory === 'function') await window.openActivityHistory();
     });
     document.getElementById('backToFeeFoldersBtn')?.addEventListener('click', async () => {
         if (feeSaveTimer) await flushFeeSave();
