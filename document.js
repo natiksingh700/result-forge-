@@ -4584,6 +4584,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('savedView')?.classList.add('hidden');
         document.getElementById('admitCardView')?.classList.add('hidden');
         document.getElementById('savedAdmitView')?.classList.add('hidden');
+        document.getElementById('activityHistoryView')?.classList.add('hidden');
         document.getElementById('feeManagerView')?.classList.remove('hidden');
         const resultCardElem = document.getElementById('resultCard');
         if (resultCardElem) { resultCardElem.classList.add('hidden'); resultCardElem.style.setProperty('display', 'none', 'important'); }
