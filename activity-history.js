@@ -2,8 +2,8 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const esc = value => String(value == null || value === '' ? '—' : value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-const labels = {fee:'Fees & Payments',student:'Student Records',result:'Exam Results',admit:'Admit Cards',import:'Data Imports',settings:'School Settings',other:'Other Changes'};
-const icons = {fee:'ph-wallet',student:'ph-student',result:'ph-chart-line-up',admit:'ph-identification-card',import:'ph-arrows-left-right',settings:'ph-gear',other:'ph-activity'};
+const labels = {fee:'Fees & Payments',student:'Student Records',result:'Exam Results',admit:'Admit Cards',import:'Data Imports',other:'Other Changes'};
+const icons = {fee:'ph-wallet',student:'ph-student',result:'ph-chart-line-up',admit:'ph-identification-card',import:'ph-arrows-left-right',other:'ph-activity'};
 const fieldLabels = {
  studentName:'Student name',fatherName:'Father name',motherName:'Mother name',classSection:'Class',dob:'Date of birth',
  address:'Address',subjects:'Subjects',opening_balance:'Opening balance',amount:'Amount',payment_date:'Payment date',
@@ -20,7 +20,8 @@ const saveSeen=()=>{seen.page=maxId(events);try{localStorage.setItem(seenKey(),J
 const maxId=list=>list.reduce((m,e)=>Math.max(m,Number(e.id)||0),0);
 const unread=list=>maxId(list)>Number(seen.page||0);
 const actionLabel=e=>({added:'Added',created:'Created',edited:'Updated',deleted:'Deleted',updated:'Updated',imported:'Imported',exported:'Exported',reset:'Reset',changed:'Changed'}[String(e.action||'').toLowerCase()]||'Updated');
-const categoryLabel=c=>labels[c]||'Other Changes';
+const displayCategory=c=>c==='settings'?'other':c;
+const categoryLabel=c=>labels[displayCategory(c)]||'Other Changes';
 const formatTime=v=>{const d=new Date(v);return isNaN(d)?'Date not available':d.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});};
 const humanKey=k=>fieldLabels[k]||String(k).replace(/([A-Z])/g,' $1').replace(/[_-]/g,' ').replace(/^./,s=>s.toUpperCase());
 const prettyValue=(v)=>{
@@ -80,12 +81,12 @@ function eventCard(e){
 function render(){
  const root=$('activityHistoryView');if(!root)return;
  const isEvents=level==='events';
- const selected=events.filter(e=>(!category||e.category===category)&&(!searchText||[e.summary,e.student_name,e.class_section,e.actor_email,e.entity_type,e.entity_id,e.action].join(' ').toLowerCase().includes(searchText)));
+ const selected=events.filter(e=>(!category||displayCategory(e.category)===category)&&(!searchText||[e.summary,e.student_name,e.class_section,e.actor_email,e.entity_type,e.entity_id,e.action].join(' ').toLowerCase().includes(searchText)));
  const head='<div class="audit-head"><div><div class="audit-kicker">SCHOOL RECORD</div><h2 style="margin:4px 0 5px;">History &amp; Activity</h2><p style="margin:0;color:var(--text-muted);">See what was changed, when it happened and which school account made the change.</p></div><div class="audit-refresh-wrap"><span id="auditLastUpdated">Activity history</span><button class="btn-secondary" id="auditRefresh" '+(loading?'disabled':'')+'><i class="ph ph-arrows-clockwise"></i> Refresh</button></div></div>';
  let body='';
  if(!isEvents){
-  const cats=['fee','student','result','admit','import','settings','other'];
-  body='<div class="audit-stats"><div class="stat-card"><span class="stat-label">Total changes</span><span class="stat-value">'+totalEvents+'</span></div><div class="stat-card"><span class="stat-label">Fee and payment changes</span><span class="stat-value">'+events.filter(e=>e.category==='fee').length+'</span></div><div class="stat-card"><span class="stat-label">Most recent change</span><span class="stat-value" style="font-size:15px;">'+(events[0]?esc(formatTime(events[0].created_at)):'None yet')+'</span></div></div><div class="audit-grid">'+folder('All Changes',events.length+' changes, newest first','ph-list-bullets','all',events,'data-all="1"')+cats.map(c=>{const list=events.filter(e=>e.category===c);return folder(labels[c],list.length+' changes',(icons[c]||'ph-activity'),c,list,'data-cat="'+c+'"');}).join('')+'</div>';
+  const cats=['fee','student','result','admit','import','other'];
+  body='<div class="audit-stats"><div class="stat-card"><span class="stat-label">Total changes</span><span class="stat-value">'+totalEvents+'</span></div><div class="stat-card"><span class="stat-label">Fee and payment changes</span><span class="stat-value">'+events.filter(e=>e.category==='fee').length+'</span></div><div class="stat-card"><span class="stat-label">Most recent change</span><span class="stat-value" style="font-size:15px;">'+(events[0]?esc(formatTime(events[0].created_at)):'None yet')+'</span></div></div><div class="audit-grid">'+folder('All Changes',events.length+' changes, newest first','ph-list-bullets','all',events,'data-all="1"')+cats.map(c=>{const list=events.filter(e=>displayCategory(e.category)===c);return folder(labels[c],list.length+' changes',(icons[c]||'ph-activity'),c,list,'data-cat="'+c+'"');}).join('')+'</div>';
  }else{
   body='<div class="audit-breadcrumb"><button class="btn-secondary" id="auditBack">← Back</button><strong>'+esc(category?categoryLabel(category):'All Changes')+'</strong><span>'+selected.length+' changes</span></div><div style="margin:0 0 14px;"><input id="auditSearch" type="search" placeholder="Search by student, class or change..." value="'+esc(searchText)+'" style="width:100%;max-width:560px;"></div><div class="audit-event-list">'+(selected.map(eventCard).join('')||'<p class="audit-empty">No changes found.</p>')+'</div>';
  }
