@@ -65,7 +65,7 @@ try{
 const voucherData=file?await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file);}):null;
 const payload={academicYear:year,paymentDate:d.get('paymentDate'),paymentTime:d.get('paymentTime'),amount,paymentMode:d.get('paymentMode'),transactionId:d.get('transactionId'),remarks:d.get('remarks'),voucherData};
 const result=await api('/api/fee-ledger/'+encodeURIComponent(student.id)+'/payments',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-await load();renderMonth();if(typeof window.refreshFeeRegisterLedgerTotals==='function')await window.refreshFeeRegisterLedgerTotals();const saved=data.payments.find(p=>String(p.id)===String(result.payment.id));if(saved)printReceipt(saved);alert('Payment saved. Receipt '+result.payment.receipt_no+' generated.');
+await load();if(typeof window.markFeePaymentSeen==='function')window.markFeePaymentSeen(student.id,data.payments[0]?.id);renderMonth();if(typeof window.refreshFeeRegisterLedgerTotals==='function')await window.refreshFeeRegisterLedgerTotals();const saved=data.payments.find(p=>String(p.id)===String(result.payment.id));if(saved)printReceipt(saved);alert('Payment saved. Receipt '+result.payment.receipt_no+' generated.');
 }catch(err){alert(err.message);}
 }
 function printReceipt(p){
