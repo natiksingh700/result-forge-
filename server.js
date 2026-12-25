@@ -604,7 +604,37 @@ async function createPasswordResetTransporter() {
         dnsTimeout: 10000
     });
 }
-const passwordResetEmailConfigured = Boolean(process.env.SMTP_USER && process.env.SMTP_PASS);
+const passwordResetEmailConfigured = Boolean(process.env.RESEND_API_KEY);
+
+async function sendPasswordResetEmail({ from, to, subject, text, html }) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20000);
+    try {
+        const response = await fetch('https://api.resend.com/emails', {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${process.env.RESEND_API_KEY}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                from: process.env.RESEND_FROM_EMAIL || from,
+                to: [to],
+                subject,
+                text,
+                html
+            }),
+            signal: controller.signal
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            const detail = payload?.message || payload?.name || `HTTP ${response.status}`;
+            throw new Error(`Resend API error: ${detail}`);
+        }
+        return payload;
+    } finally {
+        clearTimeout(timeout);
+    }
+}
 
 
 // Signed bearer tokens: API identity comes from the verified token, never a client-supplied email.
@@ -825,7 +855,7 @@ app.post('/api/auth/forgot-password', async (req, res) => {
     try {
         await dbReady;
         if (!passwordResetEmailConfigured) {
-            console.error('Password reset email is not configured. Set SMTP_USER and SMTP_PASS in Render.');
+            console.error('Password reset email is not configured. Set RESEND_API_KEY in Render.');
             return res.status(503).json({ error: 'Password reset email service is not configured yet. Please contact the administrator.' });
         }
 
@@ -861,11 +891,10 @@ app.post('/api/auth/forgot-password', async (req, res) => {
         const configuredBase = String(process.env.APP_BASE_URL || process.env.RENDER_EXTERNAL_URL || '').trim().replace(/\/$/, '');
         const baseUrl = configuredBase || `${req.protocol}://${req.get('host')}`;
         const resetLink = `${baseUrl}/reset-password.html?token=${encodeURIComponent(rawToken)}`;
-        const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER;
+        const fromAddress = process.env.RESEND_FROM_EMAIL || 'onboarding@resend.dev';
 
         try {
-            const transporter = await createPasswordResetTransporter();
-            await transporter.sendMail({
+            await sendPasswordResetEmail({
                 from: fromAddress,
                 to: accountEmail,
                 subject: 'Result Forge - Password Reset',
