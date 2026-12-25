@@ -4517,7 +4517,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 input.value = val;
                 const hasFeeLedger = field === 'feePaid' && feeLedgerPaidTotals.has(String(student.id));
                 if (hasFeeLedger) {
-                    input.title = 'Editable. Saving adjusts the opening balance while preserving recorded payments.';
+                    const ledgerBreakdown = feeLedgerPaidTotals.get(String(student.id));
+                    const openingPart = ledgerBreakdown?.openingBalance || 0;
+                    const receiptPart = ledgerBreakdown?.payments || 0;
+                    input.title = 'Paid total = Opening Balance ₹' + openingPart.toLocaleString('en-IN') + ' + recorded receipts ₹' + receiptPart.toLocaleString('en-IN') + '. Edit this field to adjust Opening Balance; receipts remain unchanged.';
+                    const breakdown = document.createElement('small');
+                    breakdown.style.cssText = 'display:block;margin-top:3px;font-size:10px;line-height:1.35;color:var(--text-muted);white-space:nowrap;';
+                    breakdown.textContent = 'Opening ' + formatRupee(openingPart) + ' + Receipts ' + formatRupee(receiptPart);
+                    if (vals.paid > vals.net) breakdown.textContent += ' · Advance ' + formatRupee(vals.paid - vals.net);
+                    td.appendChild(breakdown);
                 }
                 input.addEventListener('change', async () => {
                     if (!hasFeeLedger) return;
@@ -4561,7 +4569,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     updateFeeClassSummary(activeFeeClassKey);
                     scheduleFeeSave();
                 });
-                td.appendChild(input);
+                td.insertBefore(input, td.firstChild);
                 return td;
             };
 
