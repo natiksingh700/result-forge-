@@ -1784,15 +1784,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const db = getDb();
         const totalStudents = db.length;
         
-        // Calculate unique classes
-        const classes = new Set();
-        db.forEach(s => {
-            if (s.classSection) {
-                const classVal = s.classSection.split('/')[0].trim().toUpperCase();
-                if(classVal) classes.add(classVal);
-            }
-        });
-        const totalClasses = classes.size;
+        // Count the school's configured class options, not variations found in student records.
+        // This keeps sections, spelling differences and imported class labels from inflating the total.
+        const classSelect = document.getElementById('dbClass');
+        const totalClasses = classSelect
+            ? Array.from(classSelect.options).filter(option => String(option.value || '').trim() !== '').length
+            : 0;
 
         // Calculate generated results
         const totalResults = db.filter(s => !!s.subjectsData).length;
