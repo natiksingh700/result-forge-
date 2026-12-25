@@ -4262,6 +4262,22 @@ document.addEventListener('DOMContentLoaded', () => {
         await saveDb(getDb());
         setFeeSaveStatus('✓ All fee records saved to database!');
     }
+    async function updateStudentFeeDiscount(studentId, discountAmount) {
+        const amount = Number(discountAmount);
+        if (!Number.isFinite(amount) || amount < 0 || amount > 100000000) throw new Error('Enter a valid non-negative discount.');
+        const db = getDb();
+        const record = Array.isArray(db) ? db.find(item => String(item.id) === String(studentId)) : null;
+        if (!record) throw new Error('Student not found. Refresh the page and try again.');
+        record.feeDiscount = amount;
+        const liveRecord = (Array.isArray(currentDbState) ? currentDbState : []).find(item => String(item.id) === String(studentId));
+        if (liveRecord && liveRecord !== record) liveRecord.feeDiscount = amount;
+        await flushFeeSave();
+        if (activeFeeClassKey && !document.getElementById('feeDetailView')?.classList.contains('hidden')) renderFeeTable();
+        else if (!document.getElementById('feeFoldersView')?.classList.contains('hidden')) renderFeeClassFolders();
+        return amount;
+    }
+    window.updateStudentFeeDiscount = updateStudentFeeDiscount;
+
     function updateFeeClassSummary(clsKey) {
         const classDefault = getEffectiveClassFee(clsKey);
         const students = getAdmitClassStudents(clsKey);
