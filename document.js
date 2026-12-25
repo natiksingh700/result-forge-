@@ -4100,7 +4100,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const payload = await response.json();
                 const next = new Map();
                 (Array.isArray(payload.students) ? payload.students : []).forEach(item => {
-                    if (item.has_ledger) next.set(String(item.student_id), parseNonNegNum(item.paid_total));
+                    if (item.has_ledger) next.set(String(item.student_id), { openingBalance: parseNonNegNum(item.opening_balance_total), payments: parseNonNegNum(item.payments_total) });
                 });
                 feeLedgerPaidTotals = next;
                 if (activeFeeClassKey && !document.getElementById('feeDetailView')?.classList.contains('hidden')) {
@@ -4171,7 +4171,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const hasCustomFee = student.feeAmount !== undefined && student.feeAmount !== null && student.feeAmount !== '';
         const fee = hasCustomFee ? parseNonNegNum(student.feeAmount) : parseNonNegNum(classFeeDefault);
         const discount = parseNonNegNum(student.feeDiscount);
-        const paid = feeLedgerPaidTotals.has(String(student.id)) ? feeLedgerPaidTotals.get(String(student.id)) : parseNonNegNum(student.feePaid);
+        const ledgerTotals = feeLedgerPaidTotals.get(String(student.id));
+        const paid = ledgerTotals ? (ledgerTotals.openingBalance > 0 ? ledgerTotals.openingBalance + ledgerTotals.payments : parseNonNegNum(student.feePaid) + ledgerTotals.payments) : parseNonNegNum(student.feePaid);
         const net = Math.max(0, fee - discount);
         const remaining = Math.max(0, net - paid);
         return { fee, discount, paid, net, remaining };
