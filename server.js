@@ -1438,7 +1438,7 @@ app.patch('/api/fee-ledger/:studentId/years/:academicYear', requireAuth, async (
     const studentId = String(req.params.studentId || '');
     const academicYear = decodeURIComponent(String(req.params.academicYear || '')).trim();
     const openingBalance = Number(req.body?.openingBalance);
-    if (!/^\\d{4}\\s*[-–/]\\s*\\d{2,4}$/.test(academicYear) || !Number.isFinite(openingBalance) || openingBalance < 0 || openingBalance > 100000000) return res.status(400).json({ error: 'Enter a valid opening balance.' });
+    if (!/^\d{4}\s*[-–/]\s*\d{2,4}$/.test(academicYear) || !Number.isFinite(openingBalance) || openingBalance < 0 || openingBalance > 100000000) return res.status(400).json({ error: 'Enter a valid opening balance.' });
     try {
         const owned = await pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
         if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
