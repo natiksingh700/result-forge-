@@ -96,10 +96,17 @@ function render(){
  root.querySelectorAll('[data-cat]').forEach(b=>b.addEventListener('click',()=>{category=b.dataset.cat;level='events';render();}));
  root.querySelector('[data-all]')?.addEventListener('click',()=>{category='';level='events';render();});
 }
-async function refresh(){
+async function refresh(silent=false){
  if(loading)return;loading=true;
+ const previous=JSON.stringify(events);
  const button=$('auditRefresh');if(button){button.disabled=true;button.innerHTML='<i class="ph ph-arrows-clockwise"></i> Loading…';}
- try{await api();render();const stamp=$('auditLastUpdated');if(stamp)stamp.textContent='Updated just now';}
+ try{
+  await api();
+  const changed=previous!==JSON.stringify(events);
+  if(changed||!silent)render();
+  const stamp=$('auditLastUpdated');if(stamp)stamp.textContent='Updated '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+  refreshBadge();
+ }
  catch(e){const root=$('activityHistoryView');if(root){const old=root.querySelector('.audit-event-list');if(old)old.insertAdjacentHTML('beforebegin','<p class="audit-empty">'+esc(e.message)+'</p>');else root.insertAdjacentHTML('beforeend','<p class="audit-empty">'+esc(e.message)+'</p>');}}
  finally{loading=false;const b=$('auditRefresh');if(b){b.disabled=false;b.innerHTML='<i class="ph ph-arrows-clockwise"></i> Refresh';}}
 }
@@ -109,6 +116,11 @@ async function refreshBadge(){
 }
 window.openActivityHistory=async()=>{loadSeen();level='categories';category='';searchText='';await refresh();saveSeen();refreshBadge();};
 window.refreshActivityHistory=refresh;
+const startSilentRefresh=()=>setInterval(()=>{
+ const root=$('activityHistoryView');
+ if(root&&root.offsetParent!==null&&!document.hidden)refresh(true);
+},15000);
+startSilentRefresh();
 window.addEventListener('resultForge:activity-updated',()=>{refreshBadge();});
 document.addEventListener('DOMContentLoaded',()=>{refreshBadge();});
 })();
