@@ -583,13 +583,27 @@ const smtpOptions = {
         pass: String(process.env.SMTP_PASS || '').replace(/\\s+/g, '')
     }
 };
-const transporter = nodemailer.createTransport({
-    ...smtpOptions,
-    // Fail fast instead of leaving password-reset requests pending indefinitely.
-    connectionTimeout: 15000,
-    greetingTimeout: 10000,
-    socketTimeout: 20000
-});
+async function createPasswordResetTransporter() {
+    // Nodemailer performs its own A/AAAA DNS resolution, so Node's
+    // setDefaultResultOrder() does not reliably prevent IPv6 selection.
+    // Resolve an IPv4 address explicitly and retain the SMTP hostname for TLS SNI.
+    const smtpHost = smtpOptions.host;
+    const ipv4Addresses = await dns.promises.resolve4(smtpHost);
+    if (!ipv4Addresses || !ipv4Addresses.length) {
+        throw new Error('No IPv4 address found for SMTP host');
+    }
+
+    return nodemailer.createTransport({
+        ...smtpOptions,
+        host: ipv4Addresses[0],
+        tls: { servername: smtpHost },
+        // Fail fast instead of leaving password-reset requests pending indefinitely.
+        connectionTimeout: 15000,
+        greetingTimeout: 10000,
+        socketTimeout: 20000,
+        dnsTimeout: 10000
+    });
+}
 const passwordResetEmailConfigured = Boolean(process.env.SMTP_USER && process.env.SMTP_PASS);
 
 
@@ -850,6 +864,7 @@ app.post('/api/auth/forgot-password', async (req, res) => {
         const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER;
 
         try {
+            const transporter = await createPasswordResetTransporter();
             await transporter.sendMail({
                 from: fromAddress,
                 to: accountEmail,
