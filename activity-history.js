@@ -81,7 +81,7 @@ function render(){
  const root=$('activityHistoryView');if(!root)return;
  const isEvents=level==='events';
  const selected=events.filter(e=>(!category||e.category===category)&&(!searchText||[e.summary,e.student_name,e.class_section,e.actor_email,e.entity_type,e.entity_id,e.action].join(' ').toLowerCase().includes(searchText)));
- const head='<div class="audit-head"><div><div class="audit-kicker">SCHOOL RECORD</div><h2 style="margin:4px 0 5px;">History &amp; Activity</h2><p style="margin:0;color:var(--text-muted);">See what was changed, when it happened and which school account made the change.</p></div><div class="audit-refresh-wrap"><span id="auditLastUpdated">Activity history</span><button class="btn-secondary" id="auditRefresh" '+(loading?'disabled':'')+'><i class="ph ph-arrows-clockwise"></i> Refresh</button></div></div>';
+ const head='<div class="audit-head"><div><div class="audit-kicker">SCHOOL RECORD</div><h2 style="margin:4px 0 5px;">History &amp; Activity</h2><p style="margin:0;color:var(--text-muted);">See what was changed, when it happened and which school account made the change.</p></div><div class="audit-refresh-wrap"><span id="auditLastUpdated">Activity history</span><button class="btn-secondary" id="auditClear" '+(loading?'disabled':'')+'><i class="ph ph-trash"></i> Clear all history</button><button class="btn-secondary" id="auditRefresh" '+(loading?'disabled':'')+'><i class="ph ph-arrows-clockwise"></i> Refresh</button></div></div>';
  let body='';
  if(!isEvents){
   const cats=['fee','student','result','admit','import','settings','other'];
@@ -91,6 +91,22 @@ function render(){
  }
  root.innerHTML='<style>'+ "#activityHistoryView{width:100%;margin:0;padding:0}.audit-head{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:18px}.audit-kicker{font-size:11px;letter-spacing:1.2px;font-weight:800;color:var(--text-muted)}.audit-refresh-wrap{display:flex;align-items:center;gap:10px;color:var(--text-muted);font-size:12px}.audit-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:18px}.audit-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}.audit-folder{width:100%;text-align:left;cursor:pointer;position:relative}.audit-folder-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.audit-folder-icon{width:42px;height:42px;border-radius:12px;background:rgba(59,130,246,.12);display:grid;place-items:center;font-size:23px;color:#3b82f6}.audit-unread{border:1px solid #22c55e!important}.audit-breadcrumb{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 16px;color:var(--text-muted)}.audit-event-list{display:grid;gap:14px}.audit-event{background:var(--card-bg,rgba(148,163,184,.08));border:1px solid var(--border-color,rgba(148,163,184,.25));border-radius:14px;padding:16px}.audit-event-line{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}.audit-action{font-size:12px;font-weight:800;color:#2563eb}.audit-time,.audit-meta{font-size:12px;color:var(--text-muted)}.audit-event h3{font-size:16px;margin:9px 0 5px}.audit-changes{display:grid;gap:8px;margin-top:12px}.audit-change{display:flex;justify-content:space-between;gap:14px;align-items:flex-start;padding:9px 10px;border-radius:9px;background:rgba(148,163,184,.09)}.audit-change>span{font-size:12px;font-weight:700;min-width:125px}.audit-change>div{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;font-size:12px;text-align:right}.audit-change del{color:#dc6b6b}.audit-change b{color:var(--text-muted)}.audit-no-diff,.audit-change strong{color:var(--text-color)}.audit-empty{padding:20px;color:var(--text-muted)}@media(max-width:600px){.audit-change{display:block}.audit-change>div{justify-content:flex-start;text-align:left;margin-top:5px}}" +'</style>'+head+body;
  $('auditRefresh')?.addEventListener('click',refresh);
+ $('auditClear')?.addEventListener('click',async()=>{
+  if(loading)return;
+  if(!confirm('Permanently delete all existing History & Activity records for this school account? Student, fee, result, admit-card and school settings data will not be changed.'))return;
+  const token=sessionStorage.getItem('authToken');if(!token){alert('Please log in again.');return;}
+  const button=$('auditClear');if(button){button.disabled=true;button.textContent='Clearing…';}
+  try{
+   const response=await fetch('/api/audit-events',{method:'DELETE',headers:{Authorization:'Bearer '+token}});
+   const data=await response.json().catch(()=>({}));
+   if(!response.ok)throw Error(data.error||'Unable to clear history.');
+   events=[];totalEvents=0;seen={page:0};try{localStorage.removeItem(seenKey());}catch(_){}
+   level='categories';category='';searchText='';render();refreshBadge();
+   const stamp=$('auditLastUpdated');if(stamp)stamp.textContent='Old history cleared';
+   alert('Old History & Activity records cleared. New changes will now be recorded from this point onward.');
+  }catch(error){alert(error.message||'Unable to clear history.');}
+  finally{const b=$('auditClear');if(b){b.disabled=false;b.innerHTML='<i class="ph ph-trash"></i> Clear all history';}}
+ });
  $('auditBack')?.addEventListener('click',()=>{level='categories';category='';searchText='';render();});
  $('auditSearch')?.addEventListener('input',e=>{const pos=e.target.selectionStart;searchText=e.target.value.toLowerCase();render();const input=$('auditSearch');input?.focus();input?.setSelectionRange(pos,pos);});
  root.querySelectorAll('[data-cat]').forEach(b=>b.addEventListener('click',()=>{category=b.dataset.cat;level='events';render();}));
