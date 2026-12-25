@@ -8,7 +8,7 @@ const dateLabel=v=>{const d=new Date(day(v)+'T00:00:00');return isNaN(d)?day(v):
 const api=async(url,opts={})=>{const h={...(opts.headers||{})};const t=sessionStorage.getItem('authToken');if(t)h.Authorization='Bearer '+t;const r=await fetch(url,{...opts,headers:h});const x=await r.json().catch(()=>({}));if(!r.ok)throw Error(x.error||'Request failed');return x;};
 let root=null,student=null,data={years:[],payments:[]},year=null,month=null;
 function ensure(){if(root)return root;const m=document.getElementById('feeManagerView');if(!m)return null;root=document.createElement('section');root.id='feeLedgerView';root.className='hidden';root.style.marginTop='18px';m.appendChild(root);return root;}
-function backClass(){root.classList.add('hidden');document.getElementById('feeDetailView')?.classList.remove('hidden');year=null;month=null;if(typeof window.refreshFeeRegisterLedgerTotals==='function')window.refreshFeeRegisterLedgerTotals();}
+async function backClass(){root.classList.add('hidden');document.getElementById('feeDetailView')?.classList.remove('hidden');year=null;month=null;if(typeof window.refreshFeeRegisterLedgerTotals==='function')await window.refreshFeeRegisterLedgerTotals(true);}
 function forYear(y){return data.payments.filter(p=>p.academic_year===y);}
 function total(y){return forYear(y).reduce((s,p)=>s+Number(p.amount||0),0);}
 async function load(){data=await api('/api/fee-ledger/'+encodeURIComponent(student.id));}
