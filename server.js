@@ -1376,6 +1376,9 @@ app.get('/api/fee-ledger/class-summary', requireAuth, async (req, res) => {
                 (SELECT COALESCE(SUM(p.amount), 0)
                  FROM fee_ledger_payments p
                  WHERE p.user_email = s.user_email AND p.student_id = s.id) AS payments_total,
+                (SELECT MAX(p.id)
+                 FROM fee_ledger_payments p
+                 WHERE p.user_email = s.user_email AND p.student_id = s.id) AS latest_payment_id,
                 EXISTS (
                     SELECT 1 FROM fee_ledger_years y
                     WHERE y.user_email = s.user_email AND y.student_id = s.id
