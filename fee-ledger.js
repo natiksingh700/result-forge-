@@ -8,7 +8,7 @@ const dateLabel=v=>{const d=new Date(day(v)+'T00:00:00');return isNaN(d)?day(v):
 const api=async(url,opts={})=>{const h={...(opts.headers||{})};const t=sessionStorage.getItem('authToken');if(t)h.Authorization='Bearer '+t;const r=await fetch(url,{...opts,headers:h});const x=await r.json().catch(()=>({}));if(!r.ok)throw Error(x.error||'Request failed');return x;};
 let root=null,student=null,data={years:[],payments:[]},year=null,month=null;
 function ensure(){if(root)return root;const m=document.getElementById('feeManagerView');if(!m)return null;root=document.createElement('section');root.id='feeLedgerView';root.className='hidden';root.style.marginTop='18px';m.appendChild(root);return root;}
-function backClass(){root.classList.add('hidden');document.getElementById('feeDetailView')?.classList.remove('hidden');year=null;month=null;}
+function backClass(){root.classList.add('hidden');document.getElementById('feeDetailView')?.classList.remove('hidden');year=null;month=null;if(typeof window.refreshFeeRegisterLedgerTotals==='function')window.refreshFeeRegisterLedgerTotals();}
 function forYear(y){return data.payments.filter(p=>p.academic_year===y);}
 function total(y){return forYear(y).reduce((s,p)=>s+Number(p.amount||0),0);}
 async function load(){data=await api('/api/fee-ledger/'+encodeURIComponent(student.id));}
@@ -25,7 +25,7 @@ const now=new Date(),start=now.getMonth()>=3?now.getFullYear():now.getFullYear()
 const y=prompt('Academic year (example: 2026-27):',def);if(!y)return;
 if(!/^\d{4}\s*[-–/]\s*\d{2,4}$/.test(y.trim()))return alert('Enter a valid academic year, e.g. 2026-27.');
 let opening=0;if(!data.years.length){const v=prompt('Existing Fee Paid ko Opening Balance banayein. Amount edit kar sakte hain:',String(Number(student.feePaid||0)));if(v===null)return;opening=Number(v);if(!Number.isFinite(opening)||opening<0)return alert('Invalid opening balance.');}
-try{await api('/api/fee-ledger/'+encodeURIComponent(student.id)+'/years',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({academicYear:y.trim(),openingBalance:opening})});await load();renderYears();}catch(e){alert(e.message);}
+try{await api('/api/fee-ledger/'+encodeURIComponent(student.id)+'/years',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({academicYear:y.trim(),openingBalance:opening})});await load();renderYears();if(typeof window.refreshFeeRegisterLedgerTotals==='function')await window.refreshFeeRegisterLedgerTotals();}catch(e){alert(e.message);}
 }
 function renderMonths(){
 const y=data.years.find(x=>x.academic_year===year);if(!y)return renderYears();
@@ -51,6 +51,7 @@ try{
 await api('/api/fee-ledger/'+encodeURIComponent(student.id)+'/payments/'+encodeURIComponent(paymentId),{method:'DELETE'});
 await load();
 renderMonth();
+if(typeof window.refreshFeeRegisterLedgerTotals==='function')await window.refreshFeeRegisterLedgerTotals();
 alert('Payment deleted successfully.');
 }catch(err){alert(err.message||'Unable to delete payment.');}
 }
@@ -64,7 +65,7 @@ try{
 const voucherData=file?await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file);}):null;
 const payload={academicYear:year,paymentDate:d.get('paymentDate'),paymentTime:d.get('paymentTime'),amount,paymentMode:d.get('paymentMode'),transactionId:d.get('transactionId'),remarks:d.get('remarks'),voucherData};
 const result=await api('/api/fee-ledger/'+encodeURIComponent(student.id)+'/payments',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-await load();renderMonth();const saved=data.payments.find(p=>String(p.id)===String(result.payment.id));if(saved)printReceipt(saved);alert('Payment saved. Receipt '+result.payment.receipt_no+' generated.');
+await load();renderMonth();if(typeof window.refreshFeeRegisterLedgerTotals==='function')await window.refreshFeeRegisterLedgerTotals();const saved=data.payments.find(p=>String(p.id)===String(result.payment.id));if(saved)printReceipt(saved);alert('Payment saved. Receipt '+result.payment.receipt_no+' generated.');
 }catch(err){alert(err.message);}
 }
 function printReceipt(p){
