@@ -91,6 +91,16 @@ async function initDb() {
             )
         `);
         await pool.query(`
+            CREATE TABLE IF NOT EXISTS fee_ledger_month_discounts (
+                id BIGSERIAL PRIMARY KEY, user_email TEXT NOT NULL, student_id TEXT NOT NULL,
+                academic_year TEXT NOT NULL,
+                month TEXT NOT NULL CHECK (month IN ('04','05','06','07','08','09','10','11','12','01','02','03')),
+                amount NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (amount >= 0),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE (user_email, student_id, academic_year, month)
+            )
+        `);
+        await pool.query(`
             CREATE TABLE IF NOT EXISTS audit_events (
                 id BIGSERIAL PRIMARY KEY, user_email TEXT NOT NULL, actor_email TEXT NOT NULL,
                 category TEXT NOT NULL, action TEXT NOT NULL, entity_type TEXT NOT NULL,
@@ -1476,9 +1486,15 @@ app.get('/api/fee-ledger/class-summary', requireAuth, async (req, res) => {
                 (SELECT COALESCE(SUM(p.amount), 0)
                  FROM fee_ledger_payments p
                  WHERE p.user_email = s.user_email AND p.student_id = s.id) AS payments_total,
-                (SELECT MAX(p.id)
-                 FROM fee_ledger_payments p
+                (SELECT MAX(p.id) FROM fee_ledger_payments p
                  WHERE p.user_email = s.user_email AND p.student_id = s.id) AS latest_payment_id,
+                (SELECT COALESCE(SUM(md.amount),0) FROM fee_ledger_month_discounts md
+                 WHERE md.user_email=s.user_email AND md.student_id=s.id
+                   AND md.academic_year=(SELECT y.academic_year FROM fee_ledger_years y WHERE y.user_email=s.user_email AND y.student_id=s.id ORDER BY y.created_at DESC LIMIT 1)) AS discount_total,
+                (SELECT COALESCE(json_agg(json_build_object('month',md.month,'amount',md.amount) ORDER BY
+                    CASE md.month WHEN '04' THEN 1 WHEN '05' THEN 2 WHEN '06' THEN 3 WHEN '07' THEN 4 WHEN '08' THEN 5 WHEN '09' THEN 6 WHEN '10' THEN 7 WHEN '11' THEN 8 WHEN '12' THEN 9 WHEN '01' THEN 10 WHEN '02' THEN 11 WHEN '03' THEN 12 END),'[]'::json)
+                 FROM fee_ledger_month_discounts md WHERE md.user_email=s.user_email AND md.student_id=s.id AND md.amount>0
+                   AND md.academic_year=(SELECT y.academic_year FROM fee_ledger_years y WHERE y.user_email=s.user_email AND y.student_id=s.id ORDER BY y.created_at DESC LIMIT 1)) AS discount_months,
                 EXISTS (
                     SELECT 1 FROM fee_ledger_years y
                     WHERE y.user_email = s.user_email AND y.student_id = s.id
@@ -1499,11 +1515,12 @@ app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
     try {
         const owned = await pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
         if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
-        const [years, payments] = await Promise.all([
+        const [years, payments, discounts] = await Promise.all([
             pool.query('SELECT academic_year, opening_balance, created_at FROM fee_ledger_years WHERE user_email = $1 AND student_id = $2 ORDER BY created_at DESC', [email, studentId]),
-            pool.query('SELECT id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, voucher_data, receipt_no, created_at FROM fee_ledger_payments WHERE user_email = $1 AND student_id = $2 ORDER BY payment_date DESC, payment_time DESC, id DESC', [email, studentId])
+            pool.query('SELECT id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, voucher_data, receipt_no, created_at FROM fee_ledger_payments WHERE user_email = $1 AND student_id = $2 ORDER BY payment_date DESC, payment_time DESC, id DESC', [email, studentId]),
+            pool.query('SELECT academic_year, month, amount, updated_at FROM fee_ledger_month_discounts WHERE user_email = $1 AND student_id = $2 ORDER BY academic_year DESC, month', [email, studentId])
         ]);
-        res.json({ years: years.rows, payments: payments.rows });
+        res.json({ years: years.rows, payments: payments.rows, discounts: discounts.rows });
     } catch (err) {
         console.error('Fee ledger fetch error:', err);
         res.status(500).json({ error: 'Unable to load fee history right now.' });
@@ -1589,6 +1606,27 @@ app.patch('/api/fee-ledger/:studentId/paid-total', requireAuth, async (req, res)
         console.error('Fee ledger paid total update error:', err);
         res.status(500).json({ error: 'Unable to update Fee Paid.' });
     } finally { client.release(); }
+});
+
+app.put('/api/fee-ledger/:studentId/discounts/:academicYear/:month', requireAuth, async (req, res) => {
+    const email = req.user.email, studentId = String(req.params.studentId || '');
+    const academicYear = decodeURIComponent(String(req.params.academicYear || '')).trim();
+    const month = String(req.params.month || ''), amount = Number(req.body?.amount);
+    if (!/^\d{4}\s*[-–/]\s*\d{2,4}$/.test(academicYear) || !['04','05','06','07','08','09','10','11','12','01','02','03'].includes(month) || !Number.isFinite(amount) || amount < 0 || amount > 100000000)
+        return res.status(400).json({ error: 'Enter a valid academic year, month and non-negative discount.' });
+    try {
+        const owned = await pool.query('SELECT "studentName","classSection" FROM students WHERE id=$1 AND user_email=$2 LIMIT 1',[studentId,email]);
+        if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
+        const yearExists = await pool.query('SELECT 1 FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2 AND academic_year=$3',[email,studentId,academicYear]);
+        if (!yearExists.rows.length) return res.status(404).json({ error: 'Create the academic-year folder first.' });
+        const previous = await pool.query('SELECT amount FROM fee_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 AND academic_year=$3 AND month=$4',[email,studentId,academicYear,month]);
+        const saved = await pool.query(`INSERT INTO fee_ledger_month_discounts (user_email,student_id,academic_year,month,amount,updated_at)
+            VALUES ($1,$2,$3,$4,$5,NOW()) ON CONFLICT (user_email,student_id,academic_year,month)
+            DO UPDATE SET amount=EXCLUDED.amount,updated_at=NOW() RETURNING academic_year,month,amount,updated_at`,
+            [email,studentId,academicYear,month,amount]);
+        await writeAuditEvent(req,{category:'fee',action:previous.rows.length?'edited':'created',entityType:'monthly_discount',entityId:academicYear+'-'+month,studentId,studentName:owned.rows[0]?.studentName,classSection:owned.rows[0]?.classSection,summary:'Monthly fee discount ₹'+amount+' · '+academicYear+' · '+month,beforeData:previous.rows[0]||null,afterData:saved.rows[0]});
+        res.json({discount:saved.rows[0]});
+    } catch(err) { console.error('Monthly discount save error:',err); res.status(500).json({error:'Unable to save this monthly discount.'}); }
 });
 
 app.post('/api/fee-ledger/:studentId/payments', requireAuth, async (req, res) => {
