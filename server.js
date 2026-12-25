@@ -1006,11 +1006,83 @@ app.post('/api/settings', requireAuth, async (req, res) => {
 
 // ---------------- STUDENTS ENDPOINTS ---------------- //
 
+
+async function deduplicateStudentsForAccount(userEmail) {
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const locked = await client.query('SELECT * FROM students WHERE user_email = $1 ORDER BY id FOR UPDATE', [userEmail]);
+        const normalize = value => String(value || '').trim().replace(/\\s+/g, ' ').toLocaleLowerCase();
+        const groups = new Map();
+        for (const row of locked.rows) {
+            const fields = [row.studentName, row.classSection, row.fatherName, row.motherName].map(normalize);
+            if (fields.some(value => !value)) continue;
+            const key = JSON.stringify(fields);
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key).push(row);
+        }
+        let removed = 0;
+        for (const group of groups.values()) {
+            if (group.length < 2) continue;
+            const completeness = row => [row.studentName,row.classSection,row.fatherName,row.motherName,row.dob,row.address,row.subjects,row.resultData].filter(v => String(v || '').trim()).length * 1000 + String(row.resultData || '').length;
+            group.sort((a,b) => completeness(b)-completeness(a) || String(a.id).localeCompare(String(b.id)));
+            const keeper = group[0];
+            const duplicates = group.slice(1);
+            let resultData = {};
+            try { resultData = keeper.resultData ? JSON.parse(keeper.resultData) : {}; } catch (_) {}
+            let subjects = [];
+            try { subjects = JSON.parse(keeper.subjects || '[]'); } catch (_) {}
+            let address = keeper.address || '';
+            let dob = keeper.dob || '';
+            for (const duplicate of duplicates) {
+                let extra = {};
+                try { extra = duplicate.resultData ? JSON.parse(duplicate.resultData) : {}; } catch (_) {}
+                for (const [key,value] of Object.entries(extra)) if (resultData[key] == null || resultData[key] === '') resultData[key] = value;
+                try { const list = JSON.parse(duplicate.subjects || '[]'); if (Array.isArray(list)) subjects = [...new Set([...subjects,...list])]; } catch (_) {}
+                if (!address) address = duplicate.address || '';
+                if (!dob) dob = duplicate.dob || '';
+                await client.query(
+                    `INSERT INTO fee_ledger_years (user_email, student_id, academic_year, opening_balance)
+                     SELECT user_email, $1, academic_year, opening_balance FROM fee_ledger_years
+                     WHERE user_email=$2 AND student_id=$3
+                     ON CONFLICT (user_email,student_id,academic_year)
+                     DO UPDATE SET opening_balance=GREATEST(fee_ledger_years.opening_balance,EXCLUDED.opening_balance)`,
+                    [keeper.id,userEmail,duplicate.id]
+                );
+                await client.query('DELETE FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2',[userEmail,duplicate.id]);
+                await client.query('UPDATE fee_ledger_payments SET student_id=$1 WHERE user_email=$2 AND student_id=$3',[keeper.id,userEmail,duplicate.id]);
+                await client.query(
+                    `INSERT INTO fee_ledger_month_discounts (user_email,student_id,academic_year,month,amount,updated_at)
+                     SELECT user_email,$1,academic_year,month,amount,updated_at FROM fee_ledger_month_discounts
+                     WHERE user_email=$2 AND student_id=$3
+                     ON CONFLICT (user_email,student_id,academic_year,month)
+                     DO UPDATE SET amount=GREATEST(fee_ledger_month_discounts.amount,EXCLUDED.amount),
+                                   updated_at=GREATEST(fee_ledger_month_discounts.updated_at,EXCLUDED.updated_at)`,
+                    [keeper.id,userEmail,duplicate.id]
+                );
+                await client.query('DELETE FROM fee_ledger_month_discounts WHERE user_email=$1 AND student_id=$2',[userEmail,duplicate.id]);
+                await client.query('DELETE FROM students WHERE id=$1 AND user_email=$2',[duplicate.id,userEmail]);
+                removed++;
+            }
+            await client.query(
+                `UPDATE students SET address=$1,dob=$2,subjects=$3,"resultData"=$4 WHERE id=$5 AND user_email=$6`,
+                [address,dob,JSON.stringify(subjects),JSON.stringify(resultData),keeper.id,userEmail]
+            );
+        }
+        await client.query('COMMIT');
+        return removed;
+    } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw error;
+    } finally { client.release(); }
+}
+
 app.get('/api/students', requireAuth, async (req, res) => {
     const user_email = req.user.email;
     if(!user_email) return res.status(400).json({ error: "Email required" });
     
     try {
+        await deduplicateStudentsForAccount(user_email);
         let result = await pool.query(
             `SELECT * FROM students WHERE user_email = $1`,
             [user_email]
