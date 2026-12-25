@@ -26,7 +26,7 @@ const now=new Date(),start=now.getMonth()>=3?now.getFullYear():now.getFullYear()
 const y=prompt('Academic year (example: 2026-27):',def);if(!y)return;
 if(!/^\d{4}\s*[-–/]\s*\d{2,4}$/.test(y.trim()))return alert('Enter a valid academic year, e.g. 2026-27.');
 let opening=0;if(!data.years.length){const v=prompt('Existing Fee Paid ko Opening Balance banayein. Amount edit kar sakte hain:',String(Number(student.feePaid||0)));if(v===null)return;opening=Number(v);if(!Number.isFinite(opening)||opening<0)return alert('Invalid opening balance.');}
-try{await api('/api/fee-ledger/'+encodeURIComponent(student.id)+'/years',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({academicYear:y.trim(),openingBalance:opening})});await load();renderYears();if(typeof window.refreshFeeRegisterLedgerTotals==='function')await window.refreshFeeRegisterLedgerTotals();}catch(e){alert(e.message);}
+try{await api('/api/fee-ledger/'+encodeURIComponent(student.id)+'/years',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({academicYear:y.trim(),openingBalance:opening})});await load();renderYears();if(typeof window.refreshFeeRegisterLedgerTotals==='function')await window.refreshFeeRegisterLedgerTotals(true);}catch(e){alert(e.message);}
 }
 function renderMonths(){
 const y=data.years.find(x=>x.academic_year===year);if(!y)return renderYears();
@@ -55,7 +55,7 @@ try{
 await api('/api/fee-ledger/'+encodeURIComponent(student.id)+'/payments/'+encodeURIComponent(paymentId),{method:'DELETE'});
 await load();
 renderMonth();
-if(typeof window.refreshFeeRegisterLedgerTotals==='function')await window.refreshFeeRegisterLedgerTotals();
+if(typeof window.refreshFeeRegisterLedgerTotals==='function')await window.refreshFeeRegisterLedgerTotals(true);
 alert('Payment deleted successfully.');
 }catch(err){alert(err.message||'Unable to delete payment.');}
 }
