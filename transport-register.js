@@ -41,6 +41,10 @@
    if(!view.classList.contains('hidden'))render();
   }catch(e){if(v===seq){loaded=false;set('transportStatus',e.message);set('transportRouteStatus',e.message);}}
  }
+ function routeBadge(g){
+  const r=data.rates.find(r=>r.route_key===g.key);
+  return r?money(r.rate)+(r.basis==='monthly'?'/month':' annual'):'Set Fee';
+ }
  function render(){
   const all=groups();$('transportFoldersView').classList.toggle('hidden',!!route);$('transportDetailView').classList.toggle('hidden',!route);
   if(route){renderDetail(all.find(g=>g.id===route));return;}
@@ -50,7 +54,7 @@
   for(const g of all){
    const t=sums(g.rows),card=node('button','','option-card fee-folder-card');card.type='button';card.dataset.transportRoute=g.id;
    if(g.rows.some(unread))card.classList.add('fee-payment-unread');
-   const top=node('div','','fee-folder-top');top.append(node('span','🚌','fee-folder-icon'),node('span',g.historyOnly?'Past records':g.rows.find(r=>!r.historyOnly)?.configured?money(g.rows.find(r=>!r.historyOnly).feeAmount):'Set Fee','fee-badge'));
+   const top=node('div','','fee-folder-top');top.append(node('span','🚌','fee-folder-icon'),node('span',g.historyOnly?'Past records':routeBadge(g),'fee-badge'));
    const summary=node('div','','fee-folder-summary');summary.append(node('span','Route collected: '+money(g.collection.paid),'fee-pill-paid'),node('span','Due: '+money(t.due/100),'fee-pill-due'));
    card.append(top,node('strong',(g.historyOnly?'Past records · ':'Route: ')+g.name,'fee-folder-title'),node('span',g.rows.length+' student(s) · All classes','fee-folder-meta'),summary);
    card.onclick=()=>{route=g.id;$('transportSearch').value='';render();};box.append(card);
@@ -59,7 +63,7 @@
  function rateHint(){
   const monthly=$('transportFeeBasis').value==='monthly';$('transportFeeMonthsLabel').classList.toggle('hidden',!monthly);
   const amount=Number($('transportFeeAmount').value)||0,count=monthly?Number($('transportFeeMonths').value)||12:1;
-  set('transportRateHint','Annual route fee per student: '+money(amount*count)+(monthly?' ('+count+' chargeable months)':'')+'. Same rate for all students in this route; carries into next session until changed.');
+  set('transportRateHint','Annual route fee per student: '+money(amount*count)+(monthly?' ('+count+' chargeable months)':'')+'. Applies to billed months on this route and carries into the next session. For mid-month route transfers the new monthly rate begins next month; prior route charges stay fixed.');
  }
  function renderDetail(g){
   if(!g){route=null;render();return;}
@@ -98,8 +102,10 @@
    history.onclick=()=>{mark(r);window.openStudentFeeLedger(r,'transport');};
    name.append(title,line,history);
    const d=node('td',money(r.discount));if(r.discountMonths?.length){const note=node('small','Months: '+r.discountMonths.map(m=>new Date(2000,Number(m.month)-1,1).toLocaleDateString('en-IN',{month:'short'})).join(', '));note.style.display='block';d.append(note);}
-   const due=node('td'),b=balance(r);due.append(node('span',!r.configured?'Fee not set':b.due?money(b.due/100):'₹0 · Paid',b.due?'fee-status-due':'fee-status-paid'));
-   tr.append(node('td',r.admitCardNo||'—'),name,node('td',r.configured?money(r.feeAmount):'Not set'),d,node('td',money(r.paid)),due);body.append(tr);
+   const due=node('td'),b=balance(r);due.append(node('span',!r.configured?'Fee not set':b.due?money(b.due/100):r.feePartial?'₹0 known due':'₹0 · Paid',b.due?'fee-status-due':'fee-status-paid'));
+   if(r.feePartial)due.append(node('small',' · Some months not configured'));
+   const fee=node('td',r.configured?money(r.feeAmount):'Not set');if(r.billingSplit)fee.append(node('div','By billed month'));
+   tr.append(node('td',r.admitCardNo||'—'),name,fee,d,node('td',money(r.paid)),due);body.append(tr);
   }
   if(!rows.length){const row=node('tr'),cell=node('td','No matching students.');cell.colSpan=6;row.append(cell);body.append(row);}
  }
