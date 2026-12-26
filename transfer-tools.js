@@ -22,6 +22,8 @@
         }
     };
     const db = () => rfStudents.getDb();
+    const feePath=()=>scope==='transport'?'/api/transport-ledger/':'/api/fee-ledger/';
+    const feeTitle=()=>scope==='transport'?'Transportation Fee':'Fee';
     const saveDb = async (rows) => {
         if (!(await rfStudents.saveDb(rows))) throw Error('Student import failed.');
         rfStudents.renderDbTable();
@@ -100,7 +102,7 @@
         modal.style.cssText =
             'position:fixed;inset:0;background:rgba(15,23,42,.62);z-index:100000;display:none;align-items:center;justify-content:center;padding:16px;';
         modal.innerHTML =
-            '<div style="background:var(--surface,#fff);color:var(--text-primary,#172033);width:min(620px,100%);max-height:90vh;overflow:auto;border-radius:16px;padding:22px;box-shadow:0 20px 70px #0005;"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;"><h2 style="margin:0;">Import / Export Center</h2><button type="button" id="rfTransferClose" class="btn-secondary">✕</button></div><p style="color:var(--text-muted);margin:8px 0 18px;">Choose what you want to transfer and select your preferred file format. Import reads the source file structure and keeps available columns.</p><div class="form-group"><label>Data section</label><select id="rfTransferScope"><option value="all">Complete School Backup (JSON)</option><option value="students">Student Database + Results + Student Fee Fields</option><option value="fees">Fee Transactions</option><option value="admit">Admit Card Exam Templates</option></select></div><div class="form-group" id="rfTransferStudentWrap"><label>Select Student (Fee Transactions)</label><select id="rfTransferStudent"></select></div><div class="form-group"><label>File format</label><select id="rfTransferFormat"><option value="xlsx">Excel Workbook (.xlsx)</option><option value="csv">CSV (.csv)</option><option value="json">JSON Full Backup (.json)</option><option value="pdf">PDF / Print (export only)</option></select></div><div class="form-group"><label>Import file</label><input id="rfTransferFile" type="file" accept=".json,.csv,.xlsx,.xls"></div><div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:16px;"><button type="button" class="btn-primary" id="rfTransferExport">Export Selected Data</button><button type="button" class="btn-secondary" id="rfTransferImport">Import File</button></div><p id="rfTransferHint" style="font-size:12px;color:var(--text-muted);margin:12px 0 0;">Import supports JSON, CSV, XLSX and XLS. PDF is intended for printable exports only.</p></div>';
+            '<div style="background:var(--surface,#fff);color:var(--text-primary,#172033);width:min(620px,100%);max-height:90vh;overflow:auto;border-radius:16px;padding:22px;box-shadow:0 20px 70px #0005;"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;"><h2 style="margin:0;">Import / Export Center</h2><button type="button" id="rfTransferClose" class="btn-secondary">✕</button></div><p style="color:var(--text-muted);margin:8px 0 18px;">Choose what you want to transfer and select your preferred file format. Import reads the source file structure and keeps available columns.</p><div class="form-group"><label>Data section</label><select id="rfTransferScope"><option value="all">Complete School Backup (JSON)</option><option value="students">Student Database + Results + Student Fee Fields</option><option value="fees">School Fee Transactions</option><option value="transport">Transportation Fee Transactions</option><option value="admit">Admit Card Exam Templates</option></select></div><div class="form-group" id="rfTransferStudentWrap"><label>Select Student (Fee Transactions)</label><select id="rfTransferStudent"></select></div><div class="form-group"><label>File format</label><select id="rfTransferFormat"><option value="xlsx">Excel Workbook (.xlsx)</option><option value="csv">CSV (.csv)</option><option value="json">JSON Full Backup (.json)</option><option value="pdf">PDF / Print (export only)</option></select></div><div class="form-group"><label>Import file</label><input id="rfTransferFile" type="file" accept=".json,.csv,.xlsx,.xls"></div><div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:16px;"><button type="button" class="btn-primary" id="rfTransferExport">Export Selected Data</button><button type="button" class="btn-secondary" id="rfTransferImport">Import File</button></div><p id="rfTransferHint" style="font-size:12px;color:var(--text-muted);margin:12px 0 0;">Import supports JSON, CSV, XLSX and XLS. PDF is intended for printable exports only.</p></div>';
         document.body.appendChild(modal);
         modal.querySelector('#rfTransferClose').onclick = close;
         modal.addEventListener('click', (e) => {
@@ -121,7 +123,7 @@
     function sync() {
         if (!modal) return;
         scope = modal.querySelector('#rfTransferScope').value;
-        modal.querySelector('#rfTransferStudentWrap').style.display = scope === 'fees' ? 'block' : 'none';
+        modal.querySelector('#rfTransferStudentWrap').style.display = ['fees','transport'].includes(scope) ? 'block' : 'none';
         const sel = modal.querySelector('#rfTransferStudent'),
             current = sel.value;
         sel.innerHTML =
@@ -192,12 +194,12 @@
                 const sid = modal.querySelector('#rfTransferStudent').value;
                 if (!sid) throw Error('Select a student first.');
                 const tk = sessionStorage.getItem('authToken'),
-                    rr = await fetch('/api/fee-ledger/' + encodeURIComponent(sid), {
+                    rr = await fetch(feePath() + encodeURIComponent(sid), {
                         headers: tk ? { Authorization: 'Bearer ' + tk } : {},
                     }),
                     pp = await rr.json();
                 if (!rr.ok) throw Error(pp.error || 'Unable to export fee history.');
-                printRows('Fee Payment History', [
+                printRows(feeTitle()+' Payment History', [
                     ...pp.years.map((y) => ({
                         record: 'Opening',
                         academicYear: y.academic_year,
@@ -320,7 +322,7 @@
                 const id = modal.querySelector('#rfTransferStudent').value;
                 if (!id) throw Error('Select a student first.');
                 const token = sessionStorage.getItem('authToken'),
-                    r = await fetch('/api/fee-ledger/' + encodeURIComponent(id), {
+                    r = await fetch(feePath() + encodeURIComponent(id), {
                         headers: token ? { Authorization: 'Bearer ' + token } : {},
                     }),
                     payload = await r.json();
@@ -330,10 +332,10 @@
                 const student = db().find((s) => String(s.id) === String(id));
                 if (fmt === 'json')
                     download(
-                        'fee-ledger-' + id + '.json',
+                        (scope==='transport'?'transport-ledger-':'fee-ledger-') + id + '.json',
                         JSON.stringify(
                             {
-                                type: 'result-forge-fee-ledger',
+                                type: scope==='transport'?'result-forge-transport-ledger':'result-forge-fee-ledger',
                                 discounts: payload.discounts,
                                 student: {
                                     id,
@@ -381,8 +383,8 @@
                             receiptNo: p.receipt_no || '',
                             voucherData: p.voucher_data || '',
                         })),
-                    ].map((row) => ({ ...row, studentId: id }));
-                    rowsToFile(rows, fmt, 'fee-transactions-' + id);
+                    ].map((row) => ({ ...row, studentId: id,feeType:scope==='transport'?'transport':'school' }));
+                    rowsToFile(rows, fmt, (scope==='transport'?'transport-fee-transactions-':'fee-transactions-') + id);
                 }
             }
         } catch (e) {
@@ -551,8 +553,10 @@
                 let rows = [];
                 if (parsed.format === 'json') {
                     const obj = parsed.data;
+                    if(scope==='transport'&&obj.type!=='result-forge-transport-ledger'||scope!=='transport'&&obj.type==='result-forge-transport-ledger')throw Error('Choose the matching school or transportation fee export.');
                     rows = obj.payments || obj.transactions || obj;
                 } else rows = parsed.sheets[Object.keys(parsed.sheets)[0]] || [];
+                if(parsed.format!=='json'&&rows.some(r=>scope==='transport'?r.feeType!=='transport':r.feeType==='transport'))throw Error('Choose the matching school or transportation fee spreadsheet.');
                 if (
                     !Array.isArray(rows) ||
                     (!rows.length &&
@@ -653,7 +657,7 @@
                 )
                     return;
                 const token = sessionStorage.getItem('authToken'),
-                    resp = await fetch('/api/fee-ledger/' + encodeURIComponent(id) + '/import', {
+                    resp = await fetch(feePath() + encodeURIComponent(id) + '/import', {
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json',
@@ -663,8 +667,8 @@
                     }),
                     result = await resp.json();
                 if (!resp.ok && !result.errors) throw Error(result.error || 'Fee import failed.');
-                await window.refreshFeeRegisterLedgerTotals?.(true);
-                await window.refreshOpenLedger?.(id);
+                if(scope==='transport')await window.refreshTransportRegister?.(true);else await window.refreshFeeRegisterLedgerTotals?.(true);
+                await window.refreshOpenLedger?.(id,scope==='transport'?'transport':'school');
                 window.dispatchEvent(new Event('resultForge:activity-updated'));
                 alert(
                     'Payments added ' +

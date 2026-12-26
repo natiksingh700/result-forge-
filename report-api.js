@@ -122,6 +122,9 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                 UNION ALL
                 SELECT 'fee',to_char(payment_date,'YYYY-MM-DD'),'in',payment_mode,'',NULL,'Student fees',SUM(amount),COUNT(*)
                 FROM fee_ledger_payments WHERE user_email=$1 AND payment_date BETWEEN $2 AND $3 GROUP BY payment_date,payment_mode
+                UNION ALL
+                SELECT 'transport',to_char(payment_date,'YYYY-MM-DD'),'in',payment_mode,'',NULL,'Transportation fees',SUM(amount),COUNT(*)
+                FROM transport_ledger_payments WHERE user_email=$1 AND payment_date BETWEEN $2 AND $3 GROUP BY payment_date,payment_mode
                 ORDER BY date
             `,[req.user.email,from,to]);
             res.set('Cache-Control','no-store').json({from,to,rows:result.rows});
@@ -153,6 +156,15 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                 FROM fee_ledger_payments p
                 LEFT JOIN students s ON s.id = p.student_id AND s.user_email = p.user_email
                 WHERE p.user_email = $1 AND p.payment_date BETWEEN $2 AND $3
+                UNION ALL
+                SELECT 'fee', 'transport:' || CAST(p.id AS TEXT), 'in',
+                       COALESCE(NULLIF(p.student_snapshot->>'name',''),NULLIF(s."studentName", ''), 'Student ' || p.student_id),
+                       'Transportation fee', p.amount, to_char(p.payment_date, 'YYYY-MM-DD'), p.payment_time,
+                       p.payment_mode, COALESCE(p.student_snapshot->>'class',s."classSection", ''), COALESCE(p.transaction_id, ''),
+                       COALESCE(p.remarks, ''), '', '', '', NULL, NULL, NULL, FALSE, p.receipt_no,
+                       p.academic_year,p.student_id,COALESCE(p.student_snapshot->>'admission',s."resultData"::jsonb->>'admitCardNo',''),p.created_at
+                FROM transport_ledger_payments p LEFT JOIN students s ON s.id=p.student_id AND s.user_email=p.user_email
+                WHERE p.user_email=$1 AND p.payment_date BETWEEN $2 AND $3
                 ORDER BY date DESC, time DESC, created_at DESC, id DESC
             `,
                 [req.user.email, from, to],

@@ -4791,6 +4791,8 @@ document.addEventListener('DOMContentLoaded', () => {
             apiFetch('/api/students').then(r=>r.json()).then(data=>{if(Array.isArray(data)){currentDbState=data;renderFeeClassFolders();}}).catch(()=>{});
         }
         setActiveSidebarNav('navShowFeeManagerBtn');
+        document.getElementById('feeManagementType').value='school';
+        document.getElementById('transportRegisterView').classList.add('hidden');
         if(!document.getElementById('feeRegisterYear').options.length)updateFeeYearOptions();
         renderFeeClassFolders();
     });
@@ -4810,6 +4812,19 @@ document.addEventListener('DOMContentLoaded', () => {
         if (feeSaveTimer) await flushFeeSave();
         activeFeeClassKey = null;
         renderFeeClassFolders();
+    });
+    document.getElementById('feeManagementType').addEventListener('change',async e=>{
+        if(feeSaveTimer)await flushFeeSave();
+        document.getElementById('feeLedgerView')?.classList.add('hidden');
+        activeFeeClassKey=null;
+        if(e.target.value==='transport'){
+            document.getElementById('feeFoldersView').classList.add('hidden');
+            document.getElementById('feeDetailView').classList.add('hidden');
+            window.openTransportRegister?.();
+        }else{
+            document.getElementById('transportRegisterView').classList.add('hidden');
+            renderFeeClassFolders();
+        }
     });
     document.getElementById('feeRegisterYear').addEventListener('change',async e=>{
         if(feeSaveTimer)await flushFeeSave();

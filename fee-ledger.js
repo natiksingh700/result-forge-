@@ -37,10 +37,13 @@
         return x;
     };
     let root = null,
-        student = null,
+        student = null, ledgerType='school', openVersion=0,
         data = { years: [], payments: [], discounts: [] },
         year = null,
         month = null;
+    const ledgerPath=()=>ledgerType==='transport'?'/api/transport-ledger/':'/api/fee-ledger/';
+    const refreshRegister=()=>ledgerType==='transport'?window.refreshTransportRegister?.(true):window.refreshFeeRegisterLedgerTotals?.(true);
+    const feeLabel=()=>ledgerType==='transport'?'Transportation Fee':'Fee';
     function notifyActivity() {
         window.dispatchEvent(new Event('resultForge:activity-updated'));
     }
@@ -57,11 +60,13 @@
     }
     async function backClass() {
         root.classList.add('hidden');
-        document.getElementById('feeDetailView')?.classList.remove('hidden');
+        if(ledgerType==='transport'){
+            document.getElementById('transportRegisterView')?.classList.remove('hidden');
+            document.getElementById('transportDetailView')?.classList.remove('hidden');
+        }else document.getElementById('feeDetailView')?.classList.remove('hidden');
         year = null;
         month = null;
-        if (typeof window.refreshFeeRegisterLedgerTotals === 'function')
-            await window.refreshFeeRegisterLedgerTotals(true);
+        await refreshRegister();
     }
     function forYear(y) {
         return data.payments.filter((p) => p.academic_year === y);
@@ -70,7 +75,8 @@
         return forYear(y).reduce((s, p) => s + Number(p.amount || 0), 0);
     }
     async function load() {
-        data = await api('/api/fee-ledger/' + encodeURIComponent(student.id));
+        const version=openVersion;const loaded=await api(ledgerPath() + encodeURIComponent(student.id));
+        if(version!==openVersion)return;data=loaded;
         data.discounts = Array.isArray(data.discounts) ? data.discounts : [];
     }
     function renderYears() {
@@ -88,7 +94,7 @@
                     money(total(y.academic_year)) +
                     '</span></div><strong class="fee-folder-title">' +
                     esc(y.academic_year) +
-                    '</strong><span class="fee-folder-meta">'+(y.class_section?'Class: '+esc(y.class_section)+' · Regular '+money(y.base_fee)+' · Admission '+money(y.admission_fee)+'<br>':'') +
+                    '</strong><span class="fee-folder-meta">'+(ledgerType==='transport'?'Route: '+esc(y.route_name||'Not recorded')+' · Class: '+esc(y.class_section||'—')+' · Transport fee '+(y.fee_configured?money(y.annual_fee):'Not set')+'<br>':y.class_section?'Class: '+esc(y.class_section)+' · Regular '+money(y.base_fee)+' · Admission '+money(y.admission_fee)+'<br>':'') +
                     forYear(y.academic_year).length +
                     ' receipt(s) · Opening ' +
                     money(y.opening_balance) +
@@ -100,9 +106,9 @@
             )
             .join('');
         root.innerHTML =
-            '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;"><div><button class="btn-secondary" id="ledgerBackClass">← Back to Class</button><h2 style="margin:12px 0 4px;">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;"><div><button class="btn-secondary" id="ledgerBackClass">← Back to '+(ledgerType==='transport'?'Route':'Class')+'</button><h2 style="margin:12px 0 4px;">' +
             esc(student.studentName) +
-            ' — Fee History</h2><p style="margin:0;color:var(--text-muted);">' +
+            ' — '+feeLabel()+' History</h2><p style="margin:0;color:var(--text-muted);">' +
             esc(student.classSection) +
             ' · Father: ' +
             esc(student.fatherName || '—') +
@@ -154,7 +160,7 @@
                     controls.forEach(button=>button.disabled=true);
                     try {
                         await api(
-                            '/api/fee-ledger/' +
+                            ledgerPath() +
                                 encodeURIComponent(student.id) +
                                 '/years/' +
                                 encodeURIComponent(academicYear),
@@ -167,8 +173,7 @@
                         await load();
                         renderYears();
                         notifyActivity();
-                        if (typeof window.refreshFeeRegisterLedgerTotals === 'function')
-                            await window.refreshFeeRegisterLedgerTotals(true);
+                        await refreshRegister();
                     } catch (e) {
                         alert(e.message);
                     } finally {controls.forEach(button=>button.disabled=false);}
@@ -195,15 +200,14 @@
                 return alert('Invalid opening balance.');
         }
         try {
-            await api('/api/fee-ledger/' + encodeURIComponent(student.id) + '/years', {
+            await api(ledgerPath() + encodeURIComponent(student.id) + '/years', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ academicYear: y.trim(), openingBalance: opening }),
             });
             await load();
             renderYears();
-            if (typeof window.refreshFeeRegisterLedgerTotals === 'function')
-                await window.refreshFeeRegisterLedgerTotals(true);
+            await refreshRegister();
         } catch (e) {
             alert(e.message);
         }
@@ -212,7 +216,7 @@
         const y = data.years.find((x) => x.academic_year === year);
         if (!y) return renderYears();
         const seenKey =
-            'resultForgeFeeMonthSeen_' +
+            (ledgerType==='transport'?'resultForgeTransportMonthSeen_':'resultForgeFeeMonthSeen_') +
             (sessionStorage.getItem('currentUser') || 'default') +
             '_' +
             String(student.id);
@@ -252,7 +256,7 @@
             esc(student.studentName) +
             ' · ' +
             esc(year) +
-            '</h2><p style="margin:0;color:var(--text-muted);">'+(y.class_section?'Class: '+esc(y.class_section)+' · Regular fee: '+money(y.base_fee)+' · Admission fee: '+money(y.admission_fee)+' · ':'')+'Opening balance: ' +
+            '</h2><p style="margin:0;color:var(--text-muted);">'+(ledgerType==='transport'?'Route: '+esc(y.route_name||'Not recorded')+' · Class: '+esc(y.class_section||'—')+' · Fee: '+(y.fee_configured?money(y.annual_fee):'Not set')+' · ':y.class_section?'Class: '+esc(y.class_section)+' · Regular fee: '+money(y.base_fee)+' · Admission fee: '+money(y.admission_fee)+' · ':'')+'Opening balance: ' +
             money(y.opening_balance) +
             ' · Payments: ' +
             money(total(year)) +
@@ -337,7 +341,7 @@
             m[0] +
             ' (₹)</label><input type="number" name="discount" min="0" max="100000000" step="0.01" value="' +
             esc((data.discounts.find((x) => x.academic_year === year && x.month === month) || {}).amount || 0) +
-            '" style="width:100%;"></div><button class="btn-primary" type="submit">Save Monthly Discount</button></form></div><div class="option-card" style="padding:16px;margin-bottom:16px;"><h3>Add Fee Payment</h3><form id="ledgerPaymentForm"><div class="form-row"><div class="form-group"><label>Payment Date</label><input required type="date" name="paymentDate" value="' +
+            '" style="width:100%;"></div><button class="btn-primary" type="submit">Save Monthly Discount</button></form></div><div class="option-card" style="padding:16px;margin-bottom:16px;"><h3>Add '+feeLabel()+' Payment</h3><form id="ledgerPaymentForm"><div class="form-row"><div class="form-group"><label>Payment Date</label><input required type="date" name="paymentDate" value="' +
             (new Date().toLocaleDateString('en-CA').slice(0, 7) === monthStart().slice(0, 7)
                 ? new Date().toLocaleDateString('en-CA')
                 : monthStart()) +
@@ -361,7 +365,7 @@
                 return alert('Enter a valid non-negative discount.');
             try {
                 const result = await api(
-                    '/api/fee-ledger/' +
+                    ledgerPath() +
                         encodeURIComponent(student.id) +
                         '/discounts/' +
                         encodeURIComponent(year) +
@@ -377,8 +381,7 @@
                 await load();
                 renderMonth();
                 notifyActivity();
-                if (typeof window.refreshFeeRegisterLedgerTotals === 'function')
-                    window.refreshFeeRegisterLedgerTotals(true);
+                refreshRegister();
                 alert('Monthly discount saved successfully.');
             } catch (err) {
                 alert(err.message || 'Unable to save monthly discount.');
@@ -421,7 +424,7 @@
         control.disabled = true;
         try {
             const result = await api(
-                '/api/fee-ledger/' +
+                ledgerPath() +
                     encodeURIComponent(student.id) +
                     '/payments/' +
                     encodeURIComponent(paymentId) +
@@ -458,20 +461,20 @@
             return;
         try {
             await api(
-                '/api/fee-ledger/' + encodeURIComponent(student.id) + '/payments/' + encodeURIComponent(paymentId),
+                ledgerPath() + encodeURIComponent(student.id) + '/payments/' + encodeURIComponent(paymentId),
                 { method: 'DELETE' },
             );
             data.payments = data.payments.filter((p) => String(p.id) !== String(paymentId));
             renderMonth();
             notifyActivity();
-            if (typeof window.refreshFeeRegisterLedgerTotals === 'function')
-                window.refreshFeeRegisterLedgerTotals(true);
+            refreshRegister();
             alert('Payment deleted successfully.');
         } catch (err) {
             alert(err.message || 'Unable to delete payment.');
         }
     }
-    window.refreshOpenLedger = async (id) => {
+    window.refreshOpenLedger = async (id,type='school') => {
+        if(ledgerType!==type)return;
         if (student && String(student.id) === id && root && !root.classList.contains('hidden')) {
             await load();
             if (month) renderMonth();
@@ -522,7 +525,7 @@
                 remarks: d.get('remarks'),
                 voucherData,
             };
-            const result = await api('/api/fee-ledger/' + encodeURIComponent(student.id) + '/payments', {
+            const result = await api(ledgerPath() + encodeURIComponent(student.id) + '/payments', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload),
@@ -537,8 +540,7 @@
             );
             renderMonth();
             notifyActivity();
-            if (typeof window.refreshFeeRegisterLedgerTotals === 'function')
-                window.refreshFeeRegisterLedgerTotals(true);
+            refreshRegister();
             printReceipt(result.payment);
             alert('Payment saved successfully. Receipt ' + result.payment.receipt_no + ' has been generated.');
         } catch (err) {
@@ -551,13 +553,13 @@
         const w = window.open('', '_blank', 'width=760,height=800');
         if (!w) return alert('Allow pop-ups to print receipt.');
         const html =
-            '<!doctype html><html><head><title>Fee Receipt</title><style>body{font-family:Arial;padding:28px;color:#111}.receipt{max-width:680px;margin:auto;border:2px solid #222;padding:24px}h1{text-align:center;margin:0 0 5px}.sub{text-align:center;color:#555;margin:0 0 22px}.row{display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding:11px 0;gap:18px}.amount{font-size:24px;font-weight:bold}.foot{display:flex;justify-content:space-between;margin-top:65px}@media print{body{padding:0}}</style></head><body><div class="receipt"><h1>FEE PAYMENT RECEIPT</h1><p class="sub">Result Forge · School Fee Management</p><div class="row"><b>Receipt No.</b><span>' +
+            '<!doctype html><html><head><title>Fee Receipt</title><style>body{font-family:Arial;padding:28px;color:#111}.receipt{max-width:680px;margin:auto;border:2px solid #222;padding:24px}h1{text-align:center;margin:0 0 5px}.sub{text-align:center;color:#555;margin:0 0 22px}.row{display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding:11px 0;gap:18px}.amount{font-size:24px;font-weight:bold}.foot{display:flex;justify-content:space-between;margin-top:65px}@media print{body{padding:0}}</style></head><body><div class="receipt"><h1>'+(ledgerType==='transport'?'TRANSPORTATION FEE':'FEE')+' PAYMENT RECEIPT</h1><p class="sub">Result Forge · '+(ledgerType==='transport'?'Transportation Fee':'School Fee')+' Management</p><div class="row"><b>Receipt No.</b><span>' +
             esc(p.receipt_no) +
             '</span></div><div class="row"><b>Student</b><span>' +
             esc(student.studentName) +
             '</span></div><div class="row"><b>Class</b><span>' +
             esc(p.student_snapshot?.class||data.years.find(y=>y.academic_year===p.academic_year)?.class_section||student.classSection) +
-            '</span></div><div class="row"><b>Father</b><span>' +
+            '</span></div>'+ (ledgerType==='transport'?'<div class="row"><b>Route</b><span>'+esc(p.student_snapshot?.route||data.years.find(y=>y.academic_year===p.academic_year)?.route_name||'Not recorded')+'</span></div>':'')+'<div class="row"><b>Father</b><span>' +
             esc(student.fatherName || '—') +
             '</span></div><div class="row"><b>Academic Year</b><span>' +
             esc(p.academic_year) +
@@ -580,18 +582,22 @@
         w.focus();
         setTimeout(() => w.print(), 300);
     }
-    window.openStudentFeeLedger = async (record) => {
+    window.openStudentFeeLedger = async (record,type='school') => {
+        const version=++openVersion;ledgerType=type==='transport'?'transport':'school';
         student = record && typeof record === 'object' ? record : null;
         if (!student) return alert('Student not found. Refresh the page.');
         root = ensure();
         document.getElementById('feeFoldersView')?.classList.add('hidden');
         document.getElementById('feeDetailView')?.classList.add('hidden');
+        document.getElementById('transportRegisterView')?.classList.add('hidden');
         root.classList.remove('hidden');
         root.innerHTML = '<div class="option-card" style="padding:24px;">Loading fee history...</div>';
         try {
             await load();
+            if(version!==openVersion)return;
             renderYears();
         } catch (e) {
+            if(version!==openVersion)return;
             root.innerHTML =
                 '<div class="option-card" style="padding:20px;">' +
                 esc(e.message) +

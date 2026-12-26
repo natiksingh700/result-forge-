@@ -813,7 +813,9 @@
                     <select id="reportSource" aria-label="Entry source">
                         <option value="">All sources</option>
                         <option value="manual">Manual entries</option>
-                        <option value="fee">Fee receipts</option>
+                        <option value="fee">All fee receipts</option>
+                        <option value="school-fee">School fee receipts</option>
+                        <option value="transport-fee">Transportation fee receipts</option>
                     </select>
                     <select id="reportClass" aria-label="Class"><option value="">All classes</option></select>
                     <select id="reportFlow" aria-label="Direction">
@@ -986,6 +988,39 @@
         <div id="activityHistoryView" class="hidden no-print" style="width:100%;margin:0;padding:0;"></div>
         <!-- Fee Management View -->
         <div id="feeManagerView" class="hidden no-print" style="width:100%;margin:0;padding:0;">
+            <div class="option-card" style="padding:12px;margin-bottom:16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+                <label for="feeManagementType" style="font-weight:700;">Fee Management</label>
+                <select id="feeManagementType" style="max-width:300px;"><option value="school">School Fee</option><option value="transport">Transportation Fee</option></select>
+            </div>
+            <section id="transportRegisterView" class="hidden">
+                <div id="transportFoldersView">
+                    <header class="page-title"><h2>Transportation Fee</h2><p>Students with Transport Yes are grouped by their saved address, regardless of class.</p>
+                        <label>Academic session <select id="transportRegisterYear" aria-label="Transport academic session"></select></label>
+                        <p id="transportStatus" role="status"></p>
+                    </header>
+                    <div class="stats-grid">
+                        <div class="stat-card"><div class="stat-details"><span class="stat-label">Net transport fee</span><strong class="stat-value" id="transportTotalNet">₹0</strong></div></div>
+                        <div class="stat-card"><div class="stat-details"><span class="stat-label">Transport collected</span><strong class="stat-value" id="transportTotalPaid">₹0</strong></div></div>
+                        <div class="stat-card"><div class="stat-details"><span class="stat-label">Remaining</span><strong class="stat-value" id="transportTotalDue">₹0</strong></div></div>
+                    </div>
+                    <div id="transportRouteGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:14px;margin-top:16px;"></div>
+                </div>
+                <div id="transportDetailView" class="hidden">
+                    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px;"><button type="button" class="btn-secondary" id="backTransportRoutes">← All Routes</button><h2 id="transportRouteTitle"></h2></div>
+                    <div id="transportRateSettings" class="option-card" style="padding:16px;margin:0 0 16px;">
+                        <h3>Set route fee</h3><div class="form-row" style="align-items:end;">
+                            <div class="form-group"><label for="transportFeeBasis">Fee basis</label><select id="transportFeeBasis"><option value="annual">Annual fee</option><option value="monthly">Monthly fee</option></select></div>
+                            <div class="form-group"><label for="transportFeeAmount">Fee amount (₹)</label><input id="transportFeeAmount" type="text" inputmode="decimal" pattern="[0-9]+([.][0-9]{1,2})?" placeholder="0"></div>
+                            <div class="form-group hidden" id="transportFeeMonthsLabel"><label for="transportFeeMonths">Chargeable months</label><select id="transportFeeMonths"></select></div>
+                            <button type="button" class="btn-primary" id="saveTransportRate">Save Route Fee</button>
+                        </div><p id="transportRateHint" style="font-size:12px;color:var(--muted);"></p>
+                    </div>
+                    <p id="transportRouteStatus" role="status"></p>
+                    <div class="stats-grid"><div class="stat-card"><div class="stat-details"><span class="stat-label">Students</span><strong class="stat-value" id="transportStudentCount">0</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Net fee</span><strong class="stat-value" id="transportRouteNet">₹0</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Paid</span><strong class="stat-value" id="transportRoutePaid">₹0</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Remaining</span><strong class="stat-value" id="transportRouteDue">₹0</strong></div></div></div>
+                    <div class="form-group" style="margin-top:14px;"><label for="transportSearch">Search student</label><input type="search" id="transportSearch" placeholder="Name, class, parent or ID"></div>
+                    <div style="overflow-x:auto;width:100%;"><table class="db-table fee-table"><thead><tr><th>Unique ID</th><th>Student Name / Class</th><th>Transport Fee (₹)</th><th>Discount (₹)</th><th>Fee Paid (₹)</th><th>Remaining (₹)</th></tr></thead><tbody id="transportTableBody"></tbody></table></div>
+                </div>
+            </section>
             <div id="feeFoldersView">
                 <header class="page-title">
                     <h2>Fee Management</h2>
@@ -1245,12 +1280,13 @@
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
     <script src="school-state.js?v=2"></script><script src="results.js"></script>
-    <script src="document.js?v=2.43"></script>
-    <script src="fee-ledger.js?v=1.2"></script>
+    <script src="document.js?v=2.44"></script>
+    <script src="fee-ledger.js?v=1.3"></script>
+    <script src="transport-register.js?v=1"></script>
     <script src="activity-history.js?v=1.1"></script>
-    <script src="money-report.js?v=12"></script>
-    <script src="profit-loss.js?v=1"></script>
-    <script src="transfer-tools.js?v=1.2"></script>
+    <script src="money-report.js?v=13"></script>
+    <script src="profit-loss.js?v=2"></script>
+    <script src="transfer-tools.js?v=1.3"></script>
     <script src="school.js?v=2"></script>
 </body>
 </html>
