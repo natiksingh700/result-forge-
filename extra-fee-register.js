@@ -12,8 +12,8 @@ const active=()=>!$('feeManagerView').classList.contains('hidden')&&!view.classL
 let type='uniform',year=current(),data={students:[]},selected=null,seq=0,histSeq=0,account=null,saving=false,requestId=null;
 const status=(message,details=false)=>$(details?'extraFeeDetailStatus':'extraFeeStatus').textContent=message;
 const api=async(path,method='GET',body)=>{
- const response=await fetch('/api/extra-fees/'+path,{method,cache:'no-store',headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken'),'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
- const result=await response.json();if(!response.ok)throw Error(result.error||'Unable to save fee.');return result;
+ const idempotent=method==='PUT'||method==='POST'&&(path==='material/catalog'||path.endsWith('/payments')&&!!body?.requestId);
+ return window.rfFeeRequest('/api/extra-fees/'+path,{method,headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken'),'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)},{idempotent,onRetry:()=>{if(path==='material/catalog'&&method==='POST')$('materialCatalogStatus').textContent='Connection interrupted. Reconnecting…';else status('Connection interrupted. Reconnecting…',method!=='GET');}});
 };
 const title=()=>({uniform:'Uniform Fee',exam:'Examination Fee',material:'Material Fee'})[type];
 let materialCatalog=[{name:'Books',items:[]}],catalogSeq=0;
@@ -128,7 +128,7 @@ async function saveCatalog(item){
   if(item){$('materialItemCategory').value=label;syncCatalogItems();$('materialNewItem').value='';}
   else{$('materialNewCategory').value='';$('materialCategory').value=label;$('materialItemCategory').value=label;syncCatalogItems();closeStudent();await load();}
   $('materialCatalogStatus').textContent=item?'Item saved. It is now available in the payment dropdown.':'Category saved.';
- }catch(e){$('materialCatalogStatus').textContent=e.message;}finally{saving=false;btn.disabled=false;}
+ }catch(e){$('materialCatalogStatus').textContent=e.retryable?'Connection interrupted. Retry Save Category or Save Item; duplicates will be skipped.':e.message;}finally{saving=false;btn.disabled=false;}
 }
 $('materialSaveCategory').onclick=()=>saveCatalog(false);$('materialSaveItem').onclick=()=>saveCatalog(true);
 $('materialItemCategory').onchange=syncCatalogItems;$('extraMaterialCategory').onchange=()=>{$('extraMaterialItem').value='';syncMaterialItems();};
