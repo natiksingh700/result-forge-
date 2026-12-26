@@ -19,7 +19,7 @@ app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 // Only publish browser assets. Keep tests and server modules private.
 app.use((req,res,next)=>{
-    if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:activity-history|document|fee-ledger|transport-register|money-report|profit-loss|results|school|school-state|transfer-tools|script)\.js)$/.test(req.path))return next();
+    if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:activity-history|document|fee-ledger|transport-register|extra-fee-register|money-report|profit-loss|results|school|school-state|transfer-tools|script)\.js)$/.test(req.path))return next();
     res.sendStatus(404);
 });
 app.use(express.static(__dirname, {
@@ -153,6 +153,7 @@ async function initDb() {
         await migration.query(academic.schema);
         await migration.query(school.migration);
         await migration.query(require('./transport-data').schema);
+        await migration.query(require('./extra-fee-data').schema);
         await migration.query(`ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS archive_key UUID DEFAULT gen_random_uuid();
             CREATE UNIQUE INDEX IF NOT EXISTS audit_archive_id ON audit_events(user_email,archive_key)`);
         await migration.query(`CREATE INDEX IF NOT EXISTS idx_audit_events_account_created ON audit_events (user_email, created_at DESC)`);
@@ -1424,7 +1425,7 @@ app.get('/api/fee-ledger/class-summary', requireAuth, async (req, res) => {
 app.get('/api/fee-ledger/student-picker', requireAuth, async (req,res)=>{
     try {
         const result=await pool.query(`SELECT id,"studentName" AS name,"classSection" AS class,
-            COALESCE("fatherName",'') AS father,COALESCE("resultData"::jsonb->>'admitCardNo','') AS admission
+            COALESCE("fatherName",'') AS father,COALESCE("resultData"::jsonb->>'admitCardNo','') AS admission,("resultData"::jsonb->>'usesTransport'='true') AS "usesTransport"
             FROM students WHERE user_email=$1 ORDER BY "classSection","studentName",id`,[req.user.email]);
         res.set('Cache-Control','no-store').json({students:result.rows});
     } catch(err){console.error('Fee student picker error:',err);res.status(500).json({error:'Unable to load students.'});}

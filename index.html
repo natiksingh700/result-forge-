@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ResultForge | School Portal</title>
     <link rel="stylesheet" href="jk.caa.css?v=13">
-    <link rel="stylesheet" href="money-report.css?v=9">
+    <link rel="stylesheet" href="money-report.css?v=10">
     <link rel="icon" href="school-mark.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="school.css?v=7">
+    <link rel="stylesheet" href="school.css?v=8">
     <link rel="stylesheet" href="profit-loss.css?v=1">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
@@ -128,6 +128,8 @@
                 <div id="feeSubnav" hidden>
                     <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowFeeManagerBtn"><i class="ph ph-graduation-cap"></i><span>School Fee</span></button>
                     <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowTransportBtn"><i class="ph ph-bus"></i><span>Transportation Fee</span></button>
+                    <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowUniformBtn"><i class="ph ph-t-shirt"></i><span>Uniform Fee</span></button>
+                    <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowExamBtn"><i class="ph ph-exam"></i><span>Examination Fee</span></button>
                 </div>
                 <button type="button" class="btn-secondary tab-btn sidebar-item" id="navAccountSectionBtn" aria-expanded="false" aria-controls="accountSubnav"><i class="ph ph-book-open"></i><span>Account Section</span><span class="account-chevron" aria-hidden="true">▾</span></button>
                 <div id="accountSubnav" hidden>
@@ -820,6 +822,8 @@
                         <option value="fee">All fee receipts</option>
                         <option value="school-fee">School fee receipts</option>
                         <option value="transport-fee">Transportation fee receipts</option>
+                        <option value="uniform-fee">Uniform fee receipts</option>
+                        <option value="exam-fee">Examination fee receipts</option>
                     </select>
                     <select id="reportClass" aria-label="Class"><option value="">All classes</option></select>
                     <select id="reportFlow" aria-label="Direction">
@@ -836,6 +840,7 @@
             </section>
             <nav id="reportFolderShortcuts" aria-label="Folder sections">
                 <button type="button" data-report-jump="paymentModeSection" class="mr-mode-shortcut">Payment modes ↓</button>
+                <button type="button" data-report-jump="feeTypeSection" class="mr-fee-shortcut">Additional fees ↓</button>
                 <button type="button" data-report-jump="personFolderSection">Staff &amp; people ↓</button>
                 <button type="button" data-report-jump="expenseFolderSection">Expenses ↓</button>
             </nav>
@@ -845,6 +850,11 @@
                     <div class="mr-mode-section-title"><h3 class="mr-section-heading">Payment modes</h3><span>Separate by method</span></div>
                     <p class="mr-hint">Choose how money was paid or received.</p>
                     <div id="paymentModeFolders"></div>
+                </div>
+                <div id="feeTypeSection">
+                    <div class="mr-mode-section-title"><h3 class="mr-section-heading">Additional fees</h3><span>Separate by fee type</span></div>
+                    <p class="mr-hint">Transportation, uniform and examination collections. Receipts are shared with Fee Management, not counted twice.</p>
+                    <div id="feeTypeFolders"></div>
                 </div>
                 <div id="expenseFolderSection">
                     <h3 class="mr-section-heading">Expense categories</h3>
@@ -939,6 +949,10 @@
                     <label>Entry for<select name="partyType" id="reportPartyType"><option value="other">Other person / item</option><option value="staff">Staff</option><option value="student">Student fee</option></select></label>
                     <div id="reportStudentPicker" hidden>
                         <p class="mr-hint">Student fees are saved in Fee Management and appear here as income. No separate student folder is created.</p>
+                        <label>Fee type<select name="feeType" id="reportFeeType"><option value="school">School Fee</option><option value="transport">Transportation Fee</option><option value="uniform">Uniform Fee</option><option value="exam">Examination Fee</option></select></label>
+                        <label id="reportUniformSizeLabel" hidden>Clothing size (numeric)<input name="uniformSize" type="number" min=".01" max="9999.99" step=".01" placeholder="28, 30, 32…"></label>
+                        <label id="reportUniformQtyLabel" hidden>Quantity<input name="quantity" type="number" min="1" max="999" value="1"></label>
+                        <label id="reportExamTermLabel" hidden>Exam term<select name="examTerm"><option value="half-yearly">Half Yearly</option><option value="yearly">Yearly</option></select></label>
                         <label>Class<select id="reportStudentClass"><option value="">All classes</option></select></label>
                         <label>Student<select name="studentId" id="reportStudent"><option value="">Select student</option></select></label>
                         <small id="reportStudentYear"></small>
@@ -992,6 +1006,31 @@
         <div id="activityHistoryView" class="hidden no-print" style="width:100%;margin:0;padding:0;"></div>
         <!-- Fee Management View -->
         <div id="feeManagerView" class="hidden no-print" style="width:100%;margin:0;padding:0;">
+            <section id="extraFeeView" class="hidden">
+                <header class="page-title"><h2 id="extraFeeTitle">Uniform Fee</h2><p id="extraFeeHint"></p></header>
+                <div class="extra-controls"><label>Academic session<select id="extraFeeYear"></select></label><label>Class filter<select id="extraFeeClass"><option value="">All classes</option></select></label><label>Search student<input id="extraFeeSearch" type="search" placeholder="Name, class or ID"></label></div>
+                <div class="stats-grid" style="margin:12px 0;"><div class="stat-card"><div class="stat-details"><span class="stat-label">Students shown</span><strong class="stat-value" id="extraStudentCount">0</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Collected</span><strong class="stat-value" id="extraFeeCollected">₹0</strong></div></div></div>
+                <p id="extraFeeStatus" role="status"></p>
+                <div id="extraFeeTableBox" class="extra-table-wrap"><table class="fee-table extra-fee-table"><thead id="extraFeeHead"></thead><tbody id="extraFeeRows"></tbody></table></div>
+                <section id="extraFeeDetail" class="option-card hidden" style="padding:16px;margin:16px 0;">
+                    <header class="extra-detail-head"><div><h3 id="extraFeeStudent"></h3><p id="extraFeeStudentMeta"></p></div><button type="button" class="btn-secondary" id="extraFeeClose">← All students</button></header>
+                    <div id="extraExamAmounts" class="hidden"><h4>Examination fee for this session</h4><div class="extra-controls"><label>Half Yearly fee (₹)<input id="extraHalfAmount" type="text" inputmode="decimal" placeholder="Not set"></label><label>Yearly fee (₹)<input id="extraYearAmount" type="text" inputmode="decimal" placeholder="Not set"></label><button type="button" id="extraSaveAmounts" class="btn-secondary">Save Fees</button></div><p class="mr-hint">Set each term separately, if required. Payments and balances remain independent.</p></div>
+                    <h4 id="extraFeeFormTitle">Record payment</h4>
+                    <form id="extraFeeForm"><div class="extra-controls">
+                        <label id="extraSizeLabel">Clothing size (numeric)<input name="uniformSize" type="number" min="0.01" max="9999.99" step=".01" placeholder="28, 30, 32…"></label>
+                        <label id="extraQtyLabel">Quantity<input name="quantity" type="number" min="1" max="999" value="1"></label>
+                        <label id="extraTermLabel" class="hidden">Exam term<select name="examTerm"><option value="half-yearly">Half Yearly</option><option value="yearly">Yearly</option></select></label>
+                        <label>Total received (₹)<input name="amount" inputmode="decimal" required pattern="[0-9]{1,10}([.][0-9]{1,2})?" placeholder="0.00"></label>
+                        <label>Payment date<input name="paymentDate" type="date" required></label><label>Time<input name="paymentTime" type="time" required></label>
+                        <label>Payment mode<select name="paymentMode"><option>Cash</option><option>UPI</option><option>Bank Transfer</option><option>Cheque</option><option>Card</option><option>Other</option></select></label>
+                        <label>Reference (optional)<input name="transactionId" maxlength="120"></label>
+                        <label>Voucher (optional)<input id="extraVoucher" type="file" accept="image/png,image/jpeg,image/webp,application/pdf"></label>
+                        <label>Notes (optional)<input name="remarks" maxlength="500"></label>
+                        <button type="submit" class="btn-primary">Save Payment</button>
+                    </div></form><p id="extraFeeDetailStatus" role="status"></p>
+                    <h4>Payment history</h4><p class="mr-hint">Academic session and month-wise purchases / payments. Each receipt is separate.</p><div id="extraFeeHistory"></div>
+                </section>
+            </section>
             <section id="transportRegisterView" class="hidden">
                 <div id="transportFoldersView">
                     <header class="page-title"><h2>Transportation Fee</h2><p>Students with Transport Yes are grouped by their saved address, regardless of class.</p>
@@ -1280,12 +1319,13 @@
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
     <script src="school-state.js?v=2"></script><script src="results.js"></script>
-    <script src="document.js?v=2.45"></script>
+    <script src="document.js?v=2.46"></script>
     <script src="fee-ledger.js?v=1.3"></script>
     <script src="transport-register.js?v=2"></script>
+    <script src="extra-fee-register.js?v=1"></script>
     <script src="activity-history.js?v=1.1"></script>
-    <script src="money-report.js?v=13"></script>
-    <script src="profit-loss.js?v=2"></script>
+    <script src="money-report.js?v=14"></script>
+    <script src="profit-loss.js?v=3"></script>
     <script src="transfer-tools.js?v=1.3"></script>
     <script src="school.js?v=3"></script>
 </body>

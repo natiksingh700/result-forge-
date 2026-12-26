@@ -29,6 +29,7 @@
     function sector(row){
         if(row.source==='fee')return {key:'fee',label:'Student fees',kind:'fee'};
         if(row.source==='transport')return {key:'transport',label:'Transportation fees',kind:'fee'};
+        if(row.source==='uniform'||row.source==='exam')return {key:row.source,label:row.source==='uniform'?'Uniform fees':'Examination fees',kind:'fee'};
         if(row.direction==='in'){
             if(['refund','advance-refund'].includes(row.payKind))return {key:'refund',label:'Staff salary / advance refunds',kind:'refund'};
             const label=clean(row.purpose)||'Other receipts';

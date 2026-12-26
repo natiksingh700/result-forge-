@@ -30,6 +30,7 @@ function setup(t) {
           (3,'two','s2','2026-12-01','10:15',500,'Cash',NULL,NULL,'R3','2026-27','2026-12-01');`);
     db.exec("ALTER TABLE fee_ledger_payments ADD COLUMN student_snapshot TEXT");
     db.exec("CREATE TABLE transport_ledger_payments AS SELECT * FROM fee_ledger_payments WHERE 1=0");
+    db.exec("CREATE TABLE extra_fee_payments AS SELECT *, 'uniform' AS fee_type, 28 AS uniform_size, 1 AS quantity, NULL AS exam_term FROM fee_ledger_payments WHERE 1=0");
     db.exec(require('../school-data').folderArchiveSchema.replace('DEFAULT NOW()','DEFAULT CURRENT_TIMESTAMP'));
     db.exec(require('../school-data').cashbookNameSchema);
     const pool = {

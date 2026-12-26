@@ -467,3 +467,17 @@ body:has(#reportDialog[open]) { overflow: hidden; }
 
 #reportSalaryExcludedLabel span {display:flex;gap:8px;align-items:center}
 #reportSalaryExcludedLabel input[type=checkbox] {width:auto;min-height:0;flex:none;accent-color:#2563eb}
+
+/* Additional fee collections use a distinct light navy / blue palette. */
+#moneyReportView {--fee-panel:#edf3fd;--fee-border:#9db9e5;--fee-ink:#214b88;--fee-icon:#dce8fb}
+[data-theme="dark"] #moneyReportView {--fee-panel:#223d68;--fee-border:#7195cb;--fee-ink:#dceaff;--fee-icon:#35588b}
+#moneyReportView #feeTypeSection {padding:16px;background:var(--fee-panel);border:1px solid var(--fee-border);border-radius:16px;margin:10px 0 20px}
+#feeTypeSection .mr-section-heading {font-size:17px;margin:0;color:var(--fee-ink)}
+#feeTypeSection .mr-mode-section-title>span {background:var(--fee-icon);color:var(--fee-ink)}
+#feeTypeFolders {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(192px,100%),1fr));gap:10px;margin:10px 0 0}
+#moneyReportView #feeTypeFolders button {background:var(--paper);border:1px solid var(--fee-border);border-radius:12px;padding:12px;display:flex;flex-direction:column;align-items:stretch;gap:10px;color:var(--ink);min-width:0;text-align:left}
+#feeTypeFolders :is(.mr-mode-card-head,.mr-mode-icon,.mr-mode-chevron) {color:var(--fee-ink)}
+#feeTypeFolders .mr-mode-icon {background:var(--fee-icon)}
+#moneyReportView .mr-fee-shortcut {background:var(--fee-panel);color:var(--fee-ink);border:1px solid var(--fee-border)}
+#moneyReportView[data-folder-view="fee"] .mr-location {border-color:var(--fee-border);background:var(--fee-panel)}
+#moneyReportView[data-folder-view="fee"] .mr-location-kind {background:var(--fee-icon);color:var(--fee-ink)}

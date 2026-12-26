@@ -1,0 +1,124 @@
+(() => {
+'use strict';
+const $=id=>document.getElementById(id),form=$('extraFeeForm'),view=$('extraFeeView');
+const modes=['Cash','UPI','Bank Transfer','Cheque','Card','Other'];
+const money=n=>Number(n||0).toLocaleString('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2,minimumFractionDigits:0});
+const create=(tag,text='',cls='')=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;};
+const day=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const start=d=>Number(d.slice(0,4))-(d.slice(5,7)<'04'?1:0);
+const current=()=>start(day())+'-'+(start(day())+1);
+const termName=t=>t==='half-yearly'?'Half Yearly':'Yearly';
+const active=()=>!$('feeManagerView').classList.contains('hidden')&&!view.classList.contains('hidden');
+let type='uniform',year=current(),data={students:[]},selected=null,seq=0,histSeq=0,account=null,saving=false,requestId=null;
+const status=(message,details=false)=>$(details?'extraFeeDetailStatus':'extraFeeStatus').textContent=message;
+const api=async(path,method='GET',body)=>{
+ const response=await fetch('/api/extra-fees/'+path,{method,cache:'no-store',headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken'),'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
+ const result=await response.json();if(!response.ok)throw Error(result.error||'Unable to save fee.');return result;
+};
+const title=()=>type==='uniform'?'Uniform Fee':'Examination Fee';
+const selectedPath=()=>type+'/'+encodeURIComponent(selected.id);
+const rows=()=>data.students.filter(s=>(!$('extraFeeClass').value||s.class===$('extraFeeClass').value)&&[s.name,s.class,s.admission,s.father].join(' ').toLowerCase().includes($('extraFeeSearch').value.trim().toLowerCase()));
+function termCell(info){
+ const td=create('td');td.append(create('strong',money(info.paid)),create('small',' collected'));
+ if(info.amount!==null)td.append(create('div','Fee '+money(info.amount)+' · '+(info.paid>=info.amount?'Paid'+(info.paid>info.amount?' · Credit '+money(info.paid-info.amount):''):'Due '+money(info.amount-info.paid))));
+ else td.append(create('div','Fee not set'));return td;
+}
+function render(){
+ const visible=rows(),head=create('tr');
+ for(const name of type==='uniform'?['Admission no.','Student','Purchases','Quantity','Total collected']:['Admission no.','Student','Half Yearly','Yearly','Total collected'])head.append(create('th',name));
+ $('extraFeeHead').replaceChildren(head);const body=$('extraFeeRows');body.replaceChildren();
+ for(const s of visible){
+  const tr=create('tr');tr.dataset.extraStudent=s.id;
+  const name=create('td'),btn=create('button','Payment History','btn-secondary');btn.type='button';btn.style.cssText='margin-top:6px;padding:6px 10px;font-size:12px';btn.onclick=()=>openStudent(s);
+  name.append(create('strong',s.name),create('div','Class: '+(s.class||'—')+(s.former?' · Former student':'')),btn);
+  tr.append(create('td',s.admission||'—'),name,...(type==='uniform'?[create('td',String(s.count)),create('td',String(s.quantity))]:[termCell(s.terms['half-yearly']),termCell(s.terms.yearly)]),create('td',money(s.paid)));
+  body.append(tr);
+ }
+ if(!visible.length){const tr=create('tr'),td=create('td','No matching students.');td.colSpan=5;tr.append(td);body.append(tr);}
+ $('extraStudentCount').textContent=visible.length;$('extraFeeCollected').textContent=money(visible.reduce((n,s)=>n+Math.round(s.paid*100),0)/100);
+}
+async function load(){
+ const v=++seq;status('Loading students…');
+ try{
+  const result=await api(type+'/register?year='+year.slice(0,4));if(v!==seq)return;data=result;year=result.year;
+  $('extraFeeYear').replaceChildren(...result.years.map(y=>new Option(y+(y===current()?' (current)':''),y)));$('extraFeeYear').value=year;
+  const cls=$('extraFeeClass'),old=cls.value;cls.replaceChildren(new Option('All classes',''),...[...new Set(result.students.map(s=>s.class).filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).map(c=>new Option(c,c)));cls.value=[...cls.options].some(o=>o.value===old)?old:'';
+  render();status('');if(selected){selected=data.students.find(s=>s.id===selected.id)||selected;renderStudent();}
+ }catch(e){if(v===seq)status(e.message);}
+}
+function resetForm(){
+ form.reset();requestId=crypto.randomUUID();const today=day(),chosen=year===current()?today:year.slice(5)+'-03-31';form.elements.paymentDate.value=chosen;
+ form.elements.paymentDate.min=year.slice(0,4)+'-04-01';form.elements.paymentDate.max=year.slice(5)+'-03-31';
+ form.elements.paymentTime.value=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());
+ for(const [id,field,show] of [['extraSizeLabel','uniformSize',type==='uniform'],['extraQtyLabel','quantity',type==='uniform'],['extraTermLabel','examTerm',type==='exam']]){
+  $(id).classList.toggle('hidden',!show);form.elements[field].disabled=!show;form.elements[field].required=show;
+ }
+}
+function renderStudent(){
+ $('extraFeeStudent').textContent=selected.name;$('extraFeeStudentMeta').textContent='Class: '+(selected.class||'—')+' · '+year+' · Collected '+money(selected.paid);
+ $('extraExamAmounts').classList.toggle('hidden',type!=='exam'||selected.former&&year===current());
+ $('extraHalfAmount').value=selected.terms['half-yearly'].amount??'';$('extraYearAmount').value=selected.terms.yearly.amount??'';
+ form.classList.toggle('hidden',selected.former&&year===current());
+ $('extraFeeFormTitle').textContent=type==='uniform'?'Record uniform purchase and payment':'Record examination payment';
+}
+function openStudent(s){
+ selected=s;$('extraFeeDetail').classList.remove('hidden');$('extraFeeTableBox').classList.add('hidden');renderStudent();resetForm();status('',true);loadHistory();
+ $('extraFeeDetail').scrollIntoView({block:'start'});
+}
+function closeStudent(){
+ selected=null;histSeq++;$('extraFeeDetail').classList.add('hidden');$('extraFeeTableBox').classList.remove('hidden');
+}
+function print(p){
+ const w=window.open('','_blank','width=650,height=600');if(!w){status('Allow pop-ups to print this receipt.',true);return;}
+ const doc=w.document;doc.title=title()+' Receipt';
+ const add=(tag,text)=>{const e=doc.createElement(tag);e.textContent=text;doc.body.append(e);};
+ add('h1',title()+' Payment Receipt');add('p',p.receipt_no);add('h2',money(p.amount));
+ for(const item of ['Student: '+p.student_snapshot.name,'Class: '+p.student_snapshot.class,'Admission: '+p.student_snapshot.admission,'Academic session: '+p.academic_year,'Date: '+String(p.payment_date).slice(0,10)+' '+p.payment_time,'Mode: '+p.payment_mode,type==='uniform'?'Size: '+p.uniform_size+' · Quantity: '+p.quantity:'Term: '+termName(p.exam_term),p.transaction_id?'Reference: '+p.transaction_id:'',p.remarks?'Notes: '+p.remarks:''])if(item)add('p',item);
+ const btn=doc.createElement('button');btn.textContent='Print / Save PDF';btn.onclick=()=>w.print();doc.body.append(btn);
+}
+async function loadHistory(){
+ if(!selected)return;const v=++histSeq,path=selectedPath(),box=$('extraFeeHistory');box.textContent='Loading payment history…';
+ try{
+  const result=await api(path);if(v!==histSeq)return;
+  const payments=result.payments.filter(p=>p.academic_year===year);box.replaceChildren();
+  const groups=new Map();for(const p of payments){const m=String(p.payment_date).slice(0,7);if(!groups.has(m))groups.set(m,[]);groups.get(m).push(p);}
+  if(!groups.size)box.append(create('p','No payments in this session.'));
+  for(const [month,list] of groups){const details=create('details');details.open=true;details.append(create('summary',new Date(month+'-01T12:00:00').toLocaleDateString('en-IN',{month:'long',year:'numeric'})+' · '+money(list.reduce((n,p)=>n+Number(p.amount),0))));
+   for(const p of list){const item=create('div','','extra-history-row');item.dataset.extraReceipt=p.id;
+    const text=create('div');text.append(create('strong',money(p.amount)+' · '+(type==='uniform'?'Size '+p.uniform_size+' × '+p.quantity:termName(p.exam_term))),create('div',String(p.payment_date).slice(0,10)+' '+p.payment_time+' · '+p.receipt_no),create('small',p.remarks||''));
+    const actions=create('div','','extra-history-actions'),mode=create('select');mode.setAttribute('aria-label','Receipt payment mode');for(const m of modes)mode.add(new Option(m,m));mode.value=p.payment_mode;
+    mode.onchange=async()=>{mode.disabled=true;try{await api(path+'/payments/'+p.id,'PUT',{paymentMode:mode.value});window.dispatchEvent(new Event('resultForge:activity-updated'));await loadHistory();}catch(e){status(e.message,true);mode.value=p.payment_mode;}finally{mode.disabled=false;}};
+    const receipt=create('button','Receipt','btn-secondary');receipt.type='button';receipt.onclick=()=>print(p);
+    const remove=create('button','Delete','btn-danger');remove.type='button';remove.disabled=selected.former&&year===current();remove.onclick=async()=>{if(!confirm('Delete this receipt and update all linked totals?'))return;remove.disabled=true;try{await api(path+'/payments/'+p.id,'DELETE');window.dispatchEvent(new Event('resultForge:activity-updated'));await load();await loadHistory();}catch(e){status(e.message,true);remove.disabled=false;}};
+    actions.append(mode,receipt,remove);
+    if(p.hasVoucher){const vp=create('button','Voucher','btn-secondary');vp.type='button';vp.onclick=async()=>{try{const r=await api(path+'/payments/'+p.id+'/voucher'),blob=await (await fetch(r.voucher)).blob(),url=URL.createObjectURL(blob);window.open(url,'_blank');setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){status(e.message,true);}};actions.append(vp);}
+    item.append(text,actions);details.append(item);
+   }box.append(details);
+  }
+ }catch(e){if(v===histSeq)box.textContent=e.message;}
+}
+$('extraFeeClose').onclick=closeStudent;
+$('extraFeeClass').onchange=()=>{closeStudent();render();};$('extraFeeSearch').oninput=()=>{closeStudent();render();};
+$('extraFeeYear').onchange=()=>{year=$('extraFeeYear').value;closeStudent();load();};
+$('extraSaveAmounts').onclick=async()=>{
+ if(!selected||saving)return;const items=[['half-yearly',$('extraHalfAmount').value],['yearly',$('extraYearAmount').value]].filter(([,amount])=>amount!=='');
+ if(!items.length)return status('Enter at least one term fee.',true);
+ if(items.some(([,amount])=>!/^\d{1,10}(\.\d{1,2})?$/.test(amount)))return status('Enter valid non-negative amounts.',true);
+ saving=true;$('extraSaveAmounts').disabled=true;try{for(const [examTerm,amount] of items)await api(selectedPath()+'/amount','PUT',{academicYear:year,examTerm,amount});window.dispatchEvent(new Event('resultForge:activity-updated'));await load();status('Term fees saved.',true);}catch(e){status(e.message,true);}finally{saving=false;$('extraSaveAmounts').disabled=false;}
+};
+form.onsubmit=async e=>{
+ e.preventDefault();if(!selected||saving||!form.reportValidity())return;const path=selectedPath(),payload=Object.fromEntries(new FormData(form));delete payload[''];payload.requestId=requestId;
+ if(!(Number(payload.amount)>0))return status('Enter a payment greater than zero.',true);
+ saving=true;const button=form.querySelector('button[type=submit]');button.disabled=true;status('Saving…',true);
+ try{
+  const file=$('extraVoucher').files[0];if(file){if(file.size>8*1024*1024)throw Error('Voucher must be under 8 MB.');payload.voucherData=await new Promise((resolve,reject)=>{const f=new FileReader();f.onload=()=>resolve(f.result);f.onerror=reject;f.readAsDataURL(file);});}
+  const r=await api(path+'/payments','POST',payload);window.dispatchEvent(new Event('resultForge:activity-updated'));await load();await loadHistory();resetForm();status('Payment saved · '+r.payment.receipt_no,true);
+ }catch(e){status(e.message||'Payment could not be confirmed. Retry the same entry.',true);}finally{button.disabled=false;saving=false;}
+};
+window.openExtraFeeRegister=t=>{
+ const user=sessionStorage.getItem('currentUser');if(account!==user||type!==t){account=user;year=current();data={students:[]};}
+ type=t;closeStudent();view.classList.remove('hidden');$('extraFeeTitle').textContent=title();$('extraFeeHint').textContent=type==='uniform'?'All students in one list. Enter the numerical size, quantity and actual amount for each purchase. No fixed fee.':'All students in one list. Half Yearly and Yearly examination fees are tracked separately for each academic session.';
+ $('extraFeeSearch').value='';$('extraFeeClass').value='';render();load();
+};
+window.addEventListener('focus',()=>{if(active()&&!saving){load();if(selected)loadHistory();}});
+})();
