@@ -70,7 +70,7 @@ function parseEntry(body) {
         row.staffRef.length > 60 ||
         !['', 'advance', 'salary', 'refund', 'advance-refund'].includes(row.payKind) ||
         (row.payKind &&
-            (!validDate(row.period + '-01') || direction !== (row.payKind.endsWith('refund') ? 'in' : 'out')))
+            (!(validDate(row.period + '-01') || validDate(row.period)) || direction !== (row.payKind.endsWith('refund') ? 'in' : 'out')))
     )
         return null;
     const category=body.expenseCategory ?? '';
