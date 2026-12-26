@@ -137,16 +137,17 @@ module.exports = async ({ school, base, pass, randomUUID }) => {
         await wait('#salaryStats', '13,000');
         assert((await values())[1].includes('3,000'));
         await payment('Nia', 13000, 'salary');
-        await wait('#reportOut', '16,000');
+        await wait('#reportIn', '16,000');
         assert.equal((await values())[3].replace(/\D/g, ''), '0');
         await payment('Nia', 500, 'salary');
         await wait('#salaryStats', 'Overpaid');
         await payment('Nia', 500, 'refund');
-        await wait('#reportIn', '500');
+        await wait('#reportOut', '500');
         await p.waitForFunction(() => !salaryStats.innerText.includes('Overpaid'));
         await fill('#salaryPeriod', '2027-01');
         await p.dispatchEvent('#salaryPeriod', 'change');
-        await wait('#salaryStats', 'Not set');
+        await wait('#salaryStats', '16,000');
+        assert((await values())[3].includes('16,000'));
         await fill('#salaryPeriod', '2026-12');
         await p.dispatchEvent('#salaryPeriod', 'change');
         await wait('#salaryStats', '16,000');
@@ -162,7 +163,7 @@ module.exports = async ({ school, base, pass, randomUUID }) => {
             await p.waitForSelector('#reportDialog', { state: 'hidden' });
             await p.waitForFunction(() => reportOut.textContent !== '—');
         }
-        await wait('#reportOut', '16,000');
+        await wait('#reportIn', '16,000');
         await p.locator('#salaryRows button').first().click();
         await click('#reportEdit');
         await fill('#reportForm [name=notes]', 'Checked');

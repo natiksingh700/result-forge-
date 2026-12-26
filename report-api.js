@@ -76,7 +76,7 @@ function parseEntry(body) {
     const category=body.expenseCategory ?? '';
     if(typeof category!=='string'||category.length>160||category.includes('\0')) return null;
     row.partyType=row.payKind?'staff':body.partyType||null;
-    row.expenseCategory=direction==='out'&&!row.payKind ? tidy(category)||'Expenses' : null;
+    row.expenseCategory=direction==='out'||row.payKind ? (row.payKind&&(!tidy(category)||tidy(category).toLowerCase()==='expenses')?null:tidy(category)||'Expenses') : null;
     return row.name && row.purpose ? row : null;
 }
 
@@ -250,7 +250,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                 const oldPerson=before&&reportFolderKey('person',before.name,before.staffRef);
                 if(adding||person!==oldPerson)
                     await client.query('DELETE FROM report_folder_archives WHERE user_email=$1 AND folder_key=$2',[email,person]);
-                if(after.direction==='out'&&!after.payKind&&after.expenseCategory){
+                if((after.direction==='out'||after.payKind)&&after.expenseCategory){
                     const category=reportFolderKey('expense',after.expenseCategory);
                     const oldCategory=before&&reportFolderKey('expense',before.expenseCategory);
                     if(adding||category!==oldCategory)

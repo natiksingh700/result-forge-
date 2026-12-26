@@ -388,7 +388,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
                 (await c.query(`SELECT DISTINCT name,staff_ref FROM report_entries WHERE user_email=$1
                    UNION SELECT DISTINCT name,staff_ref FROM school_salaries WHERE user_email=$1`,[email])).rows:
                 (await c.query(`SELECT DISTINCT expense_category AS name,'' AS staff_ref FROM report_entries
-                   WHERE user_email=$1 AND direction='out' AND pay_kind='' AND expense_category IS NOT NULL`,[email])).rows;
+                   WHERE user_email=$1 AND (direction='out' OR pay_kind<>'') AND expense_category IS NOT NULL`,[email])).rows;
             if(!directory.some(row=>reportFolderKey(kind,row.name,row.staff_ref)===key))
                 throw Object.assign(bad('Folder not found in this school.'),{status:404});
             changed=await c.query(`INSERT INTO report_folder_archives(user_email,folder_key,kind,name,staff_ref)

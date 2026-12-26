@@ -740,10 +740,11 @@
                 </div>
             </header>
             <section class="cash-cards" aria-live="polite">
-                <div>Total Income<strong class="mr-in" id="reportIn">—</strong></div>
-                <div>Total Expenses<strong class="mr-out" id="reportOut">—</strong></div>
+                <div><span id="reportInLabel">Total Income</span><strong class="mr-in" id="reportIn">—</strong></div>
+                <div><span id="reportOutLabel">Total Expenses</span><strong class="mr-out" id="reportOut">—</strong></div>
                 <div>Net Balance<strong id="reportNet">—</strong></div>
             </section>
+            <p class="mr-hint" id="reportPerspective">School perspective: money paid by the school is You Gave.</p>
             <div id="ledgerPanel">
                 <div id="cashBreakdown"></div>
                 <div class="ledger-toolbar">
@@ -781,7 +782,7 @@
                     <label>Staff ID (use for people with the same name)<input name="staffRef" maxlength="60"></label>
                     <label>Month<input name="period" type="month" required></label>
                     <label>Salary (₹)<input name="amount" type="number" min="0" step=".01" required></label>
-                    <small>Only payments affect your expenses.</small>
+                    <small>Salary applies from the selected month onward until changed. Only actual payments affect expenses.</small>
                     <button class="mr-primary">Save salary</button>
                     <button type="button" id="salaryClose">Cancel</button>
                 </form>
@@ -1111,7 +1112,7 @@
     <script src="document.js?v=2.37"></script>
     <script src="fee-ledger.js?v=1.0"></script>
     <script src="activity-history.js?v=1.1"></script>
-    <script src="money-report.js?v=1"></script>
+    <script src="money-report.js?v=2"></script>
     <script src="transfer-tools.js?v=1.1"></script>
     <script src="school.js?v=1"></script>
 </body>
