@@ -650,11 +650,11 @@ function createAuthToken(email) {
     return payload + '.' + signature;
 }
 
-async function writeAuditEvent(req, event) {
+async function writeAuditEvent(req, event, db = pool) {
     const account = req.user?.email;
     if (!account) return;
     const e = event || {};
-    await pool.query(
+    await db.query(
         `INSERT INTO audit_events
          (user_email, actor_email, category, action, entity_type, entity_id, student_id,
           student_name, class_section, summary, before_data, after_data)
@@ -668,6 +668,8 @@ async function writeAuditEvent(req, event) {
     );
 }
 
+
+require('./report-api')(app, { pool, dbReady, requireAuth, writeAuditEvent });
 
 app.post('/api/client-audit', requireAuth, async (req, res) => {
     const key = String(req.body?.key || '').slice(0,180);

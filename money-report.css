@@ -1,0 +1,270 @@
+/* Keep the portal's sidebar on desktop. On phones, use the report's back button. */
+#mainAppWrapper > .app-container:not(.has-results) > .form-section:has(#moneyReportView:not(.hidden)) {
+    padding: 0 !important;
+    max-width: 1020px;
+    min-width: 0;
+    transition: none;
+}
+#moneyReportView {
+    --paper: #fff;
+    --ink: #152338;
+    --muted: #5c6b80;
+    --line: #e1e7f0;
+    --red: #bd2143;
+    --rose: #fff6f7;
+    --green: #087650;
+    --mint: #e5f7f0;
+    --blue: #0b54a5;
+    --link: #135baf;
+    --wash: #edf5ff;
+    --pad: clamp(16px, 3vw, 32px);
+    font: 500 15px/1.4 'Plus Jakarta Sans', Arial, sans-serif;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+    background: var(--paper);
+    border-radius: 21px;
+    container: money-report / inline-size;
+}
+[data-theme="dark"] #moneyReportView {
+    --paper: #121e30;
+    --ink: #f3f6fc;
+    --muted: #acbbd0;
+    --line: #33435c;
+    --red: #ff8fa1;
+    --rose: #2a2030;
+    --green: #55dba9;
+    --mint: #0e3b36;
+    --link: #94caff;
+    --wash: #233858;
+    color-scheme: dark;
+}
+#moneyReportView [hidden] { display: none !important; }
+#moneyReportView button {
+    border: 0;
+    border-radius: 9px;
+    padding: 10px 15px;
+    min-height: 42px;
+    font: inherit !important;
+    font-size: 14px !important;
+    font-weight: 700 !important;
+    color: var(--link);
+    background: var(--wash);
+    transition: background-color .15s;
+    transform: none;
+}
+#moneyReportView button:disabled { cursor: default; opacity: .55; }
+#moneyReportView button:hover:not(:disabled) { filter: brightness(.95); }
+#moneyReportView button:focus-visible,
+#moneyReportView .mr-header :is(input, select):focus-visible { outline: 3px solid #ffbe4f; outline-offset: -3px; }
+#moneyReportView svg {
+    flex-shrink: 0;
+    width: 20px;
+    height: 20px;
+    stroke: currentColor;
+    stroke-width: 2;
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+#moneyReportView .mr-header {
+    background: linear-gradient(115deg, #094890, #0d5db6);
+    border-radius: 20px 20px 0 0;
+    padding: 16px var(--pad) 22px;
+    color: white;
+}
+.mr-title, .mr-dialog-title, .mr-balance, .mr-footer {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.mr-title { margin: 0 0 18px -9px; }
+#moneyReportView #reportTitle {
+    margin: 0 auto 0 0 !important;
+    padding: 0;
+    color: white !important;
+    -webkit-text-fill-color: currentColor !important;
+    background: none !important;
+    font: 800 24px/1.25 'Plus Jakarta Sans', Arial, sans-serif !important;
+    border: none;
+}
+#moneyReportView .mr-title button { background: transparent; color: white; padding: 9px; }
+#moneyReportView .mr-title button:hover { background: #ffffff20; }
+#moneyReportView #reportAdd { color: var(--blue); background: white; padding-inline: 15px; }
+.mr-dates, .mr-filters {
+    display: grid;
+    align-items: stretch;
+    gap: 10px;
+    grid-template-columns: 1fr 1fr minmax(145px, 22%);
+}
+.mr-filters { grid-template-columns: 1fr minmax(145px, 20%) minmax(130px, 18%) minmax(120px, 16%); margin-top: 12px; }
+#moneyReportView .mr-header :is(input, select, label) {
+    background: white !important;
+    color: #104980 !important;
+    min-width: 0;
+    border: 0 !important;
+    border-radius: 8px !important;
+    font: 700 14px/1.35 'Plus Jakarta Sans', Arial, sans-serif;
+    padding: 10px;
+    margin: 0;
+    letter-spacing: normal;
+    color-scheme: light;
+}
+#moneyReportView .mr-header label {
+    display: flex;
+    align-items: center;
+    font-size: 12px;
+    color: #52677e !important;
+    white-space: nowrap;
+    padding: 0 7px 0 14px;
+}
+#moneyReportView .mr-header select { background: #e7f2ff !important; cursor: pointer; }
+#moneyReportView .mr-header input { height: 46px; font-size: 15px; }
+#moneyReportView .mr-header input[type="date"] { text-transform: uppercase; cursor: pointer; }
+#moneyReportView .mr-header input[type="date"]::-webkit-calendar-picker-indicator { cursor: pointer; }
+.mr-search { position: relative; display: flex; align-items: center; }
+.mr-search svg { position: absolute; left: 13px; color: var(--blue); pointer-events: none; }
+#moneyReportView #reportSearch { padding-left: 42px; font-weight: 600; color: #142a46 !important; }
+.mr-balance {
+    justify-content: space-between;
+    padding: 20px var(--pad);
+    font-weight: 800;
+    font-size: 20px;
+    letter-spacing: -.03em;
+    flex-wrap: wrap;
+}
+.mr-balance strong { font-size: 26px; overflow-wrap: anywhere; }
+.mr-in { color: var(--green); }
+.mr-out { color: var(--red); }
+.mr-grid {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) 23% 23%;
+    width: 100%;
+    text-align: right;
+    border-bottom: 1px solid var(--line) !important;
+    gap: 0;
+}
+.mr-grid > :first-child { text-align: left; padding-left: var(--pad); }
+.mr-grid > * { padding: 14px var(--pad) 14px 5px; overflow-wrap: anywhere; min-width: 0; }
+.mr-summary {
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    text-transform: uppercase;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .05em;
+    box-shadow: 0 3px 7px #172f560a;
+    position: relative;
+    z-index: 1;
+}
+.mr-summary strong { display: block; font-size: 18px; margin-top: 4px; text-transform: none; letter-spacing: -.025em; }
+#reportCount { color: var(--ink); }
+#moneyReportView .mr-entry {
+    border-radius: 0;
+    background: transparent;
+    color: var(--ink);
+    text-align: right;
+    padding: 0;
+    align-items: stretch;
+    font-size: 16px !important;
+}
+#moneyReportView .mr-entry:hover { background: var(--wash); filter: none; }
+.mr-entry .mr-out { background: var(--rose); }
+.mr-entry .mr-in, .mr-entry .mr-out { display: flex; align-items: center; justify-content: flex-end; font-weight: 800; }
+.mr-entry b, .mr-entry small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mr-entry small { line-height: 1.55; font-size: 13px; font-weight: 500; color: var(--muted); margin-top: 3px; }
+.mr-entry em { font-style: normal; font-size: 12px; color: var(--link); }
+#reportMessage { color: var(--muted); text-align: center; padding: 42px var(--pad); margin: 0; }
+#moneyReportView #reportMore { display: flex; margin: 14px auto; }
+.mr-footer {
+    position: sticky;
+    bottom: 0;
+    background: var(--paper);
+    border-top: 1px solid var(--line);
+    border-radius: 0 0 20px 20px;
+    padding: 14px var(--pad) max(14px, env(safe-area-inset-bottom));
+    z-index: 2;
+}
+#moneyReportView .mr-footer button { flex: 1; min-height: 46px; }
+#moneyReportView #reportPDF, #moneyReportView .mr-primary { background: var(--blue); color: white; }
+#reportDialog {
+    width: min(480px, 95vw);
+    max-height: 94dvh;
+    color: var(--ink);
+    background: var(--paper);
+    border: 1px solid var(--line);
+    padding: 20px;
+    border-radius: 18px;
+    margin: auto;
+    overscroll-behavior: contain;
+}
+#reportDialog::backdrop { background: #07183199; }
+body:has(#reportDialog[open]) { overflow: hidden; }
+.mr-dialog-title { justify-content: space-between; margin-bottom: 14px; font-size: 21px; }
+#moneyReportView #reportClose { min-height: 34px; padding: 0 10px; font-size: 22px !important; }
+#reportForm, .mr-pair, .mr-direction, #reportActions, #reportConfirm {
+    display: grid;
+    gap: 12px;
+    grid-template-columns: 1fr 1fr;
+}
+#reportForm { grid-template-columns: 1fr; }
+#reportForm label { display: grid; gap: 5px; margin: 0; min-width: 0; color: var(--ink); font-size: 13px; font-weight: 700; }
+#reportForm input, #reportForm select, #reportForm textarea {
+    font: inherit;
+    font-size: 15px;
+    font-weight: 500;
+    min-width: 0;
+    min-height: 42px;
+    padding: 8px 11px;
+    width: 100%;
+    border: 1px solid var(--line);
+    background: var(--paper);
+    color: var(--ink);
+    border-radius: 10px;
+    resize: vertical;
+}
+#reportForm .mr-direction label { position: relative; cursor: pointer; }
+#reportForm .mr-direction input { position: absolute; opacity: 0; cursor: pointer; inset: 0; }
+.mr-direction span { text-align: center; border-radius: 9px; padding: 11px 0; border: 1px solid var(--line); font-size: 15px; }
+.mr-direction :checked + span { border-color: currentColor; color: var(--green); background: var(--mint); }
+.mr-direction [value="out"]:checked + span { color: var(--red); background: var(--rose); }
+.mr-direction :focus-visible + span { outline: 2px solid var(--link); outline-offset: 2px; }
+#reportDetails > strong { display: block; font-size: 24px; margin-bottom: 12px; }
+#reportDetails div { display: grid; grid-template-columns: 38% 1fr; gap: 8px; border-top: 1px solid var(--line); padding: 10px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+#reportDetails span, #moneyReportView .mr-hint { color: var(--muted); }
+#moneyReportView .mr-hint { font-size: 13px; margin: 0; }
+#reportActions, #reportConfirm, #reportError, #reportDetails .mr-hint { margin: 14px 0 0; }
+#reportConfirm p { grid-column: span 2; margin: 0; }
+#moneyReportView #reportDelete, #reportError { color: var(--red); background: var(--rose); }
+#moneyReportView #reportRemove { background: #b51f37; color: white; }
+#reportError { padding: 8px; border-radius: 6px; }
+@container money-report (max-width: 720px) {
+    #moneyReportView .mr-header { padding: 12px 14px 16px; }
+    .mr-title { gap: 4px; margin-bottom: 12px; }
+    #moneyReportView #reportTitle { font-size: 20px !important; }
+    #moneyReportView #reportAdd { font-size: 13px !important; padding-inline: 9px; gap: 3px; }
+    .mr-dates { grid-template-columns: 1fr 1fr; gap: 8px; }
+    #moneyReportView .mr-header label { display: block; padding: 6px 0 0; text-align: center; font-size: 11px; }
+    #moneyReportView .mr-header input[type="date"] { height: 32px; padding: 4px 7px; text-align: center; font-size: 14px; }
+    .mr-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+    .mr-search, #reportPeriod { grid-column: 1 / -1; }
+    #moneyReportView .mr-header select { font-size: 12px; padding: 8px 3px; min-height: 36px; }
+    .mr-balance { padding-block: 15px; font-size: 18px; }
+    .mr-balance strong { font-size: 21px; }
+    .mr-grid { grid-template-columns: 46% 27% 27%; }
+    .mr-grid > * { padding: 11px 9px 11px 3px; }
+    .mr-grid > :first-child { padding-left: 14px; }
+    .mr-grid > :last-child { padding-right: 14px; }
+    .mr-summary { font-size: 11px; letter-spacing: 0; }
+    .mr-summary strong, #moneyReportView .mr-entry { font-size: clamp(13px, 3.7cqw, 16px) !important; }
+    .mr-entry small, .mr-entry em { font-size: 11px; }
+    #moneyReportView .mr-footer button { font-size: 13px !important; padding: 8px 5px; gap: 5px; }
+    .mr-footer { gap: 7px; padding-inline: 12px; }
+}
+@media (max-width: 980px) {
+    #mainAppWrapper:has(#moneyReportView:not(.hidden)) .sidebar-nav { display: none !important; }
+    #mainAppWrapper:has(#moneyReportView:not(.hidden)) > .app-container { padding: 0 !important; transition: none; }
+    #mainAppWrapper > .app-container > .form-section:has(#moneyReportView:not(.hidden)),
+    #moneyReportView, #moneyReportView .mr-header { border: none !important; border-radius: 0 !important; }
+    #moneyReportView { min-height: 100dvh; display: flex; flex-direction: column; }
+    #reportRows { flex: 1; }
+}

@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Result Forge - Premium</title>
     <link rel="stylesheet" href="jk.caa.css?v=13">
+    <link rel="stylesheet" href="money-report.css?v=1">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
@@ -117,6 +118,7 @@
                 <button type="button" class="btn-secondary tab-btn sidebar-item" id="tabGenerateBtn"><i class="ph ph-file-text"></i><span>Generate Results</span></button>
                 <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowAdmitCardBtn"><i class="ph ph-identification-card"></i><span>Generate Admit Card</span></button>
                 <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowFeeManagerBtn"><i class="ph ph-wallet"></i><span>Fee Management</span></button>
+                <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowReportBtn"><i class="ph ph-book-open"></i><span>View Report</span></button>
             </div>
 
             <div class="sidebar-nav-section">
@@ -636,6 +638,112 @@
                 <div id="savedAdmitPrintContainer" class="hidden"></div>
             </div>
         </div>
+        <!-- Standalone workspace. Fee Management keeps ownership of school receipts. -->
+        <section id="moneyReportView" class="hidden no-print" aria-labelledby="reportTitle">
+            <header class="mr-header">
+                <div class="mr-title">
+                    <button type="button" id="reportBack" aria-label="Back to previous workspace" title="Back">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+                    </button>
+                    <h2 id="reportTitle">View Report</h2>
+                    <button type="button" id="reportRefresh" aria-label="Refresh report" title="Refresh report">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v6h-6M4 19v-6h6M5 8a8 8 0 0 1 15 3M4 13a8 8 0 0 0 15 3"/></svg>
+                    </button>
+                    <button type="button" id="reportAdd">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>Add Entry
+                    </button>
+                </div>
+                <div class="mr-dates">
+                    <label>From date<input type="date" id="reportFrom" min="1000-01-01" max="9999-12-31"></label>
+                    <label>To date<input type="date" id="reportTo" min="1000-01-01" max="9999-12-31"></label>
+                    <select id="reportPeriod" aria-label="Date range">
+                        <option value="month">This month</option>
+                        <option value="today">Today</option>
+                        <option value="week">Last 7 days</option>
+                        <option value="previous">Last month</option>
+                        <option value="session">Academic year</option>
+                        <option value="all">All dates</option>
+                        <option value="custom">Custom dates</option>
+                    </select>
+                </div>
+                <div class="mr-filters">
+                    <div class="mr-search">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6"/></svg>
+                        <input type="search" id="reportSearch" placeholder="Search entries" aria-label="Search entries by name, purpose, receipt, amount or notes">
+                    </div>
+                    <select id="reportSource" aria-label="Entry source">
+                        <option value="">All sources</option>
+                        <option value="manual">Manual entries</option>
+                        <option value="fee">Fee receipts</option>
+                    </select>
+                    <select id="reportClass" aria-label="Class"><option value="">All classes</option></select>
+                    <select id="reportFlow" aria-label="Direction">
+                        <option value="">Both ways</option>
+                        <option value="out">You Gave</option>
+                        <option value="in">You Got</option>
+                    </select>
+                </div>
+            </header>
+            <div class="mr-balance" aria-live="polite">Net Balance <strong id="reportNet">—</strong></div>
+            <div class="mr-grid mr-summary">
+                <div>Total <strong id="reportCount">—</strong></div>
+                <div>You Gave <strong id="reportOut" class="mr-out">—</strong></div>
+                <div>You Got <strong id="reportIn" class="mr-in">—</strong></div>
+            </div>
+            <p id="reportMessage" role="status" hidden></p>
+            <div id="reportRows" aria-label="Report entries"></div>
+            <button type="button" id="reportMore" hidden>Show more entries</button>
+            <footer class="mr-footer">
+                <button type="button" id="reportPDF" disabled>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Print / Save PDF
+                </button>
+                <button type="button" id="reportExcel" disabled>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M10 10v10"/></svg>Download Excel
+                </button>
+            </footer>
+
+            <dialog id="reportDialog" aria-labelledby="reportDialogTitle">
+                <div class="mr-dialog-title">
+                    <strong id="reportDialogTitle">Add Entry</strong>
+                    <button type="button" id="reportClose" aria-label="Close">×</button>
+                </div>
+                <div id="reportDetails" hidden></div>
+                <form id="reportForm">
+                    <div class="mr-direction">
+                        <label><input type="radio" name="direction" value="out" required><span>↗ You Gave</span></label>
+                        <label><input type="radio" name="direction" value="in" required><span>↙ You Got</span></label>
+                    </div>
+                    <p class="mr-hint">Fee receipts appear here automatically. Enter other transactions only.</p>
+                    <label><span id="reportParty">Received from</span><input name="name" required maxlength="160" placeholder="Person or organisation"></label>
+                    <label>Purpose<input name="purpose" required maxlength="160" placeholder="What was this payment for?"></label>
+                    <div class="mr-pair">
+                        <label>Amount (₹)<input name="amount" inputmode="decimal" required maxlength="13" pattern="[0-9]{1,10}([.][0-9]{1,2})?" placeholder="0.00"></label>
+                        <label>Payment mode<select name="mode">
+                            <option>Cash</option><option>UPI</option><option>Bank Transfer</option>
+                            <option>Cheque</option><option>Card</option><option>Other</option>
+                        </select></label>
+                        <label>Date<input type="date" name="date" required min="1000-01-01" max="9999-12-31"></label>
+                        <label>Time<input type="time" name="time" required></label>
+                        <label>Class (optional)<input name="className" maxlength="60" list="reportClasses" placeholder="Select or type"></label>
+                        <label>Reference (optional)<input name="reference" maxlength="120" placeholder="Receipt / UTR"></label>
+                    </div>
+                    <datalist id="reportClasses"></datalist>
+                    <label>Notes (optional)<textarea name="notes" maxlength="500" rows="2"></textarea></label>
+                    <button class="mr-primary" type="submit">Save Entry</button>
+                </form>
+                <div id="reportActions" hidden>
+                    <button type="button" id="reportDelete">Delete</button>
+                    <button type="button" id="reportEdit" class="mr-primary">Edit Entry</button>
+                </div>
+                <div id="reportConfirm" hidden>
+                    <p>Delete this entry and update the balance? The change will stay in History &amp; Activity.</p>
+                    <button type="button" id="reportCancel">Cancel</button>
+                    <button type="button" id="reportRemove">Delete Entry</button>
+                </div>
+                <p id="reportError" role="alert" hidden></p>
+            </dialog>
+        </section>
+
         <!-- History & Activity Center -->
         <div id="activityHistoryView" class="hidden no-print" style="width:100%;margin:0;padding:0;"></div>
         <!-- Fee Management View -->
@@ -896,9 +1004,10 @@
         })();
     </script>
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-    <script src="document.js?v=2.35"></script>
+    <script src="document.js?v=2.36"></script>
     <script src="fee-ledger.js?v=1.0"></script>
-    <script src="activity-history.js?v=1.0"></script>
+    <script src="activity-history.js?v=1.1"></script>
+    <script src="money-report.js?v=1"></script>
     <script src="transfer-tools.js?v=1.0"></script>
 </body>
 </html>
