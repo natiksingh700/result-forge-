@@ -130,7 +130,7 @@
         else XLSX.writeFile(wb, name + '.xlsx');
     };
     let modal = null,
-        scope = 'students';
+        scope = 'students', backupBusy=false;
     function ensureModal() {
         if (modal) return modal;
         modal = document.createElement('div');
@@ -138,7 +138,7 @@
         modal.style.cssText =
             'position:fixed;inset:0;background:rgba(15,23,42,.62);z-index:100000;display:none;align-items:center;justify-content:center;padding:16px;';
         modal.innerHTML =
-            '<div style="background:var(--surface,#fff);color:var(--text-primary,#172033);width:min(620px,100%);max-height:90vh;overflow:auto;border-radius:16px;padding:22px;box-shadow:0 20px 70px #0005;"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;"><h2 style="margin:0;">Import / Export Center</h2><button type="button" id="rfTransferClose" class="btn-secondary">✕</button></div><p style="color:var(--text-muted);margin:8px 0 18px;">Choose what you want to transfer and select your preferred file format. Import reads the source file structure and keeps available columns.</p><div class="form-group"><label>Data section</label><select id="rfTransferScope"><option value="all">Complete School Backup (JSON)</option><option value="students">Student Database + Results + Student Fee Fields</option><option value="fees">School Fee Transactions</option><option value="transport">Transportation Fee Transactions</option><option value="uniform">Uniform Fee Transactions</option><option value="exam">Examination Fee Transactions</option><option value="material">Material Fee Transactions</option><option value="admit">Admit Card Exam Templates</option></select></div><div class="form-group" id="rfTransferStudentWrap"><label>Select Student (Fee Transactions)</label><select id="rfTransferStudent"></select></div><div class="form-group"><label>File format</label><select id="rfTransferFormat"><option value="xlsx">Excel Workbook (.xlsx)</option><option value="csv">CSV (.csv)</option><option value="json">JSON Full Backup (.json)</option><option value="pdf">PDF / Print (export only)</option></select></div><div class="form-group"><label>Import file</label><input id="rfTransferFile" type="file" accept=".json,.csv,.xlsx,.xls"></div><div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:16px;"><button type="button" class="btn-primary" id="rfTransferExport">Export Selected Data</button><button type="button" class="btn-secondary" id="rfTransferImport">Import File</button></div><p id="rfTransferHint" style="font-size:12px;color:var(--text-muted);margin:12px 0 0;">Import supports JSON, CSV, XLSX and XLS. PDF is intended for printable exports only.</p></div>';
+            '<div style="background:var(--surface,#fff);color:var(--text-primary,#172033);width:min(620px,100%);max-height:90vh;overflow:auto;border-radius:16px;padding:22px;box-shadow:0 20px 70px #0005;"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;"><h2 style="margin:0;">Import / Export Center</h2><button type="button" id="rfTransferClose" class="btn-secondary">✕</button></div><p style="color:var(--text-muted);margin:8px 0 18px;">Choose what you want to transfer and select your preferred file format. Import reads the source file structure and keeps available columns.</p><div class="form-group"><label>Data section</label><select id="rfTransferScope"><option value="all">Complete School Backup (JSON)</option><option value="students">Student Database + Results + Student Fee Fields</option><option value="fees">School Fee Transactions</option><option value="transport">Transportation Fee Transactions</option><option value="uniform">Uniform Fee Transactions</option><option value="exam">Examination Fee Transactions</option><option value="material">Material Fee Transactions</option><option value="admit">Admit Card Exam Templates</option></select></div><div class="form-group" id="rfTransferStudentWrap"><label>Select Student (Fee Transactions)</label><select id="rfTransferStudent"></select></div><div class="form-group"><label>File format</label><select id="rfTransferFormat"><option value="xlsx">Excel Workbook (.xlsx)</option><option value="csv">CSV (.csv)</option><option value="json">JSON Full Backup (.json)</option><option value="pdf">PDF / Print (export only)</option></select></div><div class="form-group"><label>Import file</label><input id="rfTransferFile" type="file" accept=".json,.csv,.xlsx,.xls"></div><div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:16px;"><button type="button" class="btn-primary" id="rfTransferExport">Export Selected Data</button><button type="button" class="btn-secondary" id="rfTransferImport">Import File</button></div><p id="rfTransferHint" role="status" aria-live="polite" style="font-size:12px;color:var(--text-muted);margin:12px 0 0;">Import supports JSON, CSV, XLSX and XLS. PDF is intended for printable exports only.</p></div>';
         document.body.appendChild(modal);
         modal.querySelector('#rfTransferClose').onclick = close;
         modal.addEventListener('click', (e) => {
@@ -157,7 +157,7 @@
         return modal;
     }
     function close() {
-        if (modal) modal.style.display = 'none';
+        if (modal&&!backupBusy) modal.style.display = 'none';
     }
     let pickerSeq=0;
     async function sync(preferredStudent) {
@@ -214,6 +214,7 @@
         }
     }
     window.openResultForgeTransfer = (which = 'students', studentId) => {
+        if(backupBusy)return;
         ensureModal();
         scope = which;
         modal.querySelector('#rfTransferScope').value = which;
@@ -353,8 +354,11 @@
                         'Complete School Backup is available as JSON so all linked data and attachments stay together.',
                     );
                 await rfStudents.flush();
-                const backup = await schoolState.request('school-backup');
-                download('result-forge-complete-school-backup.json', JSON.stringify(backup), 'application/json');
+                const response=await fetch('/api/school-backup',{headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken')}});
+                if(!response.ok){const detail=await response.json().catch(()=>({}));throw Error(detail.error||'School backup export failed.');}
+                // Download signed JSON bytes directly, avoiding a second giant
+                // object/string in browser memory for backups with vouchers.
+                download('result-forge-complete-school-backup.json',await response.blob(),'application/json');
                 return;
             }
             if (scope === 'students') {
@@ -504,6 +508,7 @@
                             remarks: p.remarks || '',
                             receiptNo: p.receipt_no || '',
                             voucherData: p.voucher_data || '',
+                            studentSnapshot: JSON.stringify(p.student_snapshot??null),
                             ...(scope==='transport'?{routeAtPayment:p.student_snapshot?.route??''}:{}),
                         })),
                     ].map((row) => ({ ...row, studentId: id,feeType:scope==='transport'?'transport':'school' }));
@@ -514,32 +519,111 @@
             alert(e.message || 'Export failed.');
         }
     }
+    const BACKUP_DIRECT_MAX=8*1024*1024,BACKUP_UPLOAD_MAX=96*1024*1024;
+    const backupKey=()=> 'rfBackupUpload_'+userKey();
+    const stagedState=()=>{try{return JSON.parse(sessionStorage.getItem(backupKey())||'null');}catch{return null;}};
+    const saveStaged=state=>sessionStorage.setItem(backupKey(),JSON.stringify(state));
+    const backupPause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+    async function backupRequest(path,method,body,timeout=45000){
+        // Start and chunks carry stable IDs/offsets; finalization itself is a
+        // signed idempotent restore. Retry a lost acknowledgement safely.
+        let last;
+        for(let attempt=0;attempt<3;attempt++){
+            const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
+            try{
+                const r=await fetch('/api/'+path,{method,headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken'),'Content-Type':'application/json'},body:JSON.stringify(body),signal:controller.signal});
+                const j=await r.json().catch(()=>({}));
+                if(!r.ok)throw Object.assign(Error(j.error||'Backup request failed ('+r.status+').'),{status:r.status});
+                return j;
+            }catch(e){
+                last=e;
+                if(e.status&&![408,429,502,503,504].includes(e.status))throw e;
+            }finally{clearTimeout(timer);}
+            if(attempt<2){$('rfTransferHint').textContent='Backup connection interrupted. Retrying safely…';await backupPause(800*(attempt+1));}
+        }
+        throw Object.assign(Error((last?.message||'Backup connection interrupted.')+' Choose the same file and retry to resume.'),{retryable:true,status:last?.status});
+    }
+    async function releaseStage(id){
+        if(!id)return;
+        // Cleanup is best-effort; the server expires abandoned staging. Never
+        // turn a successfully committed restore into a reported failure.
+        try{await backupRequest('school-restore/uploads/'+id,'DELETE',undefined,10000);}catch{}
+    }
+    const chunkBase64=blob=>new Promise((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onload=()=>resolve(String(reader.result).slice(String(reader.result).indexOf(',')+1));
+        reader.onerror=()=>reject(reader.error||Error('Backup file could not be read.'));
+        reader.readAsDataURL(blob);
+    });
+    async function restoreStagedBackup(file){
+        const fingerprint=[file.name,file.size,file.lastModified].join('|');
+        let state=stagedState();
+        if(state&&state.fingerprint!==fingerprint){
+            // A different file must not share offsets with an earlier upload.
+            // Recover a lost start acknowledgement before cancelling that stage.
+            if(!state.uploadId){
+                try{state.uploadId=(await backupRequest('school-restore/uploads','POST',{requestId:state.requestId,totalBytes:state.totalBytes})).uploadId;}catch{}
+            }
+            await releaseStage(state.uploadId);sessionStorage.removeItem(backupKey());state=null;
+        }
+        if(!state){state={fingerprint,requestId:crypto.randomUUID(),totalBytes:file.size};saveStaged(state);}
+        try{
+            const created=await backupRequest('school-restore/uploads','POST',{requestId:state.requestId,totalBytes:state.totalBytes});
+            const {uploadId,chunkBytes}=created;let offset=created.offset;
+            if(!uploadId||!Number.isSafeInteger(offset)||offset<0||offset>file.size||!Number.isSafeInteger(chunkBytes)||chunkBytes<1||chunkBytes>8*1024*1024)throw Error('Backup server returned invalid upload information.');
+            state.uploadId=uploadId;saveStaged(state);
+            while(offset<file.size){
+                $('rfTransferHint').textContent='Uploading backup… '+Math.floor(offset/file.size*100)+'%';
+                const end=Math.min(file.size,offset+chunkBytes),data=await chunkBase64(file.slice(offset,end));
+                const next=await backupRequest('school-restore/uploads/'+uploadId+'/chunk','POST',{offset,data});
+                if(!Number.isSafeInteger(next.offset)||next.offset<end||next.offset>file.size)throw Error('Backup server returned an invalid upload offset.');
+                offset=next.offset;
+            }
+            $('rfTransferHint').textContent='Upload complete. Verifying the signature and restoring in one transaction…';
+            const result=await backupRequest('school-restore/uploads/'+uploadId+'/finish','POST',{},240000);
+            await releaseStage(uploadId);sessionStorage.removeItem(backupKey());return result;
+        }catch(e){
+            if(!e.retryable){
+                await releaseStage(state.uploadId);sessionStorage.removeItem(backupKey());
+            }
+            throw e;
+        }
+    }
+    function setBackupBusy(value){
+        backupBusy=value;
+        for(const id of ['rfTransferScope','rfTransferFormat','rfTransferFile','rfTransferExport','rfTransferImport','rfTransferClose'])$(id).disabled=value;
+    }
+    async function importCompleteBackup(file){
+        if(backupBusy)return;
+        if(!file.name.toLowerCase().endsWith('.json'))throw Error('Choose a signed version 2 JSON school backup.');
+        if(file.size>BACKUP_UPLOAD_MAX)throw Error('Choose a backup up to 96 MB. Larger backups need administrator assistance.');
+        const staged=file.size>BACKUP_DIRECT_MAX;
+        let parsed;
+        if(!staged){
+            parsed=await parseFile(file);
+            if(parsed.data?.archive?.version!==2)throw Error('Choose a signed version 2 school backup. Legacy files require separate review.');
+        }
+        if(!confirm('Restore missing records to this school? Conflicts will be kept for review.'))return;
+        let result;
+        setBackupBusy(true);
+        try{
+            await rfStudents.flush();
+            result=staged?await restoreStagedBackup(file):await schoolState.request('school-restore','POST',parsed.data);
+            try{await rfStudents.reload();}catch{$('rfTransferHint').textContent='Backup restored. Refresh the school portal to reload its records.';}
+            alert('Restored '+result.added+', skipped '+result.skipped+', conflicts '+result.conflicts.length+'. '+result.conflicts.slice(0,10).join(', '));
+        }finally{
+            setBackupBusy(false);
+            $('rfTransferHint').textContent=result?'Restore complete.':'Backup restore did not complete. If the connection was interrupted, choose the same backup and retry.';
+        }
+        if(result)close();
+    }
     async function importData() {
         const file = modal.querySelector('#rfTransferFile').files[0];
         if (!file) return alert('Choose a file to import first.');
         try {
+            if(scope==='all'){await importCompleteBackup(file);return;}
             const parsed = await parseFile(file);
             if(extraScope()){await importExtra(parsed);return;}
-            if (scope === 'all') {
-                if (parsed.format !== 'json' || parsed.data.archive?.version !== 2)
-                    throw Error('Choose a signed version 2 school backup. Legacy files require separate review.');
-                if (!confirm('Restore missing records to this school? Conflicts will be kept for review.')) return;
-                await rfStudents.flush();
-                const result = await schoolState.request('school-restore', 'POST', parsed.data);
-                await rfStudents.reload();
-                alert(
-                    'Restored ' +
-                        result.added +
-                        ', skipped ' +
-                        result.skipped +
-                        ', conflicts ' +
-                        result.conflicts.length +
-                        '. ' +
-                        result.conflicts.slice(0, 10).join(', '),
-                );
-                close();
-                return;
-            }
             if (scope === 'students') {
                 if (parsed.sheets) {
                     const rows = Object.values(parsed.sheets)[0];
@@ -747,6 +831,8 @@
                 const mapped = paymentRows.map((r) => ({
                     receiptNo: r.receiptNo || r.receipt_no || r['Receipt No'],
                     receipt_no: r.receipt_no,
+                    studentId: r.studentId??r.student_id??(parsed.format==='json'?parsed.data.student?.id:undefined),
+                    studentSnapshot: r.student_snapshot??(typeof r.studentSnapshot==='string'&&r.studentSnapshot?JSON.parse(r.studentSnapshot):r.studentSnapshot),
                     feeType: r.feeType, fee_type: r.fee_type,
                     academicYear:
                         r.academicYear || r.academic_year || r['Academic Year'] || r.session || r.Session,

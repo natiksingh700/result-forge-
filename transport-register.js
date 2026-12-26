@@ -85,7 +85,7 @@
    if(pupil&&pupil.routeKey!==g.key)name.append(node('div','Current roster: '+(pupil.routeName||'Unassigned route')));
    const history=pupil&&node('button','Payment History','btn-secondary');
    if(history){history.type='button';history.style.cssText='margin-top:4px;padding:5px 8px;font-size:12px';history.onclick=()=>{mark(pupil);window.openStudentFeeLedger(pupil,'transport');};name.append(history);}
-   tr.append(name,node('td',p.classSection||'—'),node('td',String(p.receipts)),node('td',money(p.paid)));tbody.append(tr);
+   tr.append(name,node('td',p.classSection||'Unknown historical class'),node('td',String(p.receipts)),node('td',money(p.paid)));tbody.append(tr);
   }
   if(!people.length){const row=node('tr'),cell=node('td','No receipts were issued for this route in the selected session.');cell.colSpan=4;row.append(cell);tbody.append(row);}
  }
@@ -97,7 +97,7 @@
    const name=node('td'),title=node('strong',r.studentName||'Unnamed student');
    if(r.historyOnly)title.append(node('small',' · Previous student'));
    if(unread(r))title.append(node('span','NEW PAYMENT','fee-payment-new-badge'));
-   const line=node('div','Class: '+(r.classSection||'—')+(r.archived?' · Deleted student · Archived receipts':' · Father: '+(r.fatherName||'—')));line.style.cssText='font-size:12px;color:var(--text-muted);';
+   const line=node('div','Class: '+(r.classSection||'Unknown historical class')+(r.archived?' · Deleted student · Archived receipts':' · Father: '+(r.fatherName||'—')));line.style.cssText='font-size:12px;color:var(--text-muted);';
    const history=node('button','Payment History','btn-secondary');history.type='button';history.style.cssText='margin-top:7px;padding:6px 10px;font-size:12px;';
    history.onclick=()=>{mark(r);window.openStudentFeeLedger(r,'transport');};
    name.append(title,line,history);

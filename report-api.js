@@ -155,7 +155,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                 SELECT 'fee', CAST(p.id AS TEXT), 'in',
                        COALESCE(NULLIF(p.student_snapshot->>'name',''),NULLIF(s."studentName", ''), 'Student ' || p.student_id),
                        'School fee', p.amount, to_char(p.payment_date, 'YYYY-MM-DD'), p.payment_time,
-                       p.payment_mode, COALESCE(p.student_snapshot->>'class',s."classSection", ''), COALESCE(p.transaction_id, ''),
+                       p.payment_mode, COALESCE(rf_fee_class(p.user_email,p.student_id,p.academic_year,p.student_snapshot->>'class'),'Unknown historical class'), COALESCE(p.transaction_id, ''),
                        COALESCE(p.remarks, ''), '', '', '', NULL, NULL, NULL, FALSE, COALESCE(p.receipt_no, ''),
                        p.academic_year, p.student_id, COALESCE(p.student_snapshot->>'admission',s."resultData"::jsonb->>'admitCardNo',''), p.created_at
                 FROM fee_ledger_payments p
@@ -165,7 +165,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                 SELECT 'fee', 'transport:' || CAST(p.id AS TEXT), 'in',
                        COALESCE(NULLIF(p.student_snapshot->>'name',''),NULLIF(s."studentName", ''), 'Student ' || p.student_id),
                        'Transportation fee', p.amount, to_char(p.payment_date, 'YYYY-MM-DD'), p.payment_time,
-                       p.payment_mode, COALESCE(p.student_snapshot->>'class',s."classSection", ''), COALESCE(p.transaction_id, ''),
+                       p.payment_mode, COALESCE(rf_fee_class(p.user_email,p.student_id,p.academic_year,p.student_snapshot->>'class'),'Unknown historical class'), COALESCE(p.transaction_id, ''),
                        COALESCE(p.remarks, ''), '', '', '', NULL, NULL, NULL, FALSE, p.receipt_no,
                        p.academic_year,p.student_id,COALESCE(p.student_snapshot->>'admission',s."resultData"::jsonb->>'admitCardNo',''),p.created_at
                 FROM transport_ledger_payments p LEFT JOIN students s ON s.id=p.student_id AND s.user_email=p.user_email
@@ -174,7 +174,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                 SELECT 'fee',p.fee_type || ':' || CAST(p.id AS TEXT),'in',
                     COALESCE(NULLIF(p.student_snapshot->>'name',''),'Student '||p.student_id),
                     CASE p.fee_type WHEN 'uniform' THEN 'Uniform fee' WHEN 'material' THEN 'Material fee' ELSE 'Examination fee' END,p.amount,to_char(p.payment_date,'YYYY-MM-DD'),p.payment_time,
-                    p.payment_mode,COALESCE(p.student_snapshot->>'class',''),COALESCE(p.transaction_id,''),
+                    p.payment_mode,COALESCE(rf_fee_class(p.user_email,p.student_id,p.academic_year,p.student_snapshot->>'class'),'Unknown historical class'),COALESCE(p.transaction_id,''),
                     concat_ws(' · ',CASE WHEN p.fee_type='uniform' THEN 'Size '||p.uniform_size||' × '||p.quantity WHEN p.fee_type='material' THEN p.material_category||' · '||p.material_item||' × '||p.quantity ELSE CASE WHEN p.exam_term='half-yearly' THEN 'Half Yearly' ELSE 'Yearly' END END,NULLIF(p.remarks,'')),
                     '','','',NULL,NULL,NULL,FALSE,p.receipt_no,p.academic_year,p.student_id,COALESCE(p.student_snapshot->>'admission',''),p.created_at
                 FROM extra_fee_payments p WHERE p.user_email=$1 AND p.payment_date BETWEEN $2 AND $3
