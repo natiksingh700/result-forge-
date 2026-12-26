@@ -249,6 +249,7 @@
                                 classFeeDefaults: JSON.parse(
                                     schoolState.getItem('resultForgeClassFees_' + userKey()) || '{}',
                                 ),
+                                classAdmissionFeeDefaults: schoolState.data.admissionFees || {},
                                 admitTemplates: templates(),
                                 institution: Object.fromEntries(
                                     [
@@ -421,6 +422,21 @@
                         parsed.data = rows.map(({ rfFormat, ...row }) => {
                             for (const k of ['savedResults', 'subjects', 'passingPolicy', 'extraDetails'])
                                 if (row[k]) row[k] = JSON.parse(row[k]);
+                            // SheetJS formatted cells stringify booleans/numbers. Restore
+                            // exact types without turning blank/unknown transport into No.
+                            for(const k of ['usesTransport','academicCompleted','newAdmission']){
+                                const raw=String(row[k]??'').trim().toLowerCase();
+                                if(!raw||raw==='null')delete row[k];
+                                else if(['true','yes','1'].includes(raw))row[k]=true;
+                                else if(['false','no','0'].includes(raw))row[k]=false;
+                                else throw Error('Invalid Yes/No value in '+k+'.');
+                            }
+                            for(const k of ['academicYearStart','admissionYearStart']){
+                                const raw=String(row[k]??'').trim();
+                                if(!raw||raw==='null')row[k]=null;
+                                else if(/^\d{4}$/.test(raw))row[k]=Number(raw);
+                                else throw Error('Invalid academic year in student export.');
+                            }
                             return row;
                         });
                     }
@@ -447,7 +463,9 @@
                         item.id || 'import_' + Date.now() + '_' + Math.random().toString(36).slice(2),
                     );
                     const prior = map.get(key);
-                    map.set(key, prior ? { ...prior, ...item, id: prior.id } : { ...item, id: key });
+                    const date=new Date(),parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'numeric'}).formatToParts(date);
+                    const current=Number(parts.find(p=>p.type==='year').value)-(Number(parts.find(p=>p.type==='month').value)<4?1:0);
+                    map.set(key, prior ? { ...prior, ...item, id: prior.id } : { ...item, id: key,newAdmission:item.admissionYearStart===current });
                     prior ? updated++ : added++;
                 });
                 await saveDb([...map.values()]);
@@ -456,6 +474,7 @@
                         'resultForgeClassFees_' + userKey(),
                         JSON.stringify(parsed.data.classFeeDefaults),
                     );
+                if(parsed.data.classAdmissionFeeDefaults)schoolState.set('admissionFees',parsed.data.classAdmissionFeeDefaults);
                 if (parsed.data.admitTemplates)
                     schoolState.setItem(templateKey(), JSON.stringify(parsed.data.admitTemplates));
                 if (Array.isArray(parsed.data.savedAdmitCards)) mergeCards(parsed.data.savedAdmitCards);

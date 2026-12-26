@@ -148,6 +148,10 @@
                         )
                     )
                         return;
+                    // Prevent opening a year while this asynchronous update is
+                    // replacing the year cards; otherwise it can reset navigation.
+                    const controls=[...root.querySelectorAll('button')];
+                    controls.forEach(button=>button.disabled=true);
                     try {
                         await api(
                             '/api/fee-ledger/' +
@@ -167,7 +171,7 @@
                             await window.refreshFeeRegisterLedgerTotals(true);
                     } catch (e) {
                         alert(e.message);
-                    }
+                    } finally {controls.forEach(button=>button.disabled=false);}
                 }),
         );
     }
