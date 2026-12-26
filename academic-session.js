@@ -95,8 +95,8 @@ async function ensure(c,email,target=yearForDate()){
   }
   // Receipts and discounts stay in the old year; snapshot their class at receipt time
   // for legacy receipts which do not already have a snapshot.
-  await c.query(`UPDATE fee_ledger_payments SET student_snapshot=jsonb_build_object('name',$3::text,'class',$4::text,'admission',$5::text)
-    WHERE user_email=$1 AND student_id=$2 AND student_snapshot IS NULL`,[email,s.id,s.studentName,s.classSection,JSON.parse(s.resultData||'{}').admitCardNo||'']);
+  await c.query(`UPDATE fee_ledger_payments SET student_snapshot=jsonb_build_object('name',$3::text,'class',(SELECT class_section FROM student_session_history h WHERE h.user_email=$1 AND h.student_id=$2 AND h.start_year=left(fee_ledger_payments.academic_year,4)::integer),'admission',$4::text)
+    WHERE user_email=$1 AND student_id=$2 AND student_snapshot IS NULL`,[email,s.id,s.studentName,JSON.parse(s.resultData||'{}').admitCardNo||'']);
   await c.query('UPDATE students SET "classSection"=$3,"resultData"=$4,subjects=$5 WHERE user_email=$1 AND id=$2',[email,s.id,cls,JSON.stringify(data),'[]']);
   await c.query('UPDATE student_session_profiles SET start_year=$3,completed=$4 WHERE user_email=$1 AND student_id=$2',[email,s.id,target,completed]);
  }
@@ -117,17 +117,77 @@ async function enroll(c,email,id,newAdmission,target=yearForDate(),date=undefine
  if(knownYear!==null&&(!Number.isInteger(knownYear)||knownYear<1000||knownYear>target||newAdmission&&knownYear!==target))
   throw schoolError('Choose a valid admission academic session.');
  if(newAdmission&&date!==undefined&&(date===null||date===''))throw schoolError('Actual admission date is required for a new admission.');
+ const rawDate=date;
  date=admissionDate(date,knownYear);
+ const previous=(await c.query('SELECT admission_year,admission_date::text FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[email,id])).rows[0];
+ if(previous){
+  if(rawDate!==undefined&&previous.admission_date!==date)await setAdmission(c,email,id,undefined,rawDate);
+  return;
+ }
+ await validateAdmissionChange(c,email,id,null,{admission_year:knownYear,admission_date:date});
  await c.query(`INSERT INTO student_session_profiles(user_email,student_id,start_year,admission_year,admission_date) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,[email,id,target,knownYear,date]);
 }
+// The exact date and academic allocation are two independent boundaries: a
+// later cash receipt may settle an older school year but never a pre-admission
+// session. A monthly obligation belongs to the calendar month (not its first
+// day); the admission month itself is allowed even for mid-month admissions.
+function admissionBoundary(profile){
+ const school=require('./school-data');
+ const date=profile?.admission_date||null;
+ const dateYear=date&&school.dateOK(date)?Number(school.academicYearForDate(date).slice(0,4)):null;
+ const years=[profile?.admission_year,dateYear].filter(x=>x!=null).map(Number);
+ return {date,year:years.length?Math.max(...years):null,month:date?.slice(0,7)||null};
+}
+async function validateAdmissionChange(c,email,id,previous,next){
+ if(previous?.admission_date&&!next.admission_date)
+  throw schoolError('A recorded admission date cannot be cleared. Enter the correct actual date instead.');
+ const old=admissionBoundary(previous),candidate=admissionBoundary(next);
+ const stricter=(now,before)=>now!=null&&(before==null||now>before);
+ if(!stricter(candidate.date,old.date)&&!stricter(candidate.year,old.year)&&!stricter(candidate.month,old.month))return;
+ // Query only school-owned records and do not modify any financial history.
+ const limits=(await c.query(`WITH receipts AS (
+   SELECT academic_year,payment_date FROM fee_ledger_payments WHERE user_email=$1 AND student_id=$2
+   UNION ALL SELECT academic_year,payment_date FROM transport_ledger_payments WHERE user_email=$1 AND student_id=$2
+   UNION ALL SELECT academic_year,payment_date FROM extra_fee_payments WHERE user_email=$1 AND student_id=$2
+ ), discounts AS (
+   SELECT academic_year,month FROM fee_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 AND amount>0
+   UNION ALL SELECT academic_year,month FROM transport_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 AND amount>0
+ ), allocated AS (
+   SELECT academic_year FROM receipts UNION ALL SELECT academic_year FROM discounts
+   UNION ALL SELECT academic_year FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2 AND opening_balance>0
+   UNION ALL SELECT academic_year FROM transport_ledger_years WHERE user_email=$1 AND student_id=$2 AND (opening_balance>0 OR (fee_configured AND annual_fee>0))
+   UNION ALL SELECT start_year::text||'-'||(start_year+1)::text FROM student_session_history WHERE user_email=$1 AND student_id=$2
+   UNION ALL SELECT academic_year FROM exam_fee_amounts WHERE user_email=$1 AND student_id=$2 AND amount>0
+ )
+ SELECT (SELECT MIN(payment_date)::text FROM receipts) AS first_payment,
+ (SELECT MIN(left(academic_year,4)::int) FROM allocated WHERE academic_year~'^[0-9]{4}') AS first_year,
+ (SELECT MIN((left(academic_year,4)::int+CASE WHEN month<'04' THEN 1 ELSE 0 END)::text||'-'||month)
+  FROM discounts WHERE academic_year~'^[0-9]{4}' AND month~'^(0[1-9]|1[0-2])$') AS first_discount_month`,[email,id])).rows[0];
+ // Accept unchanged historical inconsistencies and corrections toward a valid
+ // timeline. Never create or worsen a conflict, even if some old records are
+ // already outside the recorded admission boundary.
+ if(stricter(candidate.date,old.date)&&limits.first_payment&&candidate.date>limits.first_payment)
+  throw schoolError('Admission date cannot be later than an existing fee payment dated '+limits.first_payment+'. Review the payment records or enter the correct admission date.');
+ if(stricter(candidate.year,old.year)&&limits.first_year!=null&&candidate.year>limits.first_year)
+  throw schoolError('Admission session cannot be later than existing fee records for '+yearLabel(limits.first_year)+'. Review the fee history before changing admission details.');
+ if(stricter(candidate.month,old.month)&&limits.first_discount_month&&candidate.month>limits.first_discount_month)
+  throw schoolError('Admission date cannot be after an existing monthly fee discount for '+limits.first_discount_month+'. Review the fee history before changing it.');
+}
 async function setAdmission(c,email,id,isNew,date){
- if(typeof isNew==='boolean'){
-  await c.query(`UPDATE student_session_profiles SET admission_year=CASE WHEN $3 THEN start_year ELSE NULL END
-   WHERE user_email=$1 AND student_id=$2 AND completed=FALSE AND (admission_year IS NULL OR admission_year=start_year) AND (NOT $3 OR NOT EXISTS (SELECT 1 FROM student_session_history h WHERE h.user_email=student_session_profiles.user_email AND h.student_id=student_session_profiles.student_id))`,[email,id,isNew]);
- }
- const profile=(await c.query('SELECT admission_year,admission_date::text FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[email,id])).rows[0];
+ const profile=(await c.query('SELECT start_year,admission_year,admission_date::text,completed FROM student_session_profiles WHERE user_email=$1 AND student_id=$2 FOR UPDATE',[email,id])).rows[0];
  if(!profile)return;
- const value=admissionDate(date===undefined?profile.admission_date:date,profile.admission_year);
- if(date!==undefined)await c.query('UPDATE student_session_profiles SET admission_date=$3 WHERE user_email=$1 AND student_id=$2',[email,id,value]);
+ let year=profile.admission_year;
+ if(typeof isNew==='boolean'&&!profile.completed&&(year==null||year===profile.start_year)){
+  if(!isNew)year=null;
+  else if(!(await c.query('SELECT 1 FROM student_session_history WHERE user_email=$1 AND student_id=$2 LIMIT 1',[email,id])).rowCount)year=profile.start_year;
+ }
+ const raw=date===undefined?profile.admission_date:date;
+ if(year===profile.start_year&&profile.admission_year!==year&&!raw)throw schoolError('Actual admission date is required when changing to new admission.');
+ // Unchanged legacy profile metadata need not pass new input rules.
+ const value=raw===profile.admission_date&&year===profile.admission_year?raw:admissionDate(raw,year);
+ const next={admission_year:year,admission_date:value};
+ await validateAdmissionChange(c,email,id,profile,next);
+ if(year!==profile.admission_year||value!==profile.admission_date)
+  await c.query('UPDATE student_session_profiles SET admission_year=$3,admission_date=$4 WHERE user_email=$1 AND student_id=$2',[email,id,year,value]);
 }
 module.exports={schema,yearForDate,yearLabel,normalizeClass,nextClass,feeFor,rolloverResult,ensure,enroll,setAdmission,admissionDate};

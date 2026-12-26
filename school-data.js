@@ -1,5 +1,6 @@
 'use strict';
 const crypto = require('node:crypto');
+const receiptIdentity=require('./receipt-identity');
 const dateOK = (s) =>
     typeof s === 'string' &&
     /^[1-9]\d{3}-\d\d-\d\d$/.test(s) &&
@@ -67,6 +68,21 @@ async function validateStudentReceipt(c, email, sid, date, year) {
         throw bad('Payment cannot be recorded for a session before this student was admitted.');
 }
 
+// Fee configuration allocates liability/discount to a session, not to a cash date.
+// A pupil with no known admission boundary may have legitimate older records.
+async function validateFeeAllocation(c,email,sid,year,month=null) {
+    if(!yearOK(year)||month!==null&&!/^(0[1-9]|1[012])$/.test(month))throw bad('Choose a valid academic year and month.');
+    const start=Number(year.slice(0,4));
+    const profile=(await c.query(
+        'SELECT admission_year,admission_date::text FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[email,sid]
+    )).rows[0];
+    if(profile?.admission_year!=null&&start<Number(profile.admission_year)||
+       profile?.admission_date&&start<Number(academicYearForDate(profile.admission_date).slice(0,4)))
+        throw bad('Fees and discounts cannot be configured for a session before this student was admitted.');
+    if(month!==null&&profile?.admission_date&&(start+(month<'04'?1:0))+'-'+month<profile.admission_date.slice(0,7))
+        throw bad('Discount cannot be configured for a month before this student was admitted.');
+}
+
 const cashbookNameSchema=`CREATE TABLE IF NOT EXISTS report_cashbook_names (user_email TEXT PRIMARY KEY, name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 160))`;
 const migration = `
 ${folderArchiveSchema};
@@ -85,17 +101,18 @@ ALTER TABLE fee_ledger_payments ADD COLUMN IF NOT EXISTS student_snapshot JSONB,
 CREATE UNIQUE INDEX IF NOT EXISTS rf_archive_receipt ON fee_ledger_payments(user_email,archive_id);
 CREATE UNIQUE INDEX IF NOT EXISTS payment_requests ON fee_ledger_payments(user_email,student_id,request_key);
 CREATE INDEX IF NOT EXISTS receipt_lookup ON fee_ledger_payments(user_email,receipt_no);
+CREATE INDEX IF NOT EXISTS receipt_case_lookup ON fee_ledger_payments(user_email,lower(btrim(receipt_no)));
 CREATE OR REPLACE FUNCTION rf_snapshot_student() RETURNS trigger AS $$
 DECLARE st students%ROWTYPE;
 BEGIN
  IF TG_OP='INSERT' THEN
   IF NEW.student_snapshot IS NULL THEN
    SELECT * INTO st FROM students WHERE id=NEW.student_id AND user_email=NEW.user_email;
-   NEW.student_snapshot:=jsonb_build_object('name',st."studentName",'class',COALESCE((SELECT class_section FROM student_session_history WHERE user_email=NEW.user_email AND student_id=NEW.student_id AND start_year=left(NEW.academic_year,4)::integer),st."classSection"),'admission',st."resultData"::jsonb->>'admitCardNo');
+   NEW.student_snapshot:=jsonb_build_object('name',st."studentName",'class',COALESCE((SELECT class_section FROM student_session_history WHERE user_email=NEW.user_email AND student_id=NEW.student_id AND start_year=left(NEW.academic_year,4)::integer),(SELECT st."classSection" FROM student_session_profiles WHERE user_email=NEW.user_email AND student_id=NEW.student_id AND start_year=left(NEW.academic_year,4)::integer)),'admission',st."resultData"::jsonb->>'admitCardNo');
   END IF;
   RETURN NEW;
  END IF;
- UPDATE fee_ledger_payments SET student_snapshot=jsonb_build_object('name',OLD."studentName",'class',OLD."classSection",'admission',OLD."resultData"::jsonb->>'admitCardNo')
+ UPDATE fee_ledger_payments SET student_snapshot=jsonb_build_object('name',OLD."studentName",'class',COALESCE((SELECT class_section FROM student_session_history WHERE user_email=OLD.user_email AND student_id=OLD.id AND start_year=left(fee_ledger_payments.academic_year,4)::integer),(SELECT OLD."classSection" FROM student_session_profiles WHERE user_email=OLD.user_email AND student_id=OLD.id AND start_year=left(fee_ledger_payments.academic_year,4)::integer)),'admission',OLD."resultData"::jsonb->>'admitCardNo')
  WHERE user_email=OLD.user_email AND student_id=OLD.id AND student_snapshot IS NULL;
  RETURN OLD;
 END; $$ LANGUAGE plpgsql;
@@ -148,6 +165,7 @@ function normalize(row) {
 }
 
 async function addPayment(c, email, sid, row, importing, occurrences) {
+    receiptIdentity.assertFeeType(row,'school');
     // A payment entered directly from View Report need not have a pre-created year.
     if (!importing) {
         const year = row.academicYear ?? row.academic_year ?? academicYearForDate(row.paymentDate ?? row.payment_date);
@@ -155,9 +173,7 @@ async function addPayment(c, email, sid, row, importing, occurrences) {
         row = {...row, academicYear:await ensureAcademicYear(c,email,sid,year)};
     }
     const values = normalize(row);
-    let receipt = importing ? String(row.receiptNo || row.receipt_no || '').trim() : '';
-    if (receipt.length > 160 || receipt.includes('\0')) throw bad('Receipt number is too long.');
-    if(importing&&/^(TF|UF|EF|MF)-/.test(receipt))throw bad('Import these receipts in the matching fee section.');
+    let receipt = importing ? receiptIdentity.importedReceiptNumber(row,'school') : '';
     let key = null;
     if (importing && !receipt) {
         // Occurrence count preserves two identical rows in the same legacy file.
@@ -168,18 +184,13 @@ async function addPayment(c, email, sid, row, importing, occurrences) {
     }
     if (!importing && row.requestId) key = String(row.requestId);
     if (key && key.length > 120) throw bad('Invalid payment request.');
-    const prior = (
-        await c.query(
-            `SELECT * FROM fee_ledger_payments WHERE user_email=$1 AND
-        ((receipt_no=$2 AND $2<>'') OR (student_id=$3 AND request_key=$4))`,
-            [email, receipt, sid, key],
-        )
-    ).rows;
-    if (prior.length) {
-        const p = prior[0];
-        if (p.student_id !== sid || JSON.stringify(normalize(p)) !== JSON.stringify(values))
+    const prior = importing
+        ? await receiptIdentity.findImportedReceipt(c,email,'school',receipt)
+        : key ? (await c.query('SELECT * FROM fee_ledger_payments WHERE user_email=$1 AND student_id=$2 AND request_key=$3',[email,sid,key])).rows[0] : null;
+    if (prior) {
+        if (prior.student_id !== sid || JSON.stringify(normalize(prior)) !== JSON.stringify(values))
             throw bad('That receipt already exists with different details.');
-        return { payment: p, skipped: true };
+        return { payment: prior, skipped: true };
     }
     await validateStudentReceipt(c, email, sid, values[1], values[0]);
     require('./payment-datetime').assertActualPaymentTime(values[1],values[2]);
@@ -202,6 +213,7 @@ async function addPayment(c, email, sid, row, importing, occurrences) {
 }
 
 async function importFees(c, email, sid, body) {
+    receiptIdentity.assertFeeType(body,'school');
     const { payments = [], years = [], discounts = [] } = body;
     if (
         ![payments, years, discounts].every(Array.isArray) ||
@@ -225,6 +237,7 @@ async function importFees(c, email, sid, body) {
         for (const [i, row] of list.entries()) {
             try {
                 if (!row || typeof row !== 'object') throw bad('Invalid row.');
+                receiptIdentity.assertFeeType(row,'school');
                 const label = tidy(row.academicYear || row.academic_year);
                 const existing = labels.get(label.slice(0, 4));
                 if (existing && label !== existing) throw bad('Match the existing year label ' + existing + '.');
@@ -240,8 +253,16 @@ async function importFees(c, email, sid, body) {
                 if (!yearOK(y) || !money(amount) || (!opening && !/^(0[1-9]|1[012])$/.test(row.month)))
                     throw bad('Invalid year, month or amount.');
                 if (!opening && !existing) throw bad('Create the academic year before importing discounts.');
-                labels.set(y.slice(0, 4), y);
                 const args = [email, sid, y, amount];
+                // An identical legacy configuration can be replayed without changing it.
+                const old = opening
+                    ? await c.query('SELECT opening_balance AS amount FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2 AND academic_year=$3',args.slice(0,3))
+                    : await c.query('SELECT amount FROM fee_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 AND academic_year=$3 AND month=$4',[email,sid,y,row.month]);
+                if(old.rowCount){
+                    if(Number(old.rows[0].amount)!==Number(amount))throw bad('Existing value differs. Review manually.');
+                    continue;
+                }
+                await validateFeeAllocation(c,email,sid,y,opening?null:row.month);
                 const saved = opening
                     ? await c.query(
                           `INSERT INTO fee_ledger_years(user_email,student_id,academic_year,opening_balance)
@@ -253,19 +274,9 @@ async function importFees(c, email, sid, body) {
                     VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
                           [...args, row.month],
                       );
-                if (saved.rowCount) counts[kind]++;
-                else {
-                    const old = opening
-                        ? await c.query(
-                              'SELECT opening_balance AS amount FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2 AND academic_year=$3',
-                              args.slice(0, 3),
-                          )
-                        : await c.query(
-                              'SELECT amount FROM fee_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 AND academic_year=$3 AND month=$4',
-                              [email, sid, y, row.month],
-                          );
-                    if (Number(old.rows[0].amount) !== Number(amount))
-                        throw bad('Existing value differs. Review manually.');
+                if (saved.rowCount) {
+                    counts[kind]++;
+                    labels.set(y.slice(0,4),y);
                 }
             } catch (e) {
                 if (e.status !== 400) throw e;
@@ -557,4 +568,4 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
     require('./extra-fee-data').install(route,writeAuditEvent);
     require('./school-backup')(route, secret, writeAuditEvent);
 }
-module.exports = { migration, install, normalizeFeePayment:normalize, money, dateOK, dobOK, yearOK, tidy, transaction, ensureAcademicYear, currentAcademicYear, academicYearForDate, todayInIndia, validateStudentReceipt, reportFolderKey, folderArchiveSchema, cashbookNameSchema };
+module.exports = { migration, install, normalizeFeePayment:normalize, money, dateOK, dobOK, yearOK, tidy, transaction, ensureAcademicYear, currentAcademicYear, academicYearForDate, todayInIndia, validateStudentReceipt, validateFeeAllocation, reportFolderKey, folderArchiveSchema, cashbookNameSchema };

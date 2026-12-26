@@ -897,14 +897,33 @@
         $('reportError').hidden = false;
         $('reportError').scrollIntoView({ block: 'nearest' });
     }
+    const transportYears=student=>Array.isArray(student?.transportHistoryYears)?student.transportHistoryYears.map(Number):[];
+    const sessionForReceipt=date=>date?Number(date.slice(0,4))-(date.slice(5,7)<'04'?1:0):null;
+    function syncTransportHistorySelection(chooseDefault=false){
+        if(form.elements.partyType.value!=='student'||form.elements.feeType.value!=='transport')return;
+        const student=studentRoster.find(s=>String(s.id)===$('reportStudent').value);
+        if(!student||student.usesTransport===true){
+            if(!$('reportStudent').disabled)$('reportStudentHint').textContent=$('reportStudent').options.length>1?'Select the exact student to credit their transport fee ledger.':'No eligible transport students or past transport records.';
+            return;
+        }
+        const years=transportYears(student).sort((a,b)=>b-a),start=sessionForReceipt(form.elements.date.value),input=form.elements.feeAllocationStart;
+        const chosen=input.value?Number(input.value):start;
+        if(chooseDefault&&start&&!years.includes(chosen)){
+            const next=years.find(y=>y<=start);
+            if(next!==undefined)input.value=next===start?'':String(next);
+        }
+        $('reportStudentHint').hidden=false;
+        $('reportStudentHint').textContent='Past transport only · Recorded sessions: '+years.map(y=>y+'-'+(y+1)).join(', ')+'. Choose an existing session; no new transport charge is created.';
+    }
     function fillStudents() {
-        const cls=$('reportStudentClass').value, select=$('reportStudent'), previous=select.value;
+        const cls=$('reportStudentClass').value, select=$('reportStudent'), previous=select.value, transport=form.elements.feeType.value==='transport';
         select.replaceChildren(new Option('Select student',''));
-        for(const student of studentRoster.filter(s=>(!cls||s.class===cls)&&(form.elements.feeType.value!=='transport'||s.usesTransport===true))){
-            const details=[student.name, student.class, student.admission?'ID '+student.admission:'', student.father?'Father: '+student.father:''].filter(Boolean).join(' · ');
+        for(const student of studentRoster.filter(s=>(!cls||s.class===cls)&&(!transport||s.usesTransport===true||transportYears(s).length))){
+            const details=[student.name, student.class, student.admission?'ID '+student.admission:'', student.father?'Father: '+student.father:'',transport&&!student.usesTransport?'Past transport':''].filter(Boolean).join(' · ');
             select.add(new Option(details,String(student.id)));
         }
         select.value=[...select.options].some(o=>o.value===previous)?previous:'';
+        syncTransportHistorySelection(true);
     }
     async function loadStudents(){
         const version=++pickerVersion;
@@ -921,12 +940,14 @@
             cls.replaceChildren(new Option('All classes',''),...[...new Set(studentRoster.map(s=>s.class))].map(x=>new Option(x,x)));
             fillStudents();
             $('reportStudent').disabled=false;
-            $('reportStudentHint').textContent=$('reportStudent').options.length>1?'Select the exact student to credit their fee ledger.':'No eligible students. Check Student Database and the Transport setting.';
+            $('reportStudentHint').textContent=$('reportStudent').options.length>1?'Select the exact student to credit their fee ledger.':'No eligible students. Check Student Database and transport history.';
+            syncTransportHistorySelection(true);
         } catch(err){
             if(version===pickerVersion) $('reportStudentHint').textContent=err.message || 'Unable to load students. Reopen this entry to retry.';
         }
     }
     $('reportStudentClass').onchange=fillStudents;
+    $('reportStudent').addEventListener('change',()=>{syncTransportHistorySelection(true);syncType();});
     let materialOptions=[{name:'Books',items:[]}],materialVersion=0;
     function syncReportMaterials(){
         const selected=$('reportMaterialCategory').value,custom=selected==='__custom__',material=form.elements.partyType.value==='student'&&form.elements.feeType.value==='material';
@@ -968,7 +989,10 @@
         buttons.forEach(b=>b.disabled=true);
         const timeout=new AbortController(), timer=setTimeout(()=>timeout.abort(),20000);
         const type=values.feeType||'school';
-        if(type==='transport'&&!student.usesTransport){saving=false;buttons.forEach(b=>b.disabled=false);clearTimeout(timer);return showError('Select a student who uses transportation.');}
+        if(type==='transport'&&!student.usesTransport){
+            const allocated=values.feeAllocationStart?Number(values.feeAllocationStart):sessionForReceipt(values.date);
+            if(!transportYears(student).includes(allocated)){saving=false;buttons.forEach(b=>b.disabled=false);clearTimeout(timer);return showError('Select a recorded transport session for this former transport student.');}
+        }
         const path=type==='school'?'fee-ledger':type==='transport'?'transport-ledger':'extra-fees/'+type;
         const url='/api/'+path+'/'+encodeURIComponent(values.studentId)+(converting?'/convert-report':'/payments');
         const payYear=values.feeAllocationStart?Number(values.feeAllocationStart):null;
