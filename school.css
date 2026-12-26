@@ -1,0 +1,837 @@
+/* The portal theme is screen-only. Report cards and bulk print keep their own styles. */
+@media screen {
+    :root {
+        --portal-font: 'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif;
+        --paper: #fff;
+        --canvas: #f4f7fc;
+        --wash: #f7f9fd;
+        --ink: #13294d;
+        --body-ink: #405572;
+        --muted: #64748e;
+        --line: #dfe6f1;
+        --action: #255de6;
+        --action-ink: #2156cf;
+        --soft-blue: #eaf1ff;
+        --danger: #c74352;
+        --lift: 0 3px 9px rgba(33, 60, 105, .035);
+        --rail: 248px;
+        --gutter: clamp(22px, 2.5vw, 44px);
+    }
+    :root[data-theme="dark"] {
+        --paper: #17263d;
+        --canvas: #101a2d;
+        --wash: #1d304b;
+        --ink: #f4f7ff;
+        --body-ink: #d2def0;
+        --muted: #a9bbd5;
+        --line: #324560;
+        --action-ink: #98bcff;
+        --soft-blue: #253f6d;
+        --danger: #ffa6ad;
+    }
+    html body { background: var(--canvas) !important; }
+    .reset-page, .reset-page * { box-sizing: border-box; padding: 0; margin: 0; }
+    #authWrapper, #mainAppWrapper {
+        --text-main: var(--ink);
+        --text-muted: var(--muted);
+        --text-secondary: var(--body-ink);
+        --border-light: var(--line);
+        font: 500 14px/1.55 var(--portal-font);
+        color: var(--ink);
+    }
+    :is(#authWrapper, #portalNav, .workspace-header, .form-section) :is(button, input, select, textarea, h1, h2, h3, h4, label, .stat-label, .stat-value) {
+        font-family: var(--portal-font) !important;
+    }
+    :is(#authWrapper, #mainAppWrapper) :is(button, a, summary):focus-visible {
+        outline: 3px solid #5797ff;
+        outline-offset: 3px;
+    }
+    :is(#authWrapper, #mainAppWrapper) button:disabled { opacity: .53; cursor: not-allowed; transform: none !important; }
+    #authWrapper .form-group label, #mainAppWrapper .form-section .form-group label {
+        display: block;
+        font-size: 13px !important;
+        color: var(--body-ink) !important;
+        text-transform: none;
+        font-weight: 650 !important;
+        margin-bottom: 7px;
+        letter-spacing: 0 !important;
+    }
+    #authWrapper input, :is(#manageView, #generateView, #admitCardView, #feeManagerView, #savedView, #savedAdmitView) :is(input, select, textarea) {
+        border: 1px solid var(--line) !important;
+        border-radius: 10px !important;
+        background: var(--paper) !important;
+        color: var(--ink) !important;
+        transition: border-color .15s, box-shadow .15s;
+        min-width: 0;
+        max-width: 100%;
+        accent-color: var(--action);
+    }
+    #authWrapper input:focus, #mainAppWrapper .form-group :is(input, select, textarea):focus,
+    #manageView :is(input, select):focus {
+        outline: none;
+        border-color: #6798ff !important;
+        box-shadow: 0 0 0 3px #3c7cff21 !important;
+    }
+    #authWrapper input::placeholder, #mainAppWrapper input::placeholder { color: var(--muted); font-weight: 400; }
+    #authWrapper .btn-primary, :is(#manageView, #generateView, #admitCardView, #feeManagerView, #savedView, #savedAdmitView, #activityHistoryView) .btn-primary {
+        border: 1px solid transparent !important;
+        background: var(--action) !important;
+        border-radius: 10px !important;
+        color: white !important;
+        box-shadow: 0 4px 9px #235ae429 !important;
+    }
+    #authWrapper .btn-primary:hover, #mainAppWrapper .form-section .btn-primary:hover {
+        background: #184cca !important;
+        transform: translateY(-1px) !important;
+    }
+    #authWrapper .btn-secondary, :is(#manageView, #generateView, #admitCardView, #feeManagerView, #savedView, #savedAdmitView, #activityHistoryView) .btn-secondary {
+        color: var(--body-ink) !important;
+        background: var(--paper) !important;
+        border: 1px solid var(--line) !important;
+        box-shadow: var(--lift) !important;
+        border-radius: 10px !important;
+    }
+    #authWrapper .btn-secondary:hover, #mainAppWrapper .form-section .btn-secondary:hover {
+        color: var(--action-ink) !important;
+        background: var(--soft-blue) !important;
+        transform: none;
+    }
+    #authWrapper h2, #mainAppWrapper .form-section h2 {
+        background: none !important;
+        -webkit-text-fill-color: currentColor !important;
+        font-size: clamp(24px, 2.2vw, 32px) !important;
+        color: var(--ink);
+        font-weight: 800;
+        line-height: 1.22;
+        letter-spacing: -.04em;
+        text-align: left;
+        margin: 0 0 7px !important;
+    }
+
+    /* Account pages */
+    #authWrapper:not(.hidden) {
+        display: grid;
+        grid-template-columns: 52% 48%;
+        min-height: 100vh;
+        min-height: 100svh;
+        background: var(--paper);
+        padding: 0 !important;
+    }
+    .rf-brand {
+        display: flex;
+        align-items: center;
+        font-size: 25px;
+        font-weight: 800;
+        letter-spacing: -.055em;
+        color: #112955;
+        line-height: 1.2;
+    }
+    .rf-brand span { color: #2866ee; }
+    .rf-brand img { margin-right: 11px; filter: drop-shadow(0 4px 5px #124dca26); }
+    .welcome-panel {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        padding: clamp(30px, 6vh, 72px) 12% min(26vw, 47vh);
+        background: linear-gradient(160deg, #eff7ff, #c7e5ff 70%, #a5d6f5);
+        overflow: hidden;
+        isolation: isolate;
+    }
+    .welcome-panel::after {
+        content: "";
+        position: absolute;
+        inset: auto 0 0;
+        height: min(26vw, 47vh);
+        background: url("campus.svg") center bottom / cover no-repeat;
+        z-index: -1;
+    }
+    .welcome-copy { margin: auto 0; padding: 40px 0 20px; }
+    .welcome-copy h1 {
+        font-size: clamp(44px, 4.5vw, 84px);
+        line-height: 1.12;
+        font-weight: 800;
+        letter-spacing: -.058em;
+        color: #112955;
+    }
+    .welcome-copy h1 span { color: #245ee6; position: relative; }
+    .welcome-copy h1 span::after {
+        content: "";
+        position: absolute;
+        right: 0;
+        bottom: -.22em;
+        width: 57%;
+        height: .18em;
+        border-radius: 50%;
+        border-top: .08em solid #ffc344;
+        transform: rotate(-2deg);
+    }
+    .welcome-copy p { color: #405b80; font-size: clamp(16px, 1.27vw, 21px); line-height: 1.65; margin-top: 1.65em; max-width: 27em; }
+    .signin-panel { width: min(78%, 410px); margin: auto; padding: 48px 0; }
+    #authWrapper h2 { font-size: clamp(30px, 2.75vw, 40px) !important; }
+    .signin-panel p { color: var(--muted); font-size: 15px; }
+    .signin-panel form { margin-top: 32px; }
+    .signin-panel .form-group { margin-bottom: 19px; }
+    #authWrapper .form-group label { font-size: 14px !important; color: var(--ink) !important; }
+    #authWrapper input { width: 100%; height: 52px; padding: 0 15px; font-size: 15px; font-weight: 500; }
+    #authWrapper .login-input input { padding: 0 46px; }
+    .login-input { position: relative; }
+    .login-input > i, #authWrapper .toggle-password-btn {
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: 46px;
+        display: grid;
+        place-items: center;
+        color: var(--muted);
+        font-size: 20px;
+        pointer-events: none;
+    }
+    #authWrapper .toggle-password-btn {
+        inset: 0 0 0 auto;
+        padding: 0;
+        background: none !important;
+        border: 0;
+        box-shadow: none !important;
+        pointer-events: auto;
+        transform: none;
+        cursor: pointer;
+    }
+    .signin-panel a { color: var(--action-ink); font-weight: 700; text-decoration: none; }
+    .signin-panel a:hover { text-decoration: underline; }
+    .recovery-link { text-align: right; margin: -6px 0 24px; font-size: 13px; }
+    .signin-panel :is(.btn-primary,.btn-secondary) {
+        display: flex;
+        width: 100%;
+        height: 50px;
+        font-size: 15px;
+        font-weight: 700;
+        align-items: center;
+        justify-content: center;
+        gap: 9px;
+        cursor: pointer;
+    }
+    .signin-panel button i { font-size: 20px; }
+    #demoLoginBtn i { color: var(--action-ink); }
+    .login-divider { display: flex; align-items: center; gap: 16px; color: var(--muted); margin: 19px 0; font-size: 13px; }
+    .login-divider::before, .login-divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+    .signin-panel form > p, .signin-panel .back-link { display: block; margin-top: 29px; text-align: center; font-size: 14px; }
+    .signin-panel .message:not(:empty) { padding: 12px; margin-top: 20px; background: #dcfce7; color: #126134; border-radius: 10px; }
+    .signin-panel .message.error { background: #fff1f2; color: #9c294a; }
+
+    /* Sidebar and school header */
+    #mainAppWrapper:not(.hidden) { display: block; }
+    #mainAppWrapper #portalNav {
+        background: linear-gradient(167deg, #122c55, #0e2345 48%, #0d213f) !important;
+        width: var(--rail) !important;
+        max-width: none !important;
+        padding: 23px 15px 18px !important;
+        gap: clamp(20px, 3.4vh, 38px) !important;
+        border: 0 !important;
+        box-shadow: none !important;
+        scrollbar-width: thin;
+        transition: none !important;
+    }
+    .nav-logo { display: flex; align-items: center; justify-content: space-between; padding-left: 10px; }
+    .nav-logo .rf-brand { color: white; font-size: 22px; }
+    .nav-logo .rf-brand span { color: #80b5ff; }
+    .nav-logo img { width: 39px; height: 39px; }
+    #portalNav .sidebar-section-label {
+        color: #94abd0;
+        font-size: 10.5px;
+        padding: 0 14px 5px;
+        letter-spacing: .12em;
+    }
+    #portalNav .sidebar-item.tab-btn, #portalNav #logoutBtn {
+        padding: 12px 13px !important;
+        color: #d4e1f6 !important;
+        font-size: 13px !important;
+        font-weight: 550;
+        letter-spacing: -.01em;
+        gap: 12px !important;
+        background: transparent !important;
+        border: 0 !important;
+        box-shadow: none !important;
+        border-radius: 10px !important;
+        text-align: left;
+        justify-content: flex-start !important;
+        flex-shrink: 0;
+    }
+    #portalNav .sidebar-item i, #portalNav #logoutBtn i { font-size: 21px; }
+    #portalNav .sidebar-item.tab-btn:hover, #portalNav #logoutBtn:hover {
+        background: #ffffff14 !important;
+        color: white !important;
+        transform: none !important;
+    }
+    #portalNav .sidebar-item.tab-btn.active-nav {
+        background: linear-gradient(108deg, #2965f4, #3376f7) !important;
+        color: #fff !important;
+        font-weight: 700;
+        box-shadow: 0 5px 14px #081c4233 !important;
+    }
+    #portalNav .sidebar-footer { border-top: 1px solid #ffffff20; gap: 6px; }
+    #portalNav .user-profile { background: transparent; border: 0; gap: 11px; padding: 6px 10px; }
+    #portalNav .user-email { color: #f3f7ff; font-size: 12px; }
+    #portalNav .user-role { color: #afc4e6; font-size: 11px; }
+    #portalNav .avatar {
+        flex: none;
+        background: #d0e6ff;
+        color: #224494;
+        width: 36px;
+        height: 36px;
+        font-size: 15px;
+        font-weight: 800;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+    }
+    .workspace-header {
+        margin-left: var(--rail);
+        background: var(--paper);
+        padding: 0 var(--gutter);
+        border-bottom: 1px solid var(--line);
+        display: flex;
+        align-items: center;
+        height: 73px;
+        gap: 12px;
+    }
+    .school-title, .date-label { display: flex; align-items: center; gap: 10px; }
+    .school-title { margin-right: auto; font-weight: 750; font-size: 16px; letter-spacing: -.025em; min-width: 0; }
+    .school-title span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+    .school-title i { color: var(--action-ink); font-size: 24px; }
+    .date-label { font-size: 13px; color: var(--body-ink); margin-right: 8px; flex-shrink: 0; font-weight: 600; }
+    .date-label i { font-size: 19px; }
+    #mainAppWrapper .round-btn {
+        position: relative;
+        display: inline-grid;
+        place-items: center;
+        width: 40px;
+        height: 40px;
+        padding: 0;
+        color: var(--body-ink);
+        background: var(--paper);
+        border: 1px solid var(--line);
+        box-shadow: none;
+        border-radius: 11px;
+        font-size: 21px;
+        cursor: pointer;
+        transform: none;
+        flex-shrink: 0;
+    }
+    #mainAppWrapper .round-btn:hover { color: var(--action-ink); background: var(--soft-blue); }
+    #mainAppWrapper:has(#activityHistoryBadge:not(.hidden)) #activityShortcut::after {
+        position: absolute; content: ""; top: 7px; right: 9px;
+        width: 8px; height: 8px; border-radius: 50%; background: #fc6749; border: 1px solid var(--paper);
+    }
+    #mainAppWrapper :is(#openNav,#closeNav) { display: none; }
+    #mainAppWrapper > .app-container {
+        margin: 0 0 0 var(--rail) !important;
+        width: calc(100% - var(--rail)) !important;
+        padding: 26px var(--gutter) 42px !important;
+        transition: none;
+    }
+    #mainAppWrapper > .app-container:is(.has-results,:not(.has-results)) > .form-section {
+        max-width: 1400px !important;
+        margin: 0 auto;
+        padding: 0 !important;
+        border: 0 !important;
+        box-shadow: none !important;
+        border-radius: 0 !important;
+        transition: none;
+        background: transparent !important;
+        overflow: visible;
+        min-width: 0;
+    }
+
+    /* Student overview */
+    .student-hero {
+        display: flex;
+        align-items: center;
+        position: relative;
+        isolation: isolate;
+        padding: 26px 30px;
+        min-height: clamp(172px, 13.5vw, 220px);
+        border-radius: 21px;
+        background: linear-gradient(105deg, #e2eeff 7%, #e7f3ff 44%, #c5e5fc);
+        overflow: hidden;
+        box-shadow: inset 0 0 0 1px #5599e21a;
+    }
+    .student-hero::before {
+        content: "";
+        position: absolute;
+        inset: 6px -1px 0 auto;
+        width: auto;
+        aspect-ratio: 2;
+        background: url("campus.svg") right -12px bottom / auto 100% no-repeat;
+        mask-image: linear-gradient(to right, transparent, black 24%);
+        z-index: -1;
+    }
+    .student-hero p, .page-title p, #activityHistoryView .audit-head p {
+        color: var(--body-ink) !important;
+        font-size: 14px;
+        margin: 0;
+    }
+    [data-theme="dark"] .student-hero { background: linear-gradient(105deg, #172f55, #284869 68%, #315776); }
+    [data-theme="dark"] .student-hero::before { filter: brightness(.85); }
+    .section-actions { display: flex; gap: 10px; margin-top: 21px; flex-wrap: wrap; }
+    .section-actions button, .page-title button {
+        padding: 0 16px !important;
+        height: 41px;
+        font-size: 13px;
+        font-weight: 700;
+        margin: 0 !important;
+        white-space: nowrap;
+    }
+    .section-actions i, .page-title button i { font-size: 18px; }
+    #manageView .stats-grid, #feeOverviewStats {
+        grid-template-columns: repeat(3, minmax(0,1fr));
+        margin: 20px 0 !important;
+        gap: 18px !important;
+    }
+    #mainAppWrapper .stat-card {
+        border: 1px solid var(--line) !important;
+        box-shadow: var(--lift) !important;
+        background: var(--paper) !important;
+        padding: 19px 22px !important;
+        border-radius: 16px !important;
+        gap: 16px;
+        min-width: 0;
+        transform: none !important;
+    }
+    #mainAppWrapper .stat-card::before { display: none; }
+    #mainAppWrapper .stat-card .stat-icon {
+        background: #e6efff;
+        color: #2f66e6;
+        width: 52px;
+        height: 52px;
+        border-radius: 16px;
+        box-shadow: none;
+        transform: none;
+    }
+    #manageView .stat-card:nth-child(2) .stat-icon { color: #7b51d4; background: #f1eaff; }
+    #manageView .stat-card:nth-child(3) .stat-icon, #feeOverviewStats .stat-card:nth-child(3) .stat-icon { color: #ae6706; background: #fff1d4; }
+    #feeOverviewStats .stat-card:nth-child(2) .stat-icon { color: #00836c; background: #d6f6ee; }
+    #mainAppWrapper .stat-details { display: flex; flex-direction: column; min-width: 0; gap: 3px; }
+    #mainAppWrapper .stat-label {
+        color: var(--muted);
+        font-size: 13px;
+        letter-spacing: 0;
+        font-weight: 600;
+        text-transform: none;
+    }
+    #mainAppWrapper .stat-value {
+        color: var(--ink) !important;
+        font-size: 27px !important;
+        margin: 0;
+        font-variant-numeric: tabular-nums;
+        overflow-wrap: anywhere;
+    }
+    #feeOverviewStats .stat-value { font-size: clamp(18px, 1.55vw, 26px) !important; }
+
+    /* Directory toolbar, rows and editor */
+    .records-panel, #resultForm, #admitCardView, #feeDetailView, #feeLedgerView {
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        box-shadow: var(--lift);
+        min-width: 0;
+    }
+    .records-panel { scroll-margin: 18px; }
+    .records-tools, .records-foot, #studentDialog > header, #addStudentForm footer {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 20px 22px;
+    }
+    #mainAppWrapper .form-section h3 {
+        color: var(--ink) !important;
+        font-size: 18px !important;
+        padding: 0 !important;
+        border: 0 !important;
+        letter-spacing: -.025em;
+    }
+    #mainAppWrapper #recordsTitle, #mainAppWrapper #studentFormTitle { margin: 0 auto 0 0 !important; }
+    #recordsTitle { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+    #recordCount, .class-tag {
+        display: inline-block;
+        padding: 4px 10px;
+        border-radius: 8px;
+        background: var(--soft-blue);
+        color: var(--action-ink);
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0;
+    }
+    #recordCount { border-radius: 16px; padding: 2px 9px; }
+    .records-tools .input-wrapper { max-width: 290px; min-width: 0; flex: 1; }
+    .records-tools .input-wrapper:has(select) { flex: 0 0 148px; }
+    .records-tools .input-wrapper i { font-size: 18px; color: var(--muted); }
+    .records-tools :is(input,select), #recordLimit { height: 40px; padding-block: 0; font-size: 13px; }
+    #recordMenu { position: relative; }
+    #recordMenu summary { list-style: none; }
+    #recordMenu summary::-webkit-details-marker { display: none; }
+    #recordMenu > div {
+        background: var(--paper);
+        position: absolute;
+        right: 0;
+        top: calc(100% + 7px);
+        border-radius: 14px;
+        border: 1px solid var(--line);
+        box-shadow: 0 12px 36px #13294d20;
+        width: 216px;
+        padding: 7px;
+        z-index: 20;
+    }
+    #recordMenu button {
+        width: 100%;
+        display: flex;
+        gap: 10px;
+        padding: 11px;
+        background: transparent !important;
+        color: var(--body-ink) !important;
+        font-size: 13px !important;
+        transform: none;
+        border: 0;
+        justify-content: flex-start;
+    }
+    #recordMenu button:hover { background: var(--wash) !important; }
+    #recordMenu button i { font-size: 17px; }
+    #recordMenu #deleteAllStudentsBtn { color: var(--danger) !important; }
+    #manageView .db-table {
+        border: 0 !important;
+        margin: 0;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+    }
+    #mainAppWrapper .db-table th {
+        background: var(--wash) !important;
+        color: var(--muted) !important;
+        border-block: 1px solid var(--line);
+        font-weight: 700;
+        white-space: nowrap;
+    }
+    #mainAppWrapper .db-table td {
+        border-color: var(--line);
+        background: var(--paper);
+        color: var(--body-ink);
+        font-size: 13px;
+        overflow-wrap: anywhere;
+    }
+    #mainAppWrapper .db-table tr:hover td { background: var(--wash) !important; }
+    #manageView .db-table :is(td,th):first-child { padding-left: 22px !important; }
+    #manageView .db-table :is(td,th):last-child { text-align: center; width: 124px; white-space: nowrap; }
+    #manageView .db-table td.empty-records { padding: 48px 16px !important; white-space: normal; color: var(--muted); }
+    .person { display: flex; align-items: center; gap: 12px; }
+    .person strong { color: var(--ink); font-weight: 700; font-size: 13.5px; }
+    .person small { display: block; color: var(--muted); font-weight: 500; font-size: 11px; }
+    .person span {
+        width: 36px;
+        height: 36px;
+        display: grid;
+        place-items: center;
+        flex: none;
+        border-radius: 50%;
+        background: #e3efff;
+        color: #1f58c5;
+        font-size: 12px;
+        font-weight: 750;
+    }
+    .person .tone-1 { background: #eee9ff; color: #6942b6; }
+    .person .tone-2 { background: #d8f6eb; color: #197558; }
+    .person .tone-3 { background: #ffe9e4; color: #b64230; }
+    .person .tone-4 { background: #fce6f6; color: #a43f80; }
+    .result-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 12px;
+        font-weight: 650;
+        background: #fff3d9;
+        color: #91520c;
+        padding: 4px 10px;
+        border-radius: 16px;
+    }
+    .result-tag::before { content: ""; width: 7px; height: 7px; border-radius: 100%; background: #eea226; }
+    .result-tag.generated { background: #dcf8ef; color: #087456; }
+    .result-tag.generated::before { background: #10ae78; }
+    #manageView .row-actions button {
+        padding: 0 !important;
+        height: 35px;
+        width: 35px;
+        font-size: 18px !important;
+        background: none !important;
+        border: 0 !important;
+        box-shadow: none !important;
+        color: var(--action-ink) !important;
+        border-radius: 9px;
+    }
+    #manageView .row-actions .delete-btn { color: var(--danger) !important; margin-left: 5px; }
+    #manageView .row-actions button:hover { background: var(--soft-blue) !important; transform: none; }
+    #manageView .row-actions .delete-btn:hover { background: #ec476614 !important; }
+    .records-foot { padding-block: 14px; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); gap: 8px; }
+    #recordRange { margin-right: auto; }
+    #recordLimit { width: auto; padding: 0 8px; margin-right: 6px; }
+    #mainAppWrapper .records-foot .round-btn { font-size: 16px; }
+    #studentDialog {
+        position: fixed;
+        inset: 0;
+        margin: auto;
+        color: var(--ink);
+        background: var(--paper);
+        width: min(94vw, 625px);
+        max-height: 92dvh;
+        border-radius: 20px;
+        padding: 0;
+        border: 1px solid var(--line);
+        box-shadow: 0 20px 80px #0b193843;
+    }
+    #studentDialog::backdrop { background: #07183485; backdrop-filter: blur(3px); }
+    #studentDialog header { padding: 15px 24px; border-bottom: 1px solid var(--line); }
+    #addStudentForm { padding: 23px 24px; }
+    #addStudentForm footer { padding: 10px 0 0; justify-content: flex-end; }
+    body:has(#studentDialog[open]), body:has(.drawer-open) { overflow: hidden; }
+
+    /* Academic tools, archives and finance */
+    .page-title { display: grid; grid-template-columns: 1fr auto; align-items: center; margin-bottom: 23px; gap: 0 16px; }
+    .page-title p { grid-column: 1; }
+    .page-title button { grid-column: 2; grid-row: 1 / span 2; }
+    #resultForm, #admitCardView, #feeDetailView, #feeLedgerView { padding: clamp(18px, 2vw, 32px); }
+    #mainAppWrapper #resultForm > h3 {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        padding: 22px 0 0 !important;
+        border-top: 1px solid var(--line);
+        margin: 24px 0 18px !important;
+    }
+    #mainAppWrapper #resultForm > h3:first-child { padding: 0 !important; margin-top: 0 !important; }
+    #resultForm { counter-reset: step; }
+    #resultForm > h3::before {
+        counter-increment: step;
+        content: counter(step, decimal-leading-zero);
+        display: grid;
+        place-items: center;
+        width: 32px;
+        height: 32px;
+        border-radius: 10px;
+        font-size: 13px;
+        color: var(--action-ink);
+        background: var(--soft-blue);
+    }
+    #mainAppWrapper .form-row { row-gap: 0; }
+    #mainAppWrapper .form-group { min-width: 0; }
+    #mainAppWrapper .option-card {
+        border: 1px solid var(--line) !important;
+        border-radius: 14px !important;
+        color: var(--body-ink);
+        background: var(--wash) !important;
+        box-shadow: none !important;
+    }
+    #mainAppWrapper .form-section button.option-card,
+    #mainAppWrapper :is(#savedTermFolderGrid,#savedAdmitFolderGrid,#savedAdmitClassFolderGrid) .option-card {
+        background: var(--paper) !important;
+        box-shadow: var(--lift) !important;
+        border: 1px solid var(--line) !important;
+        border-radius: 16px !important;
+        color: var(--ink) !important;
+        overflow-wrap: anywhere;
+        text-align: left;
+    }
+    #mainAppWrapper .form-section button.option-card:hover {
+        border-color: #83a8f7 !important;
+        box-shadow: 0 7px 18px #23497f12 !important;
+        transform: translateY(-2px) !important;
+    }
+    #mainAppWrapper .fee-folder-icon, #activityHistoryView .audit-folder-icon {
+        display: grid;
+        place-items: center;
+        width: 45px;
+        height: 45px;
+        border-radius: 13px;
+        background: var(--soft-blue);
+        color: var(--action-ink);
+        font-size: 25px;
+    }
+    #feeClassFolderGrid button:nth-child(3n+2) .fee-folder-icon { background: #dcf8ef; color: #058366; }
+    #feeClassFolderGrid button:nth-child(3n) .fee-folder-icon { background: #f3ebff; color: #7542bd; }
+    #mainAppWrapper .fee-folder-title { color: var(--ink); font-size: 18px; }
+    #mainAppWrapper .fee-folder-meta { color: var(--muted); }
+    #mainAppWrapper .fee-folder-summary { border-color: var(--line); padding-top: 12px; }
+    #mainAppWrapper .fee-badge { color: var(--action-ink); background: var(--soft-blue); }
+    #mainAppWrapper .audit-stats .stat-value { font-size: 21px !important; }
+    #rfTransferModal > div { background: var(--paper) !important; color: var(--ink) !important; }
+    #rfTransferModal :is(h2,h3,label) { color: var(--ink) !important; }
+    #rfTransferModal :is(p,small) { color: var(--body-ink) !important; }
+    #rfTransferModal :is(input,select) { background: var(--wash) !important; color: var(--ink) !important; border-color: var(--line) !important; }
+    #mainAppWrapper > .app-container > .form-section:has(#moneyReportView:not(.hidden)) { max-width: 1050px !important; }
+}
+@media screen {
+    .student-hero > div { position: relative; z-index: 1; }
+    #mainAppWrapper .form-section .audit-head h2 { margin: 4px 0 6px !important; }
+    #rfTransferModal h2 { background: none !important; -webkit-text-fill-color: currentColor !important; }
+    #mainAppWrapper :is(#savedTermFolderGrid,#savedAdmitFolderGrid,#savedAdmitClassFolderGrid) button i {
+        color: var(--action-ink) !important;
+    }
+    .page-title, .student-hero, .records-panel { animation: portal-in .23s ease-out; }
+    @keyframes portal-in { from { opacity: .45; transform: translateY(4px); } }
+    @media (prefers-reduced-motion: reduce) {
+        .page-title, .student-hero, .records-panel { animation: none; }
+        #authWrapper *, #portalNav *, #mainAppWrapper .form-section * { transition: none !important; }
+    }
+}
+@media screen and (max-width: 1150px) {
+    #mainAppWrapper .stat-card { gap: 12px; padding: 17px 15px !important; }
+    #mainAppWrapper .stat-card .stat-icon { width: 44px; height: 44px; border-radius: 13px; }
+    #mainAppWrapper .stat-label { font-size: 12px; }
+    .records-tools { gap: 9px; padding-inline: 16px; }
+    .records-tools .input-wrapper:has(select) { flex-basis: 137px; }
+    .student-hero { padding: 22px; }
+    .student-hero::before { max-width: 51%; }
+    #mainAppWrapper #recordsTitle { font-size: 16px !important; }
+    #mainAppWrapper .records-tools :is(input,select) { font-size: 12px; }
+}
+@media screen and (max-width: 980px) {
+    :root { --rail: 0px; --gutter: 18px; }
+    .workspace-header { height: 64px; gap: 9px; }
+    #mainAppWrapper > .app-container { padding-top: 20px !important; }
+    #mainAppWrapper :is(#openNav,#closeNav) { display: inline-grid; }
+    #mainAppWrapper #closeNav { background: transparent; color: #e3eeff; border: 0; }
+    #mainAppWrapper #portalNav {
+        position: fixed !important;
+        inset: 0 auto 0 0;
+        width: min(292px, 90vw) !important;
+        flex-flow: column nowrap !important;
+        align-items: stretch !important;
+        height: 100%;
+        height: 100dvh;
+        padding: 18px 14px !important;
+        gap: 23px !important;
+        z-index: 10005;
+        display: none !important;
+    }
+    #mainAppWrapper.drawer-open #portalNav { display: flex !important; }
+    .nav-shade { position: fixed; inset: 0; background: #09182b91; z-index: 10004; }
+    #portalNav .sidebar-section-label { display: block; }
+    #portalNav .sidebar-nav-section, #portalNav .sidebar-footer {
+        flex-flow: column nowrap;
+        align-items: stretch;
+        flex-shrink: 0;
+    }
+    #portalNav button.sidebar-item { width: 100% !important; }
+    #portalNav .nav-logo { flex-shrink: 0; }
+    #mainAppWrapper .form-section .stat-card .stat-value { font-size: 23px !important; }
+    #mainAppWrapper #feeOverviewStats .stat-value { font-size: 18px !important; }
+    #mainAppWrapper .audit-stats .stat-card .stat-value { font-size: 17px !important; }
+    .welcome-panel { padding-inline: 9%; }
+    .signin-panel { width: 84%; }
+}
+@media screen and (max-width: 760px) {
+    #authWrapper:not(.hidden) { display: flex; flex-direction: column; }
+    .welcome-panel { padding: 0 6%; height: clamp(104px, 20vw, 146px); justify-content: center; }
+    .welcome-panel::after {
+        inset: auto -10px 0 auto;
+        height: 98%;
+        aspect-ratio: 2;
+        mask-image: linear-gradient(to right, transparent, black 22%);
+    }
+    .welcome-panel .rf-brand { font-size: 22px; }
+    .welcome-panel img { width: 39px; height: 39px; }
+    .welcome-copy { display: none; }
+    .signin-panel { width: min(88%, 420px); padding: 32px 0 44px; margin: 0 auto; }
+    .signin-panel form { margin-top: 23px; }
+    #authWrapper .form-group { margin-bottom: 16px; }
+    #authWrapper input { font-size: 16px; height: 49px; }
+    .date-label { display: none; }
+    .records-tools { flex-wrap: wrap; gap: 10px; }
+    #mainAppWrapper #recordsTitle { flex-basis: 75%; font-size: 17px !important; }
+    .records-tools .input-wrapper { order: 1; max-width: none; }
+    .records-tools .input-wrapper:has(select) { flex-basis: 135px; }
+    .student-hero::before { background-size: 100% auto; max-width: 42%; }
+    .student-hero p { font-size: 13px; max-width: 58%; }
+    .section-actions { gap: 8px; margin-top: 16px; }
+    .section-actions button { padding: 0 12px !important; height: 40px; gap: 6px; }
+    #manageView .stats-grid, #feeOverviewStats { gap: 10px !important; margin-block: 14px !important; }
+    #mainAppWrapper .stats-grid .stat-card { padding: 13px !important; flex-direction: column; gap: 9px; align-items: flex-start; }
+    #mainAppWrapper .stats-grid .stat-icon { width: 35px; height: 35px; border-radius: 11px; }
+    #mainAppWrapper .stats-grid .stat-icon i { font-size: 21px !important; }
+    #mainAppWrapper .stat-details { flex-direction: column-reverse; max-width: 100%; }
+    .page-title { grid-template-columns: 1fr; gap: 3px; margin-bottom: 16px; }
+    .page-title button { grid-area: auto; justify-self: start; margin-top: 10px !important; }
+    .page-title p { font-size: 13px; }
+    #manageView .db-table :is(th, td) { padding: 10px 8px !important; }
+    #mainAppWrapper #recordsTitle { padding: 0 !important; }
+    #mainAppWrapper .form-section :is(#feeClassFolderGrid, #savedTermFolderGrid, #savedAdmitFolderGrid, .audit-grid) {
+        grid-template-columns: repeat(auto-fit,minmax(min(220px,100%),1fr)) !important;
+        gap: 12px !important;
+    }
+    #mainAppWrapper .form-section .option-card { padding: 15px !important; }
+}
+@media screen and (max-width: 620px) {
+    :root { --gutter: 13px; }
+    .workspace-header { gap: 7px; }
+    .school-title { font-size: 14px; }
+    .school-title i { display: none; }
+    #mainAppWrapper > .app-container { padding-top: 14px !important; }
+    .student-hero { min-height: 0; padding: 18px 16px; border-radius: 16px; }
+    .student-hero::before { inset: 0 -4px auto auto; width: 35%; background-position: right top 14px; mask-image: linear-gradient(to top,transparent 0,black 23%); }
+    #mainAppWrapper .student-hero h2 { font-size: 21px !important; }
+    .student-hero p { width: 63%; max-width: none; line-height: 1.5; font-size: 12px; }
+    .section-actions { flex-wrap: nowrap; }
+    .section-actions button { font-size: 12px; padding: 0 9px !important; }
+    #mainAppWrapper .stats-grid .stat-card { padding: 11px !important; border-radius: 13px !important; }
+    #mainAppWrapper .stats-grid .stat-label { font-size: 11px; line-height: 1.4; }
+    #mainAppWrapper .stats-grid .stat-card .stat-value { font-size: 21px !important; }
+    #mainAppWrapper #feeOverviewStats .stat-card .stat-value { font-size: 15px !important; }
+    #feeOverviewStats { grid-template-columns: 1fr; }
+    #mainAppWrapper #feeOverviewStats .stat-card { flex-direction: row; align-items: center; }
+    #mainAppWrapper #feeOverviewStats .stat-details { flex-direction: row; flex: 1; align-items: center; justify-content: space-between; }
+    .records-tools { padding: 13px; }
+    .records-tools .input-wrapper, .records-tools .input-wrapper:has(select) { flex-basis: 100%; }
+    .records-tools .input-wrapper input, .records-tools .input-wrapper select { font-size: 14px !important; height: 43px; }
+    #manageView .db-table, #manageView .db-table tbody { display: block; }
+    #manageView .db-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    #manageView .db-table tr {
+        display: grid;
+        grid-template-columns: auto minmax(0,1fr) auto;
+        align-items: center;
+        gap: 6px 9px;
+        padding: 13px;
+        border-top: 1px solid var(--line);
+    }
+    #manageView .db-table tr td, #manageView .db-table tr td:first-child,
+    #manageView .db-table tr td:last-child {
+        padding: 0 !important;
+        width: auto;
+        border: 0;
+        background: transparent !important;
+    }
+    #manageView .db-table tr:hover { background: var(--wash); }
+    #manageView .db-table td:first-child { grid-column: 1 / 3; }
+    #manageView .db-table td.empty-records { grid-column: 1 / -1; padding: 17px 0 !important; }
+    #manageView .db-table td.parent-name { grid-column: 1 / 3; grid-row: 2; color: var(--muted); font-size: 12px; }
+    .parent-name::before { content: "Father · "; }
+    #manageView .db-table .row-actions { grid-area: 1 / 3 / 3; }
+    #manageView .row-actions button { height: 41px; width: 39px; }
+    #manageView .result-tag, #manageView .class-tag { font-size: 11px; }
+    .person { gap: 8px; }
+    .records-foot { padding: 12px 10px; gap: 5px; font-size: 11px; }
+    #recordLimit { width: 105px; font-size: 12px; margin-right: 0; }
+    #mainAppWrapper .records-foot .round-btn { width: 35px; height: 37px; }
+    #studentDialog header, #addStudentForm { padding: 14px 16px; }
+    #addStudentForm .form-group { margin-bottom: 12px; }
+    #addStudentForm footer button { font-size: 13px; padding: 11px 13px; }
+    #mainAppWrapper .form-group :is(input, select) { font-size: 16px; }
+    #mainAppWrapper .form-section #resultForm .form-group { flex-basis: 100%; }
+    #mainAppWrapper .form-section .subject-row { gap: 6px; }
+    #mainAppWrapper .form-section .subject-row > * { min-width: 0; }
+    #mainAppWrapper .form-section #admitCardView button { white-space: normal; }
+    #mainAppWrapper .form-section .option-card { overflow-wrap: anywhere; }
+}
+@media screen and (max-width: 390px) {
+    .welcome-panel .rf-brand { font-size: 19px; }
+    .welcome-panel::after { height: 80%; }
+    .welcome-panel img { width: 33px; height: 33px; margin-right: 7px; }
+    #mainAppWrapper .student-hero h2 { font-size: 19px !important; }
+    #manageView .stats-grid { gap: 7px !important; }
+    .section-actions button { font-size: 11px; padding: 0 8px !important; }
+    #mainAppWrapper .stats-grid .stat-card { padding: 9px !important; }
+    #mainAppWrapper .stats-grid .stat-label { font-size: 10px; }
+}
