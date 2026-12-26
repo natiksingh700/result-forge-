@@ -930,9 +930,9 @@
     async function loadMaterialOptions(){
         const v=++materialVersion;
         try{
-            const response=await request('/api/extra-fees/material/catalog',{cache:'no-store'}),data=await response.json();
+            const data=await window.rfFeeRequest('/api/extra-fees/material/catalog',{headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken')}});
             if(v!==materialVersion||form.elements.feeType.value!=='material')return;
-            if(!response.ok)throw Error(data.error||'Could not load material categories.');
+            if(!Array.isArray(data.categories))throw Error(data.error||'Could not load material categories.');
             materialOptions=data.categories;const el=$('reportMaterialCategory'),prev=el.value;
             el.replaceChildren(...materialOptions.map(g=>new Option(g.name,g.name)),new Option('+ New custom category','__custom__'));
             el.value=[...el.options].some(o=>o.value===prev)?prev:'Books';syncReportMaterials();
@@ -968,9 +968,14 @@
         };
         return (async()=>{
             try {
-                const res=await request(url,{method:'POST',headers:{'Content-Type':'application/json'},signal:timeout.signal,body:JSON.stringify(payload)});
-                const result=await res.json();
-                if(!res.ok||!result.payment) return showError(result.error||'Could not save the student fee.');
+                let result;
+                if(converting){
+                    const res=await request(url,{method:'POST',headers:{'Content-Type':'application/json'},signal:timeout.signal,body:JSON.stringify(payload)});
+                    result=await res.json();if(!res.ok)return showError(result.error||'Could not convert the entry.');
+                }else{
+                    result=await window.rfFeeRequest(url,{method:'POST',headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken'),'Content-Type':'application/json'},body:JSON.stringify(payload)},{idempotent:true,onRetry:()=>showError('Connection interrupted. Reconnecting without creating a duplicate…')});
+                }
+                if(!result.payment) return showError(result.error||'Could not save the student fee.');
                 dialog.close();
                 if(isModeFolder())folder=modeFolder(modeOf({mode:result.payment.payment_mode||values.mode||selected.mode}));
                 else if(!isExpenseFolder()&&!isFeeFolder())folder=null;
@@ -983,7 +988,7 @@
                 if(type==='school')window.refreshFeeRegisterLedgerTotals?.(true);
                 await load();
                 alert('Student fee saved. Receipt '+result.payment.receipt_no+' is available in Fee Management.');
-            } catch(err){showError('Could not confirm the fee receipt. Refresh the report before retrying.');}
+            } catch(err){showError(err.message||'Could not confirm the fee receipt. Check its history before creating another payment.');}
             finally{clearTimeout(timer);buttons.forEach(b=>b.disabled=false);saving=false;}
         })();
     }

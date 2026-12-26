@@ -31,10 +31,9 @@
         const h = { ...(opts.headers || {}) };
         const t = sessionStorage.getItem('authToken');
         if (t) h.Authorization = 'Bearer ' + t;
-        const r = await fetch(url, { ...opts, headers: h });
-        const x = await r.json().catch(() => ({}));
-        if (!r.ok) throw Error(x.error || 'Request failed');
-        return x;
+        let receiptRequest=false;
+        if(opts.method==='POST'&&url.endsWith('/payments'))try{receiptRequest=!!JSON.parse(opts.body).requestId;}catch(_){}
+        return window.rfFeeRequest(url,{...opts,headers:h},{idempotent:receiptRequest||['PUT','PATCH'].includes(opts.method)});
     };
     let root = null,
         student = null, ledgerType='school', openVersion=0,
