@@ -10,6 +10,7 @@ const tables = {
     fee_ledger_payments: ['receipt_no'],
     report_entries: ['id'],
     report_folder_archives: ['folder_key'],
+    report_cashbook_names: ['user_email'],
     school_salaries: ['party', 'period'],
     audit_events: ['archive_key'],
 };
@@ -50,7 +51,7 @@ module.exports = (route, secret, audit) => {
                 'fee_ledger_payments',
                 'audit_events',
             ].includes(t);
-            const rows = t==='report_folder_archives' && !Object.hasOwn(archive.data,t) ? [] : archive.data[t];
+            const rows = ['report_folder_archives','report_cashbook_names'].includes(t) && !Object.hasOwn(archive.data,t) ? [] : archive.data[t];
             if (!Array.isArray(rows)) throw invalid('Incomplete backup.');
             const cols = (await c.query('SELECT * FROM ' + t + ' LIMIT 0')).fields
                 .map((x) => x.name)

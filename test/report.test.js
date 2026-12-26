@@ -29,7 +29,8 @@ function setup(t) {
           (2,'one','s1','2026-12-01','09:00',120,'UPI','abc',NULL,'R2','2026-27','2026-12-01'),
           (3,'two','s2','2026-12-01','10:15',500,'Cash',NULL,NULL,'R3','2026-27','2026-12-01');`);
     db.exec("ALTER TABLE fee_ledger_payments ADD COLUMN student_snapshot TEXT");
-    db.exec(require('../school-data').folderArchiveSchema.replace('DEFAULT NOW()','DEFAULT CURRENT_TIMESTAMP'))
+    db.exec(require('../school-data').folderArchiveSchema.replace('DEFAULT NOW()','DEFAULT CURRENT_TIMESTAMP'));
+    db.exec(require('../school-data').cashbookNameSchema);
     const pool = {
         connect: async () => pool,
         release() {},

@@ -49,8 +49,10 @@ const folderArchiveSchema=`CREATE TABLE IF NOT EXISTS report_folder_archives (
     name TEXT NOT NULL, staff_ref TEXT NOT NULL DEFAULT '', archived_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY(user_email,folder_key))`;
 const bad = (message) => Object.assign(new Error(message), { status: 400 });
+const cashbookNameSchema=`CREATE TABLE IF NOT EXISTS report_cashbook_names (user_email TEXT PRIMARY KEY, name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 160))`;
 const migration = `
 ${folderArchiveSchema};
+${cashbookNameSchema};
 CREATE TABLE IF NOT EXISTS school_records (
  user_email TEXT PRIMARY KEY, version INTEGER NOT NULL DEFAULT 1, payload JSONB NOT NULL);
 CREATE TABLE IF NOT EXISTS school_salaries (
@@ -407,11 +409,27 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
     // Do not merge two existing ledgers or change monetary data.
     route('put','report-folders/rename',async(c,email,body,req)=>{
         const kind=body.kind, name=tidy(body.name), ref=kind==='person'?tidy(body.staffRef):'', newName=tidy(body.newName);
-        if(!['person','expense'].includes(kind)||typeof body.newName!=='string'||!name||!newName||name.length>160||newName.length>160||ref.length>60||[name,newName,ref].some(x=>x.includes('\0')))
+        if(!['person','expense','cashbook'].includes(kind)||typeof body.newName!=='string'||!name||!newName||name.length>160||newName.length>160||ref.length>60||[name,newName,ref].some(x=>x.includes('\0')))
             throw bad('Choose a valid folder name.');
+        // The school cashbook is a fixed identity, not a category. Only its display name changes.
+        if(kind==='cashbook'){
+            const current=(await c.query('SELECT name FROM report_cashbook_names WHERE user_email=$1',[email])).rows[0]?.name||'Expenses';
+            if(current!==name)throw Object.assign(bad('The folder name changed on another device. Refresh before renaming.'),{status:409});
+            if(current===newName)return {success:true,name:current};
+            const categories=(await c.query("SELECT DISTINCT expense_category AS name FROM report_entries WHERE user_email=$1 AND expense_category IS NOT NULL UNION SELECT name FROM report_folder_archives WHERE user_email=$1 AND kind='expense'",[email])).rows;
+            if(newName.toLowerCase()!=='expenses'&&categories.some(r=>tidy(r.name).toLowerCase()===newName.toLowerCase()))
+                throw Object.assign(bad('A folder with this name already exists. Choose another name.'),{status:409});
+            await c.query('INSERT INTO report_cashbook_names(user_email,name) VALUES($1,$2) ON CONFLICT(user_email) DO UPDATE SET name=excluded.name',[email,newName]);
+            await writeAuditEvent(req,{category:'report',action:'edited',entityType:'report_folder',entityId:'school-cashbook',summary:'School cash book renamed · '+current+' → '+newName,beforeData:{kind,name:current},afterData:{kind,name:newName}},c);
+            return {success:true,name:newName};
+        }
         const oldKey=reportFolderKey(kind,name,ref), newKey=reportFolderKey(kind,newName,ref);
         if(kind==='expense'&&[name,newName].some(x=>x.toLowerCase()==='expenses'))
-            throw bad('The main Expenses summary cannot be renamed or replaced.');
+            throw bad('The main cash book has its own rename option and cannot be replaced.');
+        if(kind==='expense'){
+            const cashbook=(await c.query('SELECT name FROM report_cashbook_names WHERE user_email=$1',[email])).rows[0]?.name||'Expenses';
+            if(tidy(cashbook).toLowerCase()===newName.toLowerCase())throw Object.assign(bad('A folder with this name already exists. Choose another name.'),{status:409});
+        }
         const rows=(await c.query(kind==='person'?
             'SELECT DISTINCT name,staff_ref FROM report_entries WHERE user_email=$1 UNION SELECT DISTINCT name,staff_ref FROM school_salaries WHERE user_email=$1':
             "SELECT DISTINCT expense_category AS name,'' AS staff_ref FROM report_entries WHERE user_email=$1 AND expense_category IS NOT NULL AND (direction='out' OR pay_kind<>'')",[email])).rows;
@@ -481,4 +499,4 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
     });
     require('./school-backup')(route, secret, writeAuditEvent);
 }
-module.exports = { migration, install, money, dateOK, dobOK, yearOK, tidy, transaction, ensureAcademicYear, currentAcademicYear, academicYearForDate, reportFolderKey, folderArchiveSchema };
+module.exports = { migration, install, money, dateOK, dobOK, yearOK, tidy, transaction, ensureAcademicYear, currentAcademicYear, academicYearForDate, reportFolderKey, folderArchiveSchema, cashbookNameSchema };
