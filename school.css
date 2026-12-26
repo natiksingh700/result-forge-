@@ -860,3 +860,31 @@
     #mainAppWrapper .stats-grid .stat-card { padding: 9px !important; }
     #mainAppWrapper .stats-grid .stat-label { font-size: 10px; }
 }
+
+/* Keep the partner mark inside the illustrated panel, clear of the login form. */
+@media screen {
+    .welcome-brands {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-right: -6%;
+    }
+    .hrn-logo {
+        display: block;
+        width: clamp(120px, 11vw, 174px);
+        height: auto;
+        border-radius: 10px;
+        box-shadow: 0 4px 12px #1129551c;
+    }
+}
+@media screen and (min-width: 761px) and (max-width: 920px) {
+    .welcome-brands .rf-brand { font-size: 21px; }
+    .welcome-brands .rf-brand img { width: 36px; height: 36px; }
+}
+@media screen and (max-width: 760px) {
+    .welcome-panel:has(.welcome-brands) { height: 142px; justify-content: flex-start; padding: 16px 5% 0; }
+    .welcome-panel:has(.welcome-brands)::after { height: 86px; }
+    .welcome-brands { margin-right: 0; }
+    .hrn-logo { width: clamp(102px, 29vw, 132px); border-radius: 7px; }
+}
