@@ -106,7 +106,7 @@
             esc(student.classSection) +
             ' · Father: ' +
             esc(student.fatherName || '—') +
-            '</p></div><button class="btn-primary" id="createLedgerYear"><i class="ph ph-folder-plus"></i> Create Academic Year</button></div><div class="stats-grid" style="margin-bottom:16px;"><div class="stat-card"><div class="stat-details"><span class="stat-label">Academic Years</span><span class="stat-value">' +
+            '</p></div><button class="btn-primary" id="createLedgerYear"><i class="ph ph-folder-plus"></i> Add Another Academic Year</button></div><div class="stats-grid" style="margin-bottom:16px;"><div class="stat-card"><div class="stat-details"><span class="stat-label">Academic Years</span><span class="stat-value">' +
             years.length +
             '</span></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Opening Balance</span><span class="stat-value">' +
             money(data.years.reduce((s, y) => s + Number(y.opening_balance || 0), 0)) +
@@ -116,7 +116,7 @@
             money(data.payments.reduce((s, p) => s + Number(p.amount || 0), 0)) +
             '</span></div></div></div><p style="font-size:12px;color:var(--text-muted);margin:-4px 0 14px;">Fee Paid is calculated only from recorded receipts. Opening Balance is kept separately and is never added to Fee Paid.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;">' +
             (cards ||
-                '<div class="option-card" style="padding:22px;color:var(--text-muted);">No academic year yet. Create one to automatically generate 12 month folders.</div>') +
+                '<div class="option-card" style="padding:22px;color:var(--text-muted);">The current academic year is created automatically when you open fee history.</div>') +
             '</div>';
         root.querySelector('#ledgerBackClass').onclick = backClass;
         root.querySelector('#createLedgerYear').onclick = createYear;
@@ -356,7 +356,7 @@
             if (!Number.isFinite(amount) || amount < 0 || amount > 100000000)
                 return alert('Enter a valid non-negative discount.');
             try {
-                await api(
+                const result = await api(
                     '/api/fee-ledger/' +
                         encodeURIComponent(student.id) +
                         '/discounts/' +
@@ -369,6 +369,7 @@
                         body: JSON.stringify({ amount }),
                     },
                 );
+                year=result.discount.academic_year;
                 await load();
                 renderMonth();
                 notifyActivity();
@@ -522,6 +523,8 @@
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload),
             });
+            year=result.payment.academic_year;
+            await load();
             if (!data.payments.some((p) => p.id === result.payment.id)) data.payments.push(result.payment);
             data.payments.sort((a, b) =>
                 (day(b.payment_date) + String(b.payment_time || '')).localeCompare(

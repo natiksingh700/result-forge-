@@ -1,0 +1,101 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {randomUUID}=require('node:crypto');
+const {academicYearForDate,currentAcademicYear}=require('../school-data');
+assert.equal(process.env.RF_DISPOSABLE,'yes');
+const base='http://127.0.0.1:5091/';
+async function createAccount(){
+  let token='';
+  const email=randomUUID()+'@example.invalid', pass=randomUUID();
+  async function req(path,method='GET',body,status){
+    const response=await fetch(base+'api/'+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const data=await response.json();
+    assert(status?response.status===status:response.ok,[path,response.status,data.error].join(' '));
+    return data;
+  }
+  await req('auth/signup','POST',{email,pass,inviteCode:process.env.SIGNUP_CODE});
+  token=(await req('auth/login','POST',{email,pass})).token;
+  return {req,email,pass};
+}
+async function run(){
+  const a=await createAccount(), b=await createAccount(), id=randomUUID(), id2=randomUUID();
+  await a.req('students','POST',{students:[{id,studentName:'Aarav Test',classSection:'5TH',admitCardNo:'A01'},{id:id2,studentName:'Aarav Test',classSection:'6TH',admitCardNo:'A02'}]});
+  const ledger='fee-ledger/'+id, ledger2='fee-ledger/'+id2;
+  assert.equal((await a.req('fee-ledger/student-picker')).students.length,2);
+  assert.equal((await b.req('fee-ledger/student-picker')).students.length,0);
+  assert.equal((await a.req(ledger)).years[0].academic_year,currentAcademicYear());
+  assert.equal((await a.req(ledger2)).years[0].academic_year,currentAcademicYear());
+  // Automatic calendars are displayed without writes or synthetic income.
+  assert((await a.req(ledger)).years[0].automatic);
+  const date='2026-12-26';
+  const p={requestId:randomUUID(),amount:2000,paymentDate:date,paymentTime:'12:00',paymentMode:'Cash',remarks:'Fee via View Report'};
+  await b.req(ledger+'/payments','POST',p,404);
+  const first=await a.req(ledger+'/payments','POST',p);
+  assert.equal(first.payment.academic_year,'2026-2027');
+  assert((await a.req(ledger+'/payments','POST',p)).skipped);
+  await a.req(ledger+'/payments','POST',{...p,requestId:randomUUID()});
+  assert.equal(+(await a.req('fee-ledger/class-summary')).students.find(s=>s.student_id===id).payments_total,4000);
+  const report=await a.req('money-report');
+  assert.equal(report.entries.length,2);
+  assert(report.entries.every(x=>x.source==='fee'));
+  assert.equal(academicYearForDate('2026-03-31'),'2025-2026');
+  assert.equal(academicYearForDate('2026-04-01'),'2026-2027');
+  await a.req(ledger2+'/payments','POST',{...p,requestId:randomUUID(),paymentDate:'2026-03-31',amount:1000});
+  const oldId=randomUUID(), manual={id:oldId,partyType:'other',name:'Aarav Test',direction:'in',amount:500,date,time:'12:15',mode:'Cash',purpose:'School fee',notes:'Old receipt'};
+  await a.req('money-report','POST',{...manual,partyType:'student'},400);
+  await a.req('money-report','POST',manual);
+  await b.req(ledger+'/convert-report','POST',{reportEntryId:oldId,version:1},404);
+  const conv=await a.req(ledger+'/convert-report','POST',{reportEntryId:oldId,version:1});
+  assert.equal(+conv.payment.amount,500);
+  assert((await a.req(ledger+'/convert-report','POST',{reportEntryId:oldId,version:1})).skipped);
+  await a.req(ledger2+'/convert-report','POST',{reportEntryId:oldId,version:1},409);
+  const after=await a.req('money-report');
+  assert.equal(after.entries.length,4); assert(after.entries.every(x=>x.source==='fee')); assert.equal(after.entries.reduce((s,x)=>s+Number(x.amount),0),5500);
+  assert.equal(+(await a.req('fee-ledger/class-summary')).students.find(s=>s.student_id===id).payments_total,4500);
+  assert.equal((await a.req(ledger)).years.filter(y=>y.academic_year.startsWith('2026')).length,1);
+  const newer=currentAcademicYear();
+  await a.req(ledger2+'/years/'+newer,'PATCH',{openingBalance:12000});
+  assert.equal(+(await a.req(ledger2)).years.find(y=>y.academic_year===newer).opening_balance,12000);
+  await a.req(ledger2+'/discounts/'+newer+'/12','PUT',{amount:100});
+  console.log('PASS student picker, ownership, automatic years, rollover, same-day receipts, retry, totals and atomic old entry conversion');
+  if(!process.env.CHROME)return;
+  const {chromium}=require('playwright-core');
+  const browser=await chromium.launch({executablePath:process.env.CHROME,args:[...(await import('@sparticuz/chromium')).default.args,'--no-sandbox']});
+  try{
+    const context=await browser.newContext({viewport:{width:1200,height:900}});
+    await context.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
+    const page=await context.newPage(); page.setDefaultTimeout(6000);
+    page.on('dialog',d=>d.accept());
+    await page.goto(base);
+    await page.fill('#loginEmail',a.email); await page.fill('#loginPassword',a.pass); await page.click('#loginForm button[type=submit]');
+    await page.waitForSelector('#newStudent');
+    await page.click('#navShowReportBtn'); await page.selectOption('#reportPeriod','all');
+    await page.click('#reportAdd'); await page.selectOption('#reportPartyType','student');
+    await page.waitForFunction(()=>reportStudent.options.length===3);
+    await page.selectOption('#reportStudentClass','5TH'); await page.selectOption('#reportStudent',id);
+    await page.fill('#reportForm [name=amount]','1250'); await page.fill('#reportForm [name=date]',date);
+    await page.click('#reportForm button[type=submit]'); await page.waitForSelector('#reportDialog',{state:'hidden'});
+    await page.waitForFunction(()=>reportIn.textContent.includes('6,750'));
+    assert.equal(await page.locator('#ledgerFolders button').count(),0);
+    await page.click('#navShowFeeManagerBtn');
+    await page.getByRole('button',{name:/Class: 5TH/}).click();
+    await page.waitForFunction(()=>document.querySelector('#feeTableBody').textContent.includes('5,750'));
+    await page.click('#feeTableBody button');
+    await page.waitForSelector('[data-year]'); await page.click('[data-year]');
+    assert.equal(await page.locator('[data-month]').count(),12);
+    console.log('PASS browser Student selection, fee receipt, no folder, live fee register sync and automatic 12 months');
+    await page.click('#navShowReportBtn');
+    await page.click('#reportAdd'); await page.selectOption('#reportPartyType','other');
+    await page.fill('#reportForm [name=name]','Legacy Student'); await page.fill('#reportForm [name=purpose]','School fee'); await page.fill('#reportForm [name=amount]','100');
+    await page.click('#reportForm button[type=submit]'); await page.waitForSelector('#reportDialog',{state:'hidden'});
+    await page.getByRole('button',{name:/Received from · Legacy Student/}).click();
+    await page.click('#reportEdit'); await page.selectOption('#reportPartyType','student'); await page.waitForFunction(()=>reportStudent.options.length===3);
+    await page.selectOption('#reportStudent',id);
+    await page.click('#reportForm button[type=submit]'); await page.waitForSelector('#reportDialog',{state:'hidden'});
+    await page.waitForFunction(()=>reportIn.textContent.includes('6,850'));
+    assert.equal(await page.locator('#ledgerFolders button').count(),0);
+    assert.equal(+(await a.req('fee-ledger/class-summary')).students.find(x=>x.student_id===id).payments_total,5850);
+    console.log('PASS browser manual fee conversion without double counting');
+  }finally{await browser.close();}
+}
+run().catch(e=>{console.error(e);process.exitCode=1;});

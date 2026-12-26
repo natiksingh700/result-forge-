@@ -791,16 +791,24 @@
                 </div>
                 <div id="reportDetails" hidden></div>
                 <form id="reportForm">
-                    <div class="mr-direction">
+                    <label>Entry for<select name="partyType" id="reportPartyType"><option value="other">Other person / item</option><option value="staff">Staff</option><option value="student">Student fee</option></select></label>
+                    <div id="reportStudentPicker" hidden>
+                        <p class="mr-hint">Student fees are saved in Fee Management and appear here as income. No separate student folder is created.</p>
+                        <label>Class<select id="reportStudentClass"><option value="">All classes</option></select></label>
+                        <label>Student<select name="studentId" id="reportStudent"><option value="">Select student</option></select></label>
+                        <small id="reportStudentYear"></small>
+                        <p id="reportStudentHint" class="mr-hint" hidden></p>
+                    </div>
+                    <div class="mr-direction" id="reportDirectionFields">
                         <label><input type="radio" name="direction" value="out" required><span>↗ You Gave</span></label>
                         <label><input type="radio" name="direction" value="in" required><span>↙ You Got</span></label>
                     </div>
-                    <p class="mr-hint">Fee receipts appear here automatically. Enter other transactions only.</p>
-                    <label><span id="reportParty">Received from</span><input name="name" required maxlength="160" placeholder="Person or organisation"></label>
-                    <label>Staff or item ID (optional, separates namesakes)<input name="staffRef" maxlength="60"></label>
-                    <label>Entry type<select name="payKind"><option value="">General</option><option value="advance">Advance</option><option value="salary">Salary payment</option><option value="advance-refund">Advance refund</option><option value="refund">Salary refund</option></select></label>
+                    <p class="mr-hint" id="reportManualHint">Select Student fee to credit the student ledger directly.</p>
+                    <label id="reportNameLabel"><span id="reportParty">Received from</span><input name="name" required maxlength="160" placeholder="Person or organisation"></label>
+                    <label id="reportStaffRefLabel">Staff or item ID (optional, separates namesakes)<input name="staffRef" maxlength="60"></label>
+                    <label id="reportPayKindLabel">Entry type<select name="payKind"><option value="">General</option><option value="advance">Advance</option><option value="salary">Salary payment</option><option value="advance-refund">Advance refund</option><option value="refund">Salary refund</option></select></label>
                     <label id="payPeriodLabel" hidden>Salary period<input type="month" name="period"></label>
-                    <label>Purpose<input name="purpose" required maxlength="160" placeholder="What was this payment for?"></label>
+                    <label id="reportPurposeLabel">Purpose<input name="purpose" required maxlength="160" placeholder="What was this payment for?"></label>
                     <div class="mr-pair">
                         <label>Amount (₹)<input name="amount" inputmode="decimal" required maxlength="13" pattern="[0-9]{1,10}([.][0-9]{1,2})?" placeholder="0.00"></label>
                         <label>Payment mode<select name="mode">
@@ -809,7 +817,7 @@
                         </select></label>
                         <label>Date<input type="date" name="date" required min="1000-01-01" max="9999-12-31"></label>
                         <label>Time<input type="time" name="time" required></label>
-                        <label>Class (optional)<input name="className" maxlength="60" list="reportClasses" placeholder="Select or type"></label>
+                        <label id="reportClassLabel">Class (optional)<input name="className" maxlength="60" list="reportClasses" placeholder="Select or type"></label>
                         <label>Reference (optional)<input name="reference" maxlength="120" placeholder="Receipt / UTR"></label>
                     </div>
                     <datalist id="reportClasses"></datalist>

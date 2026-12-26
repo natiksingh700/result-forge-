@@ -261,7 +261,9 @@ module.exports = async ({ school, base, pass, randomUUID }) => {
         await fill('#feeClassDefaultInput', '12000');
         await p.waitForTimeout(900);
         await click('#feeTableBody button');
-        await click('#createLedgerYear');
+        await p.waitForSelector('[data-year]');
+        await click('[data-edit-opening]');
+        await wait('#feeLedgerView','12,000');
         await click('[data-year]');
         await click('[data-month="12"]');
         await fill('[name=discount]', '100.50');

@@ -35,6 +35,7 @@ const validDate = (value) =>
     new Date(value).toISOString().slice(0, 10) === value;
 
 function parseEntry(body) {
+    if (body.partyType === 'student') return null; // Student fees must use the fee receipt endpoint.
     const { direction, date, time, mode } = body;
     const amount = String(body.amount ?? '').trim();
     if (
