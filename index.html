@@ -528,6 +528,32 @@
                             </div>
                         </div>
 
+                        <div class="form-group">
+                            <label for="dbAddress">Address</label>
+                            <textarea id="dbAddress" rows="2" maxlength="1000" placeholder="House / street, village or city, postcode" autocomplete="street-address"></textarea>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group half">
+                                <label for="dbMobileNumber">Mobile Number (optional)</label>
+                                <input type="tel" id="dbMobileNumber" autocomplete="tel" maxlength="30" placeholder="e.g. +91 98765 43210">
+                            </div>
+                            <div class="form-group half">
+                                <label for="dbCategory">Category</label>
+                                <select id="dbCategory">
+                                    <option value="">Not specified</option>
+                                    <option value="General">General / UR</option>
+                                    <option value="EWS">EWS</option>
+                                    <option value="OBC">OBC</option>
+                                    <option value="OBC-NCL">OBC (Non-Creamy Layer)</option>
+                                    <option value="OBC-CL">OBC (Creamy Layer)</option>
+                                    <option value="SC">SC</option>
+                                    <option value="ST">ST</option>
+                                    <option value="BC-A">BC-A</option>
+                                    <option value="BC-B">BC-B</option>
+                                    <option value="Other">Other</option>
+                                </select>
+                            </div>
+                        </div>
                         <fieldset class="student-transport"><legend>Uses school transport?</legend><div class="student-transport-choices"><label><input type="radio" name="dbTransport" value="yes" required> Yes</label><label><input type="radio" name="dbTransport" value="no" required checked> No</label></div></fieldset>
                         <div class="form-group"><label for="dbAdmissionStatus">Admission status (this academic session)</label><select id="dbAdmissionStatus"><option value="new">New admission — add one-time admission fee</option><option value="continuing">Continuing student — no admission fee</option></select><small id="dbAdmissionHint">Select Continuing Student for an existing pupil entering the database.</small></div>
                         <footer>
@@ -1219,7 +1245,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
     <script src="school-state.js?v=2"></script><script src="results.js"></script>
-    <script src="document.js?v=2.42"></script>
+    <script src="document.js?v=2.43"></script>
     <script src="fee-ledger.js?v=1.2"></script>
     <script src="activity-history.js?v=1.1"></script>
     <script src="money-report.js?v=12"></script>
