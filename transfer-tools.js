@@ -68,22 +68,52 @@
         );
         return { format: ext, sheets };
     };
+    const printLabels = {
+        studentName:'Student name', classSection:'Class', className:'Class', fatherName:'Father’s name',
+        motherName:'Mother’s name', panId:'PAN / PEN ID', admitCardNo:'Admission no.', recordType:'Record type',
+        academicYear:'Academic session', paymentDate:'Payment date', paymentTime:'Time', paymentMode:'Payment mode',
+        transactionId:'Reference', receiptNo:'Receipt no.', receipt:'Receipt no.', remarks:'Notes',
+        uniformSize:'Size', quantity:'Quantity', materialCategory:'Material category', materialItem:'Material / book',
+        examTerm:'Exam term', amount:'Amount (₹)', startDate:'Start date', endDate:'End date', examName:'Exam name'
+    };
+    const printLabel = key => printLabels[key] || key.replace(/([a-z0-9])([A-Z])/g,'$1 $2').replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());
+    // Allocate more room for long references and free text, but never let
+    // min-content widths widen the table beyond the printable page.
+    const printWeight = key => {
+        if (['remarks','transactionId','receiptNo','receipt','materialItem','schedule','description'].includes(key))return 1.65;
+        if (['studentName','fatherName','motherName','examName','centre','materialCategory'].includes(key))return 1.3;
+        if (['quantity','recordType'].includes(key))return 1.1;
+        if (['time','paymentTime','uniformSize','record'].includes(key))return .8;
+        return 1;
+    };
     const printRows = (title, rows) => {
-        const w = window.open('', '_blank', 'width=900,height=750');
+        const w = window.open('', '_blank', 'width=1100,height=750');
         if (!w) throw Error('Please allow pop-ups for PDF / Print export.');
         const cols = [...new Set(rows.flatMap((r) => Object.keys(r)))].filter(
             (k) => !['voucherData', 'voucher_data'].includes(k),
         );
+        const wide=cols.length>6,totalWeight=cols.reduce((n,key)=>n+printWeight(key),0);
+        const colgroup=cols.map(key=>'<col style="width:'+(100*printWeight(key)/totalWeight).toFixed(5)+'%">').join('');
+        // A4 landscape for wide registers, A4 portrait for short reports.
+        // The same fixed layout also fits narrower print dialogs/screens.
+        const styles='@page{size:A4 '+(wide?'landscape':'portrait')+';margin:10mm}'+
+            '*{box-sizing:border-box}html{margin:0;padding:0}body{margin:0;padding:18px;font:13px/1.3 Arial,sans-serif;color:#172033}'+
+            'h1{font-size:20px;line-height:1.25;margin:0 0 12px;overflow-wrap:anywhere}'+
+            'table{border-collapse:collapse;table-layout:fixed;width:100%;max-width:100%}'+
+            'thead{display:table-header-group}th,td{min-width:0;border:1px solid #aab4c2;padding:5px;text-align:left;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal}'+
+            'th{background:#eef2f6;font-weight:700;color:#152842}tr{break-inside:avoid;page-break-inside:avoid}'+
+            '@media print{html,body{width:auto;max-width:none;margin:0;padding:0}body{font:'+(wide?'9pt':'10pt')+'/1.27 Arial,sans-serif}'+
+            'h1{font-size:16pt;margin:0 0 3mm;break-after:avoid}th,td{padding:1.25mm}th{print-color-adjust:exact;-webkit-print-color-adjust:exact}}';
         w.document.write(
-            '<!doctype html><html><head><title>' +
+            '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' +
                 esc(title) +
-                '</title><style>body{font:13px Arial;padding:24px;color:#111}h1{font-size:20px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #bbb;padding:7px;text-align:left;vertical-align:top}th{background:#eee}@media print{body{padding:0}}</style></head><body><h1>' +
+                '</title><style>'+styles+'</style></head><body><h1>' +
                 esc(title) +
-                '</h1><table><thead><tr>' +
-                cols.map((k) => '<th>' + esc(k) + '</th>').join('') +
+                '</h1><table><colgroup>'+colgroup+'</colgroup><thead><tr>' +
+                cols.map((k) => '<th scope="col" data-column="'+esc(k)+'">' + esc(printLabel(k)) + '</th>').join('') +
                 '</tr></thead><tbody>' +
                 rows
-                    .map((r) => '<tr>' + cols.map((k) => '<td>' + esc(r[k] ?? '') + '</td>').join('') + '</tr>')
+                    .map((r) => '<tr>' + cols.map((k) => '<td data-column="'+esc(k)+'">' + esc(r[k] ?? '') + '</td>').join('') + '</tr>')
                     .join('') +
                 '</tbody></table></body></html>',
         );
@@ -716,6 +746,8 @@
                 );
                 const mapped = paymentRows.map((r) => ({
                     receiptNo: r.receiptNo || r.receipt_no || r['Receipt No'],
+                    receipt_no: r.receipt_no,
+                    feeType: r.feeType, fee_type: r.fee_type,
                     academicYear:
                         r.academicYear || r.academic_year || r['Academic Year'] || r.session || r.Session,
                     paymentDate: normalizeDate(
@@ -746,6 +778,7 @@
                                       'OPENING_BALANCE',
                               )
                               .map((r) => ({
+                                  feeType: r.feeType, fee_type: r.fee_type,
                                   academicYear: r.academicYear || r.academic_year || r['Academic Year'],
                                   openingBalance: Number(
                                       r.openingBalance ?? r.opening_balance ?? r['Opening Balance'] ?? 0,
@@ -766,7 +799,7 @@
                             'Content-Type': 'application/json',
                             ...(token ? { Authorization: 'Bearer ' + token } : {}),
                         },
-                        body: JSON.stringify({ payments: mapped, years, discounts }),
+                        body: JSON.stringify({ payments: mapped, years, discounts, feeType: parsed.format==='json'?parsed.data.feeType:undefined,fee_type:parsed.format==='json'?parsed.data.fee_type:undefined }),
                     }),
                     result = await resp.json();
                 if (!resp.ok && !result.errors) throw Error(result.error || 'Fee import failed.');

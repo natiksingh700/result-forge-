@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),{randomUUID}=require('node:crypto'),{Pool}=require('pg'),academic=require('../academic-session');
-assert.equal(process.env.RF_DISPOSABLE,'yes');const base='http://127.0.0.1:5091/',year=academic.yearForDate(),prior=year-1;
+assert.equal(process.env.RF_DISPOSABLE,'yes');const base='http://127.0.0.1:'+(process.env.PORT||5091)+'/',year=academic.yearForDate(),prior=year-1;
 async function account(){const email=randomUUID()+'@example.invalid',pass=randomUUID();let token='';
  async function api(path,method='GET',body,status){const r=await fetch(base+'api/'+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();assert(status?r.status===status:r.ok,[path,r.status,j.error].join(' '));return j;}
  await api('auth/signup','POST',{email,pass,inviteCode:process.env.SIGNUP_CODE});token=(await api('auth/login','POST',{email,pass})).token;return{api,email,pass};}
@@ -12,7 +12,11 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
   await a.api('students','POST',{students:[{id:pg,studentName:'Old PG',classSection:'PG',fatherName:'Parent',feeAmount:12000,feeDiscount:0,admitCardNo:'PG-1',usesTransport:true,newAdmission:true},{id:nur,studentName:'Old Nursery',classSection:'LKG',feeAmount:15000,newAdmission:false},{id:last,studentName:'Final Pupil',classSection:'10TH',feeAmount:20000,newAdmission:false}]});
   await b.api('students','POST',{students:[{id:other,studentName:'Other School',classSection:'PG'}]});
   await db.query('UPDATE student_session_profiles SET admission_year=$3 WHERE user_email=$1 AND student_id=$2',[a.email,pg,prior]);
-  await a.api('fee-ledger/'+pg+'/payments','POST',{requestId:randomUUID(),amount:2500,paymentDate:prior+'-12-26',paymentTime:'12:00',paymentMode:'Cash'});
+  // At this point the fixture has not yet simulated the April promotion and
+  // there is no recorded prior-year class. Preserve that unknown snapshot
+  // instead of copying today's class into a backdated receipt.
+  const priorReceipt=(await a.api('fee-ledger/'+pg+'/payments','POST',{requestId:randomUUID(),amount:2500,paymentDate:prior+'-12-26',paymentTime:'12:00',paymentMode:'Cash'})).payment;
+  assert.equal(priorReceipt.student_snapshot.class,null);
   // Simulate crossing April in a disposable database without changing the production clock.
   await db.query('UPDATE student_session_profiles SET start_year=$2::integer,admission_year=CASE WHEN student_id=$3 THEN $2::integer ELSE NULL END WHERE user_email=$1',[a.email,prior,pg]);
   const roster=await a.api('students');
@@ -35,7 +39,8 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
   const ledger=await a.api('fee-ledger/'+pg);
   assert(ledger.years.some(y=>y.class_section==='PG'&&+y.admission_fee===2000));
   assert(ledger.years.some(y=>y.class_section==='LKG'&&+y.admission_fee===0));
-  assert(ledger.payments.every(p=>p.student_snapshot.class==='PG'));
+  assert.equal(ledger.payments.find(p=>String(p.id)===String(priorReceipt.id)).student_snapshot.class,null);
+  assert.equal(ledger.payments.find(p=>String(p.id)!==String(priorReceipt.id)).student_snapshot.class,'PG');
   await a.api('students','POST',{students:[...roster,{id:newId,studentName:'Fresh Nursery',classSection:'LKG',fatherName:'Parent',newAdmission:true}]});
   const after=await a.api('students');
   assert.equal(after.find(s=>s.id===newId).admissionYearStart,year);

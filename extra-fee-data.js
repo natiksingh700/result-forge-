@@ -1,5 +1,6 @@
 'use strict';
 const {randomUUID,createHash}=require('node:crypto');
+const receiptIdentity=require('./receipt-identity');
 const school=require('./school-data'),academic=require('./academic-session');
 const schema=`
 CREATE TABLE IF NOT EXISTS extra_fee_payments (
@@ -24,6 +25,7 @@ ALTER TABLE extra_fee_payments ADD CONSTRAINT extra_fee_payments_fee_type_check 
 CREATE TABLE IF NOT EXISTS material_fee_catalog(
  user_email TEXT NOT NULL,category_key TEXT NOT NULL,item_key TEXT NOT NULL,category_name TEXT NOT NULL,item_name TEXT NOT NULL,
  PRIMARY KEY(user_email,category_key,item_key));
+CREATE INDEX IF NOT EXISTS extra_fee_receipt_case_lookup ON extra_fee_payments(user_email,lower(btrim(receipt_no)));
 CREATE INDEX IF NOT EXISTS extra_fee_by_date ON extra_fee_payments(user_email,payment_date);
 CREATE INDEX IF NOT EXISTS extra_fee_by_student ON extra_fee_payments(user_email,student_id,fee_type,academic_year);
 CREATE TABLE IF NOT EXISTS exam_fee_amounts(
@@ -109,9 +111,9 @@ function install(route,audit){
  const prefix=t=>({uniform:'UF-',exam:'EF-',material:'MF-'})[t];
  function verifyIdentity(row,type,sid){
   if(!row||typeof row!=='object'||Array.isArray(row))throw bad('Invalid row.');
-  const sourceId=row.studentId??row.student_id,sourceType=row.feeType??row.fee_type;
+  const sourceId=row.studentId??row.student_id;
   if(sourceId!=null&&String(sourceId)!==String(sid))throw bad('Select the matching student for this fee ledger.');
-  if(sourceType!=null&&sourceType!==type)throw bad('Choose the matching fee type.');
+  receiptIdentity.assertFeeType(row,type);
  }
  function importedSnapshot(row,s,historical){
   const snapshot=row.student_snapshot??row.studentSnapshot;
@@ -124,7 +126,8 @@ function install(route,audit){
  route('post','extra-fees/:type/:studentId/import',async(c,email,b,req)=>{
   const type=validType(req.params.type);await academic.ensure(c,email);
   const s=await owned(c,email,req.params.studentId),sid=s.id;
-  if(b.feeType!=null&&b.feeType!==type||b.student?.id!=null&&String(b.student.id)!==String(sid))throw bad('Choose the matching fee type and student.');
+  receiptIdentity.assertFeeType(b,type);
+  if(b.student?.id!=null&&String(b.student.id)!==String(sid))throw bad('Choose the matching fee type and student.');
   const {payments=[],amounts=[],catalog:catalogRows=[]}=b;
   if(![payments,amounts,catalogRows].every(Array.isArray)||payments.length>5000||amounts.length>200||catalogRows.length>3000||!(payments.length+amounts.length+catalogRows.length)||type!=='exam'&&amounts.length||type!=='material'&&catalogRows.length)
    throw bad('Choose a valid extra-fee export.');
@@ -148,6 +151,7 @@ function install(route,audit){
       const old=(await c.query('SELECT * FROM exam_fee_amounts WHERE user_email=$1 AND student_id=$2 AND academic_year=$3 AND exam_term=$4',args)).rows[0];
       if(old){if(Number(old.amount)!==Number(amount))throw bad('Existing examination fee differs. Review manually.');out.skipped++;}
       else{
+       await school.validateFeeAllocation(c,email,sid,year);
        const saved=(await c.query('INSERT INTO exam_fee_amounts(user_email,student_id,academic_year,exam_term,amount) VALUES($1,$2,$3,$4,$5) RETURNING *',[...args,amount])).rows[0];
        await log(req,c,s,type,'added',sid,'Imported fee · '+term+' · '+year,null,saved);out.amounts++;
       }
@@ -162,10 +166,9 @@ function install(route,audit){
       if(type!=='exam'&&(!Number.isInteger(qty)||qty<1||qty>999))throw bad('Enter a valid quantity.');
       const mat=type==='material'?await remember(c,email,normalizeMaterial(row.materialCategory??row.material_category),normalizeMaterial(row.materialItem??row.material_item)):{category:null,item:null};
       const fields=[...v,size,qty,term,mat.category,mat.item];
-      let receipt=String(row.receiptNo??row.receipt_no??'').trim();
-      if(receipt.length>160||receipt.includes('\0')||/^(RF|TF|UF|EF|MF)-/i.test(receipt)&&!receipt.toUpperCase().startsWith(prefix(type)))throw bad('Invalid receipt or wrong fee type.');
+      let receipt=receiptIdentity.importedReceiptNumber(row,type);
       if(!receipt){const hash=createHash('sha256').update(JSON.stringify([type,sid,...fields])).digest('hex'),n=(occurrences.get(hash)||0)+1;occurrences.set(hash,n);receipt=prefix(type)+'LEG-'+hash+'-'+n;}
-      const old=(await c.query('SELECT * FROM extra_fee_payments WHERE user_email=$1 AND receipt_no=$2',[email,receipt])).rows[0];
+      const old=await receiptIdentity.findImportedReceipt(c,email,type,receipt);
       if(old){
        const prior=[...school.normalizeFeePayment(old),old.uniform_size==null?null:Number(old.uniform_size),old.quantity,old.exam_term,old.material_category,old.material_item];
        if(old.student_id!==sid||old.fee_type!==type||JSON.stringify(prior)!==JSON.stringify(fields))throw bad('That receipt already exists with different details.');
@@ -236,12 +239,13 @@ function install(route,audit){
   await academic.ensure(c,email);const s=await owned(c,email,req.params.studentId),y=validateYear(b.academicYear),term=validTerm(b.examTerm);
   if(!school.money(b.amount))throw bad('Enter a valid non-negative examination fee.');
   const args=[email,s.id,y,term],old=(await c.query('SELECT * FROM exam_fee_amounts WHERE user_email=$1 AND student_id=$2 AND academic_year=$3 AND exam_term=$4',args)).rows[0];
+  if(!old||(Number(b.amount)!==0&&Number(old.amount)!==Number(b.amount)))await school.validateFeeAllocation(c,email,s.id,y);
   const saved=(await c.query('INSERT INTO exam_fee_amounts(user_email,student_id,academic_year,exam_term,amount) VALUES($1,$2,$3,$4,$5) ON CONFLICT(user_email,student_id,academic_year,exam_term) DO UPDATE SET amount=excluded.amount RETURNING *',[...args,b.amount])).rows[0];
   if(!old||Number(old.amount)!==Number(saved.amount))await log(req,c,s,'exam',old?'edited':'added',s.id,'Fee set · '+term+' · '+y,old,saved);
   return {fee:saved};
  });
  route('post','extra-fees/:type/:studentId/payments',async(c,email,b,req)=>{
-  const type=validType(req.params.type);await academic.ensure(c,email);const s=await owned(c,email,req.params.studentId);
+  const type=validType(req.params.type);receiptIdentity.assertFeeType(b,type);await academic.ensure(c,email);const s=await owned(c,email,req.params.studentId);
   const year=validateYear(type==='exam'&&b.academicYear?b.academicYear:school.academicYearForDate(b.paymentDate));
   if(s.completed&&year===yearLabel(now()))throw bad('This student has completed school. Choose a previous academic session.');
   const v=school.normalizeFeePayment({...b,academicYear:year}),size=type==='uniform'?Number(b.uniformSize):null,qty=type==='uniform'||type==='material'?Number(b.quantity??1):null,term=type==='exam'?validTerm(b.examTerm):null;

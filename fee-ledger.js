@@ -94,7 +94,7 @@
                     money(total(y.academic_year)) +
                     '</span></div><strong class="fee-folder-title">' +
                     esc(y.academic_year) +
-                    '</strong><span class="fee-folder-meta">'+(ledgerType==='transport'?'Route: '+esc(y.route_name||'Not recorded')+' · Class: '+esc(y.class_section||'—')+' · Transport fee '+(y.fee_configured?money(y.annual_fee):'Not set')+'<br>':y.class_section?'Class: '+esc(y.class_section)+' · Regular '+money(y.base_fee)+' · Admission '+money(y.admission_fee)+'<br>':'') +
+                    '</strong><span class="fee-folder-meta">'+(ledgerType==='transport'?'Route: '+esc(y.route_name||'Not recorded')+' · Class: '+esc(y.class_section||'—')+' · Transport fee '+(y.fee_configured?money(y.annual_fee):'Not set')+'<br>':'Class: '+esc(y.class_section||'Not recorded')+' · Regular '+(y.base_fee==null?'Not recorded':money(y.base_fee))+' · Admission '+(y.admission_fee==null?'Not recorded':money(y.admission_fee))+'<br>') +
                     forYear(y.academic_year).length +
                     ' receipt(s) · Opening ' +
                     money(y.opening_balance) +
@@ -269,7 +269,7 @@
             esc(student.studentName) +
             ' · ' +
             esc(year) +
-            '</h2><p style="margin:0;color:var(--text-muted);">'+(ledgerType==='transport'?'Route: '+esc(y.route_name||'Not recorded')+' · Class: '+esc(y.class_section||'—')+' · Fee: '+(y.fee_configured?money(y.annual_fee):'Not set')+' · ':y.class_section?'Class: '+esc(y.class_section)+' · Regular fee: '+money(y.base_fee)+' · Admission fee: '+money(y.admission_fee)+' · ':'')+'Opening balance: ' +
+            '</h2><p style="margin:0;color:var(--text-muted);">'+(ledgerType==='transport'?'Route: '+esc(y.route_name||'Not recorded')+' · Class: '+esc(y.class_section||'—')+' · Fee: '+(y.fee_configured?money(y.annual_fee):'Not set')+' · ':'Class: '+esc(y.class_section||'Not recorded')+' · Regular fee: '+(y.base_fee==null?'Not recorded':money(y.base_fee))+' · Admission fee: '+(y.admission_fee==null?'Not recorded':money(y.admission_fee))+' · ')+'Opening balance: ' +
             money(y.opening_balance) +
             ' · Payments: ' +
             money(total(year)) +
@@ -600,7 +600,7 @@
             '</span></div><div class="row"><b>Student</b><span>' +
             esc(p.student_snapshot?.name||student.studentName) +
             '</span></div><div class="row"><b>Class</b><span>' +
-            esc(p.student_snapshot?.class||data.years.find(y=>y.academic_year===p.academic_year)?.class_section||student.classSection) +
+            esc(p.student_snapshot?.class||data.years.find(y=>y.academic_year===p.academic_year)?.class_section||'Not recorded') +
             '</span></div>'+ (ledgerType==='transport'?'<div class="row"><b>Route</b><span>'+esc(p.student_snapshot?.route||'Not recorded')+'</span></div>':'')+'<div class="row"><b>Father</b><span>' +
             esc(student.fatherName || '—') +
             '</span></div><div class="row"><b>Academic Year</b><span>' +

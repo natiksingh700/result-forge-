@@ -563,7 +563,7 @@
                         </div>
                         <fieldset class="student-transport"><legend>Uses school transport?</legend><div class="student-transport-choices"><label><input type="radio" name="dbTransport" value="yes" required> Yes</label><label><input type="radio" name="dbTransport" value="no" required checked> No</label></div></fieldset>
                         <div class="form-group"><label for="dbAdmissionStatus">Admission status (this academic session)</label><select id="dbAdmissionStatus"><option value="new">New admission — add one-time admission fee</option><option value="continuing">Continuing student — no admission fee</option></select><small id="dbAdmissionHint">Select Continuing Student for an existing pupil entering the database.</small></div>
-                        <div class="form-group"><label for="dbAdmissionDate">Actual admission date</label><input id="dbAdmissionDate" type="date"><small>Required for new admissions. Leave blank for continuing or older pupils whose actual admission date is unknown.</small></div>
+                        <div class="form-group"><label for="dbAdmissionDate">Actual admission date</label><input id="dbAdmissionDate" type="date"><small>Required for new admissions. An existing date may be corrected, but cannot be cleared or moved past earlier fee records. Leave blank only for older unknown dates.</small></div>
                         <footer>
                             <button type="button" id="cancelStudentEdit" class="btn-secondary">Cancel</button>
                             <button type="submit" class="btn-primary"><i class="ph ph-floppy-disk"></i> Save Student</button>
@@ -1347,15 +1347,15 @@
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
     <script src="school-state.js?v=2"></script><script src="results.js"></script>
-    <script src="document.js?v=2.49"></script>
+    <script src="document.js?v=2.50"></script>
     <script src="fee-request.js?v=2"></script>
-    <script src="fee-ledger.js?v=1.7"></script>
+    <script src="fee-ledger.js?v=1.8"></script>
     <script src="transport-register.js?v=5"></script>
     <script src="extra-fee-register.js?v=5"></script>
     <script src="activity-history.js?v=1.1"></script>
-    <script src="money-report.js?v=18"></script>
+    <script src="money-report.js?v=19"></script>
     <script src="profit-loss.js?v=4"></script>
-    <script src="transfer-tools.js?v=1.5"></script>
+    <script src="transfer-tools.js?v=1.7"></script>
     <script src="school.js?v=3"></script>
 </body>
 </html>
