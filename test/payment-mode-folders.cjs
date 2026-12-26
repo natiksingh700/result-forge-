@@ -34,8 +34,18 @@ async function run(){
         // Desktop for forms, then verify phone folder layout below.
         await p.setViewportSize({width:1200,height:900});await click('#navShowReportBtn');await select('#reportPeriod','all');await p.waitForFunction(()=>reportOut.textContent!=='—');
         assert.equal(await p.locator('#paymentModeFolders button').count(),6);
+        assert.equal(await p.locator('#moneyReportView').getAttribute('data-folder-view'),'overview');
+        assert.equal(await p.locator('#reportFolderTitle').textContent(),'All folders');
+        assert(!(await p.isVisible('#allFolders')));
+        const modeColor=await p.locator('#paymentModeSection').evaluate(el=>getComputedStyle(el).backgroundColor);
+        const expenseColor=await p.locator('#expenseFolderSection').evaluate(el=>getComputedStyle(el).backgroundColor);
+        assert.notEqual(modeColor,expenseColor);
         for(const [i,label] of ['Cash','UPI','Bank Transfer','Cheque','Card','Other'].entries()){
             await click(mode(label));await wait('#reportFolderTitle',label);assert(!(await p.isVisible('#reportDeleteFolder')));
+            assert.equal(await p.locator('#moneyReportView').getAttribute('data-folder-view'),'mode');
+            assert((await p.locator('#reportLocationTrail').textContent()).includes('Payment modes / '+label));
+            assert(await p.isVisible('#allFolders'));assert(!(await p.isVisible('#paymentModeSection')));
+            assert((await p.locator('#reportEntriesHeading').textContent()).includes(label));
             await click('#reportAdd');assert.equal(await p.locator(field('mode')).inputValue(),label);assert.equal(await p.locator(field('name')).inputValue(),'');
             assert((await p.locator('#reportReferenceLabel').textContent()).includes(['Cash receipt','UPI','Bank UTR','Cheque number','Card transaction','Reference'][i]),label+' '+await p.locator('#reportReferenceLabel').textContent());
             await p.check(field('direction')+'[value=out]');await fill(field('name'),'Vendor Mode QA');await fill(field('purpose'),'Mode test '+label);await fill(field('amount'),(i+1)*100);await fill(field('reference'),'REF-'+i);
@@ -62,9 +72,13 @@ async function run(){
         await wait('#reportOut','18,000');await wait('#reportIn','1,300');
         assert.equal((await api('money-report')).entries.length,9);
         await p.setViewportSize({width:390,height:844});
+        await click(mode('UPI'));await wait('#reportFolderTitle','UPI');assert(await p.isVisible('#allFolders'));
+        await click('#reportBack');await wait('#reportFolderTitle','All folders');assert(await p.isVisible('#paymentModeSection'));assert(!(await p.isVisible('#allFolders')));
+        await click('[data-expense-folder=all]');await wait('#reportFolderTitle','Expenses');assert.equal(await p.locator('#moneyReportView').getAttribute('data-folder-view'),'expense');await home();
+        await p.locator('#ledgerFolders button').filter({hasText:'Staff Mode QA'}).click();await wait('#reportFolderTitle','Staff Mode QA');assert.equal(await p.locator('#moneyReportView').getAttribute('data-folder-view'),'staff');await home();
         await p.waitForFunction(()=>document.querySelector('#paymentModeFolders').scrollWidth<=document.querySelector('#paymentModeFolders').clientWidth+1);
         assert.deepEqual(errors,[]);
-        console.log('PASS all 6 modes, mode forms, school cash book, student fee, staff salary, recipient sync, incoming cash, edit mode relocation, fee correction, deletion, mobile layout and no duplication');
+        console.log('PASS all 6 modes, mode forms, school cash book, student fee, staff salary, recipient sync, incoming cash, edit mode relocation, fee correction, deletion, mobile layout, distinct folder types, both navigation buttons and no duplication');
     }finally{await browser.close();}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

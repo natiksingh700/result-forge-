@@ -316,3 +316,77 @@ body:has(#reportDialog[open]) { overflow: hidden; }
 #reportArchiveDialog::backdrop {background:#0d204599}
 #reportArchiveRows {display:grid;gap:8px;margin-top:14px}
 #reportArchiveRows div {display:flex;justify-content:space-between;gap:12px;align-items:center;overflow-wrap:anywhere;padding:10px;background:var(--wash);border-radius:9px}
+
+/* Report navigation and visual separation between payment channels and people. */
+#moneyReportView {
+    --mode-panel: #e7f7f5;
+    --mode-border: #9cd6ce;
+    --mode-ink: #115e59;
+    --mode-icon: #d1efea;
+}
+[data-theme="dark"] #moneyReportView {
+    --mode-panel: #123a3a;
+    --mode-border: #326e68;
+    --mode-ink: #9ae6dc;
+    --mode-icon: #225451;
+}
+#moneyReportView .mr-location {
+    display:flex;align-items:center;justify-content:space-between;gap:16px;
+    margin:0 0 17px;padding:14px 16px;background:#ffffff17;
+    border:1px solid #ffffff66;border-radius:13px;scroll-margin-top:12px;
+}
+#moneyReportView[data-folder-view]:not([data-folder-view="overview"]) .mr-location {
+    background:var(--paper);color:var(--ink);border:3px solid #a8d6ff;
+    box-shadow:0 3px 12px #10274426;
+}
+#moneyReportView[data-folder-view="mode"] .mr-location {
+    border-color:#79d8cc;background:var(--mode-panel);
+}
+.mr-location-copy {min-width:0;flex:1;overflow-wrap:anywhere}
+.mr-location-trail {font-size:11px;font-weight:700;opacity:.9;margin-bottom:6px}
+.mr-location-kind {display:inline-block;border-radius:99px;font-size:10px;font-weight:800;
+    letter-spacing:.045em;text-transform:uppercase;padding:4px 8px;background:#ffffff28}
+#moneyReportView[data-folder-view]:not([data-folder-view="overview"]) .mr-location-kind {background:var(--wash);color:var(--link)}
+#moneyReportView[data-folder-view="mode"] .mr-location-kind {background:var(--mode-icon);color:var(--mode-ink)}
+#moneyReportView #reportFolderTitle {
+    font:800 clamp(20px,4cqw,30px)/1.2 'Plus Jakarta Sans',Arial,sans-serif!important;
+    color:inherit!important;-webkit-text-fill-color:currentColor!important;
+    background:none!important;border:0!important;margin:5px 0 0!important;padding:0!important;
+}
+#reportFolderTitle:focus {outline:none}
+#reportLocationDescription {font-size:12px;line-height:1.45;margin:6px 0 0;opacity:.92}
+#moneyReportView #allFolders {flex:none;background:#0b54a5;color:white;border:1px solid #b5d9ff;
+    padding:10px 15px;min-height:44px;white-space:nowrap}
+#moneyReportView #paymentModeSection {padding:16px;background:var(--mode-panel);border:1px solid var(--mode-border);
+    border-radius:16px;margin:10px 0 20px}
+.mr-mode-section-title {display:flex;align-items:center;justify-content:space-between;gap:8px}
+#paymentModeSection .mr-section-heading {font-size:17px;margin:0;color:var(--mode-ink)}
+.mr-mode-section-title>span {font-size:11px;font-weight:800;color:var(--mode-ink);background:var(--mode-icon);padding:5px 9px;border-radius:30px}
+#moneyReportView #paymentModeFolders {grid-template-columns:repeat(auto-fit,minmax(min(192px,100%),1fr));margin:10px 0 0}
+#moneyReportView #paymentModeFolders button {background:var(--paper);border:1px solid var(--mode-border);border-radius:12px;
+    padding:12px;display:flex;flex-direction:column;align-items:stretch;gap:10px;color:var(--ink);min-width:0}
+.mr-mode-card-head {display:flex;align-items:center;gap:8px;min-width:0;color:var(--mode-ink)}
+.mr-mode-card-head strong {flex:1;overflow-wrap:anywhere;font-size:14px;line-height:1.25}
+.mr-mode-icon {display:grid;place-items:center;width:40px;height:35px;flex:none;background:var(--mode-icon);
+    border-radius:8px;color:var(--mode-ink);font-size:10px;font-weight:900}
+.mr-mode-chevron {font-size:21px;line-height:1;color:var(--mode-ink)}
+.mr-mode-amounts {display:grid;gap:4px;border-top:1px solid var(--line);padding-top:8px}
+.mr-mode-amount {display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.mr-mode-amount b {font-size:13px;overflow-wrap:anywhere;text-align:right}
+#moneyReportView #ledgerFolders button {border:1px solid var(--line);background:var(--paper);color:var(--ink)}
+#moneyReportView #ledgerFolders button[data-person-kind="staff"] {border-left:4px solid var(--link)}
+#moneyReportView #expenseFolderSection {border:1px solid var(--line);padding:12px;border-radius:14px;margin-bottom:18px}
+#moneyReportView .mr-entries-heading {font:800 17px/1.3 'Plus Jakarta Sans',Arial,sans-serif!important;
+    margin:10px var(--pad)!important;padding:0;color:var(--ink)!important;background:none!important;border:0!important;
+    -webkit-text-fill-color:currentColor!important;overflow-wrap:anywhere}
+@container money-report (max-width:560px) {
+    #moneyReportView .mr-location {flex-wrap:wrap;gap:10px;padding:12px}
+    #moneyReportView #allFolders {width:100%}
+    #moneyReportView #paymentModeSection {padding:12px}
+    #moneyReportView #paymentModeFolders {grid-template-columns:repeat(2,minmax(0,1fr))}
+    #moneyReportView #paymentModeFolders button {padding:9px;gap:7px}
+    .mr-mode-card-head {gap:5px}
+    .mr-mode-icon {width:31px;height:31px;font-size:9px}
+    .mr-mode-card-head strong {font-size:12px}
+    .mr-mode-amount {flex-wrap:wrap;gap:0 5px}
+}
