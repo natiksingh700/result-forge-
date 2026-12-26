@@ -1525,8 +1525,29 @@ document.addEventListener('DOMContentLoaded', () => {
     studentDialog.addEventListener('cancel', event => {
         if (addStudentSubmit.disabled) event.preventDefault();
     });
+    function studentDetailValue(student,field,aliases=[]){
+        if(student[field]!==undefined&&student[field]!==null)return String(student[field]);
+        const names=new Set(aliases.map(x=>x.toLowerCase().replace(/[^a-z0-9]/g,'')));
+        for(const source of [student,student.extraDetails||{}])for(const [key,value] of Object.entries(source))
+            if(names.has(key.toLowerCase().replace(/[^a-z0-9]/g,''))&&value!=null)return String(value);
+        return '';
+    }
+    function setCategoryChoice(value=''){
+        const field=document.getElementById('dbCategory');
+        for(const option of [...field.options])if(option.dataset.existingCategory)option.remove();
+        const matched=[...field.options].find(o=>o.value.toLowerCase()===String(value).trim().toLowerCase());
+        if(matched){field.value=matched.value;return;}
+        if(value){const option=new Option(String(value),String(value));option.dataset.existingCategory='yes';field.add(option);field.value=option.value;}
+        else field.value='';
+    }
+    const readStudentContact=()=>({
+        address:document.getElementById('dbAddress').value.trim(),
+        mobileNumber:document.getElementById('dbMobileNumber').value.trim(),
+        category:document.getElementById('dbCategory').value
+    });
     document.getElementById('newStudent').addEventListener('click', () => {
         addStudentForm.reset();
+        setCategoryChoice();
         editingStudentId.value = '';
         document.getElementById('dbAdmissionStatus').disabled=false;
         for(const radio of addStudentForm.querySelectorAll('[name=dbTransport]'))radio.required=true;
@@ -1551,6 +1572,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         return;
                     }
                     const updatedDetails = {
+                        ...readStudentContact(),
                         studentName: document.getElementById('dbStudentName').value.trim(),
                         classSection: document.getElementById('dbClass').value,
                         fatherName: document.getElementById('dbFatherName').value.trim(),
@@ -1597,7 +1619,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     studentName: document.getElementById('dbStudentName').value,
                     fatherName: document.getElementById('dbFatherName').value,
                     motherName: document.getElementById('dbMotherName').value,
-                    address: '',
+                    ...readStudentContact(),
                     dob: document.getElementById('dbDob').value,
                     panId: (document.getElementById('dbPanId').value || '').trim().toUpperCase(),
                     studentPen: (document.getElementById('dbPanId').value || '').trim()
@@ -1658,6 +1680,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 document.getElementById('dbFatherName').value = student.fatherName || '';
                 document.getElementById('dbMotherName').value = student.motherName || '';
                 document.getElementById('dbDob').value = student.dob || '';
+                document.getElementById('dbAddress').value=student.address||'';
+                document.getElementById('dbMobileNumber').value=studentDetailValue(student,'mobileNumber',['mobile','mobileNo','phone','phoneNumber','contactNumber','parentMobileNumber','mobileNumber']);
+                setCategoryChoice(studentDetailValue(student,'category',['category','casteCategory','socialCategory']));
                 document.getElementById('dbPanId').value = student.panId || student.studentPen || '';
                 for(const radio of addStudentForm.querySelectorAll('[name=dbTransport]')){radio.required=false;radio.checked=student.usesTransport===true?radio.value==='yes':student.usesTransport===false?radio.value==='no':false;}
                 const admission=document.getElementById('dbAdmissionStatus');
@@ -1926,7 +1951,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const importDbFile = document.getElementById('importDbFile');
 
     function convertToCSV(objArray) {
-        let str = "ID,Class/Section,Student Name,Father's Name,Mother's Name,PAN / PEN ID,DOB,Exam Name,Session,Term,Min Marks,Subjects & Marks,Total Obtained,Max Marks,Percentage,Grade,CGPA,Result Status,Remarks,School Reopen,CoScholastic\r\n";
+        let str = "ID,Class/Section,Student Name,Father's Name,Mother's Name,PAN / PEN ID,DOB,Exam Name,Session,Term,Min Marks,Subjects & Marks,Total Obtained,Max Marks,Percentage,Grade,CGPA,Result Status,Remarks,School Reopen,CoScholastic,Address,Mobile Number,Category\r\n";
         for (let i = 0; i < objArray.length; i++) {
             const s = objArray[i];
             const exam = s.examName || '';
@@ -1945,7 +1970,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const coSchol = (s.coScholasticData || '').replace(/"/g, '""');
 
             const panId = (s.panId || '').replace(/"/g, '""');
-            str += `"${s.id}","${s.classSection}","${s.studentName}","${s.fatherName}","${s.motherName}","${panId}","${s.dob}","${exam}","${sess}","${term}","${minM}","${subMarks}","${total}","${maxM}","${perc}","${grd}","${cgpa}","${status}","${rem}","${reopen}","${coSchol}"\r\n`;
+            const csvDetail=v=>String(v??'').replace(/"/g,'""');
+            str += `"${s.id}","${s.classSection}","${s.studentName}","${s.fatherName}","${s.motherName}","${panId}","${s.dob}","${exam}","${sess}","${term}","${minM}","${subMarks}","${total}","${maxM}","${perc}","${grd}","${cgpa}","${status}","${rem}","${reopen}","${coSchol}","${csvDetail(s.address)}","${csvDetail(s.mobileNumber)}","${csvDetail(s.category)}"\r\n`;
         }
         return str;
     }
@@ -2078,6 +2104,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     const penCol = findCol('studentpen', 'pen', 'pennumber', 'studentid', 'penid', 'permanenteducationnumber');
                     const fatherCol = findCol('fathername', 'fathersname', 'father', 'guardianname');
                     const motherCol = findCol('mothername', 'mothersname', 'mother');
+                    const addressCol=findCol('address','homeaddress','residentialaddress','studentaddress','addr');
+                    const mobileCol=findCol('mobilenumber','mobileno','mobile','phonenumber','phoneno','phone','contactnumber','parentmobilenumber');
+                    const categoryCol=findCol('category','castecategory','socialcategory');
 
                     // Standard Result Forge backup has ID, Class, Student Name, Father's Name...
                     const backupHeader = headers.length >= 7 &&
@@ -2094,7 +2123,9 @@ document.addEventListener('DOMContentLoaded', () => {
                                 fatherName: clean(row[3]),
                                 motherName: clean(row[4]),
                                 // Read backup columns by their header names so reordered/new columns are not lost.
-                                address: '',
+                                address: addressCol>=0?clean(row[addressCol]):'',
+                                ...(mobileCol>=0?{mobileNumber:clean(row[mobileCol])}:{}),
+                                ...(categoryCol>=0?{category:clean(row[categoryCol])}:{}),
                                 dob: clean(row[headers.indexOf('dob')] ?? row[6]),
                                 examName: clean(row[headers.indexOf('examname')] ?? row[7]),
                                 sessionYear: clean(row[headers.indexOf('sessionyear')] ?? row[8]) || null,
@@ -2151,7 +2182,9 @@ document.addEventListener('DOMContentLoaded', () => {
                             panId: pen, // Display the Excel Student PEN in the existing PAN/PEN ID field.
                             fatherName: father,
                             motherName: mother,
-                            address: '',
+                            address: addressCol>=0?clean(row[addressCol]):'',
+                            ...(mobileCol>=0?{mobileNumber:clean(row[mobileCol])}:{}),
+                            ...(categoryCol>=0?{category:clean(row[categoryCol])}:{}),
                             dob: '',
                             extraDetails: buildExtraDetails(
                                 row,

@@ -1065,11 +1065,29 @@ app.get('/api/students', requireAuth, async (req, res) => {
     }
 });
 
+// Optional student details. Keep phone values as strings so leading zeroes and
+// international prefixes survive exports. Never infer an unset category.
+function studentContact(body){
+    const out={};
+    for(const [field,max] of Object.entries({address:1000,mobileNumber:30,category:100})){
+        if(body[field]===undefined)continue;
+        if(body[field]===null){out[field]='';continue;}
+        if(typeof body[field]!=='string'&&!(field==='mobileNumber'&&Number.isSafeInteger(body[field])))
+            throw Error('Enter a valid '+(field==='mobileNumber'?'mobile number':field)+'.');
+        const value=String(body[field]).trim();
+        if(value.length>max||value.includes('\0'))throw Error('Enter a valid '+(field==='mobileNumber'?'mobile number':field)+'.');
+        out[field]=value;
+    }
+    return out;
+}
+
 app.patch('/api/students/:id', requireAuth, async (req, res) => {
     const user_email = req.user.email;
     const studentId = req.params.id;
     const { studentName, classSection, fatherName, motherName, dob, panId, usesTransport } = req.body || {};
     if(usesTransport!==undefined&&typeof usesTransport!=='boolean')return res.status(400).json({error:'Choose Yes or No for transport.'});
+    let contact;try{contact=studentContact(req.body||{});}catch(err){return res.status(400).json({error:err.message});}
+    const {address:contactAddress,...contactMeta}=contact;
 
     if(!school.dobOK(dob)) return res.status(400).json({error:'Enter a valid date of birth.'});
     if (!studentName || !classSection) {
@@ -1093,10 +1111,11 @@ app.patch('/api/students/:id', requireAuth, async (req, res) => {
                  "fatherName" = $3,
                  "motherName" = $4,
                  dob = $5,
-                 "resultData" = COALESCE("resultData"::jsonb, '{}'::jsonb) || jsonb_build_object('panId', $6::text, 'studentPen', $6::text) || CASE WHEN $9::boolean IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('usesTransport',$9::boolean) END
+                 address = COALESCE($10::text,address),
+                 "resultData" = COALESCE("resultData"::jsonb, '{}'::jsonb) || jsonb_build_object('panId', $6::text, 'studentPen', $6::text) || CASE WHEN $9::boolean IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('usesTransport',$9::boolean) END || $11::jsonb
              WHERE id = $7 AND user_email = $8
              RETURNING id`,
-            [studentName.trim(), classSection, (fatherName || '').trim(), (motherName || '').trim(), dob || '', (panId || '').trim().toUpperCase(), studentId, user_email, usesTransport??null]
+            [studentName.trim(), classSection, (fatherName || '').trim(), (motherName || '').trim(), dob || '', (panId || '').trim().toUpperCase(), studentId, user_email, usesTransport??null,contactAddress??null,JSON.stringify(contactMeta)]
             );
             if(updated.rowCount)await academic.setAdmission(c,user_email,studentId,req.body.newAdmission);
             updated.profile=(await c.query('SELECT start_year AS "academicYearStart",admission_year AS "admissionYearStart",completed AS "academicCompleted" FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[user_email,studentId])).rows[0];
@@ -1212,6 +1231,9 @@ app.post('/api/students', requireAuth, async (req, res) => {
                 const priorStudent=oldStudents.get(String(student.id));
                 if(student.dob!==priorStudent?.dob&&!school.dobOK(student.dob))throw Error('Enter a valid date of birth.');
                 const old=JSON.parse(priorStudent?.resultData||'{}');
+                const changedContact={};
+                for(const field of ['address','mobileNumber','category'])if(student[field]!==undefined&&student[field]!== (field==='address'?priorStudent?.address:old[field]))changedContact[field]=student[field];
+                Object.assign(student,studentContact(changedContact));
                 for(const [key,result] of Object.entries({'':student,...student.savedResults})){
                     const previous=key?old.savedResults?.[key]:old;
                     if(!result?.subjectsData)continue;
@@ -1229,6 +1251,8 @@ app.post('/api/students', requireAuth, async (req, res) => {
                 id, user_email: ignoredEmail, studentName, classSection,
                 fatherName, motherName, address, dob, subjects, resultData: ignoredRaw, academicYearStart, admissionYearStart, academicCompleted, newAdmission, ...resultData
             } = s;
+            const prior=oldStudents.get(String(id)),priorResult=JSON.parse(prior?.resultData||'{}');
+            for(const k of ['usesTransport','mobileNumber','category'])if(resultData[k]===undefined&&priorResult[k]!==undefined)resultData[k]=priorResult[k];
             return {
                 id: String(id || crypto.randomUUID()),
                 newAdmission: newAdmission!==false,
@@ -1236,10 +1260,10 @@ app.post('/api/students', requireAuth, async (req, res) => {
                 classSection: classSection || '',
                 fatherName: fatherName || '',
                 motherName: motherName || '',
-                address: address || '',
+                address: address===undefined?prior?.address||'':address||'',
                 dob: dob || '',
                 subjects: JSON.stringify(subjects || []),
-                resultData: JSON.stringify({...resultData,...(typeof resultData.usesTransport!=='boolean'&&typeof JSON.parse(oldStudents.get(String(id))?.resultData||'{}').usesTransport==='boolean'?{usesTransport:JSON.parse(oldStudents.get(String(id)).resultData).usesTransport}:{})})
+                resultData: JSON.stringify(resultData)
             };
         });
 
@@ -1287,8 +1311,8 @@ app.post('/api/students', requireAuth, async (req, res) => {
             }
             const oldResult = (()=>{try{return JSON.parse(old.resultData||'{}')}catch(_){return {}}})();
             const newResult = (()=>{try{return JSON.parse(row.resultData||'{}')}catch(_){return {}}})();
-            const oldStudent = {studentName:old.studentName,classSection:old.classSection,fatherName:old.fatherName,motherName:old.motherName,dob:old.dob,address:old.address,subjects:old.subjects};
-            const newStudent = {studentName:row.studentName,classSection:row.classSection,fatherName:row.fatherName,motherName:row.motherName,dob:row.dob,address:row.address,subjects:row.subjects};
+            const oldStudent = {studentName:old.studentName,classSection:old.classSection,fatherName:old.fatherName,motherName:old.motherName,dob:old.dob,address:old.address,subjects:old.subjects,mobileNumber:oldResult.mobileNumber,category:oldResult.category,usesTransport:oldResult.usesTransport};
+            const newStudent = {studentName:row.studentName,classSection:row.classSection,fatherName:row.fatherName,motherName:row.motherName,dob:row.dob,address:row.address,subjects:row.subjects,mobileNumber:newResult.mobileNumber,category:newResult.category,usesTransport:newResult.usesTransport};
             if (JSON.stringify(oldStudent)!==JSON.stringify(newStudent)) {
                 await auditInsert({category:'student',action:'edited',entityType:'student',studentId:row.id,studentName:row.studentName,classSection:row.classSection,summary:'Student details changed: '+(row.studentName||row.id),beforeData:oldStudent,afterData:newStudent});
             }
@@ -1297,7 +1321,7 @@ app.post('/api/students', requireAuth, async (req, res) => {
             const feeBefore={}, feeAfter={}, resultBefore={}, resultAfter={}, admitBefore={}, admitAfter={};
             let feeChanged=false, resultChanged=false, admitChanged=false;
             for (const key of keys) {
-                if (JSON.stringify(oldResult[key])===JSON.stringify(newResult[key])) continue;
+                if (['mobileNumber','category','usesTransport'].includes(key)||JSON.stringify(oldResult[key])===JSON.stringify(newResult[key])) continue;
                 if (feeKeys.includes(key)) {feeChanged=true;feeBefore[key]=oldResult[key]??null;feeAfter[key]=newResult[key]??null;}
                 else if (/admit|admission|hall.?ticket/i.test(key)) {admitChanged=true;admitBefore[key]=oldResult[key]??null;admitAfter[key]=newResult[key]??null;}
                 else {resultChanged=true;resultBefore[key]=oldResult[key]??null;resultAfter[key]=newResult[key]??null;}
