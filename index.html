@@ -276,14 +276,14 @@
                         <label>Student Name</label>
                         <div class="input-wrapper">
                             <i class="ph ph-user"></i>
-                            <input type="text" id="studentName" value="ANKIT" required>
+                            <input type="text" id="studentName" value="" required>
                         </div>
                     </div>
                     <div class="form-group half">
                         <label>Father's Name</label>
                         <div class="input-wrapper">
                             <i class="ph ph-users"></i>
-                            <input type="text" id="fatherName" value="SHYANVEER" required>
+                            <input type="text" id="fatherName" value="" required>
                         </div>
                     </div>
                 </div>
@@ -292,14 +292,14 @@
                         <label>Mother's Name</label>
                         <div class="input-wrapper">
                             <i class="ph ph-users-three"></i>
-                            <input type="text" id="motherName" value="MOTI DEVI" required>
+                            <input type="text" id="motherName" value="" required>
                         </div>
                     </div>
                     <div class="form-group half">
                         <label>Class / Section</label>
                         <div class="input-wrapper">
                             <i class="ph ph-graduation-cap"></i>
-                            <input type="text" id="classSection" value="I / A" required>
+                            <input type="text" id="classSection" value="" required>
                         </div>
                     </div>
                 </div>
@@ -323,12 +323,18 @@
                 
                 <div class="form-row">
                     <div class="form-group half"><label>Exam Name</label><input type="text" id="examName" value="FINAL EXAM Marks Statement" required></div>
-                    <div class="form-group half"><label>Session (e.g. 2023-2024)</label><input type="text" id="sessionYear" value="2023-2024" required></div>
+                    <div class="form-group half"><label>Academic session</label><input type="text" id="sessionYear" value="" required></div>
                 </div>
                 
                 <div class="form-row">
-                    <div class="form-group half"><label>Term Name</label><input type="text" id="termName" value="TERM II" required></div>
+                    <div class="form-group half"><label>Term Name</label><input type="text" id="termName" value="Term - 1" required></div>
                     <div class="form-group half"><label>Minimum Marks (per subject)</label><input type="text" inputmode="numeric" pattern="[0-9]*" id="minMarks" value="33" required></div>
+                    <div class="form-group half"><label>Minimum aggregate (%)<input type="number" id="aggregateMin" min="0" max="100" step="0.01" value="35" required></label></div>
+                </div><div class="form-group">
+                    <label><input type="checkbox" style="width:auto" id="subjectRequired" checked> Require a pass in every subject</label>
+                    <label>Subject minimum overrides<input id="subjectRules" placeholder="English=40, Maths=35"></label>
+                    <button type="button" class="btn-secondary" id="savePolicy">Save school passing rules</button>
+                    <strong role="alert" id="marksError" style="color:#bd233c"></strong>
                 </div>
 
                 <div class="form-actions sticky-actions">
@@ -377,8 +383,8 @@
 
                 <h3>Remarks & Extras</h3>
                 <div class="form-row">
-                    <div class="form-group half"><label>Remarks</label><input type="text" id="teacherRemarks" value="Excellent, Keep it up"></div>
-                    <div class="form-group half"><label>School Reopens On</label><input type="text" id="reopenDate" value="18th MARCH, 2024"></div>
+                    <div class="form-group half"><label>Remarks</label><input type="text" id="teacherRemarks" value=""></div>
+                    <div class="form-group half"><label>School Reopens On</label><input type="text" id="reopenDate" value=""></div>
                 </div>
             </form>
             </div>
@@ -555,6 +561,7 @@
                             <div>
                                 <button type="button" id="exportDbBtn"><i class="ph ph-export"></i> Quick CSV Export</button>
                                 <button type="button" id="importDbClicker"><i class="ph ph-import"></i> Quick Import</button>
+                                <button type="button" id="createClass">Add class</button><button type="button" id="removeClass">Remove empty class</button>
                                 <button type="button" id="fixColumnsBtn"><i class="ph ph-wrench"></i> Fix Shifted Columns</button>
                                 <button type="button" id="deleteAllStudentsBtn"><i class="ph ph-trash"></i> Delete All Students</button>
                             </div>
@@ -732,12 +739,39 @@
                     </select>
                 </div>
             </header>
-            <div class="mr-balance" aria-live="polite">Net Balance <strong id="reportNet">—</strong></div>
-            <div class="mr-grid mr-summary">
-                <div>Total <strong id="reportCount">—</strong></div>
-                <div>You Gave <strong id="reportOut" class="mr-out">—</strong></div>
-                <div>You Got <strong id="reportIn" class="mr-in">—</strong></div>
+            <section class="cash-cards" aria-live="polite">
+                <div>Total Income<strong class="mr-in" id="reportIn">—</strong></div>
+                <div>Total Expenses<strong class="mr-out" id="reportOut">—</strong></div>
+                <div>Net Balance<strong id="reportNet">—</strong></div>
+            </section>
+            <div id="ledgerPanel">
+                <div id="cashBreakdown"></div>
+                <div class="ledger-toolbar">
+                    <strong>People &amp; items</strong>
+                    <button type="button" id="allFolders" hidden>All folders</button>
+                    <button type="button" id="salarySetup">Set salary</button>
+                </div>
+                <div id="ledgerFolders"></div>
+                <section id="salaryPanel" hidden>
+                    <label>Salary period <input type="month" id="salaryPeriod"></label>
+                    <div id="salaryStats"></div>
+                    <small>Full salary period, independent of transaction date filters</small>
+                    <div id="salaryRows"></div>
+                </section>
             </div>
+            <dialog id="salaryDialog">
+                <form id="salaryForm">
+                    <strong>Monthly salary</strong>
+                    <label>Staff name<input name="name" required maxlength="160"></label>
+                    <label>Staff ID (use for people with the same name)<input name="staffRef" maxlength="60"></label>
+                    <label>Month<input name="period" type="month" required></label>
+                    <label>Salary (₹)<input name="amount" type="number" min="0" step=".01" required></label>
+                    <small>Only payments affect your expenses.</small>
+                    <button class="mr-primary">Save salary</button>
+                    <button type="button" id="salaryClose">Cancel</button>
+                </form>
+            </dialog>
+            <div class="mr-grid mr-summary"><div id="reportCount"></div><div>You Gave</div><div>You Got</div></div>
             <p id="reportMessage" role="status" hidden></p>
             <div id="reportRows" aria-label="Report entries"></div>
             <button type="button" id="reportMore" hidden>Show more entries</button>
@@ -763,6 +797,9 @@
                     </div>
                     <p class="mr-hint">Fee receipts appear here automatically. Enter other transactions only.</p>
                     <label><span id="reportParty">Received from</span><input name="name" required maxlength="160" placeholder="Person or organisation"></label>
+                    <label>Staff or item ID (optional, separates namesakes)<input name="staffRef" maxlength="60"></label>
+                    <label>Entry type<select name="payKind"><option value="">General</option><option value="advance">Advance</option><option value="salary">Salary payment</option><option value="advance-refund">Advance refund</option><option value="refund">Salary refund</option></select></label>
+                    <label id="payPeriodLabel" hidden>Salary period<input type="month" name="period"></label>
                     <label>Purpose<input name="purpose" required maxlength="160" placeholder="What was this payment for?"></label>
                     <div class="mr-pair">
                         <label>Amount (₹)<input name="amount" inputmode="decimal" required maxlength="13" pattern="[0-9]{1,10}([.][0-9]{1,2})?" placeholder="0.00"></label>
@@ -839,8 +876,8 @@
                 <div class="option-card fee-class-bar" style="margin:0 0 18px;">
                     <div class="form-row" style="align-items:flex-end;margin:0;">
                         <div class="form-group" style="flex:1 1 220px;margin:0;">
-                            <label>Monthly Fee for All Students (₹)</label>
-                            <input type="text" inputmode="numeric" pattern="[0-9]*" id="feeClassDefaultInput" placeholder="e.g. 1500">
+                            <label>Configured fee per student (₹)</label>
+                            <input type="text" inputmode="decimal" pattern="[0-9]+([.][0-9]{1,2})?" id="feeClassDefaultInput" placeholder="e.g. 1500">
                         </div>
                         <div style="display:flex;gap:8px;flex-wrap:wrap;">
                             <button type="button" class="btn-primary" id="saveFeeClassDefaultBtn"><i class="ph ph-floppy-disk"></i> Save Class Fee</button>
@@ -933,7 +970,7 @@
                         </div>
                         <h2 class="school-sub" id="dispInstTagline">A SCHOOL OF EXCELLENCE</h2>
                         <h3 class="school-affil" id="dispBoard">Affiliated to C.B.S.E. New Delhi</h3>
-                        <h4 class="school-title"><span id="dispExamName">FINAL EXAM Marks Statement</span> &nbsp; <span id="dispSessionYear">2023-2024</span></h4>
+                        <h4 class="school-title"><span id="dispExamName">FINAL EXAM Marks Statement</span> &nbsp; <span id="dispSessionYear"></span></h4>
                     </div>
                 </div>
 
@@ -1033,7 +1070,6 @@
     </div>
     </div>
     
-    <!-- EmailJS SDK (Required for sending emails from frontend) -->
         <!-- Result Popup Modal -->
         <div id="resultModal" class="hidden no-print" style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0,0,0,0.8); z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; overflow-y: auto; padding: 2rem;">
             <div style="width: 100%; max-width: 1000px; display: flex; justify-content: flex-end; gap: 1rem; margin-bottom: 1rem; position: sticky; top: 0; z-index: 10000;">
@@ -1045,15 +1081,8 @@
             </div>
         </div>
 
-    <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
-    <script type="text/javascript">
-        (function() {
-            // YOU MUST REPLACE THIS WITH YOUR EMAILJS PUBLIC KEY
-            // Go to https://dashboard.emailjs.com/admin/account
-            emailjs.init("YOUR_PUBLIC_KEY_HERE");
-        })();
-    </script>
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+    <script src="school-state.js"></script><script src="results.js"></script>
     <script src="document.js?v=2.37"></script>
     <script src="fee-ledger.js?v=1.0"></script>
     <script src="activity-history.js?v=1.1"></script>

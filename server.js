@@ -2,7 +2,6 @@ const express = require('express');
 const { Pool } = require('pg');
 const cors = require('cors');
 const bcrypt = require('bcrypt');
-const nodemailer = require('nodemailer');
 const path = require('path');
 const crypto = require('crypto');
 const dns = require('dns');
@@ -10,12 +9,18 @@ const dns = require('dns');
 if (typeof dns.setDefaultResultOrder === 'function') dns.setDefaultResultOrder('ipv4first');
 require('dotenv').config();
 
+const school = require('./school-data');
 const app = express();
+require('pg').types.setTypeParser(1082, value => value);
 const PORT = process.env.PORT || 8080;
 
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
-// Serve static frontend files
+// Only publish browser assets. Keep tests and server modules private.
+app.use((req,res,next)=>{
+    if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:activity-history|document|fee-ledger|money-report|results|school|school-state|transfer-tools|script)\.js)$/.test(req.path))return next();
+    res.sendStatus(404);
+});
 app.use(express.static(__dirname, {
     setHeaders: (res, filePath) => {
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
@@ -32,8 +37,11 @@ const pool = new Pool({
 
 // Initialize Database Tables
 async function initDb() {
+    const migration = await pool.connect();
     try {
-        await pool.query(`
+        await migration.query('BEGIN');
+        await migration.query("SELECT pg_advisory_xact_lock(hashtext('rf-schema'))");
+        await migration.query(`
             CREATE TABLE IF NOT EXISTS users (
                 id SERIAL PRIMARY KEY,
                 email TEXT UNIQUE NOT NULL,
@@ -41,7 +49,7 @@ async function initDb() {
             )
         `);
         
-        await pool.query(`
+        await migration.query(`
             CREATE TABLE IF NOT EXISTS students (
                 id TEXT PRIMARY KEY,
                 user_email TEXT NOT NULL,
@@ -57,7 +65,7 @@ async function initDb() {
         `);
         
         // Add resultData column if it doesn't exist (for older databases)
-        await pool.query(`
+        await migration.query(`
             DO $$ BEGIN
                 ALTER TABLE students ADD COLUMN IF NOT EXISTS "resultData" TEXT;
             EXCEPTION WHEN duplicate_column THEN NULL;
@@ -65,7 +73,7 @@ async function initDb() {
         `);
 
         // Student fee ledger: academic-year folders and immutable individual payment entries.
-        await pool.query(`
+        await migration.query(`
             CREATE TABLE IF NOT EXISTS fee_ledger_years (
                 id BIGSERIAL PRIMARY KEY,
                 user_email TEXT NOT NULL,
@@ -76,7 +84,7 @@ async function initDb() {
                 UNIQUE (user_email, student_id, academic_year)
             )
         `);
-        await pool.query(`
+        await migration.query(`
             CREATE TABLE IF NOT EXISTS fee_ledger_payments (
                 id BIGSERIAL PRIMARY KEY,
                 user_email TEXT NOT NULL,
@@ -93,7 +101,7 @@ async function initDb() {
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
         `);
-        await pool.query(`
+        await migration.query(`
             CREATE TABLE IF NOT EXISTS fee_ledger_month_discounts (
                 id BIGSERIAL PRIMARY KEY, user_email TEXT NOT NULL, student_id TEXT NOT NULL,
                 academic_year TEXT NOT NULL,
@@ -103,7 +111,7 @@ async function initDb() {
                 UNIQUE (user_email, student_id, academic_year, month)
             )
         `);
-        await pool.query(`
+        await migration.query(`
             CREATE TABLE IF NOT EXISTS audit_events (
                 id BIGSERIAL PRIMARY KEY, user_email TEXT NOT NULL, actor_email TEXT NOT NULL,
                 category TEXT NOT NULL, action TEXT NOT NULL, entity_type TEXT NOT NULL,
@@ -112,11 +120,42 @@ async function initDb() {
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
         `);
-        await pool.query(`CREATE INDEX IF NOT EXISTS idx_audit_events_account_created ON audit_events (user_email, created_at DESC)`);
-        await pool.query(`CREATE INDEX IF NOT EXISTS idx_audit_events_student ON audit_events (user_email, student_id, created_at DESC)`);
+        // Create user_settings table
+        await migration.query(`
+            CREATE TABLE IF NOT EXISTS user_settings (
+                email TEXT PRIMARY KEY,
+                logo_img TEXT,
+                watermark_img TEXT,
+                principal_sig_img TEXT,
+                logo_settings TEXT,
+                school_name TEXT,
+                school_tagline TEXT,
+                school_affiliation TEXT,
+                school_board TEXT,
+                result_theme TEXT,
+                remove_logo_bg BOOLEAN
+            )
+        `);
+
+        // Add principal_sig_img column if it doesn't exist (for older databases)
+        await migration.query(`
+            DO $$ BEGIN
+                ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS principal_sig_img TEXT;
+            EXCEPTION WHEN duplicate_column THEN NULL;
+            END $$;
+        `);
+
+        await migration.query(`CREATE TABLE IF NOT EXISTS password_resets (
+          id SERIAL PRIMARY KEY,email TEXT NOT NULL,token TEXT NOT NULL,expires_at TIMESTAMPTZ NOT NULL,used BOOLEAN DEFAULT FALSE)`);
+        await migration.query(require('./report-api').schema);
+        await migration.query(school.migration);
+        await migration.query(`ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS archive_key UUID DEFAULT gen_random_uuid();
+            CREATE UNIQUE INDEX IF NOT EXISTS audit_archive_id ON audit_events(user_email,archive_key)`);
+        await migration.query(`CREATE INDEX IF NOT EXISTS idx_audit_events_account_created ON audit_events (user_email, created_at DESC)`);
+        await migration.query(`CREATE INDEX IF NOT EXISTS idx_audit_events_student ON audit_events (user_email, student_id, created_at DESC)`);
 
         // Automatic DB audit: every row-level insert/update/delete is recorded.
-        await pool.query(`
+        await migration.query(`
           CREATE OR REPLACE FUNCTION rf_capture_audit_change() RETURNS trigger AS $$
           DECLARE o JSONB; n JSONB; r JSONB; owner_email TEXT; sid TEXT; sname TEXT; sclass TEXT;
                   cat TEXT; ent TEXT; eid TEXT; act TEXT; summary_text TEXT;
@@ -143,10 +182,11 @@ async function initDb() {
             ELSE
               owner_email := COALESCE(r->>'user_email',''); sid := r->>'student_id'; eid := COALESCE(r->>'id',r->>'academic_year');
               IF TG_TABLE_NAME = 'fee_ledger_payments' THEN
+                IF TG_OP='UPDATE' AND (n-'student_snapshot'-'receipt_no')=(o-'student_snapshot'-'receipt_no') THEN RETURN NEW; END IF;
                 cat := 'fee'; ent := 'payment';
                 o := CASE WHEN o IS NULL THEN NULL ELSE o-'voucher_data' END;
                 n := CASE WHEN n IS NULL THEN NULL ELSE n-'voucher_data' END;
-                summary_text := 'Fee payment ₹'||COALESCE(r->>'amount','0')||' ('||COALESCE(r->>'payment_mode','')||')';
+                summary_text := COALESCE(r->>'receipt_no','Receipt')||' · Fee payment ₹'||COALESCE(r->>'amount','0')||' ('||COALESCE(r->>'payment_mode','')||')';
               ELSIF TG_TABLE_NAME = 'fee_ledger_years' THEN
                 cat := 'fee'; ent := 'opening_balance';
                 summary_text := 'Opening balance ₹'||COALESCE(r->>'opening_balance','0')||' · '||COALESCE(r->>'academic_year','');
@@ -156,6 +196,8 @@ async function initDb() {
               END IF;
               IF sid IS NOT NULL THEN
                 SELECT "studentName","classSection" INTO sname,sclass FROM students WHERE id=sid AND user_email=owner_email LIMIT 1;
+                sname := COALESCE(sname,r->'student_snapshot'->>'name');
+                sclass := COALESCE(sclass,r->'student_snapshot'->>'class');
               END IF;
             END IF;
             act := CASE TG_OP WHEN 'INSERT' THEN 'added' WHEN 'UPDATE' THEN 'edited' ELSE 'deleted' END;
@@ -168,58 +210,39 @@ async function initDb() {
           END;
           $$ LANGUAGE plpgsql
         `);
-        await pool.query(`
+        await migration.query(`
           CREATE OR REPLACE FUNCTION rf_prevent_audit_mutation() RETURNS trigger AS $$
           BEGIN IF TG_OP = 'DELETE' AND current_setting('app.audit_clear', true) = 'on' THEN RETURN OLD; END IF; RAISE EXCEPTION 'Audit history is append-only and cannot be edited or deleted'; END;
           $$ LANGUAGE plpgsql
         `);
-        await pool.query('DROP TRIGGER IF EXISTS rf_audit_events_append_only ON audit_events');
-        await pool.query('CREATE TRIGGER rf_audit_events_append_only BEFORE UPDATE OR DELETE ON audit_events FOR EACH ROW EXECUTE FUNCTION rf_prevent_audit_mutation()');
+        await migration.query('DROP TRIGGER IF EXISTS rf_audit_events_append_only ON audit_events');
+        await migration.query('CREATE TRIGGER rf_audit_events_append_only BEFORE UPDATE OR DELETE ON audit_events FOR EACH ROW EXECUTE FUNCTION rf_prevent_audit_mutation()');
         for (const table of ['users','students','user_settings','fee_ledger_years','fee_ledger_payments','fee_ledger_month_discounts']) {
-          await pool.query('DROP TRIGGER IF EXISTS rf_auto_audit_change ON '+table);
-          await pool.query('CREATE TRIGGER rf_auto_audit_change AFTER INSERT OR UPDATE OR DELETE ON '+table+' FOR EACH ROW EXECUTE FUNCTION rf_capture_audit_change()');
+          await migration.query('DROP TRIGGER IF EXISTS rf_auto_audit_change ON '+table);
+          await migration.query('CREATE TRIGGER rf_auto_audit_change AFTER INSERT OR UPDATE OR DELETE ON '+table+' FOR EACH ROW EXECUTE FUNCTION rf_capture_audit_change()');
         }
 
-        await pool.query(`CREATE INDEX IF NOT EXISTS idx_fee_ledger_payments_student_year ON fee_ledger_payments (user_email, student_id, academic_year, payment_date, payment_time)`);
+        await migration.query(`CREATE INDEX IF NOT EXISTS idx_fee_ledger_payments_student_year ON fee_ledger_payments (user_email, student_id, academic_year, payment_date, payment_time)`);
 
-        // Create user_settings table
-        await pool.query(`
-            CREATE TABLE IF NOT EXISTS user_settings (
-                email TEXT PRIMARY KEY,
-                logo_img TEXT,
-                watermark_img TEXT,
-                principal_sig_img TEXT,
-                logo_settings TEXT,
-                school_name TEXT,
-                school_tagline TEXT,
-                school_affiliation TEXT,
-                school_board TEXT,
-                result_theme TEXT,
-                remove_logo_bg BOOLEAN
-            )
-        `);
-
-        // Add principal_sig_img column if it doesn't exist (for older databases)
-        await pool.query(`
-            DO $$ BEGIN
-                ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS principal_sig_img TEXT;
-            EXCEPTION WHEN duplicate_column THEN NULL;
-            END $$;
-        `);
-        
+        await migration.query('COMMIT');
+    } catch (error) {
+        await migration.query('ROLLBACK');
+        throw error;
+    } finally { migration.release(); }
+    try {
         console.log('✅ Database tables initialized successfully');
 
-        // Seed demo account unconditionally (create or update password to 'demo')
+        // Only seed missing demo records.
         const demoEmail = 'demo@school.com';
         const demoHash = await bcrypt.hash('demo', 10);
         
         await pool.query(
             `INSERT INTO users (email, password_hash) 
              VALUES ($1, $2)
-             ON CONFLICT (email) DO UPDATE SET password_hash = $2`,
+             ON CONFLICT (email) DO NOTHING`,
             [demoEmail, demoHash]
         );
-        console.log('✅ Demo account user created/updated with password "demo"');
+        console.log('✅ Demo account checked');
 
         // Seed user settings for demo account if they don't exist
         await pool.query(
@@ -502,12 +525,7 @@ async function initDb() {
             }
         ];
 
-        // Clear any old/custom demo students that are not the official ones
-        await pool.query(
-            `DELETE FROM students WHERE user_email = $1 AND id NOT LIKE 'demo-student-%'`,
-            [demoEmail]
-        );
-
+        if((await pool.query('SELECT 1 FROM students WHERE user_email=$1 LIMIT 1',[demoEmail])).rowCount)return;
         for (const s of dummyStudents) {
             await pool.query(
                 `INSERT INTO students (id, user_email, "studentName", "classSection", "fatherName", "motherName", address, dob, subjects, "resultData") 
@@ -518,30 +536,6 @@ async function initDb() {
         }
         console.log('✅ Demo account check and seeding completed');
 
-        // One-time data repair: fix Term I exams (TA-I / TA-IST / TARM-IST / TARN-IST / TERM-IST)
-        // that were mistakenly saved with termName = "TERM II" so they are permanently "Term - 1".
-        try {
-            const fixedRows = await pool.query(`
-                UPDATE students
-                SET "resultData" = jsonb_set(
-                    "resultData"::jsonb,
-                    '{termName}',
-                    '"Term - 1"'::jsonb,
-                    true
-                )::text
-                WHERE user_email != 'demo@school.com'
-                  AND "resultData" IS NOT NULL
-                  AND "resultData" LIKE '{%'
-                  AND UPPER(COALESCE("resultData"::jsonb->>'termName', '')) IN ('TERM II', 'TERM 2', 'TERM-2', '2ND TERM')
-                  AND BTRIM(REGEXP_REPLACE(UPPER(COALESCE("resultData"::jsonb->>'examName', '')), '[.\\-_\\/\\s]+', ' ', 'g'))
-                      ~ '^(TA|TARM|TARN|TERM) (I|IST|1ST) EXAM( MARKS STATEMENT)?$'
-            `);
-            if (fixedRows.rowCount > 0) {
-                console.log(`✅ Fixed ${fixedRows.rowCount} mis-tagged Term I student result(s) to "Term - 1"`);
-            }
-        } catch (fixErr) {
-            console.error('⚠️ Non-fatal termName repair warning:', fixErr.message);
-        }
     } catch (err) {
         console.error('❌ Database initialization error:', err);
         // Do not silently continue: authentication depends on these tables and demo seeding.
@@ -571,39 +565,6 @@ app.get('/api/health', async (req, res) => {
     }
 });
 
-// Configure Email Transporter from Render environment variables.
-const smtpOptions = {
-    // Use explicit Gmail SMTP settings instead of Nodemailer's Gmail service
-    // defaults (which may select port 465 / IPv6 on some hosts).
-    host: process.env.SMTP_HOST || 'smtp.gmail.com',
-    port: Number(process.env.SMTP_PORT || 587),
-    secure: String(process.env.SMTP_SECURE || 'false').toLowerCase() === 'true',
-    auth: {
-        user: process.env.SMTP_USER,
-        pass: String(process.env.SMTP_PASS || '').replace(/\\s+/g, '')
-    }
-};
-async function createPasswordResetTransporter() {
-    // Nodemailer performs its own A/AAAA DNS resolution, so Node's
-    // setDefaultResultOrder() does not reliably prevent IPv6 selection.
-    // Resolve an IPv4 address explicitly and retain the SMTP hostname for TLS SNI.
-    const smtpHost = smtpOptions.host;
-    const ipv4Addresses = await dns.promises.resolve4(smtpHost);
-    if (!ipv4Addresses || !ipv4Addresses.length) {
-        throw new Error('No IPv4 address found for SMTP host');
-    }
-
-    return nodemailer.createTransport({
-        ...smtpOptions,
-        host: ipv4Addresses[0],
-        tls: { servername: smtpHost },
-        // Fail fast instead of leaving password-reset requests pending indefinitely.
-        connectionTimeout: 15000,
-        greetingTimeout: 10000,
-        socketTimeout: 20000,
-        dnsTimeout: 10000
-    });
-}
 const passwordResetEmailConfigured = Boolean(process.env.RESEND_API_KEY);
 
 async function sendPasswordResetEmail({ from, to, subject, text, html }) {
@@ -669,6 +630,7 @@ async function writeAuditEvent(req, event, db = pool) {
 }
 
 
+school.install(app,{pool,dbReady,requireAuth,writeAuditEvent,secret:AUTH_TOKEN_SECRET});
 require('./report-api')(app, { pool, dbReady, requireAuth, writeAuditEvent });
 
 app.post('/api/client-audit', requireAuth, async (req, res) => {
@@ -790,7 +752,8 @@ app.post('/api/auth/signup', async (req, res) => {
         console.error('Signup database initialization error:', err);
         return res.status(503).json({ error: 'Database is temporarily unavailable. Please try again later.' });
     }
-    const { email, pass, inviteCode } = req.body;
+    const { pass, inviteCode } = req.body;
+    const email=String(req.body.email||'').trim().toLowerCase();
     if (!email || !pass || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "A valid email and password are required." });
     if (pass.length < 8) return res.status(400).json({ error: "Password must be at least 8 characters long." });
     
@@ -1030,16 +993,6 @@ app.post('/api/settings', requireAuth, async (req, res) => {
     if(!email) return res.status(400).json({ error: "Email required" });
     
     try {
-        const previousResult = await pool.query(
-            `SELECT school_name, school_tagline, school_affiliation, school_board,
-                    result_theme, remove_logo_bg, logo_settings,
-                    (logo_img IS NOT NULL AND logo_img <> '') AS has_logo,
-                    (watermark_img IS NOT NULL AND watermark_img <> '') AS has_watermark,
-                    (principal_sig_img IS NOT NULL AND principal_sig_img <> '') AS has_principal_signature
-             FROM user_settings WHERE email = $1`,
-            [email]
-        );
-        const previous = previousResult.rows[0] || null;
         await pool.query(
             `INSERT INTO user_settings (
                 email, logo_img, watermark_img, principal_sig_img, logo_settings, 
@@ -1064,7 +1017,6 @@ app.post('/api/settings', requireAuth, async (req, res) => {
                 school_board, result_theme, remove_logo_bg
             ]
         );
-        ;
         res.json({ message: "Settings saved successfully" });
     } catch(err) {
         res.status(500).json({ error: err.message });
@@ -1076,372 +1028,21 @@ app.post('/api/settings', requireAuth, async (req, res) => {
 // ---------------- STUDENTS ENDPOINTS ---------------- //
 
 
-async function deduplicateStudentsForAccount(userEmail) {
-    const client = await pool.connect();
-    try {
-        await client.query('BEGIN');
-        const locked = await client.query('SELECT * FROM students WHERE user_email = $1 ORDER BY id FOR UPDATE', [userEmail]);
-        const normalize = value => String(value || '').trim().replace(/\\s+/g, ' ').toLocaleLowerCase();
-        const groups = new Map();
-        for (const row of locked.rows) {
-            const fields = [row.studentName, row.classSection, row.fatherName, row.motherName].map(normalize);
-            if (fields.some(value => !value)) continue;
-            const key = JSON.stringify(fields);
-            if (!groups.has(key)) groups.set(key, []);
-            groups.get(key).push(row);
-        }
-        let removed = 0;
-        for (const group of groups.values()) {
-            if (group.length < 2) continue;
-            const completeness = row => [row.studentName,row.classSection,row.fatherName,row.motherName,row.dob,row.address,row.subjects,row.resultData].filter(v => String(v || '').trim()).length * 1000 + String(row.resultData || '').length;
-            group.sort((a,b) => completeness(b)-completeness(a) || String(a.id).localeCompare(String(b.id)));
-            const keeper = group[0];
-            const duplicates = group.slice(1);
-            let resultData = {};
-            try { resultData = keeper.resultData ? JSON.parse(keeper.resultData) : {}; } catch (_) {}
-            let subjects = [];
-            try { subjects = JSON.parse(keeper.subjects || '[]'); } catch (_) {}
-            let address = keeper.address || '';
-            let dob = keeper.dob || '';
-            for (const duplicate of duplicates) {
-                let extra = {};
-                try { extra = duplicate.resultData ? JSON.parse(duplicate.resultData) : {}; } catch (_) {}
-                for (const [key,value] of Object.entries(extra)) if (resultData[key] == null || resultData[key] === '') resultData[key] = value;
-                try { const list = JSON.parse(duplicate.subjects || '[]'); if (Array.isArray(list)) subjects = [...new Set([...subjects,...list])]; } catch (_) {}
-                if (!address) address = duplicate.address || '';
-                if (!dob) dob = duplicate.dob || '';
-                await client.query(
-                    `INSERT INTO fee_ledger_years (user_email, student_id, academic_year, opening_balance)
-                     SELECT user_email, $1, academic_year, opening_balance FROM fee_ledger_years
-                     WHERE user_email=$2 AND student_id=$3
-                     ON CONFLICT (user_email,student_id,academic_year)
-                     DO UPDATE SET opening_balance=GREATEST(fee_ledger_years.opening_balance,EXCLUDED.opening_balance)`,
-                    [keeper.id,userEmail,duplicate.id]
-                );
-                await client.query('DELETE FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2',[userEmail,duplicate.id]);
-                await client.query('UPDATE fee_ledger_payments SET student_id=$1 WHERE user_email=$2 AND student_id=$3',[keeper.id,userEmail,duplicate.id]);
-                await client.query(
-                    `INSERT INTO fee_ledger_month_discounts (user_email,student_id,academic_year,month,amount,updated_at)
-                     SELECT user_email,$1,academic_year,month,amount,updated_at FROM fee_ledger_month_discounts
-                     WHERE user_email=$2 AND student_id=$3
-                     ON CONFLICT (user_email,student_id,academic_year,month)
-                     DO UPDATE SET amount=GREATEST(fee_ledger_month_discounts.amount,EXCLUDED.amount),
-                                   updated_at=GREATEST(fee_ledger_month_discounts.updated_at,EXCLUDED.updated_at)`,
-                    [keeper.id,userEmail,duplicate.id]
-                );
-                await client.query('DELETE FROM fee_ledger_month_discounts WHERE user_email=$1 AND student_id=$2',[userEmail,duplicate.id]);
-                await client.query('DELETE FROM students WHERE id=$1 AND user_email=$2',[duplicate.id,userEmail]);
-                removed++;
-            }
-            await client.query(
-                `UPDATE students SET address=$1,dob=$2,subjects=$3,"resultData"=$4 WHERE id=$5 AND user_email=$6`,
-                [address,dob,JSON.stringify(subjects),JSON.stringify(resultData),keeper.id,userEmail]
-            );
-        }
-        await client.query('COMMIT');
-        return removed;
-    } catch (error) {
-        await client.query('ROLLBACK').catch(() => {});
-        throw error;
-    } finally { client.release(); }
-}
-
 app.get('/api/students', requireAuth, async (req, res) => {
     const user_email = req.user.email;
     if(!user_email) return res.status(400).json({ error: "Email required" });
     
     try {
-        await deduplicateStudentsForAccount(user_email);
-        let result = await pool.query(
+
+        const result = await pool.query(
             `SELECT * FROM students WHERE user_email = $1`,
             [user_email]
         );
         
-        // Self-healing: If demo account has 0 students, seed/restore the 10 demo students automatically
-        if (user_email === 'demo@school.com' && result.rows.length === 0) {
-            const dummyStudents = [
-                {
-                    id: 'demo-student-1',
-                    studentName: 'Aarav Sharma',
-                    classSection: '5TH',
-                    fatherName: 'Rajesh Sharma',
-                    motherName: 'Sunita Sharma',
-                    address: '123, Sector 4, Rohini, Delhi',
-                    dob: '15-08-2015',
-                    subjects: JSON.stringify(['HINDI', 'ENGLISH', 'MATHEMATICS', 'ENVIRONMENTAL SCIENCE', 'COMPUTER', 'GENERAL KNOWLEDGE', 'ART and CRAFT']),
-                    resultData: JSON.stringify({
-                        examName: "FINAL EXAM Marks Statement",
-                        sessionYear: "2026-2027",
-                        termName: "TERM II",
-                        minMarksVal: 33,
-                        subjectsData: "HINDI: 95 | ENGLISH: 88 | MATHEMATICS: 92 | ENVIRONMENTAL SCIENCE: 90 | COMPUTER: 85 | GENERAL KNOWLEDGE: 80 | ART and CRAFT: 90",
-                        grandTotal: 620,
-                        maxTotalMarks: 700,
-                        percentage: "88.57",
-                        overallGrade: "A2",
-                        cgpa: "9.0",
-                        resultStatus: "Passed",
-                        autoRemark: "Excellent performance.",
-                        reopenDate: "18th MARCH, 2024",
-                        coScholasticData: "A+|A+|A+|A"
-                    })
-                },
-                {
-                    id: 'demo-student-2',
-                    studentName: 'Ananya Verma',
-                    classSection: '5TH',
-                    fatherName: 'Sanjay Verma',
-                    motherName: 'Kiran Verma',
-                    address: '456, Pocket C, Dwarka, Delhi',
-                    dob: '22-11-2015',
-                    subjects: JSON.stringify(['HINDI', 'ENGLISH', 'MATHEMATICS', 'ENVIRONMENTAL SCIENCE', 'COMPUTER', 'GENERAL KNOWLEDGE', 'ART and CRAFT']),
-                    resultData: JSON.stringify({
-                        examName: "FINAL EXAM Marks Statement",
-                        sessionYear: "2026-2027",
-                        termName: "TERM II",
-                        minMarksVal: 33,
-                        subjectsData: "HINDI: 82 | ENGLISH: 78 | MATHEMATICS: 65 | ENVIRONMENTAL SCIENCE: 74 | COMPUTER: 88 | GENERAL KNOWLEDGE: 85 | ART and CRAFT: 80",
-                        grandTotal: 552,
-                        maxTotalMarks: 700,
-                        percentage: "78.86",
-                        overallGrade: "B1",
-                        cgpa: "8.0",
-                        resultStatus: "Passed",
-                        autoRemark: "Very good performance.",
-                        reopenDate: "18th MARCH, 2024",
-                        coScholasticData: "A|A|A+|A"
-                    })
-                },
-                {
-                    id: 'demo-student-3',
-                    studentName: 'Vihaan Patel',
-                    classSection: '5TH',
-                    fatherName: 'Deepak Patel',
-                    motherName: 'Meena Patel',
-                    address: '789, Navrangpura, Ahmedabad',
-                    dob: '05-04-2015',
-                    subjects: JSON.stringify(['HINDI', 'ENGLISH', 'MATHEMATICS', 'ENVIRONMENTAL SCIENCE', 'COMPUTER', 'GENERAL KNOWLEDGE', 'ART and CRAFT']),
-                    resultData: JSON.stringify({
-                        examName: "FINAL EXAM Marks Statement",
-                        sessionYear: "2026-2027",
-                        termName: "TERM II",
-                        minMarksVal: 33,
-                        subjectsData: "HINDI: 74 | ENGLISH: 80 | MATHEMATICS: 88 | ENVIRONMENTAL SCIENCE: 82 | COMPUTER: 90 | GENERAL KNOWLEDGE: 76 | ART and CRAFT: 85",
-                        grandTotal: 575,
-                        maxTotalMarks: 700,
-                        percentage: "82.14",
-                        overallGrade: "A2",
-                        cgpa: "8.7",
-                        resultStatus: "Passed",
-                        autoRemark: "Very good progress.",
-                        reopenDate: "18th MARCH, 2024",
-                        coScholasticData: "A|A+|A|A"
-                    })
-                },
-                {
-                    id: 'demo-student-4',
-                    studentName: 'Diya Iyer',
-                    classSection: '5TH',
-                    fatherName: 'Ramakrishnan Iyer',
-                    motherName: 'Lakshmi Iyer',
-                    address: '12, Mylapore, Chennai',
-                    dob: '10-09-2015',
-                    subjects: JSON.stringify(['HINDI', 'ENGLISH', 'MATHEMATICS', 'ENVIRONMENTAL SCIENCE', 'COMPUTER', 'GENERAL KNOWLEDGE', 'ART and CRAFT']),
-                    resultData: JSON.stringify({
-                        examName: "FINAL EXAM Marks Statement",
-                        sessionYear: "2026-2027",
-                        termName: "TERM II",
-                        minMarksVal: 33,
-                        subjectsData: "HINDI: 90 | ENGLISH: 96 | MATHEMATICS: 95 | ENVIRONMENTAL SCIENCE: 92 | COMPUTER: 98 | GENERAL KNOWLEDGE: 94 | ART and CRAFT: 88",
-                        grandTotal: 653,
-                        maxTotalMarks: 700,
-                        percentage: "93.29",
-                        overallGrade: "A1",
-                        cgpa: "9.8",
-                        resultStatus: "Passed",
-                        autoRemark: "Outstanding academic performance!",
-                        reopenDate: "18th MARCH, 2024",
-                        coScholasticData: "A+|A+|A+|A+"
-                })
-                },
-                {
-                    id: 'demo-student-5',
-                    studentName: 'Sai Reddy',
-                    classSection: '5TH',
-                    fatherName: 'Venkat Reddy',
-                    motherName: 'Latha Reddy',
-                    address: '56, Gachibowli, Hyderabad',
-                    dob: '12-01-2015',
-                    subjects: JSON.stringify(['HINDI', 'ENGLISH', 'MATHEMATICS', 'ENVIRONMENTAL SCIENCE', 'COMPUTER', 'GENERAL KNOWLEDGE', 'ART and CRAFT']),
-                    resultData: JSON.stringify({
-                        examName: "FINAL EXAM Marks Statement",
-                        sessionYear: "2026-2027",
-                        termName: "TERM II",
-                        minMarksVal: 33,
-                        subjectsData: "HINDI: 65 | ENGLISH: 72 | MATHEMATICS: 58 | ENVIRONMENTAL SCIENCE: 64 | COMPUTER: 70 | GENERAL KNOWLEDGE: 68 | ART and CRAFT: 75",
-                        grandTotal: 467,
-                        maxTotalMarks: 700,
-                        percentage: "66.71",
-                        overallGrade: "B2",
-                        cgpa: "7.0",
-                        resultStatus: "Passed",
-                        autoRemark: "Good effort. Can improve more.",
-                        reopenDate: "18th MARCH, 2024",
-                        coScholasticData: "B|B|A|B"
-                    })
-                },
-                {
-                    id: 'demo-student-6',
-                    studentName: 'Ishaan Nair',
-                    classSection: '5TH',
-                    fatherName: 'Madhavan Nair',
-                    motherName: 'Radha Nair',
-                    address: '101, Kadavanthra, Kochi',
-                    dob: '30-06-2015',
-                    subjects: JSON.stringify(['HINDI', 'ENGLISH', 'MATHEMATICS', 'ENVIRONMENTAL SCIENCE', 'COMPUTER', 'GENERAL KNOWLEDGE', 'ART and CRAFT']),
-                    resultData: JSON.stringify({
-                        examName: "FINAL EXAM Marks Statement",
-                        sessionYear: "2026-2027",
-                        termName: "TERM II",
-                        minMarksVal: 33,
-                        subjectsData: "HINDI: 80 | ENGLISH: 85 | MATHEMATICS: 78 | ENVIRONMENTAL SCIENCE: 84 | COMPUTER: 82 | GENERAL KNOWLEDGE: 80 | ART and CRAFT: 85",
-                        grandTotal: 574,
-                        maxTotalMarks: 700,
-                        percentage: "82.00",
-                        overallGrade: "A2",
-                        cgpa: "8.7",
-                        resultStatus: "Passed",
-                        autoRemark: "Consistent and active learner.",
-                        reopenDate: "18th MARCH, 2024",
-                        coScholasticData: "A|A|A|A"
-                    })
-                },
-                {
-                    id: 'demo-student-7',
-                    studentName: 'Kabir Gupta',
-                    classSection: '5TH',
-                    fatherName: 'Amit Gupta',
-                    motherName: 'Ritu Gupta',
-                    address: '88, Salt Lake, Kolkata',
-                    dob: '18-03-2015',
-                    subjects: JSON.stringify(['HINDI', 'ENGLISH', 'MATHEMATICS', 'ENVIRONMENTAL SCIENCE', 'COMPUTER', 'GENERAL KNOWLEDGE', 'ART and CRAFT']),
-                    resultData: JSON.stringify({
-                        examName: "FINAL EXAM Marks Statement",
-                        sessionYear: "2026-2027",
-                        termName: "TERM II",
-                        minMarksVal: 33,
-                        subjectsData: "HINDI: 48 | ENGLISH: 52 | MATHEMATICS: 45 | ENVIRONMENTAL SCIENCE: 50 | COMPUTER: 55 | GENERAL KNOWLEDGE: 42 | ART and CRAFT: 60",
-                        grandTotal: 352,
-                        maxTotalMarks: 700,
-                        percentage: "50.29",
-                        overallGrade: "C2",
-                        cgpa: "5.5",
-                        resultStatus: "Passed",
-                        autoRemark: "Needs to pay more attention in class.",
-                        reopenDate: "18th MARCH, 2024",
-                        coScholasticData: "B|C|B|B"
-                    })
-                },
-                {
-                    id: 'demo-student-8',
-                    studentName: 'Tanya Sen',
-                    classSection: '5TH',
-                    fatherName: 'Joydeep Sen',
-                    motherName: 'Mousumi Sen',
-                    address: '9, Ballygunge, Kolkata',
-                    dob: '25-10-2015',
-                    subjects: JSON.stringify(['HINDI', 'ENGLISH', 'MATHEMATICS', 'ENVIRONMENTAL SCIENCE', 'COMPUTER', 'GENERAL KNOWLEDGE', 'ART and CRAFT']),
-                    resultData: JSON.stringify({
-                        examName: "FINAL EXAM Marks Statement",
-                        sessionYear: "2026-2027",
-                        termName: "TERM II",
-                        minMarksVal: 33,
-                        subjectsData: "HINDI: 88 | ENGLISH: 92 | MATHEMATICS: 90 | ENVIRONMENTAL SCIENCE: 86 | COMPUTER: 94 | GENERAL KNOWLEDGE: 88 | ART and CRAFT: 92",
-                        grandTotal: 630,
-                        maxTotalMarks: 700,
-                        percentage: "90.00",
-                        overallGrade: "A1",
-                        cgpa: "9.5",
-                        resultStatus: "Passed",
-                        autoRemark: "Excellent academic performance.",
-                        reopenDate: "18th MARCH, 2024",
-                        coScholasticData: "A+|A|A+|A+"
-                    })
-                },
-                {
-                    id: 'demo-student-9',
-                    studentName: 'Arjun Rao',
-                    classSection: '5TH',
-                    fatherName: 'Prasanna Rao',
-                    motherName: 'Gayatri Rao',
-                    address: '45, Indiranagar, Bengaluru',
-                    dob: '02-12-2015',
-                    subjects: JSON.stringify(['HINDI', 'ENGLISH', 'MATHEMATICS', 'ENVIRONMENTAL SCIENCE', 'COMPUTER', 'GENERAL KNOWLEDGE', 'ART and CRAFT']),
-                    resultData: JSON.stringify({
-                        examName: "FINAL EXAM Marks Statement",
-                        sessionYear: "2026-2027",
-                        termName: "TERM II",
-                        minMarksVal: 33,
-                        subjectsData: "HINDI: 55 | ENGLISH: 60 | MATHEMATICS: 52 | ENVIRONMENTAL SCIENCE: 58 | COMPUTER: 62 | GENERAL KNOWLEDGE: 50 | ART and CRAFT: 65",
-                        grandTotal: 402,
-                        maxTotalMarks: 700,
-                        percentage: "57.43",
-                        overallGrade: "C1",
-                        cgpa: "6.0",
-                        resultStatus: "Passed",
-                        autoRemark: "Needs hard work in core subjects.",
-                        reopenDate: "18th MARCH, 2024",
-                        coScholasticData: "B|B|B|B"
-                    })
-                },
-                {
-                    id: 'demo-student-10',
-                    studentName: 'Meera Joshi',
-                    classSection: '5TH',
-                    fatherName: 'Harish Joshi',
-                    motherName: 'Alka Joshi',
-                    address: '102, Kothrud, Pune',
-                    dob: '14-07-2015',
-                    subjects: JSON.stringify(['HINDI', 'ENGLISH', 'MATHEMATICS', 'ENVIRONMENTAL SCIENCE', 'COMPUTER', 'GENERAL KNOWLEDGE', 'ART and CRAFT']),
-                    resultData: JSON.stringify({
-                        examName: "FINAL EXAM Marks Statement",
-                        sessionYear: "2026-2027",
-                        termName: "TERM II",
-                        minMarksVal: 33,
-                        subjectsData: "HINDI: 92 | ENGLISH: 88 | MATHEMATICS: 96 | ENVIRONMENTAL SCIENCE: 94 | COMPUTER: 90 | GENERAL KNOWLEDGE: 86 | ART and CRAFT: 92",
-                        grandTotal: 638,
-                        maxTotalMarks: 700,
-                        percentage: "91.14",
-                        overallGrade: "A1",
-                        cgpa: "9.6",
-                        resultStatus: "Passed",
-                        autoRemark: "Brilliant performance in all subjects.",
-                        reopenDate: "18th MARCH, 2024",
-                        coScholasticData: "A+|A+|A+|A+"
-                    })
-                }
-            ];
-
-            for (const s of dummyStudents) {
-                await pool.query(
-                    `INSERT INTO students (id, user_email, "studentName", "classSection", "fatherName", "motherName", address, dob, subjects, "resultData") 
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-                     ON CONFLICT (id) DO NOTHING`,
-                    [s.id, user_email, s.studentName, s.classSection, s.fatherName, s.motherName, s.address, s.dob, s.subjects, s.resultData]
-                );
-            }
-
-            // Re-fetch
-            result = await pool.query(
-                `SELECT * FROM students WHERE user_email = $1`,
-                [user_email]
-            );
-        }
-
         const students = result.rows.map(r => {
             const parsedResultData = r.resultData ? JSON.parse(r.resultData) : {};
             return {
-                ...r,
+                ...r, resultData: undefined,
                 subjects: JSON.parse(r.subjects || '[]'),
                 ...parsedResultData
             };
@@ -1452,29 +1053,12 @@ app.get('/api/students', requireAuth, async (req, res) => {
     }
 });
 
-// Demo account reset on logout - clears all demo students
-app.post('/api/demo/reset', requireAuth, async (req, res) => {
-    if (req.user.email !== 'demo@school.com') return res.status(403).json({ error: 'Forbidden.' });
-    try {
-        const previous = await pool.query(`SELECT id, "studentName", "classSection" FROM students WHERE user_email = 'demo@school.com'`);
-        await pool.query(`DELETE FROM students WHERE user_email = 'demo@school.com'`);
-        await writeAuditEvent(req, {
-            category:'student', action:'reset', entityType:'demo_account',
-            entityId:'demo@school.com', summary:'Demo account student data reset ('+previous.rows.length+' student records removed)',
-            beforeData:{students:previous.rows}
-        });
-        res.json({ message: 'Demo account reset successfully' });
-    } catch(err) {
-        res.status(500).json({ error: err.message });
-    }
-});
-
-// Update only editable student identity/details; preserve saved marks and result data.
 app.patch('/api/students/:id', requireAuth, async (req, res) => {
     const user_email = req.user.email;
     const studentId = req.params.id;
     const { studentName, classSection, fatherName, motherName, dob, panId } = req.body || {};
 
+    if(!school.dobOK(dob)) return res.status(400).json({error:'Enter a valid date of birth.'});
     if (!studentName || !classSection) {
         return res.status(400).json({ error: "Student name and class are required." });
     }
@@ -1483,7 +1067,6 @@ app.patch('/api/students/:id', requireAuth, async (req, res) => {
     }
 
     try {
-        const beforeResult = await pool.query('SELECT * FROM students WHERE id = $1 AND user_email = $2', [studentId, user_email]);
         const result = await pool.query(
             `UPDATE students
              SET "studentName" = $1,
@@ -1500,8 +1083,6 @@ app.patch('/api/students/:id', requireAuth, async (req, res) => {
         if (result.rowCount === 0) {
             return res.status(404).json({ error: "Student not found in this account." });
         }
-        const before = beforeResult.rows[0] || {};
-        ;
         return res.json({ message: "Student details updated successfully.", id: result.rows[0].id });
     } catch (err) {
         console.error("Student update error:", err);
@@ -1526,7 +1107,6 @@ app.delete('/api/students/:id', requireAuth, async (req, res) => {
     }
 
     try {
-        const previous = await pool.query('SELECT * FROM students WHERE id = $1 AND user_email = $2', [studentId, user_email]);
         const result = await pool.query(
             'DELETE FROM students WHERE id = $1 AND user_email = $2 RETURNING id',
             [studentId, user_email]
@@ -1536,8 +1116,6 @@ app.delete('/api/students/:id', requireAuth, async (req, res) => {
             return res.status(404).json({ error: "Student not found in this account. Please refresh the database and try again." });
         }
 
-        const old = previous.rows[0] || {};
-        ;
         return res.json({ message: "Student deleted successfully.", id: result.rows[0].id });
     } catch (err) {
         console.error("Student deletion error:", err);
@@ -1550,6 +1128,7 @@ app.post('/api/students', requireAuth, async (req, res) => {
     const { students } = req.body;
     if(!user_email || !students) return res.status(400).json({ error: "Email and students data required" });
     
+    if (!Array.isArray(students) || students.some(s=>!s || typeof s!=='object')) return res.status(400).json({error:'Check student dates of birth.'});
     // Validate demo account limits
     if (user_email === 'demo@school.com') {
         // Check current count in DB
@@ -1576,18 +1155,44 @@ app.post('/api/students', requireAuth, async (req, res) => {
     try {
         await client.query('BEGIN');
         await client.query("SET LOCAL app.audit_suppress = 'on'");
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[user_email]);
         const oldRowsResult = await client.query('SELECT * FROM students WHERE user_email = $1 FOR UPDATE', [user_email]);
         const oldStudents = new Map(oldRowsResult.rows.map(r => [String(r.id), r]));
+        if(new Set(students.map(row=>String(row.id)).filter(id=>id!=='undefined')).size!==students.filter(row=>row.id!=null).length){
+            await client.query('ROLLBACK');
+            return res.status(400).json({error:'Duplicate student ID in this file.'});
+        }
         
-        // Delete existing students for this user
-        await client.query(`DELETE FROM students WHERE user_email = $1`, [user_email]);
+        // Preserve unchanged student rows. Only explicit removal may shrink a roster.
+        const incomingIds=new Set(students.map(row=>String(row.id)));
+        if([...oldStudents.keys()].some(id=>!incomingIds.has(id))){
+            if(req.body.replaceRoster!==true||user_email==='demo@school.com'){
+                await client.query('ROLLBACK');
+                return res.status(409).json({error:'Roster changed. Refresh before saving.'});
+            }
+            await client.query('DELETE FROM students WHERE user_email=$1 AND NOT(id=ANY($2::text[]))',[user_email,students.map(s=>String(s.id))]);
+        }
+        try{
+            for(const student of students){
+                const priorStudent=oldStudents.get(String(student.id));
+                if(student.dob!==priorStudent?.dob&&!school.dobOK(student.dob))throw Error('Enter a valid date of birth.');
+                const old=JSON.parse(priorStudent?.resultData||'{}');
+                for(const [key,result] of Object.entries({'':student,...student.savedResults})){
+                    const previous=key?old.savedResults?.[key]:old;
+                    if(!result?.subjectsData)continue;
+                    if(['subjectsData','cgpa','grandTotal','percentage','passingPolicy','resultStatus'].every(k=>JSON.stringify(result[k])===JSON.stringify(previous?.[k])))continue;
+                    const {rows,...grades}=require('./results')(result.subjectsData,result.passingPolicy||{min:result.minMarksVal??33});
+                    Object.assign(result,grades);
+                }
+            }
+        }catch(e){await client.query('ROLLBACK');return res.status(400).json({error:e.message});}
         
         // Prepare all student rows and insert them in one PostgreSQL round-trip.
         // This is substantially faster than awaiting one INSERT per student.
         const rows = students.map(s => {
             const {
                 id, user_email: ignoredEmail, studentName, classSection,
-                fatherName, motherName, address, dob, subjects, ...resultData
+                fatherName, motherName, address, dob, subjects, resultData: ignoredRaw, ...resultData
             } = s;
             return {
                 id: String(id || crypto.randomUUID()),
@@ -1603,7 +1208,7 @@ app.post('/api/students', requireAuth, async (req, res) => {
         });
 
         if (rows.length) {
-            await client.query(
+            const upserted=await client.query(
                 `INSERT INTO students (
                     id, user_email, "studentName", "classSection", "fatherName",
                     "motherName", address, dob, subjects, "resultData"
@@ -1615,9 +1220,16 @@ app.post('/api/students', requireAuth, async (req, res) => {
                     id text, "studentName" text, "classSection" text,
                     "fatherName" text, "motherName" text, address text,
                     dob text, subjects text, "resultData" text
-                )`,
+                ) ON CONFLICT (id) DO UPDATE SET "studentName"=excluded."studentName",
+                  "classSection"=excluded."classSection","fatherName"=excluded."fatherName","motherName"=excluded."motherName",
+                  address=excluded.address,dob=excluded.dob,subjects=excluded.subjects,"resultData"=excluded."resultData"
+                  WHERE students.user_email=excluded.user_email`,
                 [JSON.stringify(rows), user_email]
             );
+            if(upserted.rowCount!==rows.length){
+                await client.query('ROLLBACK');
+                return res.status(409).json({error:'Student ID already in use. Review the imported file.'});
+            }
         }
         // Capture adds, removals and meaningful edits from the bulk-save path (results, fee fields and student details).
         const newIds = new Set(rows.map(r => String(r.id)));
@@ -1676,6 +1288,13 @@ app.post('/api/migrate', requireAuth, async (req, res) => {
     const { students } = req.body;
     if(!email || !students || students.length === 0) return res.json({ message: "No data to migrate" });
     
+    if(!Array.isArray(students))return res.status(400).json({error:'Students must be a list.'});
+    try{
+        for(const student of students){
+            if(!school.dobOK(student.dob))throw Error('Enter a valid date of birth.');
+            for(const record of [student,...Object.values(student.savedResults||{})])if(record.subjectsData)require('./results')(record.subjectsData,record.passingPolicy);
+        }
+    }catch(e){return res.status(400).json({error:e.message});}
     // Block migration for demo account
     if (email === 'demo@school.com') {
         return res.status(403).json({ error: "Migration is disabled for the Demo account. Please sign up to import your own data." });
@@ -1684,7 +1303,7 @@ app.post('/api/migrate', requireAuth, async (req, res) => {
     try {
         let migrated = 0;
         for (const s of students) {
-            const { id, user_email: ue, studentName, classSection, fatherName, motherName, address, dob, subjects, ...resultData } = s;
+            const { id, user_email: ue, studentName, classSection, fatherName, motherName, address, dob, subjects, resultData: ignoredRaw, ...resultData } = s;
             const inserted = await pool.query(
                 `INSERT INTO students (id, user_email, "studentName", "classSection", "fatherName", "motherName", address, dob, subjects, "resultData") 
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -1707,69 +1326,6 @@ app.post('/api/migrate', requireAuth, async (req, res) => {
 
 
 
-app.post('/api/fee-ledger/:studentId/import', requireAuth, async (req, res) => {
-    const email = req.user.email;
-    const studentId = String(req.params.studentId || '');
-    const rows = Array.isArray(req.body?.payments) ? req.body.payments : [];
-    const importedYears = Array.isArray(req.body?.years) ? req.body.years : [];
-    if ((!rows.length && !importedYears.length) || rows.length > 5000 || importedYears.length > 100) return res.status(400).json({ error: 'Provide payment rows and/or academic-year opening balances within the import limits.' });
-    const owned = await pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
-    if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
-    const client = await pool.connect();
-    let imported = 0;
-    try {
-        await client.query('BEGIN');
-        for (const y of importedYears) {
-            const label = String(y.academic_year || y.academicYear || '').trim();
-            const opening = Number(y.opening_balance ?? y.openingBalance ?? 0);
-            if (!/^\d{4}\s*[-–/]\s*\d{2,4}$/.test(label) || !Number.isFinite(opening) || opening < 0 || opening > 100000000) {
-                throw new Error('Invalid academic year or opening balance in import file.');
-            }
-            await client.query(
-                'INSERT INTO fee_ledger_years (user_email, student_id, academic_year, opening_balance) VALUES ($1,$2,$3,$4) ON CONFLICT (user_email, student_id, academic_year) DO NOTHING',
-                [email, studentId, label, opening]
-            );
-        }
-        for (const row of rows) {
-            const academicYear = String(row.academicYear || row.academic_year || '').trim();
-            const paymentDate = String(row.paymentDate || row.payment_date || '').slice(0, 10);
-            const paymentTime = String(row.paymentTime || row.payment_time || '12:00').slice(0, 5);
-            const amount = Number(row.amount);
-            const mode = String(row.paymentMode || row.payment_mode || 'Other').trim();
-            const transactionId = String(row.transactionId || row.transaction_id || '').slice(0, 120);
-            const remarks = String(row.remarks || '').slice(0, 500);
-            if (!/^\d{4}\s*[-–/]\s*\d{2,4}$/.test(academicYear) || !/^\d{4}-\d{2}-\d{2}$/.test(paymentDate) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(paymentTime) || !Number.isFinite(amount) || amount <= 0 || amount > 100000000 || !['Cash','UPI','Bank Transfer','Cheque','Card','Other'].includes(mode)) {
-                throw new Error('Invalid payment row found. Check academic year, date, time, amount and mode.');
-            }
-            await client.query(
-                'INSERT INTO fee_ledger_years (user_email, student_id, academic_year, opening_balance) VALUES ($1,$2,$3,0) ON CONFLICT (user_email, student_id, academic_year) DO NOTHING',
-                [email, studentId, academicYear]
-            );
-            const voucherData = typeof row.voucherData === 'string' ? row.voucherData : (typeof row.voucher_data === 'string' ? row.voucher_data : null);
-            if (voucherData && (!/^data:(image\/(png|jpeg|jpg|webp)|application\/pdf);base64,/.test(voucherData) || voucherData.length > 12 * 1024 * 1024)) {
-                throw new Error('An imported voucher is invalid or exceeds the 9 MB file limit.');
-            }
-            const inserted = await client.query(
-                'INSERT INTO fee_ledger_payments (user_email, student_id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, voucher_data) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id',
-                [email, studentId, academicYear, paymentDate, paymentTime, amount, mode, transactionId || null, remarks || null, voucherData]
-            );
-            const receiptNo = 'RF-' + new Date().getFullYear() + '-' + String(inserted.rows[0].id).padStart(6, '0');
-            await client.query('UPDATE fee_ledger_payments SET receipt_no = $1 WHERE id = $2', [receiptNo, inserted.rows[0].id]);
-            imported++;
-        }
-        await client.query('COMMIT');
-        const student = await pool.query('SELECT "studentName", "classSection" FROM students WHERE id = $1 AND user_email = $2', [studentId, email]);
-        await writeAuditEvent(req, { category:'import', action:'imported', entityType:'fee_history', entityId:studentId, studentId, studentName:student.rows[0]?.studentName, classSection:student.rows[0]?.classSection, summary:'Imported '+imported+' fee payment(s) and '+importedYears.length+' academic-year record(s) for '+(student.rows[0]?.studentName||studentId), afterData:{paymentsImported:imported,yearsImported:importedYears.length} });
-        res.status(201).json({ imported });
-    } catch (err) {
-        await client.query('ROLLBACK');
-        console.error('Fee ledger import error:', err);
-        res.status(400).json({ error: err.message || 'Unable to import fee payments.' });
-    } finally {
-        client.release();
-    }
-});
-
 /* ---------------- STUDENT FEE LEDGER API ---------------- */
 app.get('/api/fee-ledger/class-summary', requireAuth, async (req, res) => {
     const email = req.user.email;
@@ -1785,12 +1341,10 @@ app.get('/api/fee-ledger/class-summary', requireAuth, async (req, res) => {
                 (SELECT MAX(p.id) FROM fee_ledger_payments p
                  WHERE p.user_email = s.user_email AND p.student_id = s.id) AS latest_payment_id,
                 (SELECT COALESCE(SUM(md.amount),0) FROM fee_ledger_month_discounts md
-                 WHERE md.user_email=s.user_email AND md.student_id=s.id
-                   AND md.academic_year=(SELECT y.academic_year FROM fee_ledger_years y WHERE y.user_email=s.user_email AND y.student_id=s.id ORDER BY y.created_at DESC LIMIT 1)) AS discount_total,
-                (SELECT COALESCE(json_agg(json_build_object('month',md.month,'amount',md.amount) ORDER BY
+                 WHERE md.user_email=s.user_email AND md.student_id=s.id) AS discount_total,
+                (SELECT COALESCE(json_agg(json_build_object('year',md.academic_year,'month',md.month,'amount',md.amount) ORDER BY
                     CASE md.month WHEN '04' THEN 1 WHEN '05' THEN 2 WHEN '06' THEN 3 WHEN '07' THEN 4 WHEN '08' THEN 5 WHEN '09' THEN 6 WHEN '10' THEN 7 WHEN '11' THEN 8 WHEN '12' THEN 9 WHEN '01' THEN 10 WHEN '02' THEN 11 WHEN '03' THEN 12 END),'[]'::json)
-                 FROM fee_ledger_month_discounts md WHERE md.user_email=s.user_email AND md.student_id=s.id AND md.amount>0
-                   AND md.academic_year=(SELECT y.academic_year FROM fee_ledger_years y WHERE y.user_email=s.user_email AND y.student_id=s.id ORDER BY y.created_at DESC LIMIT 1)) AS discount_months,
+                 FROM fee_ledger_month_discounts md WHERE md.user_email=s.user_email AND md.student_id=s.id AND md.amount>0) AS discount_months,
                 EXISTS (
                     SELECT 1 FROM fee_ledger_years y
                     WHERE y.user_email = s.user_email AND y.student_id = s.id
@@ -1827,20 +1381,20 @@ app.post('/api/fee-ledger/:studentId/years', requireAuth, async (req, res) => {
     const email = req.user.email;
     const studentId = String(req.params.studentId || '');
     const academicYear = String(req.body?.academicYear || '').trim();
+    if(!school.yearOK(academicYear)) return res.status(400).json({error:'Use consecutive academic years.'});
     const openingBalance = Number(req.body?.openingBalance || 0);
-    if (!/^\d{4}\s*[-–/]\s*\d{2,4}$/.test(academicYear) || !Number.isFinite(openingBalance) || openingBalance < 0 || openingBalance > 100000000) {
+    if (!/^\d{4}\s*[-–/]\s*\d{2,4}$/.test(academicYear) || !school.money(openingBalance) || openingBalance < 0 || openingBalance > 100000000) {
         return res.status(400).json({ error: 'Enter a valid academic year and opening balance.' });
     }
     try {
         const owned = await pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
         if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
+        if((await pool.query('SELECT 1 FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=$3',[email,studentId,academicYear.slice(0,4)])).rowCount) return res.status(409).json({error:'This academic year already exists.'});
         const result = await pool.query(
             'INSERT INTO fee_ledger_years (user_email, student_id, academic_year, opening_balance) VALUES ($1, $2, $3, $4) ON CONFLICT (user_email, student_id, academic_year) DO NOTHING RETURNING academic_year, opening_balance, created_at',
             [email, studentId, academicYear, openingBalance]
         );
         if (!result.rows.length) return res.status(409).json({ error: 'This academic year folder already exists.' });
-        const student = await pool.query('SELECT "studentName", "classSection" FROM students WHERE id = $1 AND user_email = $2', [studentId, email]);
-        ;
         res.status(201).json({ year: result.rows[0] });
     } catch (err) {
         console.error('Fee ledger year create error:', err);
@@ -1853,15 +1407,13 @@ app.patch('/api/fee-ledger/:studentId/years/:academicYear', requireAuth, async (
     const studentId = String(req.params.studentId || '');
     const academicYear = decodeURIComponent(String(req.params.academicYear || '')).trim();
     const openingBalance = Number(req.body?.openingBalance);
-    if (!/^\d{4}\s*[-–/]\s*\d{2,4}$/.test(academicYear) || !Number.isFinite(openingBalance) || openingBalance < 0 || openingBalance > 100000000) return res.status(400).json({ error: 'Enter a valid opening balance.' });
+    if (!/^\d{4}\s*[-–/]\s*\d{2,4}$/.test(academicYear) || !school.money(openingBalance) || openingBalance < 0 || openingBalance > 100000000) return res.status(400).json({ error: 'Enter a valid opening balance.' });
     try {
         const owned = await pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
         if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
-        const previous = await pool.query('SELECT academic_year, opening_balance FROM fee_ledger_years WHERE user_email = $1 AND student_id = $2 AND academic_year = $3', [email, studentId, academicYear]);
+
         const updated = await pool.query('UPDATE fee_ledger_years SET opening_balance = $1 WHERE user_email = $2 AND student_id = $3 AND academic_year = $4 RETURNING academic_year, opening_balance, created_at', [openingBalance, email, studentId, academicYear]);
         if (!updated.rows.length) return res.status(404).json({ error: 'Academic year folder not found.' });
-        const student = await pool.query('SELECT "studentName", "classSection" FROM students WHERE id = $1 AND user_email = $2', [studentId, email]);
-        ;
         res.json({ year: updated.rows[0] });
     } catch (err) {
         console.error('Fee ledger opening balance update error:', err);
@@ -1869,97 +1421,27 @@ app.patch('/api/fee-ledger/:studentId/years/:academicYear', requireAuth, async (
     }
 });
 
-app.patch('/api/fee-ledger/:studentId/paid-total', requireAuth, async (req, res) => {
-    const email = req.user.email;
-    const studentId = String(req.params.studentId || '');
-    const paidTotal = Number(req.body?.paidTotal);
-    if (!Number.isFinite(paidTotal) || paidTotal < 0 || paidTotal > 100000000) return res.status(400).json({ error: 'Enter a valid Fee Paid amount.' });
-    const client = await pool.connect();
-    try {
-        await client.query('BEGIN');
-        const owned = await client.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
-        if (!owned.rows.length) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Student not found in this account.' }); }
-        const years = await client.query('SELECT academic_year, opening_balance FROM fee_ledger_years WHERE user_email = $1 AND student_id = $2 ORDER BY created_at DESC, academic_year DESC FOR UPDATE', [email, studentId]);
-        if (!years.rows.length) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'No fee ledger found.' }); }
-        const payments = await client.query('SELECT COALESCE(SUM(amount), 0) AS total FROM fee_ledger_payments WHERE user_email = $1 AND student_id = $2', [email, studentId]);
-        const otherOpening = years.rows.slice(1).reduce((sum, row) => sum + Number(row.opening_balance || 0), 0);
-        const requiredOpening = paidTotal - Number(payments.rows[0].total || 0) - otherOpening;
-        if (requiredOpening < 0) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Fee Paid cannot be less than recorded Payment History plus other academic-year opening balances. Correct the history/opening balances first.' }); }
-        await client.query('UPDATE fee_ledger_years SET opening_balance = $1 WHERE user_email = $2 AND student_id = $3 AND academic_year = $4', [requiredOpening, email, studentId, years.rows[0].academic_year]);
-        const studentInfo = await client.query('SELECT "studentName", "classSection" FROM students WHERE id = $1 AND user_email = $2', [studentId, email]);
-        await client.query(
-            `INSERT INTO audit_events (user_email, actor_email, category, action, entity_type, entity_id, student_id, student_name, class_section, summary, before_data, after_data)
-             VALUES ($1,$1,'fee','edited','fee_paid_total',$2,$2,$3,$4,$5,$6::jsonb,$7::jsonb)`,
-            [email, studentId, studentInfo.rows[0]?.studentName || null, studentInfo.rows[0]?.classSection || null,
-             'Fee Paid total changed to ₹'+paidTotal+' (Opening Balance adjusted)',
-             JSON.stringify({openingBalance:Number(years.rows[0].opening_balance||0),paidTotalBefore:Number(years.rows.reduce((sum,row)=>sum+Number(row.opening_balance||0),0)+Number(payments.rows[0].total||0))}),
-             JSON.stringify({openingBalance:requiredOpening,paidTotal})]
-        );
-        await client.query('COMMIT');
-        res.json({ paidTotal });
-    } catch (err) {
-        await client.query('ROLLBACK').catch(() => {});
-        console.error('Fee ledger paid total update error:', err);
-        res.status(500).json({ error: 'Unable to update Fee Paid.' });
-    } finally { client.release(); }
-});
+// Legacy clients must never reconcile receipts by altering an opening balance.
+app.patch('/api/fee-ledger/:studentId/paid-total', requireAuth, (req,res) =>
+    res.status(409).json({error:'Fee Paid is calculated from receipts. Edit payment history instead.'}));
 
 app.put('/api/fee-ledger/:studentId/discounts/:academicYear/:month', requireAuth, async (req, res) => {
     const email = req.user.email, studentId = String(req.params.studentId || '');
     const academicYear = decodeURIComponent(String(req.params.academicYear || '')).trim();
     const month = String(req.params.month || ''), amount = Number(req.body?.amount);
-    if (!/^\d{4}\s*[-–/]\s*\d{2,4}$/.test(academicYear) || !['04','05','06','07','08','09','10','11','12','01','02','03'].includes(month) || !Number.isFinite(amount) || amount < 0 || amount > 100000000)
+    if (!/^\d{4}\s*[-–/]\s*\d{2,4}$/.test(academicYear) || !['04','05','06','07','08','09','10','11','12','01','02','03'].includes(month) || !school.money(amount) || amount < 0 || amount > 100000000)
         return res.status(400).json({ error: 'Enter a valid academic year, month and non-negative discount.' });
     try {
         const owned = await pool.query('SELECT "studentName","classSection" FROM students WHERE id=$1 AND user_email=$2 LIMIT 1',[studentId,email]);
         if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
         const yearExists = await pool.query('SELECT 1 FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2 AND academic_year=$3',[email,studentId,academicYear]);
         if (!yearExists.rows.length) return res.status(404).json({ error: 'Create the academic-year folder first.' });
-        const previous = await pool.query('SELECT amount FROM fee_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 AND academic_year=$3 AND month=$4',[email,studentId,academicYear,month]);
         const saved = await pool.query(`INSERT INTO fee_ledger_month_discounts (user_email,student_id,academic_year,month,amount,updated_at)
             VALUES ($1,$2,$3,$4,$5,NOW()) ON CONFLICT (user_email,student_id,academic_year,month)
             DO UPDATE SET amount=EXCLUDED.amount,updated_at=NOW() RETURNING academic_year,month,amount,updated_at`,
             [email,studentId,academicYear,month,amount]);
-        ;
         res.json({discount:saved.rows[0]});
     } catch(err) { console.error('Monthly discount save error:',err); res.status(500).json({error:'Unable to save this monthly discount.'}); }
-});
-
-app.post('/api/fee-ledger/:studentId/payments', requireAuth, async (req, res) => {
-    const email = req.user.email;
-    const studentId = String(req.params.studentId || '');
-    const academicYear = String(req.body?.academicYear || '').trim();
-    const paymentDate = String(req.body?.paymentDate || '');
-    const paymentTime = String(req.body?.paymentTime || '');
-    const amount = Number(req.body?.amount);
-    const paymentMode = String(req.body?.paymentMode || '').trim();
-    const transactionId = String(req.body?.transactionId || '').trim().slice(0, 120);
-    const remarks = String(req.body?.remarks || '').trim().slice(0, 500);
-    const voucherData = typeof req.body?.voucherData === 'string' ? req.body.voucherData : null;
-    if (!/^\d{4}\s*[-–/]\s*\d{2,4}$/.test(academicYear) || !/^\d{4}-\d{2}-\d{2}$/.test(paymentDate) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(paymentTime) || !Number.isFinite(amount) || amount <= 0 || amount > 100000000 || !['Cash','UPI','Bank Transfer','Cheque','Card','Other'].includes(paymentMode)) {
-        return res.status(400).json({ error: 'Check payment date, time, amount and payment mode.' });
-    }
-    if (voucherData && (!/^data:(image\/(png|jpeg|jpg|webp)|application\/pdf);base64,/.test(voucherData) || voucherData.length > 12 * 1024 * 1024)) {
-        return res.status(400).json({ error: 'Voucher must be a PNG, JPG, WEBP or PDF under 9 MB.' });
-    }
-    try {
-        const owned = await pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
-        if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
-        const yearExists = await pool.query('SELECT 1 FROM fee_ledger_years WHERE user_email = $1 AND student_id = $2 AND academic_year = $3', [email, studentId, academicYear]);
-        if (!yearExists.rows.length) return res.status(404).json({ error: 'Create the academic-year folder first.' });
-        const inserted = await pool.query(
-            'INSERT INTO fee_ledger_payments (user_email, student_id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, voucher_data) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, voucher_data, created_at',
-            [email, studentId, academicYear, paymentDate, paymentTime, amount, paymentMode, transactionId || null, remarks || null, voucherData]
-        );
-        const receiptNo = 'RF-' + new Date().getFullYear() + '-' + String(inserted.rows[0].id).padStart(6, '0');
-        const saved = await pool.query('UPDATE fee_ledger_payments SET receipt_no = $1 WHERE id = $2 RETURNING id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, voucher_data, receipt_no, created_at', [receiptNo, inserted.rows[0].id]);
-        const student = await pool.query('SELECT "studentName", "classSection" FROM students WHERE id = $1 AND user_email = $2', [studentId, email]);
-        ;
-        res.status(201).json({ payment: saved.rows[0] });
-    } catch (err) {
-        console.error('Fee ledger payment save error:', err);
-        res.status(500).json({ error: 'Unable to save this payment. Please try again.' });
-    }
 });
 
 app.put('/api/fee-ledger/:studentId/payments/:paymentId/mode', requireAuth, async (req, res) => {
@@ -1994,14 +1476,11 @@ app.delete('/api/fee-ledger/:studentId/payments/:paymentId', requireAuth, async 
     try {
         const owned = await pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
         if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
-        const previous = await pool.query('SELECT * FROM fee_ledger_payments WHERE id = $1 AND student_id = $2 AND user_email = $3', [paymentId, studentId, email]);
-        const student = await pool.query('SELECT "studentName", "classSection" FROM students WHERE id = $1 AND user_email = $2', [studentId, email]);
         const deleted = await pool.query(
             'DELETE FROM fee_ledger_payments WHERE id = $1 AND student_id = $2 AND user_email = $3 RETURNING id',
             [paymentId, studentId, email]
         );
         if (!deleted.rows.length) return res.status(404).json({ error: 'Payment not found in this student account.' });
-        ;
         res.json({ success: true, deletedPaymentId: deleted.rows[0].id });
     } catch (err) {
         console.error('Fee ledger payment delete error:', err);

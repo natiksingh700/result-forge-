@@ -1,7 +1,7 @@
 (() => {
     'use strict';
 
-    const $ = id => document.getElementById(id);
+    const $ = (id) => document.getElementById(id);
     const view = $('moneyReportView');
     const endpoint = '/api/money-report';
     const form = $('reportForm');
@@ -9,24 +9,38 @@
     const filters = ['reportSource', 'reportClass', 'reportFlow', 'reportSearch'];
     const pageSize = 75;
     let request, normalizeClass, controller, selected;
-    let entries = [], filtered = [], visible = pageSize, loaded = false, saving = false;
-    const classes = new Map(Array.from($('dbClass').options, option => [option.value, option.textContent]));
+    let entries = [],
+        filtered = [],
+        visible = pageSize,
+        loaded = false,
+        saving = false;
+    const classes = new Map(Array.from($('dbClass').options, (option) => [option.value, option.textContent]));
     classes.delete('');
-    const classLabel = row => classes.get(normalizeClass(row.className)) || row.className;
-    const party = direction => direction === 'in' ? 'Received from' : 'Paid to';
-    const sourceLabel = e => e.source === 'fee' ? 'Fee receipt' : 'Manual entry';
-    const join = parts => parts.filter(Boolean).join(' · ');
-    const day = date => [date.getFullYear(), date.getMonth()+1, date.getDate()]
-        .map(part => String(part).padStart(2, '0')).join('-');
-    const dateLabel = date => new Date(date + 'T00:00:00').toLocaleDateString('en-GB',
-        {day: '2-digit', month: 'short', year: '2-digit'});
-    const timeLabel = time => {
+    const classLabel = (row) => classes.get(normalizeClass(row.className)) || row.className;
+    const party = (direction) => (direction === 'in' ? 'Received from' : 'Paid to');
+    const sourceLabel = (e) => (e.source === 'fee' ? 'Fee receipt' : 'Manual entry');
+    const join = (parts) => parts.filter(Boolean).join(' · ');
+    const day = (date) =>
+        [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+            .map((part) => String(part).padStart(2, '0'))
+            .join('-');
+    const dateLabel = (date) =>
+        new Date(date + 'T00:00:00').toLocaleDateString('en-GB', {
+            day: '2-digit',
+            month: 'short',
+            year: '2-digit',
+        });
+    const timeLabel = (time) => {
         const [h, m] = time.split(':');
         return (Number(h) % 12 || 12) + ':' + m + (Number(h) >= 12 ? ' PM' : ' AM');
     };
-    const rupees = amount => Number(amount).toLocaleString('en-IN', {
-        style: 'currency', currency: 'INR', minimumFractionDigits: Number.isInteger(Number(amount)) ? 0 : 2, maximumFractionDigits: 2
-    });
+    const rupees = (amount) =>
+        Number(amount).toLocaleString('en-IN', {
+            style: 'currency',
+            currency: 'INR',
+            minimumFractionDigits: Number.isInteger(Number(amount)) ? 0 : 2,
+            maximumFractionDigits: 2,
+        });
     const element = (tag, text, style) => {
         const node = document.createElement(tag);
         node.textContent = text;
@@ -35,14 +49,15 @@
     };
     function setPeriod(period) {
         const now = new Date();
-        const y = now.getFullYear(), m = now.getMonth();
+        const y = now.getFullYear(),
+            m = now.getMonth();
         const academic = m < 3 ? y - 1 : y;
         const ranges = {
             month: [new Date(y, m, 1), new Date(y, m + 1, 0)],
             today: [now, now],
             week: [new Date(y, m, now.getDate() - 6), now],
             previous: [new Date(y, m - 1, 1), new Date(y, m, 0)],
-            session: [new Date(academic, 3, 1), new Date(academic + 1, 3, 0)]
+            session: [new Date(academic, 3, 1), new Date(academic + 1, 3, 0)],
         };
         $('reportPeriod').value = period;
         if (period === 'custom') {
@@ -63,11 +78,13 @@
         const labels = new Set(entries.map(classLabel).filter(Boolean));
         if (previous) labels.add(previous);
         select.replaceChildren(new Option('All classes', ''));
-        [...labels].sort((a,b) => a.localeCompare(b, 'en', {numeric:true}))
-            .forEach(label => select.add(new Option(label, label)));
+        [...labels]
+            .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+            .forEach((label) => select.add(new Option(label, label)));
         select.value = previous;
-        $('reportClasses').replaceChildren(...[...new Set([...classes.values(), ...labels])]
-            .map(label => new Option(label, label)));
+        $('reportClasses').replaceChildren(
+            ...[...new Set([...classes.values(), ...labels])].map((label) => new Option(label, label)),
+        );
     }
 
     // A late response for another date range must never replace the current totals.
@@ -75,27 +92,38 @@
         if (view.classList.contains('hidden') || (silent && (controller || saving || dialog.open))) return;
         controller?.abort();
         controller = null;
-        const from = $('reportFrom').value, to = $('reportTo').value;
+        const from = $('reportFrom').value,
+            to = $('reportTo').value;
         if (!silent) {
             loaded = false;
             entries = [];
             render();
             message('Loading entries…');
         }
-        if ($('reportPeriod').value !== 'all' && (!from || !to || from > to ||
-            !$('reportFrom').validity.valid || !$('reportTo').validity.valid)) {
+        if (
+            $('reportPeriod').value !== 'all' &&
+            (!from || !to || from > to || !$('reportFrom').validity.valid || !$('reportTo').validity.valid)
+        ) {
             message('Choose both dates. The start date must be on or before the end date.');
             return;
         }
-        const active = controller = new AbortController();
+        const active = (controller = new AbortController());
         const timer = setTimeout(() => active.abort(), 20000);
         try {
-            const response = await request(endpoint + (from ? '?' + new URLSearchParams({from, to}) : ''),
-                {signal: active.signal, cache: 'no-store'});
+            const response = await request(endpoint + (from ? '?' + new URLSearchParams({ from, to }) : ''), {
+                signal: active.signal,
+                cache: 'no-store',
+            });
             const data = await response.json();
             if (controller !== active) return;
             if (!response.ok || !Array.isArray(data.entries)) throw Error();
-            if (!loaded || JSON.stringify(entries) !== JSON.stringify(data.entries)) {
+            if (
+                !loaded ||
+                JSON.stringify([entries, salaries, payroll]) !==
+                    JSON.stringify([data.entries, data.salaries, data.payroll])
+            ) {
+                salaries = data.salaries || [];
+                payroll = data.payroll || [];
                 entries = data.entries;
                 updateClasses();
                 loaded = true;
@@ -113,48 +141,241 @@
         }
     }
 
-    function totals() {
+    function totals(list = filtered) {
         // Add in paise so fractional payments do not accumulate rounding errors.
-        const sums = {in: 0, out: 0};
-        for (const e of filtered) sums[e.direction] += Math.round(Number(e.amount) * 100);
-        return {received: sums.in / 100, paid: sums.out / 100, net: (sums.in - sums.out) / 100};
+        const sums = { in: 0, out: 0 };
+        for (const e of list) sums[e.direction] += Math.round(Number(e.amount) * 100);
+        return { received: sums.in / 100, paid: sums.out / 100, net: (sums.in - sums.out) / 100 };
+    }
+    const clean = (s) =>
+        String(s || '')
+            .normalize('NFC')
+            .trim()
+            .replace(/\s+/gu, ' ');
+    const key = (row) => JSON.stringify([row.name, row.staffRef].map((x) => clean(x).toLowerCase()));
+    const caption = (row) => join([clean(row.name), clean(row.staffRef)]);
+    const payLabels = {
+        advance: 'Advance',
+        salary: 'Salary payment',
+        refund: 'Salary refund',
+        'advance-refund': 'Advance refund',
+    };
+    let folder = null,
+        salaries = [],
+        payroll = [];
+    const period = $('salaryPeriod');
+    period.value = day(new Date()).slice(0, 7);
+    function openFolder(row) {
+        folder = row;
+        visible = pageSize;
+        for (const id of filters) $(id).value = '';
+        if (row) setPeriod('all');
+        load();
+    }
+    $('allFolders').onclick = () => openFolder(null);
+    const setup = $('salaryForm');
+    $('salarySetup').onclick = () => {
+        setup.reset();
+        const match = salaries.find((x) => folder && key(x) === key(folder) && x.period === period.value);
+        for (const field of ['name', 'staffRef', 'amount', 'period'])
+            setup.elements[field].value =
+                match?.[field] ??
+                (field === 'period' ? period.value : field === 'amount' ? '' : folder?.[field] || '');
+        $('salaryDialog').showModal();
+    };
+    $('salaryClose').onclick = () => $('salaryDialog').close();
+    setup.onsubmit = async (e) => {
+        e.preventDefault();
+        const data = Object.fromEntries(new FormData(setup));
+        const button = setup.querySelector('button');
+        button.disabled = true;
+        try {
+            const response = await request('/api/salary', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(data),
+            });
+            const result = await response.json();
+            if (!response.ok) throw Error(result.error);
+            $('salaryDialog').close();
+            period.value = data.period;
+            openFolder(data);
+            window.dispatchEvent(new Event('resultForge:activity-updated'));
+        } catch (err) {
+            alert(err.message);
+        } finally {
+            button.disabled = false;
+        }
+    };
+    function salarySummary(person, month) {
+        const setting = salaries.find((x) => key(x) === key(person) && x.period === month);
+        const rows = payroll.filter((x) => key(x) === key(person) && x.period === month);
+        const sum = (k) =>
+            rows.reduce((n, r) => n + (r.payKind === k ? Math.round(Number(r.amount) * 100) : 0), 0);
+        const advance = sum('advance') - sum('advance-refund'),
+            other = sum('salary') - sum('refund');
+        const remaining = Math.round(Number(setting?.amount || 0) * 100) - advance - other;
+        const labels = [
+            'Total Salary',
+            'Advance Paid',
+            'Other Salary Paid',
+            setting && remaining < 0 ? 'Overpaid' : 'Remaining Salary',
+        ];
+        const values = [
+            setting ? rupees(setting.amount) : 'Not set',
+            rupees(advance / 100),
+            rupees(other / 100),
+            setting ? rupees(Math.abs(remaining) / 100) : '—',
+        ];
+        return { labels, values, rows };
+    }
+    function renderSalary() {
+        $('salaryPanel').hidden = !folder;
+        if (!folder) return;
+        const { labels, values, rows } = salarySummary(folder, period.value);
+        $('salaryStats').replaceChildren(
+            ...labels.map((text, i) => {
+                const block = element('div', text);
+                block.append(element('strong', values[i]));
+                return block;
+            }),
+        );
+        $('salaryRows').replaceChildren(
+            ...rows.map((r) => {
+                const btn = element(
+                    'button',
+                    join([r.date, payLabels[r.payKind], rupees(r.amount), r.mode, r.notes]),
+                );
+                btn.onclick = () => details({ ...r, source: 'manual' });
+                return btn;
+            }),
+        );
+    }
+    period.onchange = renderSalary;
+    function ledgers(words) {
+        const groups = new Map();
+        const group = (row) => {
+            const id = key(row);
+            if (!groups.has(id)) groups.set(id, { row, items: [] });
+            return groups.get(id);
+        };
+        const breakdown = new Map();
+        for (const e of filtered) {
+            if (e.source === 'manual') group(e).items.push(e);
+            const category =
+                e.source === 'fee' ? 'Student fees' : payLabels[e.payKind] || clean(e.purpose).toLowerCase();
+            const label = (e.direction === 'out' ? 'Paid · ' : 'Received · ') + category;
+            breakdown.set(label, (breakdown.get(label) || 0) + Math.round(Number(e.amount) * 100));
+        }
+        $('cashBreakdown').replaceChildren(
+            ...[...breakdown].map(([k, v]) => element('span', k + ' ' + rupees(v / 100))),
+        );
+        if (!$('reportFlow').value && !$('reportClass').value && $('reportSource').value !== 'fee')
+            for (const r of salaries) if (words.every((w) => caption(r).toLowerCase().includes(w))) group(r);
+        $('allFolders').hidden = !folder;
+        const box = $('ledgerFolders');
+        box.replaceChildren();
+        if (folder) box.append(element('strong', caption(folder)));
+        else
+            for (const { row, items } of groups.values()) {
+                const btn = element('button', '');
+                const t = totals(items);
+                btn.append(
+                    element('strong', '📁 ' + caption(row)),
+                    element(
+                        'small',
+                        'Got ' + rupees(t.received) + ' · Gave ' + rupees(t.paid) + ' · Net ' + rupees(t.net),
+                    ),
+                );
+                btn.onclick = () => openFolder(row);
+                box.append(btn);
+            }
+        renderSalary();
     }
     function render() {
-        const [source, cls, direction, search] = filters.map(id => $(id).value.trim());
+        const [source, cls, direction, search] = filters.map((id) => $(id).value.trim());
         const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-        filtered = entries.filter(e => {
-            if ((source && e.source !== source) || (cls && classLabel(e) !== cls) ||
-                (direction && e.direction !== direction)) return false;
+        filtered = entries.filter((e) => {
+            if (folder && (e.source !== 'manual' || key(e) !== key(folder))) return false;
+            if (
+                (source && e.source !== source) ||
+                (cls && classLabel(e) !== cls) ||
+                (direction && e.direction !== direction)
+            )
+                return false;
             if (!words.length) return true;
-            const fields = [e.name, e.purpose, e.className, classLabel(e), e.mode, e.reference, e.receipt,
-                e.year, e.notes, e.date, e.time, e.amount, rupees(e.amount), e.studentId, sourceLabel(e)]
-                .join(' ').toLowerCase();
-            return words.every(word => fields.includes(word));
+            const fields = [
+                caption(e),
+                e.admission,
+                e.period,
+                payLabels[e.payKind],
+                e.purpose,
+                e.className,
+                classLabel(e),
+                e.mode,
+                e.reference,
+                e.receipt,
+                e.year,
+                e.notes,
+                e.date,
+                e.time,
+                e.amount,
+                rupees(e.amount),
+                e.studentId,
+                sourceLabel(e),
+            ]
+                .join(' ')
+                .toLowerCase();
+            return words.every((word) => fields.includes(word));
         });
-        const {received, paid, net} = totals();
+        const { received, paid, net } = totals();
         $('reportNet').textContent = loaded ? rupees(net) : '—';
         $('reportNet').className = net < 0 ? 'mr-out' : 'mr-in';
         $('reportIn').textContent = loaded ? rupees(received) : '—';
         $('reportOut').textContent = loaded ? rupees(paid) : '—';
-        $('reportCount').textContent = loaded ? filtered.length + (filtered.length === 1 ? ' Entry' : ' Entries') : '—';
+        $('reportCount').textContent = loaded
+            ? filtered.length + (filtered.length === 1 ? ' Entry' : ' Entries')
+            : '—';
         $('reportExcel').disabled = $('reportPDF').disabled = !filtered.length;
-        if (loaded) message(filtered.length ? '' : (entries.length ? 'No matching entries. Try another search or filter.'
-            : 'No entries for these dates. Add an entry or change the date range.'));
+        if (loaded)
+            message(
+                filtered.length
+                    ? ''
+                    : entries.length
+                      ? 'No matching entries. Try another search or filter.'
+                      : 'No entries for these dates. Add an entry or change the date range.',
+            );
+        ledgers(words);
         const rows = document.createDocumentFragment();
         for (const row of filtered.slice(0, visible)) {
             const button = element('button', '', 'mr-grid mr-entry');
             button.type = 'button';
             const info = element('span', '');
-            const title = join([row.name, classLabel(row)]);
+            const title = join([caption(row), classLabel(row), row.admission]);
             info.append(element('b', title), element('small', join([dateLabel(row.date), timeLabel(row.time)])));
             const line = element('small', '');
-            line.append(element('em', row.source === 'fee' ? 'School fee' : row.purpose),
-                ' · ' + join([row.mode, row.receipt || row.reference, row.notes]));
+            line.append(
+                element('em', row.source === 'fee' ? 'School fee' : row.purpose),
+                ' · ' +
+                    join([
+                        payLabels[row.payKind] === row.purpose ? '' : payLabels[row.payKind],
+                        row.period,
+                        row.mode,
+                        row.receipt || row.reference,
+                        row.notes,
+                    ]),
+            );
             info.append(line);
             const amount = rupees(row.amount);
-            button.setAttribute('aria-label', join([party(row.direction), title, amount, row.purpose, row.date, row.time]));
-            button.append(info, element('span', row.direction === 'out' ? amount : '', 'mr-out'),
-                element('span', row.direction === 'in' ? amount : '', 'mr-in'));
+            button.setAttribute(
+                'aria-label',
+                join([party(row.direction), title, amount, row.purpose, row.date, row.time]),
+            );
+            button.append(
+                info,
+                element('span', row.direction === 'out' ? amount : '', 'mr-out'),
+                element('span', row.direction === 'in' ? amount : '', 'mr-in'),
+            );
             button.addEventListener('click', () => details(row));
             rows.append(button);
         }
@@ -176,10 +397,19 @@
         const box = $('reportDetails');
         box.replaceChildren(element('strong', rupees(row.amount), row.direction === 'in' ? 'mr-in' : 'mr-out'));
         const values = [
-            [party(row.direction), row.name], ['Purpose', row.purpose], ['Class', classLabel(row)],
-            ['Date & time', join([dateLabel(row.date), timeLabel(row.time)])], ['Mode', row.mode],
-            ['Receipt', row.receipt], ['Reference', row.reference], ['Academic year', row.year],
-            ['Notes', row.notes], ['Source', sourceLabel(row)]
+            [party(row.direction), caption(row)],
+            ['Admission ID', row.admission],
+            ['Type', payLabels[row.payKind]],
+            ['Salary month', row.period],
+            ['Purpose', row.purpose],
+            ['Class', classLabel(row)],
+            ['Date & time', join([dateLabel(row.date), timeLabel(row.time)])],
+            ['Mode', row.mode],
+            ['Receipt', row.receipt],
+            ['Reference', row.reference],
+            ['Academic year', row.year],
+            ['Notes', row.notes],
+            ['Source', sourceLabel(row)],
         ];
         for (const [label, value] of values) {
             if (!value) continue;
@@ -188,26 +418,50 @@
             box.append(field);
         }
         if (row.source === 'fee') {
-            box.append(element('p', 'This receipt updates automatically. Manage it in Fee Management.', 'mr-hint'));
+            box.append(
+                element('p', 'This receipt updates automatically. Manage it in Fee Management.', 'mr-hint'),
+            );
         }
         showDialog(row.direction === 'in' ? 'You Got' : 'You Gave', false);
     }
     function edit(row) {
         form.reset();
         const now = new Date();
-        selected = row || {id: crypto.randomUUID(), direction: 'in', date: day(now),
-            time: now.toTimeString().slice(0, 5), mode: 'Cash'};
-        for (const key of ['name', 'purpose', 'direction', 'date', 'time', 'className', 'mode', 'amount', 'reference', 'notes']) {
+        selected = row || {
+            name: folder?.name,
+            staffRef: folder?.staffRef,
+            period: period.value,
+            id: crypto.randomUUID(),
+            direction: 'in',
+            date: day(now),
+            time: now.toTimeString().slice(0, 5),
+            mode: 'Cash',
+        };
+        for (const key of [
+            'name',
+            'staffRef',
+            'payKind',
+            'period',
+            'purpose',
+            'direction',
+            'date',
+            'time',
+            'className',
+            'mode',
+            'amount',
+            'reference',
+            'notes',
+        ]) {
             form.elements.namedItem(key).value = selected[key] ?? '';
         }
-        $('reportParty').textContent = party(selected.direction);
+        syncType();
         showDialog(row ? 'Edit Entry' : 'Add Entry', true);
         form.elements.namedItem('name').focus();
     }
     function showError(text) {
         $('reportError').textContent = text;
         $('reportError').hidden = false;
-        $('reportError').scrollIntoView({block: 'nearest'});
+        $('reportError').scrollIntoView({ block: 'nearest' });
     }
     async function save(remove) {
         if (saving || selected.source === 'fee') return;
@@ -215,9 +469,25 @@
         if (!remove && (!values.name.trim() || !values.purpose.trim() || !(Number(values.amount) > 0))) {
             return showError('Enter a name, purpose and amount greater than zero.');
         }
+        if (
+            !remove &&
+            !selected.source &&
+            (values.payKind ? payroll : entries).some(
+                (r) =>
+                    r.source !== 'fee' &&
+                    key(r) === key(values) &&
+                    r.date === values.date &&
+                    r.direction === values.direction &&
+                    Number(r.amount) === Number(values.amount) &&
+                    r.payKind === values.payKind &&
+                    r.period === (values.payKind ? values.period : ''),
+            ) &&
+            !confirm('A similar payment already exists. Record a separate transaction?')
+        )
+            return;
         saving = true;
         const buttons = dialog.querySelectorAll('button');
-        buttons.forEach(b => b.disabled = true);
+        buttons.forEach((b) => (b.disabled = true));
         $('reportError').hidden = true;
         const existing = selected.source === 'manual';
         const timeout = new AbortController();
@@ -225,17 +495,23 @@
         try {
             const res = await request(endpoint + (existing ? '/' + selected.id : ''), {
                 method: remove ? 'DELETE' : existing ? 'PUT' : 'POST',
-                headers: {'Content-Type': 'application/json'},
+                headers: { 'Content-Type': 'application/json' },
                 signal: timeout.signal,
-                body: JSON.stringify({...values, id: selected.id, version: selected.version})
+                body: JSON.stringify({ ...values, id: selected.id, version: selected.version }),
             });
             const data = await res.json();
             if (!res.ok || !data.success) return showError(data.error || 'Could not save the change.');
             dialog.close();
             window.dispatchEvent(new Event('resultForge:activity-updated'));
             if (!remove) {
-                if ($('reportPeriod').value !== 'all' &&
-                    (values.date < $('reportFrom').value || values.date > $('reportTo').value || !$('reportFrom').value)) {
+                if (folder) folder = values;
+                if (values.payKind) period.value = values.period;
+                if (
+                    $('reportPeriod').value !== 'all' &&
+                    (values.date < $('reportFrom').value ||
+                        values.date > $('reportTo').value ||
+                        !$('reportFrom').value)
+                ) {
                     $('reportPeriod').value = 'custom';
                     $('reportFrom').value = $('reportTo').value = values.date;
                 }
@@ -250,7 +526,7 @@
             showError('Could not confirm the change. Close and refresh the report before trying again.');
         } finally {
             clearTimeout(timer);
-            buttons.forEach(b => b.disabled = false);
+            buttons.forEach((b) => (b.disabled = false));
             saving = false;
         }
     }
@@ -258,7 +534,9 @@
     $('reportRefresh').onclick = () => load();
     $('reportAdd').onclick = () => edit();
     $('reportClose').onclick = () => dialog.close();
-    dialog.oncancel = event => { if (saving) event.preventDefault(); };
+    dialog.oncancel = (event) => {
+        if (saving) event.preventDefault();
+    };
     $('reportEdit').onclick = () => edit(selected);
     $('reportDelete').onclick = () => {
         $('reportConfirm').hidden = false;
@@ -267,15 +545,38 @@
     };
     $('reportCancel').onclick = () => details(selected);
     $('reportRemove').onclick = () => save(true);
-    form.onchange = () => { $('reportParty').textContent = party(form.elements.direction.value); };
-    form.onsubmit = event => { event.preventDefault(); save(false); };
-    $('reportMore').onclick = () => { visible += pageSize; render(); };
-    for (const id of filters) $(id).addEventListener('input', () => { visible = pageSize; render(); });
-    for (const id of ['reportFrom','reportTo']) $(id).onchange = () => {
-        $('reportPeriod').value = 'custom';
-        visible = pageSize;
-        load();
+    function syncType() {
+        const kind = form.elements.payKind.value;
+        $('payPeriodLabel').hidden = !kind;
+        form.elements.period.required = !!kind;
+        if (kind) {
+            if (!form.elements.period.value) form.elements.period.value = period.value;
+            form.elements.direction.value = kind.endsWith('refund') ? 'in' : 'out';
+            if (!form.elements.purpose.value || Object.values(payLabels).includes(form.elements.purpose.value))
+                form.elements.purpose.value = payLabels[kind];
+        }
+        $('reportParty').textContent = party(form.elements.direction.value);
+    }
+    form.onchange = syncType;
+    form.onsubmit = (event) => {
+        event.preventDefault();
+        save(false);
     };
+    $('reportMore').onclick = () => {
+        visible += pageSize;
+        render();
+    };
+    for (const id of filters)
+        $(id).addEventListener('input', () => {
+            visible = pageSize;
+            render();
+        });
+    for (const id of ['reportFrom', 'reportTo'])
+        $(id).onchange = () => {
+            $('reportPeriod').value = 'custom';
+            visible = pageSize;
+            load();
+        };
     $('reportPeriod').onchange = () => {
         const period = $('reportPeriod').value;
         setPeriod(period);
@@ -288,7 +589,9 @@
             request = apiFetch;
             normalizeClass = normalize;
             setPeriod('month');
-            const refresh = () => { if (!document.hidden && loaded) load(true); };
+            const refresh = () => {
+                if (!document.hidden && loaded) load(true);
+            };
             window.addEventListener('focus', refresh);
             document.addEventListener('visibilitychange', refresh);
             setInterval(refresh, 30000);
@@ -300,38 +603,101 @@
     function exportData() {
         const school = localStorage.getItem('instName_' + sessionStorage.getItem('currentUser')) || 'Result Forge';
         const range = $('reportFrom').value ? $('reportFrom').value + ' to ' + $('reportTo').value : 'All dates';
-        const subtitle = join([range, ...filters.slice(0, 3).map(id => $(id).selectedOptions[0].textContent),
-            $('reportSearch').value.trim()]);
-        const {received, paid, net} = totals();
-        const summary = [['Entries', 'You Gave (INR)', 'You Got (INR)', 'Net Balance (INR)'],
-            [filtered.length, paid, received, net]];
-        const header = ['Date', 'Time', 'Name', 'Class', 'Purpose', 'You Gave (INR)', 'You Got (INR)',
-            'Payment mode', 'Receipt', 'Reference', 'Notes', 'Source', 'Academic year'];
-        const rows = filtered.map(e => [e.date, timeLabel(e.time), e.name, classLabel(e), e.purpose,
-            e.direction === 'out' ? Number(e.amount) : null, e.direction === 'in' ? Number(e.amount) : null,
-            e.mode, e.receipt, e.reference, e.notes, sourceLabel(e), e.year]);
-        return {school, subtitle, summary, header, rows};
+        const subtitle = join([
+            range,
+            ...filters.slice(0, 3).map((id) => $(id).selectedOptions[0].textContent),
+            $('reportSearch').value.trim(),
+            folder ? caption(folder) : '',
+        ]);
+        const { received, paid, net } = totals();
+        const summary = [
+            ['Entries', 'You Gave (INR)', 'You Got (INR)', 'Net Balance (INR)'],
+            [filtered.length, paid, received, net],
+        ];
+        const header = [
+            'Date',
+            'Time',
+            'Name',
+            'Class',
+            'Purpose',
+            'You Gave (INR)',
+            'You Got (INR)',
+            'Payment mode',
+            'Receipt',
+            'Reference',
+            'Notes',
+            'Source',
+            'Academic year',
+            'Admission ID',
+            'Staff / item ID',
+            'Payroll type',
+            'Period',
+        ];
+        const rows = filtered.map((e) => [
+            e.date,
+            timeLabel(e.time),
+            e.name,
+            classLabel(e),
+            e.purpose,
+            e.direction === 'out' ? Number(e.amount) : null,
+            e.direction === 'in' ? Number(e.amount) : null,
+            e.mode,
+            e.receipt,
+            e.reference,
+            e.notes,
+            sourceLabel(e),
+            e.year,
+            e.admission,
+            e.staffRef,
+            payLabels[e.payKind],
+            e.period,
+        ]);
+        const people = new Map();
+        for (const e of filtered)
+            if (e.source === 'manual') {
+                if (!people.has(key(e))) people.set(key(e), []);
+                people.get(key(e)).push(e);
+            }
+        const ledgers = [['Person / item', 'Received', 'Paid', 'Net']];
+        for (const list of people.values()) {
+            const t = totals(list);
+            ledgers.push([caption(list[0]), t.received, t.paid, t.net]);
+        }
+        const periods = new Map();
+        for (const e of filtered) if (e.payKind) periods.set(key(e) + e.period, e);
+        if (folder) periods.set(key(folder) + period.value, { ...folder, period: period.value });
+        const salary = [['Staff', 'Month (full period)', 'Salary', 'Net advances', 'Net salary paid', 'Balance']];
+        for (const e of periods.values()) {
+            const t = salarySummary(e, e.period);
+            salary.push([caption(e), e.period, ...t.values.slice(0, 3), t.labels[3] + ' ' + t.values[3]]);
+        }
+        return { school, subtitle, summary, header, rows, ledgers, salary };
     }
     $('reportExcel').onclick = () => {
         if (!window.XLSX) return message('Excel is unavailable. Reload the page or use Print / Save PDF.');
-        const {school, subtitle, summary, header, rows} = exportData();
+        const { school, subtitle, summary, header, rows, ledgers, salary } = exportData();
         const book = XLSX.utils.book_new();
         const info = XLSX.utils.aoa_to_sheet([[school], ['Money report'], [subtitle], [], ...summary]);
-        info['!cols'] = [24,22,22,24].map(wch => ({wch}));
+        info['!cols'] = [24, 22, 22, 24].map((wch) => ({ wch }));
         const sheet = XLSX.utils.aoa_to_sheet([header, ...rows]);
-        sheet['!cols'] = [14,14,28,12,24,18,18,20,20,25,42,16,16].map(wch => ({wch}));
-        sheet['!autofilter'] = {ref: sheet['!ref']};
+        sheet['!cols'] = [14, 14, 28, 12, 24, 18, 18, 20, 20, 25, 42, 16, 16].map((wch) => ({ wch }));
+        sheet['!autofilter'] = { ref: sheet['!ref'] };
         XLSX.utils.book_append_sheet(book, info, 'Summary');
         XLSX.utils.book_append_sheet(book, sheet, 'Entries');
+        XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(ledgers), 'Ledgers');
+        XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(salary), 'Salary');
         XLSX.writeFile(book, 'Money-report-' + day(new Date()) + '.xlsx');
     };
     $('reportPDF').onclick = () => {
-        const {school, subtitle, summary} = exportData();
+        const { school, subtitle, summary, ledgers, salary } = exportData();
         const print = window.open('', '_blank');
         if (!print) return message('Allow pop-ups to print or save the report as PDF.');
         const doc = print.document;
         doc.title = 'Money report ' + day(new Date());
-        doc.head.append(element('style', `
+        doc.head.append(
+            element(
+                'style',
+                `
             @page { size:A4; margin:13mm; }
             body { color:#14283e; font:11px/1.45 Arial,sans-serif; }
             h1 { font-size:20px; margin:0; color:#0b54a5; }
@@ -345,7 +711,9 @@
             table:last-of-type :is(th,td):nth-child(n+3) { text-align:right; font-weight:bold; }
             .out { color:#b01c40; } .in { color:#087650; }
             button { margin-bottom:14px; padding:10px; } @media print { button { display:none; } }
-        `));
+        `,
+            ),
+        );
         const again = element('button', 'Print / Save as PDF');
         again.onclick = () => print.print();
         doc.body.append(again, element('h1', school), element('p', 'Money report · ' + subtitle));
@@ -357,16 +725,39 @@
             return table.createTBody();
         }
         const totalsRow = table(summary[0]).insertRow();
-        summary[1].forEach((value, index) => totalsRow.insertCell().textContent = index ? rupees(value) : value);
+        summary[1].forEach((value, index) => (totalsRow.insertCell().textContent = index ? rupees(value) : value));
+        for (const section of [ledgers, salary])
+            if (section.length > 1) {
+                const list = table(section[0]);
+                for (const row of section.slice(1)) {
+                    const tr = list.insertRow();
+                    for (const cell of row) tr.insertCell().textContent = cell;
+                }
+            }
         const body = table(['Date & time', 'Entry details', 'You Gave', 'You Got']);
         for (const e of filtered) {
             const tr = body.insertRow();
             tr.insertCell().textContent = dateLabel(e.date) + '\n' + timeLabel(e.time);
             const info = tr.insertCell();
-            info.append(element('b', join([e.name, classLabel(e)])), '\n' + join([e.purpose, e.mode, sourceLabel(e),
-                e.receipt, e.reference, e.year, e.notes]));
-            tr.append(element('td', e.direction === 'out' ? rupees(e.amount) : '', 'out'),
-                element('td', e.direction === 'in' ? rupees(e.amount) : '', 'in'));
+            info.append(
+                element('b', join([caption(e), classLabel(e), e.admission])),
+                '\n' +
+                    join([
+                        e.purpose,
+                        payLabels[e.payKind],
+                        e.period,
+                        e.mode,
+                        sourceLabel(e),
+                        e.receipt,
+                        e.reference,
+                        e.year,
+                        e.notes,
+                    ]),
+            );
+            tr.append(
+                element('td', e.direction === 'out' ? rupees(e.amount) : '', 'out'),
+                element('td', e.direction === 'in' ? rupees(e.amount) : '', 'in'),
+            );
         }
         print.focus();
         print.print();

@@ -2,6 +2,7 @@
 
 // Only manual transactions live here. Fee receipts are read directly so an
 // import, mode correction or deletion never needs a second write to the report.
+const { tidy } = require('./school-data');
 const schema = `
     CREATE TABLE IF NOT EXISTS report_entries (
         user_email TEXT NOT NULL,
@@ -16,32 +17,60 @@ const schema = `
         class_name TEXT NOT NULL,
         reference TEXT NOT NULL,
         notes TEXT NOT NULL,
+        staff_ref TEXT NOT NULL DEFAULT '', pay_kind TEXT NOT NULL DEFAULT '', period TEXT NOT NULL DEFAULT '',
         version INTEGER NOT NULL DEFAULT 1,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         PRIMARY KEY (user_email, id)
     )`;
 const columns = `id, direction, name, purpose, amount,
     to_char(entry_date, 'YYYY-MM-DD') AS date, entry_time AS time,
-    mode, class_name AS "className", reference, notes, version`;
+    mode, class_name AS "className", reference, notes, staff_ref AS "staffRef", pay_kind AS "payKind", period, version`;
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const modes = ['Cash', 'UPI', 'Bank Transfer', 'Cheque', 'Card', 'Other'];
-const validDate = value => typeof value === 'string' && /^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)
-    && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+const validDate = (value) =>
+    typeof value === 'string' &&
+    /^[1-9]\d{3}-\d{2}-\d{2}$/.test(value) &&
+    Number.isFinite(Date.parse(value)) &&
+    new Date(value).toISOString().slice(0, 10) === value;
 
 function parseEntry(body) {
     const { direction, date, time, mode } = body;
     const amount = String(body.amount ?? '').trim();
-    if (!['in', 'out'].includes(direction) || !validDate(date) ||
-        typeof time !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) ||
-        !modes.includes(mode) || !['string','number'].includes(typeof body.amount) ||
-        !/^\d{1,10}(?:\.\d{1,2})?$/.test(amount) || Number(amount) <= 0) return null;
+    if (
+        !['in', 'out'].includes(direction) ||
+        !validDate(date) ||
+        typeof time !== 'string' ||
+        !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) ||
+        !modes.includes(mode) ||
+        !['string', 'number'].includes(typeof body.amount) ||
+        !/^\d{1,10}(?:\.\d{1,2})?$/.test(amount) ||
+        Number(amount) <= 0
+    )
+        return null;
     const row = { direction, date, time, mode, amount };
-    for (const [key, max] of Object.entries({name: 160, purpose: 160, className: 60, reference: 120, notes: 500})) {
+    for (const [key, max] of Object.entries({
+        name: 160,
+        purpose: 160,
+        className: 60,
+        reference: 120,
+        notes: 500,
+    })) {
         const value = body[key] ?? '';
         if (typeof value !== 'string' || value.length > max || value.includes('\0')) return null;
         row[key] = value.trim();
     }
+    row.name = tidy(row.name);
+    row.staffRef = tidy(body.staffRef);
+    row.payKind = body.payKind || '';
+    row.period = row.payKind ? body.period : '';
+    if (
+        row.staffRef.length > 60 ||
+        !['', 'advance', 'salary', 'refund', 'advance-refund'].includes(row.payKind) ||
+        (row.payKind &&
+            (!validDate(row.period + '-01') || direction !== (row.payKind.endsWith('refund') ? 'in' : 'out')))
+    )
+        return null;
     return row.name && row.purpose ? row : null;
 }
 
@@ -51,8 +80,12 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
     async function prepare() {
         await dbReady;
         await pool.query(schema);
-        await pool.query('CREATE INDEX IF NOT EXISTS report_entries_by_date ON report_entries (user_email, entry_date)');
-        await pool.query('CREATE INDEX IF NOT EXISTS report_receipts_by_date ON fee_ledger_payments (user_email, payment_date)');
+        await pool.query(
+            'CREATE INDEX IF NOT EXISTS report_entries_by_date ON report_entries (user_email, entry_date)',
+        );
+        await pool.query(
+            'CREATE INDEX IF NOT EXISTS report_receipts_by_date ON fee_ledger_payments (user_email, payment_date)',
+        );
     }
     async function ensureReport(req, res, next) {
         try {
@@ -62,7 +95,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
         } catch (err) {
             ready = null;
             console.error('Report setup failed', err.code);
-            res.status(503).json({error: 'Report unavailable. Please try again shortly.'});
+            res.status(503).json({ error: 'Report unavailable. Please try again shortly.' });
         }
     }
 
@@ -70,32 +103,47 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
     app.get(path, requireAuth, ensureReport, async (req, res) => {
         const { from = '1000-01-01', to = '9999-12-31' } = req.query;
         if (!validDate(from) || !validDate(to) || from > to) {
-            return res.status(400).json({error: 'Choose a valid date range.'});
+            return res.status(400).json({ error: 'Choose a valid date range.' });
         }
         try {
-            const result = await pool.query(`
+            const result = await pool.query(
+                `
                 SELECT 'manual' AS source, CAST(id AS TEXT) AS id, direction, name, purpose, amount,
                        to_char(entry_date, 'YYYY-MM-DD') AS date, entry_time AS time,
-                       mode, class_name AS "className", reference, notes, version,
-                       '' AS receipt, '' AS year, '' AS "studentId", created_at
+                       mode, class_name AS "className", reference, notes, staff_ref AS "staffRef", pay_kind AS "payKind", period, version,
+                       '' AS receipt, '' AS year, '' AS "studentId", '' AS admission, created_at
                 FROM report_entries
                 WHERE user_email = $1 AND entry_date BETWEEN $2 AND $3
                 UNION ALL
                 SELECT 'fee', CAST(p.id AS TEXT), 'in',
-                       COALESCE(NULLIF(s."studentName", ''), 'Student ' || p.student_id),
+                       COALESCE(NULLIF(p.student_snapshot->>'name',''),NULLIF(s."studentName", ''), 'Student ' || p.student_id),
                        'School fee', p.amount, to_char(p.payment_date, 'YYYY-MM-DD'), p.payment_time,
-                       p.payment_mode, COALESCE(s."classSection", ''), COALESCE(p.transaction_id, ''),
-                       COALESCE(p.remarks, ''), NULL, COALESCE(p.receipt_no, ''),
-                       p.academic_year, p.student_id, p.created_at
+                       p.payment_mode, COALESCE(p.student_snapshot->>'class',s."classSection", ''), COALESCE(p.transaction_id, ''),
+                       COALESCE(p.remarks, ''), '', '', '', NULL, COALESCE(p.receipt_no, ''),
+                       p.academic_year, p.student_id, COALESCE(p.student_snapshot->>'admission',s."resultData"::jsonb->>'admitCardNo',''), p.created_at
                 FROM fee_ledger_payments p
                 LEFT JOIN students s ON s.id = p.student_id AND s.user_email = p.user_email
                 WHERE p.user_email = $1 AND p.payment_date BETWEEN $2 AND $3
                 ORDER BY date DESC, time DESC, created_at DESC, id DESC
-            `, [req.user.email, from, to]);
-            res.set('Cache-Control', 'no-store').json({ entries: result.rows });
+            `,
+                [req.user.email, from, to],
+            );
+            const salaries = await pool.query(
+                'SELECT name,staff_ref AS "staffRef",period,amount FROM school_salaries WHERE user_email=$1',
+                [req.user.email],
+            );
+            const payroll = await pool.query(
+                `SELECT ${columns} FROM report_entries WHERE user_email=$1 AND pay_kind<>'' ORDER BY entry_date DESC,entry_time DESC`,
+                [req.user.email],
+            );
+            res.set('Cache-Control', 'no-store').json({
+                entries: result.rows,
+                salaries: salaries.rows,
+                payroll: payroll.rows,
+            });
         } catch (err) {
             console.error('Report read failed', err.code);
-            res.status(500).json({error: 'Could not load the report. Please retry.'});
+            res.status(500).json({ error: 'Could not load the report. Please retry.' });
         }
     });
 
@@ -106,9 +154,15 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
         const deleting = req.method === 'DELETE';
         const id = adding ? body.id : req.params.id;
         const entry = deleting ? null : parseEntry(body);
-        if (typeof id !== 'string' || !uuid.test(id) || (!deleting && !entry) ||
-            (!adding && (!Number.isSafeInteger(body.version) || body.version < 1))) {
-            return res.status(400).json({error: 'Check the name, purpose, amount, date, time and payment mode.'});
+        if (
+            typeof id !== 'string' ||
+            !uuid.test(id) ||
+            (!deleting && !entry) ||
+            (!adding && (!Number.isSafeInteger(body.version) || body.version < 1))
+        ) {
+            return res
+                .status(400)
+                .json({ error: 'Check the name, purpose, amount, date, time and payment mode.' });
         }
 
         let client;
@@ -118,47 +172,86 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
             let before = null;
             if (!adding) {
                 const current = await client.query(
-                    `SELECT ${columns} FROM report_entries WHERE user_email = $1 AND id = $2 FOR UPDATE`, [email, id]);
+                    `SELECT ${columns} FROM report_entries WHERE user_email = $1 AND id = $2 FOR UPDATE`,
+                    [email, id],
+                );
                 before = current.rows[0];
                 if (!before || before.version !== body.version) {
                     await client.query('ROLLBACK');
-                    return res.status(409).json({error: 'This entry changed or was removed. Close this window and refresh the report.'});
+                    return res
+                        .status(409)
+                        .json({
+                            error: 'This entry changed or was removed. Close this window and refresh the report.',
+                        });
                 }
             }
             let after = null;
             if (deleting) {
                 await client.query('DELETE FROM report_entries WHERE user_email = $1 AND id = $2', [email, id]);
             } else {
-                const values = [email, id, entry.direction, entry.name, entry.purpose, entry.amount,
-                    entry.date, entry.time, entry.mode, entry.className, entry.reference, entry.notes];
-                const saved = await client.query(adding ? `
+                const values = [
+                    email,
+                    id,
+                    entry.direction,
+                    entry.name,
+                    entry.purpose,
+                    entry.amount,
+                    entry.date,
+                    entry.time,
+                    entry.mode,
+                    entry.className,
+                    entry.reference,
+                    entry.notes,
+                    entry.staffRef,
+                    entry.payKind,
+                    entry.period,
+                ];
+                const saved = await client.query(
+                    adding
+                        ? `
                     INSERT INTO report_entries (user_email, id, direction, name, purpose, amount,
-                        entry_date, entry_time, mode, class_name, reference, notes)
-                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-                    ON CONFLICT (user_email, id) DO NOTHING RETURNING ${columns}` : `
+                        entry_date, entry_time, mode, class_name, reference, notes,staff_ref,pay_kind,period)
+                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+                    ON CONFLICT (user_email, id) DO NOTHING RETURNING ${columns}`
+                        : `
                     UPDATE report_entries SET direction=$3, name=$4, purpose=$5, amount=$6,
-                        entry_date=$7, entry_time=$8, mode=$9, class_name=$10, reference=$11, notes=$12,
-                        version=version+1 WHERE user_email=$1 AND id=$2 RETURNING ${columns}`, values);
+                        entry_date=$7, entry_time=$8, mode=$9, class_name=$10, reference=$11, notes=$12,staff_ref=$13,pay_kind=$14,period=$15,
+                        version=version+1 WHERE user_email=$1 AND id=$2 RETURNING ${columns}`,
+                    values,
+                );
                 after = saved.rows[0];
                 if (!after) {
                     await client.query('ROLLBACK');
-                    return res.status(409).json({error: 'This entry was already saved. Close this window and refresh the report.'});
+                    return res
+                        .status(409)
+                        .json({
+                            error: 'This entry was already saved. Close this window and refresh the report.',
+                        });
                 }
             }
             const row = after || before;
             const action = adding ? 'added' : deleting ? 'deleted' : 'edited';
             const detail = row.direction === 'in' ? 'received from' : 'paid to';
-            await writeAuditEvent(req, {
-                category: 'report', action, entityType: 'report_entry', entityId: id, classSection: row.className,
-                summary: `Entry ${action} · ₹${row.amount} ${detail} ${row.name} · ${row.purpose}`,
-                beforeData: before, afterData: after
-            }, client);
+            await writeAuditEvent(
+                req,
+                {
+                    category: 'report',
+                    action,
+                    entityType: 'report_entry',
+                    entityId: id,
+                    classSection: row.className,
+                    summary: `Entry ${action} · ₹${row.amount} ${detail} ${row.name} · ${row.purpose}`,
+                    beforeData: before,
+                    afterData: after,
+                },
+                client,
+            );
             await client.query('COMMIT');
-            res.status(adding ? 201 : 200).json({success: true});
+            res.status(adding ? 201 : 200).json({ success: true });
         } catch (err) {
             if (client) await client.query('ROLLBACK').catch(() => {});
             console.error('Report change failed', err.code);
-            res.status(500).json({error: 'Could not save the change. Refresh the report before trying again.'});
+            res.status(500).json({ error: 'Could not save the change. Refresh the report before trying again.' });
         } finally {
             if (client) client.release();
         }
@@ -169,3 +262,5 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
 }
 
 module.exports = installReport;
+
+module.exports.schema = schema;

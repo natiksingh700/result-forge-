@@ -34,7 +34,7 @@ const prettyValue=(v)=>{
  return s;
 };
 const parseData=v=>{if(v==null)return {};try{return typeof v==='string'?JSON.parse(v):v;}catch(_){return {};}};
-const ignoredKeys=new Set(['version','id','user_email','student_id','created_at','updated_at','password_hash','voucher_data','resultData']);
+const ignoredKeys=new Set(['version','id','user_email','student_id','created_at','updated_at','password_hash','voucher_data','resultData','student_snapshot','request_key','archive_key','archive_id']);
 function changes(e){
  const before=parseData(e.before_data), after=parseData(e.after_data);
  const keys=[...new Set([...Object.keys(before||{}),...Object.keys(after||{})])].filter(k=>!ignoredKeys.has(k)&&!/^has_/.test(k) ? true : /^has_/.test(k));

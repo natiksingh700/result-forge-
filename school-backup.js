@@ -1,0 +1,130 @@
+'use strict';
+const { createHmac } = require('node:crypto');
+// Explicit allowlist. Never back up passwords, sessions, or reset tokens.
+const tables = {
+    students: ['id'],
+    user_settings: ['email'],
+    school_records: ['user_email'],
+    fee_ledger_years: ['student_id', 'academic_year'],
+    fee_ledger_month_discounts: ['student_id', 'academic_year', 'month'],
+    fee_ledger_payments: ['receipt_no'],
+    report_entries: ['id'],
+    school_salaries: ['party', 'period'],
+    audit_events: ['archive_key'],
+};
+const owner = (t) => (t === 'user_settings' ? 'email' : 'user_email');
+const invalid = (msg) => Object.assign(new Error(msg), { status: 400 });
+module.exports = (route, secret, audit) => {
+    const sign = (data) =>
+        createHmac('sha256', secret)
+            .update('ResultForge backup v2\n' + JSON.stringify(data))
+            .digest('hex');
+    route('get', 'school-backup', async (c, email) => {
+        const data = {};
+        // One statement so all sections observe the same committed snapshot.
+        const parts = Object.keys(tables).map(
+            (t) => `(SELECT coalesce(jsonb_agg(to_jsonb(r)), '[]') FROM ${t} r WHERE ${owner(t)}=$1) AS ${t}`,
+        );
+        Object.assign(data, (await c.query('SELECT ' + parts.join(','), [email])).rows[0]);
+        const archive = {
+            type: 'result-forge-complete-school-backup',
+            version: 2,
+            email,
+            created: new Date().toISOString(),
+            data,
+        };
+        return { archive, signature: sign(archive) };
+    });
+    route('post', 'school-restore', async (c, email, { archive, signature }, req) => {
+        if (archive?.version !== 2 || archive.email !== email || sign(archive) !== signature)
+            throw invalid('Use an unmodified backup from this school.');
+        await c.query("SET LOCAL app.audit_suppress = 'on'");
+        let added = 0,
+            skipped = 0;
+        const conflicts = [];
+        for (const [t, identity] of Object.entries(tables)) {
+            const generated = [
+                'fee_ledger_years',
+                'fee_ledger_month_discounts',
+                'fee_ledger_payments',
+                'audit_events',
+            ].includes(t);
+            const rows = archive.data[t];
+            if (!Array.isArray(rows)) throw invalid('Incomplete backup.');
+            const cols = (await c.query('SELECT * FROM ' + t + ' LIMIT 0')).fields
+                .map((x) => x.name)
+                .filter((x) => !generated || x !== 'id');
+            const names = cols.map((k) => '"' + k + '"').join(',');
+            for (const row of rows) {
+                if (row[owner(t)] !== email) throw invalid('School mismatch.');
+                const keys = t === 'fee_ledger_payments' && !row.receipt_no ? ['archive_id'] : identity;
+                const where = [owner(t), ...keys]
+                    .map((k, i) => '"' + k + '" IS NOT DISTINCT FROM $' + (i + 1))
+                    .join(' AND ');
+                const old = await c.query(`SELECT to_jsonb(r) AS item FROM ${t} r WHERE ${where}`, [
+                    email,
+                    ...keys.map((k) => row[k]),
+                ]);
+                if (old.rowCount) {
+                    if (t === 'school_records') {
+                        const current = old.rows[0].item.payload;
+                        const source = row.payload;
+                        const original = JSON.stringify(current);
+                        const byId = new Map(current.cards.map((card) => [card.id, card]));
+                        for (const card of source.cards) {
+                            if (!byId.has(card.id)) current.cards.push(card);
+                            else if (JSON.stringify(byId.get(card.id)) !== JSON.stringify(card))
+                                conflicts.push('Card ' + card.id);
+                        }
+                        current.classes = [...new Set([...current.classes, ...source.classes])];
+                        for (const field of ['templates', 'fees', 'subjects']) {
+                            for (const [k, v] of Object.entries(source[field] || {})) {
+                                current[field] ??= {};
+                                if (!Object.hasOwn(current[field], k)) current[field][k] = v;
+                                else if (JSON.stringify(current[field][k]) !== JSON.stringify(v))
+                                    conflicts.push(field + ' ' + k);
+                            }
+                        }
+                        if (!current.policy && source.policy) current.policy = source.policy;
+                        else if (source.policy && JSON.stringify(current.policy) !== JSON.stringify(source.policy))
+                            conflicts.push('School passing rules');
+                        if (original !== JSON.stringify(current)) {
+                            await c.query(
+                                'UPDATE school_records SET version=version+1,payload=$1 WHERE user_email=$2',
+                                [current, email],
+                            );
+                            added++;
+                        } else skipped++;
+                        continue;
+                    }
+                    if (
+                        !old.rows.some(({ item }) =>
+                            cols.every((k) => JSON.stringify(item[k]) === JSON.stringify(row[k])),
+                        )
+                    )
+                        conflicts.push(t + ' ' + keys.map((k) => row[k]).join(' / '));
+                    skipped++;
+                    continue;
+                }
+                const inserted = await c.query(
+                    `INSERT INTO ${t} (${names}) SELECT ${names} FROM jsonb_populate_record(NULL::${t},$1::jsonb) ON CONFLICT DO NOTHING`,
+                    [row],
+                );
+                if (!inserted.rowCount) throw invalid('Conflicting record in ' + t + '. Restore cancelled.');
+                added++;
+            }
+        }
+        if (added)
+            await audit(
+                req,
+                {
+                    category: 'import',
+                    action: 'imported',
+                    entityType: 'school_backup',
+                    summary: 'School backup restored · ' + added + ' records added',
+                },
+                c,
+            );
+        return { added, skipped, conflicts };
+    });
+};
