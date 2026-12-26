@@ -305,9 +305,9 @@ body:has(#reportDialog[open]) { overflow: hidden; }
 
 #reportStudentPicker {display:grid;gap:10px;min-width:0}
 
-#moneyReportView #expenseFolders {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr));gap:10px;margin:8px 0 16px}
-#moneyReportView #expenseFolders button {display:grid;justify-content:start;text-align:left;overflow-wrap:anywhere;background:var(--wash);padding:12px}
-#expenseFolders small {color:var(--muted);line-height:1.5}
+#moneyReportView :is(#expenseFolders,#paymentModeFolders) {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr));gap:10px;margin:8px 0 16px}
+#moneyReportView :is(#expenseFolders,#paymentModeFolders) button {display:grid;justify-content:start;text-align:left;overflow-wrap:anywhere;background:var(--wash);padding:12px}
+:is(#expenseFolders,#paymentModeFolders) small {color:var(--muted);line-height:1.5}
 .mr-section-heading {font-size:14px;font-weight:750;margin:7px 0;color:var(--muted)}
 #ledgerFolders {margin-top:8px}
 

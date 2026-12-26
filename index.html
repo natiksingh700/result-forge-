@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ResultForge | School Portal</title>
     <link rel="stylesheet" href="jk.caa.css?v=13">
-    <link rel="stylesheet" href="money-report.css?v=1">
+    <link rel="stylesheet" href="money-report.css?v=2">
     <link rel="icon" href="school-mark.svg" type="image/svg+xml">
     <link rel="stylesheet" href="school.css?v=4">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
@@ -756,8 +756,13 @@
                 </div>
                 <div id="expenseFolderSection">
                     <h3 class="mr-section-heading">Expense categories</h3>
-                    <p class="mr-hint">Every expense appears in its category and recipient folder, but counts only once.</p>
+                    <p class="mr-hint">Expenses is the complete school cash book (money received and paid). Custom expense categories show related payments.</p>
                     <div id="expenseFolders"></div>
+                </div>
+                <div id="paymentModeSection">
+                    <h3 class="mr-section-heading">Payment modes</h3>
+                    <p class="mr-hint">Every payment appears in its mode folder and the school cash book. Staff and other people also have their own folders. Totals count each payment only once.</p>
+                    <div id="paymentModeFolders"></div>
                 </div>
                 <div id="personFolderSection">
                     <h3 id="personFolderHeading" class="mr-section-heading">People &amp; items</h3>
@@ -836,8 +841,9 @@
                         <label>Date<input type="date" name="date" required min="1000-01-01" max="9999-12-31"></label>
                         <label>Time<input type="time" name="time" required></label>
                         <label id="reportClassLabel">Class (optional)<input name="className" maxlength="60" list="reportClasses" placeholder="Select or type"></label>
-                        <label>Reference (optional)<input name="reference" maxlength="120" placeholder="Receipt / UTR"></label>
+                        <label><span id="reportReferenceLabel">Reference (optional)</span><input name="reference" maxlength="120" placeholder="Receipt / UTR"></label>
                     </div>
+                    <small id="reportModeHint" class="mr-hint"></small>
                     <datalist id="reportClasses"></datalist>
                     <label>Notes (optional)<textarea name="notes" maxlength="500" rows="2"></textarea></label>
                     <button class="mr-primary" type="submit">Save Entry</button>
@@ -1112,7 +1118,7 @@
     <script src="document.js?v=2.37"></script>
     <script src="fee-ledger.js?v=1.0"></script>
     <script src="activity-history.js?v=1.1"></script>
-    <script src="money-report.js?v=2"></script>
+    <script src="money-report.js?v=3"></script>
     <script src="transfer-tools.js?v=1.1"></script>
     <script src="school.js?v=1"></script>
 </body>
