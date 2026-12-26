@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ResultForge | School Portal</title>
     <link rel="stylesheet" href="jk.caa.css?v=13">
-    <link rel="stylesheet" href="money-report.css?v=3">
+    <link rel="stylesheet" href="money-report.css?v=4">
     <link rel="icon" href="school-mark.svg" type="image/svg+xml">
     <link rel="stylesheet" href="school.css?v=4">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
@@ -698,7 +698,7 @@
             <header class="mr-header">
                 <div class="mr-title">
                     <button type="button" id="reportBack" aria-label="Back to previous workspace" title="Back">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg><span id="reportBackLabel" hidden>Folders</span>
                     </button>
                     <h2 id="reportTitle">View Report</h2>
                     <button type="button" id="reportRefresh" aria-label="Refresh report" title="Refresh report">
@@ -717,9 +717,11 @@
                     </div>
                     <button type="button" id="allFolders" hidden>← Back to folders</button>
                 </div>
-                <div class="mr-dates">
-                    <label>From date<input type="date" id="reportFrom" min="1000-01-01" max="9999-12-31"></label>
-                    <label>To date<input type="date" id="reportTo" min="1000-01-01" max="9999-12-31"></label>
+                <div class="mr-quick-filters">
+                    <div class="mr-search">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6"/></svg>
+                        <input type="search" id="reportSearch" placeholder="Search entries" aria-label="Search entries by name, purpose, receipt, amount or notes">
+                    </div>
                     <select id="reportPeriod" aria-label="Date range">
                         <option value="month">This month</option>
                         <option value="today">Today</option>
@@ -729,12 +731,13 @@
                         <option value="all">All dates</option>
                         <option value="custom">Custom dates</option>
                     </select>
+                    <button type="button" id="reportFilterToggle" aria-expanded="false" aria-controls="reportAdvancedFilters">More filters</button>
                 </div>
-                <div class="mr-filters">
-                    <div class="mr-search">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6"/></svg>
-                        <input type="search" id="reportSearch" placeholder="Search entries" aria-label="Search entries by name, purpose, receipt, amount or notes">
-                    </div>
+                <div id="reportDateFields" class="mr-dates" hidden>
+                    <label>From date<input type="date" id="reportFrom" min="1000-01-01" max="9999-12-31"></label>
+                    <label>To date<input type="date" id="reportTo" min="1000-01-01" max="9999-12-31"></label>
+                </div>
+                <div id="reportAdvancedFilters" class="mr-filters" hidden>
                     <select id="reportSource" aria-label="Entry source">
                         <option value="">All sources</option>
                         <option value="manual">Manual entries</option>
@@ -753,28 +756,32 @@
                 <div><span id="reportOutLabel">Total Expenses</span><strong class="mr-out" id="reportOut">—</strong></div>
                 <div>Net Balance<strong id="reportNet">—</strong></div>
             </section>
-            <p class="mr-hint" id="reportPerspective">School perspective: money paid by the school is You Gave.</p>
+            <nav id="reportFolderShortcuts" aria-label="Folder sections">
+                <button type="button" data-report-jump="paymentModeSection" class="mr-mode-shortcut">Payment modes ↓</button>
+                <button type="button" data-report-jump="personFolderSection">Staff &amp; people ↓</button>
+                <button type="button" data-report-jump="expenseFolderSection">Expenses ↓</button>
+            </nav>
+            <p class="mr-hint" id="reportPerspective" hidden>School perspective: money paid by the school is You Gave.</p>
             <div id="ledgerPanel">
-                <div id="cashBreakdown"></div>
+                <div id="paymentModeSection">
+                    <div class="mr-mode-section-title"><h3 class="mr-section-heading">Payment modes</h3><span>Separate by method</span></div>
+                    <p class="mr-hint">Choose how money was paid or received.</p>
+                    <div id="paymentModeFolders"></div>
+                </div>
+                <div id="expenseFolderSection">
+                    <h3 class="mr-section-heading">Expense categories</h3>
+                    <p class="mr-hint">School cash book and custom expense categories.</p>
+                    <div id="expenseFolders"></div>
+                </div>
+                <div id="personFolderSection">
+                    <h3 id="personFolderHeading" class="mr-section-heading">Staff, people &amp; items</h3><p class="mr-hint">Open a person to see their own payments and salary.</p>
+                    <div id="ledgerFolders"></div>
+                </div>
                 <div class="ledger-toolbar">
                     <strong id="reportFolderActionsTitle">Manage folders</strong>
                     <button type="button" id="reportDeleteFolder" hidden>Delete Folder</button>
                     <button type="button" id="reportArchivedFoldersBtn" hidden>Archived folders</button>
                     <button type="button" id="salarySetup">Set salary</button>
-                </div>
-                <div id="paymentModeSection">
-                    <div class="mr-mode-section-title"><h3 class="mr-section-heading">Payment modes</h3><span>6 ledgers</span></div>
-                    <p class="mr-hint">Track income and expenses by how money was paid. The same transactions also appear in the school cash book and relevant person folders, without counting twice.</p>
-                    <div id="paymentModeFolders"></div>
-                </div>
-                <div id="expenseFolderSection">
-                    <h3 class="mr-section-heading">Expense categories</h3>
-                    <p class="mr-hint">Expenses is the complete school cash book (money received and paid). Custom expense categories show related payments.</p>
-                    <div id="expenseFolders"></div>
-                </div>
-                <div id="personFolderSection">
-                    <h3 id="personFolderHeading" class="mr-section-heading">People &amp; items</h3>
-                    <div id="ledgerFolders"></div>
                 </div>
                 <section id="salaryPanel" hidden>
                     <label>Salary period <input type="month" id="salaryPeriod"></label>
@@ -800,6 +807,7 @@
                     <button type="button" id="salaryClose">Cancel</button>
                 </form>
             </dialog>
+            <details class="mr-breakdown"><summary>Transaction breakdown</summary><div id="cashBreakdown"></div></details>
             <h3 id="reportEntriesHeading" class="mr-entries-heading">All school transactions</h3>
             <div class="mr-grid mr-summary"><div id="reportCount"></div><div>You Gave</div><div>You Got</div></div>
             <p id="reportMessage" role="status" hidden></p>
@@ -1124,10 +1132,10 @@
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
     <script src="school-state.js"></script><script src="results.js"></script>
-    <script src="document.js?v=2.38"></script>
+    <script src="document.js?v=2.39"></script>
     <script src="fee-ledger.js?v=1.0"></script>
     <script src="activity-history.js?v=1.1"></script>
-    <script src="money-report.js?v=4"></script>
+    <script src="money-report.js?v=5"></script>
     <script src="transfer-tools.js?v=1.1"></script>
     <script src="school.js?v=1"></script>
 </body>
