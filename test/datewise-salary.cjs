@@ -18,7 +18,7 @@ async function run(){
     const daily={name:'Daily Work QA',period:'2026-12',salaryType:'datewise',date:'2026-12-10',amount:500};
     await api('salary','PUT',{...daily,date:'2026-12-32'},400);
     await api('salary','PUT',{...daily,date:'2027-01-01'},400);
-    await api('salary','PUT',daily);
+    const withoutMonth={...daily};delete withoutMonth.period;await api('salary','PUT',withoutMonth);
     await api('salary','PUT',{...daily,name:' daily WORK qa ',date:'2026-12-15',amount:700});
     await api('salary','PUT',{...daily,amount:600}); // date-wise update, not duplicate
     await api('salary','PUT',{...daily,amount:600}); // idempotent
@@ -56,27 +56,72 @@ async function run(){
         const stats=async()=> (await p.locator('#salaryStats strong').allTextContents()).map(x=>x.replace(/[^0-9]/g,''));
         const field=s=>'#salaryForm [name='+s+']';
         await p.goto(base);await fill('#loginEmail',a.email);await fill('#loginPassword',a.pass);await click('#loginForm [type=submit]');await p.waitForSelector('#newStudent');await click('#navShowReportBtn');await select('#reportPeriod','all');
-        await p.locator('#ledgerFolders button').filter({hasText:/Daily Work QA/i}).click();await fill('#salaryPeriod','2026-12');await wait('#salaryTypeSummary','Date-wise');await wait('#salaryStats','1,300');
-        assert.deepEqual(await stats(),['1300','0','0','1300']);
+        await p.waitForSelector('#salaryDueRows button');
+        const dailyCard=p.locator('#ledgerFolders button').filter({hasText:/Daily Work QA/i});
+        assert((await dailyCard.locator('.mr-due-badge').textContent()).includes('1,300'));
+        assert.equal(await p.locator('#ledgerFolders button').filter({hasText:'Monthly Work QA'}).locator('.mr-due-badge').count(),0);
+        await dailyCard.click();
+        assert(await p.isVisible('#salaryWorkPeriod'));assert(!(await p.isVisible('#salaryPeriod')));
+        await fill('#salaryWorkPeriod','2026-12-10');await wait('#salaryStats','600');
+        assert.deepEqual(await stats(),['600','0','0','600']);
         assert.equal(await p.locator('#salaryWorkDates button').count(),2);
+        // Direct calendar date in setup, with no separate month selector.
         await click('#salaryAddWorkDate');assert.equal(await p.locator(field('salaryType')).inputValue(),'datewise');
-        assert(await p.isVisible('#salaryDateLabel'));await fill(field('period'),'2026-12');await fill(field('date'),'2026-12-20');await fill(field('amount'),400);await click('#salaryForm .mr-primary');await p.waitForSelector('#salaryDialog',{state:'hidden'});await wait('#salaryStats','1,700');
+        assert(await p.isVisible('#salaryDateLabel'));assert(!(await p.isVisible('#salarySetupMonthLabel')));
+        await fill(field('date'),'2026-12-20');await fill(field('amount'),400);await click('#salaryForm .mr-primary');await p.waitForSelector('#salaryDialog',{state:'hidden'});await wait('#salaryStats div:last-child strong','400');
         assert.equal(await p.locator('#salaryWorkDates button').count(),3);
         await p.locator('#salaryWorkDates button').filter({hasText:'20 Dec'}).click();assert.equal(await p.locator(field('date')).inputValue(),'2026-12-20');assert.equal(+await p.locator(field('amount')).inputValue(),400);
-        await fill(field('amount'),500);await click('#salaryForm .mr-primary');await p.waitForSelector('#salaryDialog',{state:'hidden'});await wait('#salaryStats','1,800');
-        await click('#reportAdd');await select('#reportForm [name=payKind]','advance');await fill('#reportForm [name=amount]',300);await click('#reportForm [type=submit]');await p.waitForSelector('#reportDialog',{state:'hidden'});await wait('#salaryStats','1,500');
-        await click('#reportAdd');await select('#reportForm [name=payKind]','salary');await fill('#reportForm [name=amount]',1500);await click('#reportForm [type=submit]');await p.waitForSelector('#reportDialog',{state:'hidden'});await wait('#salaryStats div:last-child strong','₹0');
-        assert.deepEqual(await stats(),['1800','300','1500','0']);
-        await fill('#salaryPeriod','2027-01');await wait('#salaryDateEmpty','No wages');assert.deepEqual(await stats(),['0','0','0','0']);
-        await click('#salarySetup');assert.equal(await p.locator(field('salaryType')).inputValue(),'datewise');assert((await p.locator(field('date')).inputValue()).startsWith('2027-01'));await click('#salaryClose');
-        await click('#allFolders');await p.locator('#ledgerFolders button').filter({hasText:'Monthly Work QA'}).click();await fill('#salaryPeriod','2027-01');await wait('#salaryStats','16,000');assert(!(await p.isVisible('#salaryDateSection')));
+        await fill(field('amount'),500);await click('#salaryForm .mr-primary');await p.waitForSelector('#salaryDialog',{state:'hidden'});await wait('#salaryStats div:last-child strong','500');
+        await fill('#salaryWorkPeriod','2026-12-10');await wait('#salaryStats div:last-child strong','600');
+        await click('#reportAdd');assert(!(await p.isVisible('#payPeriodLabel')));assert(!(await p.isVisible('#payPeriodModeLabel')));assert(await p.isVisible('#payWorkDateLabel'));assert.equal(await p.locator('#reportForm [name=payWorkDate]').inputValue(),'2026-12-10');
+        await select('#reportForm [name=payKind]','advance');await fill('#reportForm [name=amount]',100);await fill('#reportForm [name=date]','2026-12-12');await click('#reportForm [type=submit]');await p.waitForSelector('#reportDialog',{state:'hidden'});await wait('#salaryStats div:last-child strong','500');
+        assert.deepEqual(await stats(),['600','100','0','500']);assert((await p.locator('#salaryTypeSummary .mr-due-badge').textContent()).includes('500'));assert.equal(await p.locator('#salaryTypeSummary .mr-due-badge').evaluate(el=>getComputedStyle(el).animationName),'mr-due-pulse');
+        await click('#reportAdd');await select('#reportForm [name=payKind]','salary');await fill('#reportForm [name=amount]',500);await click('#reportForm [type=submit]');await p.waitForSelector('#reportDialog',{state:'hidden'});await wait('#salaryStats div:last-child strong','₹0');
+        assert.deepEqual(await stats(),['600','100','500','0']);assert.equal(await p.locator('#salaryTypeSummary .mr-due-badge').count(),0);
+        await click('#allFolders');await p.waitForSelector('#salaryDueRows button');assert((await dailyCard.locator('.mr-due-badge').textContent()).includes('1,200'));
+        // Due list opens the exact unpaid date instead of the month.
+        await p.locator('#salaryDueRows button').filter({hasText:'15 Dec'}).click();await wait('#salaryStats div:last-child strong','700');
+        assert.equal(await p.locator('#salaryWorkPeriod').inputValue(),'2026-12-15');
+        await click('#reportAdd');await fill('#reportForm [name=amount]',700);await click('#reportForm [type=submit]');await p.waitForSelector('#reportDialog',{state:'hidden'});await wait('#salaryStats div:last-child strong','₹0');
+        await fill('#salaryWorkPeriod','2026-12-20');await wait('#salaryStats div:last-child strong','500');
+        await click('#reportAdd');await fill('#reportForm [name=amount]',500);await click('#reportForm [type=submit]');await p.waitForSelector('#reportDialog',{state:'hidden'});await wait('#salaryStats div:last-child strong','₹0');
+        await p.waitForFunction(()=>salaryDuePanel.hidden);
+        // Deleting a settled dated payment restores its exact due alert; re-payment clears it again.
+        await p.locator('#salaryRows button').filter({hasText:'Salary payment'}).click();await click('#reportDelete');await click('#reportRemove');
+        await p.waitForSelector('#reportDialog',{state:'hidden'});await wait('#salaryStats div:last-child strong','500');
+        assert((await p.locator('#salaryTypeSummary .mr-due-badge').textContent()).includes('500'));
+        await click('#reportAdd');await fill('#reportForm [name=amount]',500);await click('#reportForm [type=submit]');await p.waitForSelector('#reportDialog',{state:'hidden'});await wait('#salaryStats div:last-child strong','₹0');
+        await p.waitForFunction(()=>salaryDuePanel.hidden);
+        // Date-wise salary does not repeat. Set a future date directly without month, no due alert yet.
+        await fill('#salaryWorkPeriod','2027-01-01');await wait('#salaryStats','Not set');assert(!(await p.isVisible('#salaryPeriod')));
+        await click('#salarySetup');assert.equal(await p.locator(field('salaryType')).inputValue(),'datewise');assert.equal(await p.locator(field('date')).inputValue(),'2027-01-01');assert(!(await p.isVisible('#salarySetupMonthLabel')));await click('#salaryClose');
+        await click('#salaryAddWorkDate');await fill(field('date'),'2027-01-15');await fill(field('amount'),800);await click('#salaryForm .mr-primary');await p.waitForSelector('#salaryDialog',{state:'hidden'});await wait('#salaryStats div:last-child strong','800');
+        assert(!(await p.isVisible('#salaryDuePanel')));
+        // Existing monthly staff keeps month selection and never gets a date-wise due badge.
+        await click('#allFolders');await p.locator('#ledgerFolders button').filter({hasText:'Monthly Work QA'}).click();await fill('#salaryPeriod','2027-01');await wait('#salaryStats','16,000');assert(!(await p.isVisible('#salaryWorkPeriod')));
         await click('#salarySetup');assert.equal(await p.locator(field('salaryType')).inputValue(),'monthly');assert(!(await p.isVisible('#salaryDateLabel')));
-        await select(field('salaryType'),'datewise');await fill(field('date'),'2027-01-16');await fill(field('amount'),900);await click('#salaryForm .mr-primary');await p.waitForSelector('#salaryDialog',{state:'hidden'});await wait('#salaryStats','900');
-        await fill('#salaryPeriod','2027-02');await wait('#salaryDateEmpty','No wages');assert.deepEqual(await stats(),['0','0','0','0']);
-        await fill('#salaryPeriod','2026-12');await wait('#salaryStats','16,000');assert(!(await p.isVisible('#salaryDateSection')));
-        await click('#allFolders');await wait('#reportOut','1,800');assert.equal((await api('money-report')).entries.length,2);
+        await select(field('salaryType'),'datewise');await fill(field('date'),'2027-01-16');await fill(field('amount'),900);await click('#salaryForm .mr-primary');await p.waitForSelector('#salaryDialog',{state:'hidden'});await wait('#salaryStats div:last-child strong','900');assert(!(await p.isVisible('#salaryPeriod')));
+        await fill('#salaryWorkPeriod','2027-02-01');await wait('#salaryStats','Not set');
+        await select('#salaryPeriodKind','month');await fill('#salaryPeriod','2026-12');await wait('#salaryStats','16,000');
+        await click('#allFolders');await wait('#reportOut','1,800');
+        const report=await api('money-report');
+        assert.equal(report.entries.length,4);assert(report.entries.every(r=>r.period.length===10));
+        assert.equal(report.entries.find(r=>r.payKind==='advance').date,'2026-12-12');
+        // Existing whole-month entries never disappear. The user can explicitly
+        // allocate an older payment to its work date without changing cash date.
+        await api('salary','PUT',{name:'Legacy Date QA',salaryType:'datewise',date:'2026-12-11',amount:250});
+        await api('money-report','POST',{id:randomUUID(),name:'Legacy Date QA',partyType:'staff',purpose:'Old monthly payout',direction:'out',amount:250,date:'2026-12-22',time:'12:00',mode:'Cash',payKind:'salary',period:'2026-12'});
+        await click('#reportRefresh');await wait('#salaryDueRows','Legacy Date QA');
+        await p.locator('#salaryDueRows button').filter({hasText:'Legacy Date QA'}).click();await wait('#salaryStats div:last-child strong','250');
+        assert(await p.isVisible('#salaryAllocationHint'));
+        await p.locator('#salaryUnassignedRows button').first().click();await click('#reportEdit');
+        await select('#reportForm [name=payPeriodMode]','date');await fill('#reportForm [name=payWorkDate]','2026-12-11');
+        assert.equal(await p.locator('#reportForm [name=date]').inputValue(),'2026-12-22');
+        await click('#reportForm [type=submit]');await p.waitForSelector('#reportDialog',{state:'hidden'});await wait('#salaryStats div:last-child strong','₹0');
+        assert(!(await p.isVisible('#salaryAllocationHint')));await p.waitForFunction(()=>salaryDuePanel.hidden);
+        const legacy=(await api('money-report')).entries.find(r=>r.name==='Legacy Date QA');assert.equal(legacy.period,'2026-12-11');assert.equal(legacy.date,'2026-12-22');
         assert.deepEqual(errors,[]);
-        console.log('PASS browser date-wise wages, editing one date, salary advance/settlement, non-recurring month rollover, monthly carry-forward, switch to date-wise, historic salary preserved, no artificial expense');
+        console.log('PASS browser pure date-wise controls, per-date advances/settlement, due badges, no future alerts, no recurrence, monthly history, independent payment date, no duplicate expense');
     }finally{await browser.close();}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

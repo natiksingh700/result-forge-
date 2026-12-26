@@ -441,3 +441,19 @@ body:has(#reportDialog[open]) { overflow: hidden; }
 #moneyReportView #salaryWorkDates button {display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;text-align:left;padding:8px 10px}
 #salaryWorkDates small {font-size:11px}
 #salaryForm select,#salaryForm input[type="month"],#salaryForm input[type="date"] {width:100%;box-sizing:border-box}
+
+.salary-period-controls {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:10px;margin-bottom:8px}
+#moneyReportView .salary-period-controls :is(input,select) {width:100%;box-sizing:border-box;margin:4px 0 0}
+#salaryAllocationHint {padding:8px 10px;margin-bottom:8px!important;border:1px solid var(--line);border-radius:8px;background:var(--wash)}
+#payWorkDateLabel small {display:block}
+
+#moneyReportView #salaryUnassignedRows {display:grid;gap:5px;margin:5px 0 9px}
+#moneyReportView #salaryUnassignedRows button {text-align:left}
+#moneyReportView .mr-due-badge {display:inline-block;justify-self:start;color:var(--red);background:var(--rose);border:1px solid var(--red);border-radius:999px;padding:3px 8px;font-size:12px;font-weight:800;white-space:normal;animation:mr-due-pulse 1.6s ease-in-out infinite}
+@keyframes mr-due-pulse {0%,100%{opacity:1}50%{opacity:.45}}
+@media(prefers-reduced-motion:reduce){#moneyReportView .mr-due-badge{animation:none}}
+#salaryDuePanel {margin:12px var(--pad);padding:12px;border:1px solid var(--red);border-radius:12px;background:var(--rose)}
+#moneyReportView #salaryDueTitle {margin:0 0 5px;color:var(--red)!important;font-size:16px}
+#salaryDueRows {display:grid;gap:6px;margin-top:8px}
+#moneyReportView .mr-due-row {display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:9px;align-items:center;background:var(--paper);color:var(--ink);text-align:left;min-width:0}
+@container money-report(max-width:400px){#moneyReportView .mr-due-row{grid-template-columns:minmax(0,1fr) auto}#moneyReportView .mr-due-row .mr-due-badge{grid-column:1/-1}}

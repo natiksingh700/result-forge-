@@ -406,8 +406,8 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
     route('put', 'salary', async (c, email, body, req) => {
         const name = tidy(body.name),
             ref = tidy(body.staffRef),
-            month = body.period,
-            salaryType = body.salaryType ?? 'monthly';
+            salaryType = body.salaryType ?? 'monthly',
+            month = body.period ?? (salaryType==='datewise'&&dateOK(body.date)?body.date.slice(0,7):'');
         if (!name || name.length > 160 || ref.length > 60 || name.includes('\0') || ref.includes('\0') ||
             !['monthly','datewise'].includes(salaryType) || !dateOK(month + '-01') || !money(body.amount))
             throw bad('Choose a staff member, salary type, month and valid salary.');

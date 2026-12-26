@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ResultForge | School Portal</title>
     <link rel="stylesheet" href="jk.caa.css?v=13">
-    <link rel="stylesheet" href="money-report.css?v=5">
+    <link rel="stylesheet" href="money-report.css?v=7">
     <link rel="icon" href="school-mark.svg" type="image/svg+xml">
     <link rel="stylesheet" href="school.css?v=4">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
@@ -784,15 +784,20 @@
                     <button type="button" id="salarySetup">Set salary</button>
                 </div>
                 <section id="salaryPanel" hidden>
-                    <label>Salary period <input type="month" id="salaryPeriod"></label>
+                    <div class="salary-period-controls">
+                        <label id="salaryPeriodKindLabel" hidden>Salary history type <select id="salaryPeriodKind"><option value="date">Date-wise</option><option value="month">Monthly</option></select></label>
+                        <label id="salaryMonthPeriodLabel">Salary period (month) <input type="month" id="salaryPeriod"></label>
+                        <label id="salaryWorkPeriodLabel" hidden>Salary period (work date) <input type="date" id="salaryWorkPeriod" min="1000-01-01" max="9999-12-31"></label>
+                    </div>
+                    <p id="salaryAllocationHint" class="mr-hint" hidden></p><div id="salaryUnassignedRows" hidden></div>
                     <p id="salaryTypeSummary" class="mr-hint"></p>
                     <div id="salaryStats"></div>
                     <section id="salaryDateSection" hidden>
                         <div class="salary-date-header"><strong>Work dates &amp; wages</strong><button type="button" id="salaryAddWorkDate">+ Add work date</button></div>
-                        <p id="salaryDateEmpty" class="mr-hint">No wages set for this month. Add a work date.</p>
+                        <p id="salaryDateEmpty" class="mr-hint">No work dates set. Add a work date.</p>
                         <div id="salaryWorkDates"></div>
                     </section>
-                    <small>Full salary period, independent of transaction date filters</small>
+                    <small id="salaryPeriodHint">Full salary period, independent of transaction date filters</small>
                     <div id="salaryRows"></div>
                 </section>
             </div>
@@ -807,14 +812,19 @@
                     <label>Staff name<input name="name" required maxlength="160"></label>
                     <label>Staff ID (use for people with the same name)<input name="staffRef" maxlength="60"></label>
                     <label>Salary type<select name="salaryType" required><option value="monthly">Monthly recurring</option><option value="datewise">Date-wise (one-time work)</option></select></label>
-                    <label>Month<input name="period" type="month" required></label>
-                    <label id="salaryDateLabel" hidden>Work date<input name="date" type="date" disabled></label>
+                    <label id="salarySetupMonthLabel">Month<input name="period" type="month" required></label>
+                    <label id="salaryDateLabel" hidden>Work date<input name="date" type="date" min="1000-01-01" max="9999-12-31" disabled></label>
                     <label><span id="salaryAmountLabel">Monthly salary (₹)</span><input name="amount" type="number" min="0" step=".01" required></label>
                     <small id="salarySetupHint">Salary applies from the selected month onward until changed. Only actual payments affect expenses.</small>
                     <button class="mr-primary">Save salary</button>
                     <button type="button" id="salaryClose">Cancel</button>
                 </form>
             </dialog>
+            <section id="salaryDuePanel" hidden aria-labelledby="salaryDueTitle">
+                <h3 id="salaryDueTitle">Date-wise salary due</h3>
+                <p class="mr-hint">Unpaid or partially paid work dates up to today. Select a date to open its salary record. Older whole-month payments must be linked to a work date.</p>
+                <div id="salaryDueRows"></div>
+            </section>
             <details class="mr-breakdown"><summary>Transaction breakdown</summary><div id="cashBreakdown"></div></details>
             <h3 id="reportEntriesHeading" class="mr-entries-heading">All school transactions</h3>
             <div class="mr-grid mr-summary"><div id="reportCount"></div><div>You Gave</div><div>You Got</div></div>
@@ -853,7 +863,9 @@
                     <label id="reportNameLabel"><span id="reportParty">Received from</span><input name="name" required maxlength="160" placeholder="Person or organisation"></label>
                     <label id="reportStaffRefLabel">Staff or item ID (optional, separates namesakes)<input name="staffRef" maxlength="60"></label>
                     <label id="reportPayKindLabel">Entry type<select name="payKind"><option value="">General</option><option value="advance">Advance</option><option value="salary">Salary payment</option><option value="advance-refund">Advance refund</option><option value="refund">Salary refund</option></select></label>
-                    <label id="payPeriodLabel" hidden>Salary period<input type="month" name="period"></label>
+                    <label id="payPeriodModeLabel" hidden>Salary period type<select name="payPeriodMode"><option value="month">Whole month</option><option value="date">Specific work date</option></select></label>
+                    <label id="payPeriodLabel" hidden>Salary period (month)<input type="month" name="period"></label>
+                    <label id="payWorkDateLabel" hidden>Work date this payment applies to<input type="date" name="payWorkDate" disabled><small class="mr-hint">The work date and actual payment date can be different.</small></label>
                     <label id="reportExpenseCategoryLabel" hidden>Expense category<input name="expenseCategory" list="expenseCategoryOptions" maxlength="160" placeholder="Expenses, Electricity, Stationery…"><small class="mr-hint">Use an existing category or type a new one. This does not create a second payment.</small></label>
                     <datalist id="expenseCategoryOptions"></datalist>
                     <label id="reportPurposeLabel">Purpose<input name="purpose" required maxlength="160" placeholder="What was this payment for?"></label>
@@ -1143,7 +1155,7 @@
     <script src="document.js?v=2.39"></script>
     <script src="fee-ledger.js?v=1.0"></script>
     <script src="activity-history.js?v=1.1"></script>
-    <script src="money-report.js?v=6"></script>
+    <script src="money-report.js?v=8"></script>
     <script src="transfer-tools.js?v=1.1"></script>
     <script src="school.js?v=1"></script>
 </body>
