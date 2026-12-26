@@ -19,7 +19,7 @@
     classes.delete('');
     const classLabel = (row) => classes.get(normalizeClass(row.className)) || row.className;
     const party = (direction) => (direction === 'in' ? 'Received from' : 'Paid to');
-    const sourceLabel = (e) => (e.source === 'fee' ? 'Fee receipt' : 'Manual entry');
+    const sourceLabel = (e) => (e.source === 'fee' ? (e.purpose==='Transportation fee'?'Transport fee receipt':'Fee receipt') : 'Manual entry');
     const join = (parts) => parts.filter(Boolean).join(' · ');
     const day = (date) =>
         [date.getFullYear(), date.getMonth() + 1, date.getDate()]
@@ -584,7 +584,7 @@
         for(const r of salaries) group({...r,partyType:'staff'});
         for(const e of filtered){
             if(e.source==='manual'){group(e).items.push(e);rememberCategory(e);}
-            const category=e.source==='fee'?'Student fees':payLabels[e.payKind]||(normalExpense(e)?expenseName(e):clean(e.purpose));
+            const category=e.source==='fee'?(e.purpose==='Transportation fee'?'Transportation fees':'Student fees'):payLabels[e.payKind]||(normalExpense(e)?expenseName(e):clean(e.purpose));
             const label=(viewDirection(e.direction)==='out'?'Paid · ':'Received · ')+category;
             breakdown.set(label,(breakdown.get(label)||0)+Math.round(Number(e.amount)*100));
         }
@@ -679,7 +679,7 @@
             if (isExpenseFolder() && !byCategory(e,folder.category)) return false;
             if (isPersonFolder() && (e.source!=='manual'||key(e)!==key(folder))) return false;
             if (
-                (source && e.source !== source) ||
+                (source && (source==='transport-fee'?!(e.source==='fee'&&e.purpose==='Transportation fee'):source==='school-fee'?!(e.source==='fee'&&e.purpose!=='Transportation fee'):e.source!==source)) ||
                 (cls && classLabel(e) !== cls) ||
                 (direction && viewDirection(e.direction) !== direction)
             )
@@ -740,7 +740,7 @@
             info.append(element('b', title), element('small', join([dateLabel(row.date), timeLabel(row.time)])));
             const line = element('small', '');
             line.append(
-                element('em', row.source === 'fee' ? 'School fee' : row.purpose),
+                element('em', row.source === 'fee' ? (row.purpose||'School fee') : row.purpose),
                 ' · ' +
                     join([
                         payLabels[row.payKind] === row.purpose ? '' : payLabels[row.payKind],
@@ -807,7 +807,7 @@
         }
         if (row.source === 'fee') {
             box.append(
-                element('p', 'This receipt updates automatically. Manage it in Fee Management.', 'mr-hint'),
+                element('p', row.purpose==='Transportation fee'?'This receipt updates automatically. Manage it in Fee Management → Transportation Fee.':'This receipt updates automatically. Manage it in Fee Management.', 'mr-hint'),
             );
         }
         showDialog(viewDirection(row.direction) === 'in' ? 'You Got' : 'You Gave', false);
@@ -1015,7 +1015,7 @@
                     $('reportFrom').value = $('reportTo').value = values.date;
                 }
                 // Keep the saved entry visible if a previous filter excluded it.
-                if ($('reportSource').value === 'fee') $('reportSource').value = '';
+                if (['fee','school-fee','transport-fee'].includes($('reportSource').value)) $('reportSource').value = '';
                 if ($('reportClass').value !== classLabel(values)) $('reportClass').value = '';
                 if ($('reportFlow').value !== viewDirection(values.direction)) $('reportFlow').value = '';
                 $('reportSearch').value = '';

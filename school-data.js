@@ -139,6 +139,7 @@ async function addPayment(c, email, sid, row, importing, occurrences) {
     const values = normalize(row);
     let receipt = importing ? String(row.receiptNo || row.receipt_no || '').trim() : '';
     if (receipt.length > 160 || receipt.includes('\0')) throw bad('Receipt number is too long.');
+    if(importing&&receipt.startsWith('TF-'))throw bad('Import transport receipts in Transportation Fee.');
     let key = null;
     if (importing && !receipt) {
         // Occurrence count preserves two identical rows in the same legacy file.
@@ -530,6 +531,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
         );
         return after;
     });
+    require('./transport-data').install(route,writeAuditEvent);
     require('./school-backup')(route, secret, writeAuditEvent);
 }
-module.exports = { migration, install, money, dateOK, dobOK, yearOK, tidy, transaction, ensureAcademicYear, currentAcademicYear, academicYearForDate, reportFolderKey, folderArchiveSchema, cashbookNameSchema };
+module.exports = { migration, install, normalizeFeePayment:normalize, money, dateOK, dobOK, yearOK, tidy, transaction, ensureAcademicYear, currentAcademicYear, academicYearForDate, reportFolderKey, folderArchiveSchema, cashbookNameSchema };

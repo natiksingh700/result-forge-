@@ -28,6 +28,7 @@
     }
     function sector(row){
         if(row.source==='fee')return {key:'fee',label:'Student fees',kind:'fee'};
+        if(row.source==='transport')return {key:'transport',label:'Transportation fees',kind:'fee'};
         if(row.direction==='in'){
             if(['refund','advance-refund'].includes(row.payKind))return {key:'refund',label:'Staff salary / advance refunds',kind:'refund'};
             const label=clean(row.purpose)||'Other receipts';
@@ -69,9 +70,11 @@
         if(biggest)list.push({title:'Review '+biggest.label,text:biggest.label+' accounts for '+amountText(percent(biggest.amount,data.expenses))+' of spending ('+rupees(biggest.amount)+'). '+(biggest.kind==='payroll'?'Check schedules, advances and duplicate payments; honor agreed wages.':'Review receipts, compare quotes and avoid unnecessary repeat purchases.')});
         const discretionary=data.expenseSectors.find(x=>x.kind==='expense');
         if(discretionary)list.push({title:'Try a spending target',text:'If avoidable spending in '+discretionary.label+' drops by 10%, the illustrative saving is '+rupees(Math.round(discretionary.amount*.1))+'. Check which costs are essential before cutting.'});
-        const fees=data.incomeSectors.find(x=>x.kind==='fee');
+        const fees=data.incomeSectors.find(x=>x.key==='fee');
         if(fees)list.push({title:'Keep fee collections on schedule',text:'Student fees contributed '+rupees(fees.amount)+' ('+amountText(percent(fees.amount,data.income))+' of receipts). Review actual outstanding balances and send timely reminders; do not treat unpaid amounts as cash already received.'});
         else list.push({title:'Check fee collection records',text:'No student fee receipts are recorded in the selected period. Verify whether fees have actually been received and entered in Fee Management.'});
+        const transport=data.incomeSectors.find(x=>x.key==='transport');
+        if(transport)list.push({title:'Review transport collections by route',text:'Transportation receipts total '+rupees(transport.amount)+'. Compare actual route collections and vehicle costs in Transportation Fee and View Report; follow up on genuine outstanding balances.'});
         const negative=data.trend.filter(b=>b.net<0).sort((a,b)=>a.net-b.net)[0];
         if(negative&&data.trend.length>1)list.push({title:'Inspect the largest shortfall period',text:negative.full+' had a net outflow of '+rupees(-negative.net)+'. Select that bar to see the expense sectors and review unusual payments.'});
         return list;

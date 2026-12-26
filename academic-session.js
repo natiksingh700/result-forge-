@@ -79,6 +79,7 @@ async function ensure(c,email,target=yearForDate()){
   if(completed){await c.query('UPDATE student_session_profiles SET start_year=$3 WHERE user_email=$1 AND student_id=$2',[email,s.id,target]);continue;}
   while(oldYear<target&&!completed){
    const isNew=s.admission_year===oldYear,fees=feeFor(cls,data,settings,isNew);
+   await require('./transport-data').snapshotYear(c,email,{...s,classSection:cls,resultData:JSON.stringify(data)},oldYear);
    await c.query(`INSERT INTO student_session_history(user_email,student_id,start_year,class_section,base_fee,admission_fee,new_admission,legacy_discount)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,[email,s.id,oldYear,cls,fees.base,fees.admission,isNew,fees.discount]);
    const next=nextClass(cls,max),from=cls;
