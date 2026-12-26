@@ -112,6 +112,19 @@ module.exports = (route, secret, audit) => {
                     skipped++;
                     continue;
                 }
+                if(t==='school_salaries'){
+                    // A signed backup can come from an earlier salary scheme. Do not
+                    // insert a monthly record alongside date-wise wages for the same month.
+                    const month=String(row.period).slice(0,7);
+                    const existing=(await c.query(
+                        'SELECT period FROM school_salaries WHERE user_email=$1 AND party=$2 AND left(period,7)=$3',
+                        [email,row.party,month])).rows;
+                    if(existing.some(x=>(x.period.length===7)!==(String(row.period).length===7))){
+                        conflicts.push('school_salaries '+row.party+' / '+month+' (monthly / date-wise conflict)');
+                        skipped++;
+                        continue;
+                    }
+                }
                 const inserted = await c.query(
                     `INSERT INTO ${t} (${names}) SELECT ${names} FROM jsonb_populate_record(NULL::${t},$1::jsonb) ON CONFLICT DO NOTHING`,
                     [row],

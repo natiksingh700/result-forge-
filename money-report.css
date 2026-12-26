@@ -433,3 +433,11 @@ body:has(#reportDialog[open]) { overflow: hidden; }
     #moneyReportView #reportBackLabel {display:none}
     #moneyReportView #reportFolderShortcuts button {font-size:11px!important}
 }
+
+#salaryTypeSummary {margin:0 0 8px!important;font-weight:700}
+#salaryDateSection {margin:12px 0;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}
+.salary-date-header {display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:8px}
+#salaryWorkDates {display:grid;gap:6px}
+#moneyReportView #salaryWorkDates button {display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;text-align:left;padding:8px 10px}
+#salaryWorkDates small {font-size:11px}
+#salaryForm select,#salaryForm input[type="month"],#salaryForm input[type="date"] {width:100%;box-sizing:border-box}
