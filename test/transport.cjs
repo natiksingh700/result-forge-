@@ -65,7 +65,10 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
   const ctx=await browser.newContext({viewport:{width:1366,height:900}});await ctx.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
   const p=await ctx.newPage();p.setDefaultTimeout(10000);p.on('dialog',d=>d.accept());const errors=[];p.on('pageerror',e=>{errors.push(e.message);console.log('PAGE ERROR',e.message);});
   await p.goto(base);await p.fill('#loginEmail',a.email);await p.fill('#loginPassword',a.pass);await p.click('#loginForm button[type=submit]');await p.waitForSelector('#newStudent');
-  await p.click('#navShowFeeManagerBtn');await p.selectOption('#feeManagementType','transport');
+  assert(!(await p.isVisible('#navShowTransportBtn')));
+  await p.click('#navFeeSectionBtn');assert(await p.isVisible('#navShowFeeManagerBtn'));assert(await p.isVisible('#navShowTransportBtn'));
+  assert.equal(await p.getAttribute('#navFeeSectionBtn','aria-expanded'),'true');
+  await p.click('#navShowTransportBtn');assert.equal(await p.getAttribute('#navShowTransportBtn','aria-current'),'page');
   await p.locator('[data-transport-route="route:north nagar"]').click();
   await p.waitForFunction(()=>transportStudentCount.textContent==='2'&&transportRouteNet.textContent==='₹9,950');
   assert((await p.locator('#transportTableBody').innerText()).includes('Route Diya'));assert(!(await p.locator('#transportTableBody').innerText()).includes('No Bus'));
@@ -90,7 +93,16 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
   const exported=JSON.parse(bytes);assert.equal(exported.type,'result-forge-transport-ledger');assert(exported.payments.every(r=>r.receipt_no.startsWith('TF-')));
   await p.setInputFiles('#rfTransferFile',{name:'transport.json',mimeType:'application/json',buffer:bytes});await p.click('#rfTransferImport');await p.waitForSelector('#rfTransferModal',{state:'hidden'});
   assert.equal((await a.api('transport-ledger/'+sid)).payments.length,1);
-  await p.selectOption('#feeManagementType','school');assert(await p.isVisible('#feeFoldersView'));assert(!(await p.isVisible('#transportRegisterView')));
+  await p.click('#navShowFeeManagerBtn');assert(await p.isVisible('#feeFoldersView'));assert(!(await p.isVisible('#transportRegisterView')));
+  assert.equal(await p.getAttribute('#navShowFeeManagerBtn','aria-current'),'page');
+  await p.click('#navFeeSectionBtn');assert(!(await p.isVisible('#navShowTransportBtn')));assert(await p.isVisible('#feeFoldersView'));
+  await p.setViewportSize({width:390,height:844});await p.click('#openNav');await p.click('#navFeeSectionBtn');
+  assert(await p.isVisible('#navShowTransportBtn'));assert.equal(await p.getAttribute('#openNav','aria-expanded'),'true');
+  await p.click('#navShowTransportBtn');assert.equal(await p.getAttribute('#openNav','aria-expanded'),'false');
+  await p.waitForSelector('#transportRouteGrid [data-transport-route]');assert(!(await p.isVisible('#feeFoldersView')));
+  await p.click('#openNav');if(!await p.isVisible('#navShowReportBtn'))await p.click('#navAccountSectionBtn');await p.click('#navShowReportBtn');
+  await p.waitForSelector('#moneyReportView');await p.click('#reportBack');
+  await p.waitForSelector('#transportRegisterView');assert.equal(await p.getAttribute('#navShowTransportBtn','aria-current'),'page');
   assert.deepEqual(errors,[]);
   console.log('PASS browser dropdown, route fee, month folders, payment/receipt/mode/delete, school fees separate, mobile');
  }finally{await browser.close();}

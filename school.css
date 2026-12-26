@@ -888,13 +888,13 @@
     .hrn-logo { width: clamp(102px, 29vw, 132px); }
 }
 
-/* Account section: expandable group, not a separate workspace. */
-#portalNav #accountSubnav:not([hidden]) {display:flex;flex-direction:column;gap:3px;margin-left:13px;padding-left:7px;border-left:1px solid #ffffff30}
-#portalNav #accountSubnav[hidden] {display:none!important}
-#portalNav #accountSubnav .sidebar-item {font-size:12px!important;min-width:0;width:100%!important}
-#portalNav #navAccountSectionBtn .account-chevron {margin-left:auto;transition:transform .15s}
-#portalNav #navAccountSectionBtn[aria-expanded="true"] .account-chevron {transform:rotate(180deg)}
-#portalNav #navAccountSectionBtn.account-active {color:#fff!important;background:#ffffff14!important}
+/* Expandable finance groups, not separate workspaces. */
+#portalNav :is(#accountSubnav,#feeSubnav):not([hidden]) {display:flex;flex-direction:column;gap:3px;margin-left:13px;padding-left:7px;border-left:1px solid #ffffff30}
+#portalNav :is(#accountSubnav,#feeSubnav)[hidden] {display:none!important}
+#portalNav :is(#accountSubnav,#feeSubnav) .sidebar-item {font-size:12px!important;min-width:0;width:100%!important}
+#portalNav :is(#navAccountSectionBtn,#navFeeSectionBtn) .account-chevron {margin-left:auto;transition:transform .15s}
+#portalNav :is(#navAccountSectionBtn,#navFeeSectionBtn)[aria-expanded="true"] .account-chevron {transform:rotate(180deg)}
+#portalNav :is(#navAccountSectionBtn,#navFeeSectionBtn).account-active {color:#fff!important;background:#ffffff14!important}
 
 /* Clear, keyboard-accessible yes/no transport choices. */
 #studentDialog .student-transport {border:1px solid var(--line);border-radius:10px;margin:0 0 15px;padding:10px 12px;color:var(--ink);min-width:0}

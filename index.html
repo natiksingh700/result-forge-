@@ -7,7 +7,7 @@
     <link rel="stylesheet" href="jk.caa.css?v=13">
     <link rel="stylesheet" href="money-report.css?v=9">
     <link rel="icon" href="school-mark.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="school.css?v=6">
+    <link rel="stylesheet" href="school.css?v=7">
     <link rel="stylesheet" href="profit-loss.css?v=1">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
@@ -124,7 +124,11 @@
             </div>
             <div class="sidebar-nav-section">
                 <span class="sidebar-section-label">Finance</span>
-                <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowFeeManagerBtn"><i class="ph ph-wallet"></i><span>Fee Management</span></button>
+                <button type="button" class="btn-secondary tab-btn sidebar-item" id="navFeeSectionBtn" aria-expanded="false" aria-controls="feeSubnav"><i class="ph ph-wallet"></i><span>Fee Management</span><span class="account-chevron" aria-hidden="true">▾</span></button>
+                <div id="feeSubnav" hidden>
+                    <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowFeeManagerBtn"><i class="ph ph-graduation-cap"></i><span>School Fee</span></button>
+                    <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowTransportBtn"><i class="ph ph-bus"></i><span>Transportation Fee</span></button>
+                </div>
                 <button type="button" class="btn-secondary tab-btn sidebar-item" id="navAccountSectionBtn" aria-expanded="false" aria-controls="accountSubnav"><i class="ph ph-book-open"></i><span>Account Section</span><span class="account-chevron" aria-hidden="true">▾</span></button>
                 <div id="accountSubnav" hidden>
                     <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowReportBtn"><i class="ph ph-list-dashes"></i><span>View Report</span></button>
@@ -988,10 +992,6 @@
         <div id="activityHistoryView" class="hidden no-print" style="width:100%;margin:0;padding:0;"></div>
         <!-- Fee Management View -->
         <div id="feeManagerView" class="hidden no-print" style="width:100%;margin:0;padding:0;">
-            <div class="option-card" style="padding:12px;margin-bottom:16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-                <label for="feeManagementType" style="font-weight:700;">Fee Management</label>
-                <select id="feeManagementType" style="max-width:300px;"><option value="school">School Fee</option><option value="transport">Transportation Fee</option></select>
-            </div>
             <section id="transportRegisterView" class="hidden">
                 <div id="transportFoldersView">
                     <header class="page-title"><h2>Transportation Fee</h2><p>Students with Transport Yes are grouped by their saved address, regardless of class.</p>
@@ -1023,7 +1023,7 @@
             </section>
             <div id="feeFoldersView">
                 <header class="page-title">
-                    <h2>Fee Management</h2>
+                    <h2>School Fee</h2>
                     <p>Open a class to review payments, discounts and outstanding fees. Classes progress automatically in April.</p>
                     <label>Academic session <select id="feeRegisterYear" aria-label="Academic session"></select></label>
                     <p id="feeSessionHint" role="status" style="font-size:12px;color:var(--muted);">Current academic year</p>
@@ -1280,13 +1280,13 @@
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
     <script src="school-state.js?v=2"></script><script src="results.js"></script>
-    <script src="document.js?v=2.44"></script>
+    <script src="document.js?v=2.45"></script>
     <script src="fee-ledger.js?v=1.3"></script>
-    <script src="transport-register.js?v=1"></script>
+    <script src="transport-register.js?v=2"></script>
     <script src="activity-history.js?v=1.1"></script>
     <script src="money-report.js?v=13"></script>
     <script src="profit-loss.js?v=2"></script>
     <script src="transfer-tools.js?v=1.3"></script>
-    <script src="school.js?v=2"></script>
+    <script src="school.js?v=3"></script>
 </body>
 </html>

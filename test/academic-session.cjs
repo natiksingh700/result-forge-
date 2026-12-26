@@ -52,7 +52,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
    const p=await ctx.newPage();p.setDefaultTimeout(10000);const errors=[];p.on('pageerror',e=>{errors.push(e.message);console.log('PAGE ERROR',e.message);});p.on('dialog',d=>d.accept());
    await p.goto(base);await p.fill('#loginEmail',a.email);await p.fill('#loginPassword',a.pass);await p.click('#loginForm button[type=submit]');await p.waitForSelector('#newStudent');
    await p.waitForFunction(()=>dbTableBody.textContent.includes('Old PG'));
-   await p.click('#navShowFeeManagerBtn');const folder=p.locator('#feeClassFolderGrid button').filter({hasText:'NURSERY / LKG'});await folder.click();
+   if(!await p.isVisible('#navShowFeeManagerBtn'))await p.click('#navFeeSectionBtn');await p.click('#navShowFeeManagerBtn');const folder=p.locator('#feeClassFolderGrid button').filter({hasText:'NURSERY / LKG'});await folder.click();
    await p.waitForFunction(()=>feeClassTotalNet.textContent==='₹33,000');
    const oldRow=p.locator('#feeTableBody tr').filter({hasText:'Old PG'}),newRow=p.locator('#feeTableBody tr').filter({hasText:'Fresh Nursery'});
    assert((await oldRow.innerText()).includes('Continuing'));assert((await oldRow.innerText()).includes('₹15,000'));
