@@ -256,6 +256,7 @@ document.addEventListener('DOMContentLoaded', () => {
         authWrapper.classList.add('hidden');
         mainAppWrapper.classList.remove('hidden');
         
+        updateSchoolName();
         // Show and populate user profile widget
         const userProfileWidget = document.getElementById('userProfileWidget');
         const userEmailText = document.getElementById('userEmailText');
@@ -377,6 +378,7 @@ document.addEventListener('DOMContentLoaded', () => {
         btn.addEventListener('click', () => {
             const input = btn.previousElementSibling;
             const icon = btn.querySelector('i');
+            btn.setAttribute('aria-label', input.type === 'password' ? 'Hide password' : 'Show password');
             if (input.type === 'password') {
                 input.type = 'text';
                 icon.classList.remove('ph-eye');
@@ -469,11 +471,15 @@ document.addEventListener('DOMContentLoaded', () => {
     const savedView = document.getElementById('savedView');
 
     function setActiveSidebarNav(activeId) {
+        if (activeId !== 'navShowActivityHistoryBtn') document.getElementById('activityHistoryView')?.classList.add('hidden');
+        if (activeId === 'navShowFeeManagerBtn') document.getElementById('feeLedgerView')?.classList.add('hidden');
         document.getElementById('moneyReportView')?.classList.toggle('hidden', activeId !== 'navShowReportBtn');
         ['tabManageBtn', 'tabGenerateBtn', 'navShowAdmitCardBtn', 'navShowFeeManagerBtn', 'navShowReportBtn', 'navShowSavedResultsBtn', 'navShowSavedAdmitsBtn', 'navShowActivityHistoryBtn'].forEach(id => {
             const el = document.getElementById(id);
             if (!el) return;
             const isActive = id === activeId;
+            if (isActive) el.setAttribute('aria-current', 'page');
+            else el.removeAttribute('aria-current');
             el.classList.toggle('active-nav', isActive);
             el.classList.toggle('btn-primary', isActive);
             el.classList.toggle('btn-secondary', !isActive);
@@ -1222,7 +1228,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
 
     // Load Saved Logo Data on Boot
+    function updateSchoolName() {
+        const name = localStorage.getItem('instName_' + currentUser)?.trim() || 'School workspace';
+        const label = document.getElementById('schoolName');
+        label.textContent = name;
+        label.title = name;
+    }
+
     function applySavedSettingsToUI(currentUser) {
+        updateSchoolName();
         if (currentUser) {
             const savedImg = localStorage.getItem(`logoImg_${currentUser}`);
             if (savedImg) {
@@ -1324,6 +1338,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const instTagline = document.getElementById('instTagline');
         if(instName) instName.addEventListener('input', (e) => {
             localStorage.setItem(`instName_${currentUser}`, e.target.value);
+            updateSchoolName();
             document.querySelectorAll('#dispInstName').forEach(disp => {
                 disp.textContent = e.target.value || 'YOUR SCHOOL NAME';
             });
@@ -1446,6 +1461,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch(err) {
             currentDbState = previousState; // Rollback on network error
             console.error("Failed to save backend data:", err);
+            if (studentDialog.open) alert('Could not save student details. Check your connection and try again.');
             return;
         }
         // Dynamically update the current class list if one is selected
@@ -1526,86 +1542,94 @@ document.addEventListener('DOMContentLoaded', () => {
     editingStudentId.id = 'editingStudentId';
     addStudentForm?.appendChild(editingStudentId);
     const addStudentSubmit = addStudentForm?.querySelector('button[type="submit"]');
-    const cancelStudentEdit = document.createElement('button');
-    cancelStudentEdit.type = 'button';
-    cancelStudentEdit.textContent = 'Cancel Edit';
-    cancelStudentEdit.className = 'btn-secondary hidden';
-    cancelStudentEdit.style.marginLeft = '10px';
-    addStudentSubmit?.insertAdjacentElement('afterend', cancelStudentEdit);
-
-    function resetStudentEditForm() {
+    const studentDialog = document.getElementById('studentDialog');
+    const studentTitle = document.getElementById('studentFormTitle');
+    const closeStudentForm = () => {
+        if (!addStudentSubmit.disabled) studentDialog.close();
+    };
+    document.getElementById('closeStudentDialog').addEventListener('click', closeStudentForm);
+    document.getElementById('cancelStudentEdit').addEventListener('click', closeStudentForm);
+    studentDialog.addEventListener('cancel', event => {
+        if (addStudentSubmit.disabled) event.preventDefault();
+    });
+    document.getElementById('newStudent').addEventListener('click', () => {
+        addStudentForm.reset();
         editingStudentId.value = '';
-        addStudentForm?.reset();
-        if (addStudentSubmit) addStudentSubmit.innerHTML = '<i class="ph ph-floppy-disk" style="font-size: 20px;"></i> Save Student';
-        cancelStudentEdit.classList.add('hidden');
-    }
-    cancelStudentEdit.addEventListener('click', resetStudentEditForm);
+        if (filterClassDb.value !== 'ALL') document.getElementById('dbClass').value = filterClassDb.value;
+        studentTitle.textContent = 'Add Student';
+        addStudentSubmit.innerHTML = '<i class="ph ph-floppy-disk"></i> Save Student';
+        studentDialog.showModal();
+        document.getElementById('dbClass').focus();
+    });
 
     if(addStudentForm) {
         addStudentForm.addEventListener('submit', async (e) => {
             e.preventDefault();
-            
-            const currentUser = sessionStorage.getItem('currentUser');
-            const editingId = editingStudentId.value;
-            if (editingId) {
-                if (currentUser === 'demo@school.com') {
-                    alert('Editing students is not available in the Demo account. Please Sign Up to manage student details.');
+            if (addStudentSubmit.disabled) return;
+            addStudentSubmit.disabled = true;
+            try {
+                const currentUser = sessionStorage.getItem('currentUser');
+                const editingId = editingStudentId.value;
+                if (editingId) {
+                    if (currentUser === 'demo@school.com') {
+                        alert('Editing students is not available in the Demo account. Please Sign Up to manage student details.');
+                        return;
+                    }
+                    const updatedDetails = {
+                        studentName: document.getElementById('dbStudentName').value.trim(),
+                        classSection: document.getElementById('dbClass').value,
+                        fatherName: document.getElementById('dbFatherName').value.trim(),
+                        motherName: document.getElementById('dbMotherName').value.trim(),
+                        dob: document.getElementById('dbDob').value.trim(),
+                        panId: (document.getElementById('dbPanId').value || '').trim().toUpperCase()
+                    };
+                    try {
+                        const response = await apiFetch('/api/students/' + encodeURIComponent(editingId), {
+                            method: 'PATCH',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(updatedDetails)
+                        });
+                        const result = await response.json().catch(() => ({}));
+                        if (!response.ok) throw new Error(result.error || 'Student details could not be updated.');
+                        const localStudent = currentDbState.find(item => String(item.id) === String(editingId));
+                        if (localStudent) Object.assign(localStudent, updatedDetails);
+                        studentDialog.close();
+                        renderDbTable();
+                        alert('Student details updated successfully.');
+                    } catch (error) {
+                        alert(error.message || 'Could not update student details. Please try again.');
+                    }
                     return;
                 }
-                const updatedDetails = {
-                    studentName: document.getElementById('dbStudentName').value.trim(),
-                    classSection: document.getElementById('dbClass').value,
-                    fatherName: document.getElementById('dbFatherName').value.trim(),
-                    motherName: document.getElementById('dbMotherName').value.trim(),
-                    dob: document.getElementById('dbDob').value.trim(),
-                    panId: (document.getElementById('dbPanId').value || '').trim().toUpperCase()
-                };
-                try {
-                    const response = await apiFetch('/api/students/' + encodeURIComponent(editingId), {
-                        method: 'PATCH',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(updatedDetails)
-                    });
-                    const result = await response.json().catch(() => ({}));
-                    if (!response.ok) throw new Error(result.error || 'Student details could not be updated.');
-                    const localStudent = currentDbState.find(item => String(item.id) === String(editingId));
-                    if (localStudent) Object.assign(localStudent, updatedDetails);
-                    resetStudentEditForm();
-                    renderDbTable();
-                    alert('Student details updated successfully.');
-                } catch (error) {
-                    alert(error.message || 'Could not update student details. Please try again.');
-                }
-                return;
-            }
 
-            // Frontend demo account - max 10 students check
-            if (currentUser === 'demo@school.com') {
-                const db = getDb();
-                if (db.length >= 10) {
-                    alert('🚫 Demo account has reached the 10 student limit!\n\nYou cannot add or delete students once the limit is reached. Please Sign Up for unlimited students.');
-                    return;
+                // Frontend demo account - max 10 students check
+                if (currentUser === 'demo@school.com') {
+                    const db = getDb();
+                    if (db.length >= 10) {
+                        alert('🚫 Demo account has reached the 10 student limit!\n\nYou cannot add or delete students once the limit is reached. Please Sign Up for unlimited students.');
+                        return;
+                    }
                 }
-            }
-            
-            const student = {
-                id: Date.now().toString(),
-                classSection: document.getElementById('dbClass').value,
-                studentName: document.getElementById('dbStudentName').value,
-                fatherName: document.getElementById('dbFatherName').value,
-                motherName: document.getElementById('dbMotherName').value,
-                address: '',
-                dob: document.getElementById('dbDob').value,
-                panId: (document.getElementById('dbPanId').value || '').trim().toUpperCase(),
-                studentPen: (document.getElementById('dbPanId').value || '').trim()
-            };
-            const db = getDb();
-            db.push(student);
-            await saveDb(db);
-            addStudentForm.reset();
-            renderDbTable();
-            if (currentDbState.includes(student)) {
-                alert('✅ Student added to the database successfully!');
+
+                const student = {
+                    id: Date.now().toString(),
+                    classSection: document.getElementById('dbClass').value,
+                    studentName: document.getElementById('dbStudentName').value,
+                    fatherName: document.getElementById('dbFatherName').value,
+                    motherName: document.getElementById('dbMotherName').value,
+                    address: '',
+                    dob: document.getElementById('dbDob').value,
+                    panId: (document.getElementById('dbPanId').value || '').trim().toUpperCase(),
+                    studentPen: (document.getElementById('dbPanId').value || '').trim()
+                };
+                await saveDb([...getDb(), student]);
+                renderDbTable();
+                if (currentDbState.includes(student)) {
+                    studentDialog.close();
+                    alert('✅ Student added to the database successfully!');
+                }
+            } finally {
+                addStudentSubmit.disabled = false;
             }
         });
     }
@@ -1614,8 +1638,25 @@ document.addEventListener('DOMContentLoaded', () => {
     const dbTableBody = document.getElementById('dbTableBody');
     const filterClassDb = document.getElementById('filterClassDb');
     
-    if(filterClassDb) {
-        filterClassDb.addEventListener('change', renderDbTable);
+    const recordSearch = document.getElementById('recordSearch');
+    const recordLimit = document.getElementById('recordLimit');
+    const prevRecords = document.getElementById('prevRecords');
+    const nextRecords = document.getElementById('nextRecords');
+    let recordPage = 0;
+
+    function resetRecordPage() {
+        recordPage = 0;
+        renderDbTable();
+    }
+    filterClassDb.addEventListener('change', resetRecordPage);
+    recordSearch.addEventListener('input', resetRecordPage);
+    recordLimit.addEventListener('change', resetRecordPage);
+    for (const [button, step] of [[prevRecords, -1], [nextRecords, 1]]) {
+        button.addEventListener('click', () => {
+            recordPage += step;
+            renderDbTable();
+            document.querySelector('.records-panel').scrollIntoView({ block: 'start' });
+        });
     }
 
     // Event delegation for delete buttons
@@ -1633,15 +1674,15 @@ document.addEventListener('DOMContentLoaded', () => {
                     return;
                 }
                 document.getElementById('dbStudentName').value = student.studentName || '';
-                document.getElementById('dbClass').value = student.classSection || '';
+                document.getElementById('dbClass').value = normalizeClassValue(student.classSection);
                 document.getElementById('dbFatherName').value = student.fatherName || '';
                 document.getElementById('dbMotherName').value = student.motherName || '';
                 document.getElementById('dbDob').value = student.dob || '';
                 document.getElementById('dbPanId').value = student.panId || student.studentPen || '';
                 editingStudentId.value = String(student.id);
                 if (addStudentSubmit) addStudentSubmit.innerHTML = '<i class="ph ph-floppy-disk"></i> Update Student';
-                cancelStudentEdit.classList.remove('hidden');
-                document.getElementById('addStudentForm')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                studentTitle.textContent = 'Edit Student';
+                studentDialog.showModal();
                 document.getElementById('dbStudentName')?.focus();
                 return;
             }
@@ -1818,35 +1859,74 @@ document.addEventListener('DOMContentLoaded', () => {
         if (totalResultsEl) totalResultsEl.textContent = totalResults;
     }
 
-    function renderDbTable() {
-        if(!dbTableBody) return;
-        updateDashboardStats();
-        const db = getDb();
-        const filter = filterClassDb ? filterClassDb.value : 'ALL';
-        let filtered = db;
-        if(filter !== 'ALL') {
-            filtered = db.filter(s => s.classSection === filter);
+    function studentRow(student) {
+        const row = document.createElement('tr');
+        const name = String(student.studentName || '').trim();
+        const initials = name.split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join('');
+        const done = !!student.subjectsData;
+        // The template contains only static markup. Imported values stay plain text.
+        row.innerHTML = '<td><div class="person"><span aria-hidden="true"></span><strong></strong></div></td>' +
+            '<td><span class="class-tag"></span></td><td class="parent-name"></td>' +
+            '<td><span class="result-tag"></span></td>' +
+            '<td class="row-actions"><button type="button" class="edit-student-btn"><i class="ph ph-pencil-simple"></i></button>' +
+            '<button type="button" class="delete-btn"><i class="ph ph-trash"></i></button></td>';
+        const avatar = row.querySelector('.person span');
+        avatar.textContent = initials.toUpperCase() || '?';
+        avatar.className = 'tone-' + ((name.codePointAt(0) || 0) % 5);
+        const label = row.querySelector('strong');
+        label.textContent = name || 'Unnamed student';
+        if (student.admitCardNo) {
+            const identifier = document.createElement('small');
+            identifier.textContent = 'ID ' + student.admitCardNo;
+            label.append(identifier);
         }
-        
-        filtered.sort((a, b) => a.studentName.localeCompare(b.studentName));
-        
-        dbTableBody.innerHTML = '';
-        filtered.forEach(s => {
-            const isDone = !!s.subjectsData;
-            const statusBadge = isDone 
-                ? `<span class="badge badge-success"><i class="ph ph-check-circle"></i> Generated</span>`
-                : `<span class="badge badge-warning"><i class="ph ph-clock"></i> Pending</span>`;
-
-            dbTableBody.innerHTML += `
-                <tr>
-                    <td>${s.studentName}</td>
-                    <td>${s.classSection}</td>
-                    <td>${s.fatherName}</td>
-                    <td>${statusBadge}</td>
-                    <td style="white-space:nowrap;"><button class="edit-student-btn" data-id="${s.id}" style="margin-right:6px;"><i class="ph ph-pencil-simple"></i> Edit</button><button class="delete-btn" data-id="${s.id}"><i class="ph ph-trash" style="font-size: 15px;"></i> Delete</button></td>
-                </tr>
-            `;
+        row.querySelector('.class-tag').textContent = student.classSection || '—';
+        row.querySelector('.parent-name').textContent = student.fatherName || '—';
+        const tag = row.querySelector('.result-tag');
+        tag.classList.toggle('generated', done);
+        tag.textContent = done ? 'Generated' : 'Pending';
+        row.querySelectorAll('button').forEach(button => {
+            button.dataset.id = student.id;
+            button.title = (button.classList.contains('delete-btn') ? 'Delete ' : 'Edit ') + name;
+            button.setAttribute('aria-label', button.title);
         });
+        return row;
+    }
+
+    function renderDbTable() {
+        if (!dbTableBody) return;
+        updateDashboardStats();
+        const filter = filterClassDb.value;
+        const query = recordSearch.value.trim().toLowerCase();
+        const filtered = getDb().filter(s => {
+            if (filter !== 'ALL' && normalizeClassValue(s.classSection) !== filter) return false;
+            return !query || [s.studentName, s.fatherName, s.motherName, s.id, s.admitCardNo, s.panId, s.studentPen]
+                .some(value => String(value ?? '').toLowerCase().includes(query));
+        }).sort((a, b) => String(a.studentName || '').localeCompare(String(b.studentName || '')));
+
+        const count = filtered.length;
+        const limit = Number(recordLimit.value) || count || 1;
+        recordPage = Math.max(0, Math.min(recordPage, Math.ceil(count / limit) - 1));
+        const start = recordPage * limit;
+        const end = Math.min(start + limit, count);
+        const rows = document.createDocumentFragment();
+        for (const student of filtered.slice(start, end)) rows.append(studentRow(student));
+        if (!count) {
+            const row = document.createElement('tr');
+            const message = document.createElement('td');
+            message.colSpan = 5;
+            message.className = 'empty-records';
+            message.textContent = query || filter !== 'ALL' ? 'No matches. Try another name or class.' :
+                'No students yet. Add a student or import a class list to get started.';
+            row.append(message);
+            rows.append(row);
+        }
+        dbTableBody.replaceChildren(rows);
+        document.getElementById('recordCount').textContent = count;
+        document.getElementById('recordRange').textContent = count
+            ? (start + 1) + '–' + end + ' of ' + count : '0 records';
+        prevRecords.disabled = start === 0;
+        nextRecords.disabled = end === count;
     }
 
     // Export & Import Logic (Excel / CSV)

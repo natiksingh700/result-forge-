@@ -3,120 +3,123 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Result Forge - Premium</title>
+    <title>ResultForge | School Portal</title>
     <link rel="stylesheet" href="jk.caa.css?v=13">
     <link rel="stylesheet" href="money-report.css?v=1">
+    <link rel="icon" href="school-mark.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="school.css?v=1">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 </head>
 <body>
-    <!-- iOS Wallpaper Background -->
-    <div id="waterBg">
-        <div class="orb3"></div>
-    </div>
-
-    <!-- Authentication Wrapper -->
-    <div id="authWrapper" class="app-container" style="justify-content: center; min-height: 100vh;">
-        <div class="form-section no-print" style="max-width: 500px; margin: auto;">
-            
-            <!-- Login View -->
+    <div id="authWrapper">
+        <div class="welcome-panel">
+            <div class="rf-brand"><img src="school-mark.svg" alt="" width="44" height="44">Result<span>Forge</span></div>
+            <div class="welcome-copy">
+                <h1>Your school,<br><span>in one place.</span></h1>
+                <p>Manage student records, results and fees from one school portal.</p>
+            </div>
+        </div>
+        <div class="signin-panel">
             <div id="loginView">
-                <div class="auth-portal-badge"><i class="ph-fill ph-graduation-cap"></i></div>
-                <div class="brand-title" style="position: relative; left: 0; text-align: center; margin-bottom: 0.35rem;">Result<span>Forge</span></div>
-                <p class="auth-subtitle">School Examination &amp; Result Portal</p>
-                <h2>Welcome Back</h2>
+                <h2>Welcome back</h2>
+                <p>Log in to your school account.</p>
                 <form id="loginForm">
                     <div class="form-group">
-                        <label>Email Address</label>
-                        <input type="email" id="loginEmail" placeholder="Enter your email address" required>
-                    </div>
-                    <div class="form-group">
-                        <label>Password</label>
-                        <div style="position: relative; width: 100%;">
-                            <input type="password" id="loginPassword" placeholder="Enter your password" required style="padding-right: 2.8rem;">
-                            <button type="button" class="toggle-password-btn" style="position: absolute; right: 0.8rem; top: 50%; transform: translateY(-50%); background: none; border: none; padding: 4px; color: #94a3b8; cursor: pointer; display: flex; align-items: center; justify-content: center; outline: none;" tabindex="-1">
-                                <i class="ph ph-eye" style="font-size: 20px;"></i>
-                            </button>
+                        <label for="loginEmail">Email address</label>
+                        <div class="login-input">
+                            <i class="ph ph-envelope-simple"></i>
+                            <input type="email" id="loginEmail" placeholder="Enter your email address" autocomplete="email" required>
                         </div>
                     </div>
-                    <p style="text-align: right; margin-top: 0.5rem;"><a href="#" id="showForgotBtn" style="color: #38bdf8; text-decoration: none; font-size: 14px;">Forgot Password?</a></p>
-                    <button type="submit" class="btn-primary" style="width: 100%; margin-top: 1rem;">Login</button>
-                    <button type="button" id="demoLoginBtn" class="btn-secondary" style="width: 100%; margin-top: 0.5rem; background: rgba(56, 189, 248, 0.12); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.3); font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px;"><i class="ph ph-sparkle"></i> Try Demo Account</button>
-                    <p style="text-align: center; margin-top: 1.5rem; color: #cbd5e1; font-weight: 500;">Don't have an account? <a href="#" id="showSignUpBtn" style="color: #38bdf8; text-decoration: none;">Sign Up</a></p>
+                    <div class="form-group">
+                        <label for="loginPassword">Password</label>
+                        <div class="login-input">
+                            <i class="ph ph-lock-key"></i>
+                            <input type="password" id="loginPassword" placeholder="Enter your password" autocomplete="current-password" required>
+                            <button type="button" class="toggle-password-btn" aria-label="Show password"><i class="ph ph-eye"></i></button>
+                        </div>
+                    </div>
+                    <div class="recovery-link"><a href="#" id="showForgotBtn">Forgot password?</a></div>
+                    <button type="submit" class="btn-primary">Login <i class="ph ph-arrow-right"></i></button>
+                    <div class="login-divider">or</div>
+                    <button type="button" id="demoLoginBtn" class="btn-secondary"><i class="ph ph-sparkle"></i> Try Demo Account</button>
+                    <p>Don't have an account? <a href="#" id="showSignUpBtn">Sign up</a></p>
                 </form>
             </div>
-
-            <!-- Sign Up View -->
             <div id="signUpView" class="hidden">
-                <div class="brand-title" style="position: relative; left: 0; text-align: center; margin-bottom: 2rem;">Result<span>Forge</span></div>
-                <h2>Create Account</h2>
+                <h2>Create account</h2>
+                <p>Use your invitation to join the school portal.</p>
                 <form id="signUpForm">
                     <div class="form-group">
-                        <label>Email Address</label>
-                        <input type="email" id="signupEmail" placeholder="Enter your email address" required>
-                    </div>
-                    <div class="form-group">
-                        <label>Password</label>
-                        <div style="position: relative; width: 100%;">
-                            <input type="password" id="signupPassword" placeholder="Create a password" required style="padding-right: 2.8rem;">
-                            <button type="button" class="toggle-password-btn" style="position: absolute; right: 0.8rem; top: 50%; transform: translateY(-50%); background: none; border: none; padding: 4px; color: #94a3b8; cursor: pointer; display: flex; align-items: center; justify-content: center; outline: none;" tabindex="-1">
-                                <i class="ph ph-eye" style="font-size: 20px;"></i>
-                            </button>
+                        <label for="signupEmail">Email address</label>
+                        <div class="login-input">
+                            <i class="ph ph-envelope-simple"></i>
+                            <input type="email" id="signupEmail" placeholder="Enter your email address" autocomplete="email" required>
                         </div>
                     </div>
                     <div class="form-group">
-                        <label>Confirm Password</label>
-                        <div style="position: relative; width: 100%;">
-                            <input type="password" id="signupConfirmPassword" placeholder="Confirm your password" required style="padding-right: 2.8rem;">
-                            <button type="button" class="toggle-password-btn" style="position: absolute; right: 0.8rem; top: 50%; transform: translateY(-50%); background: none; border: none; padding: 4px; color: #94a3b8; cursor: pointer; display: flex; align-items: center; justify-content: center; outline: none;" tabindex="-1">
-                                <i class="ph ph-eye" style="font-size: 20px;"></i>
-                            </button>
+                        <label for="signupPassword">Password</label>
+                        <div class="login-input">
+                            <i class="ph ph-lock-key"></i>
+                            <input type="password" id="signupPassword" placeholder="Create a password" autocomplete="new-password" required>
+                            <button type="button" class="toggle-password-btn" aria-label="Show password"><i class="ph ph-eye"></i></button>
                         </div>
                     </div>
                     <div class="form-group">
-                        <label>Invite / Access Code</label>
-                        <input type="text" id="signupInviteCode" placeholder="Enter Invite Code to register" required>
+                        <label for="signupConfirmPassword">Confirm password</label>
+                        <div class="login-input">
+                            <i class="ph ph-lock-key"></i>
+                            <input type="password" id="signupConfirmPassword" placeholder="Re-enter your password" autocomplete="new-password" required>
+                            <button type="button" class="toggle-password-btn" aria-label="Show password"><i class="ph ph-eye"></i></button>
+                        </div>
                     </div>
-                    <button type="submit" class="btn-success" style="width: 100%; margin-top: 1rem;">Sign Up</button>
-                    <p style="text-align: center; margin-top: 1.5rem; color: #cbd5e1; font-weight: 500;">Already have an account? <a href="#" id="showLoginBtn" style="color: #38bdf8; text-decoration: none;">Login</a></p>
+                    <div class="form-group">
+                        <label for="signupInviteCode">Invite code</label>
+                        <div class="login-input">
+                            <i class="ph ph-ticket"></i>
+                            <input type="text" id="signupInviteCode" placeholder="Enter your access code" autocomplete="off" required>
+                        </div>
+                    </div>
+                    <button type="submit" class="btn-primary">Sign Up <i class="ph ph-arrow-right"></i></button>
+                    <p>Already have an account? <a href="#" id="showLoginBtn">Login</a></p>
                 </form>
             </div>
-
-            <!-- Forgot Password View -->
             <div id="forgotPasswordView" class="hidden">
-                <div class="brand-title" style="position: relative; left: 0; text-align: center; margin-bottom: 2rem;">Result<span>Forge</span></div>
-                <h2>Reset Password</h2>
+                <h2>Reset password</h2>
+                <p>Enter the email address you used to sign up.</p>
                 <form id="forgotPasswordForm">
                     <div class="form-group">
-                        <label>Email Address</label>
-                        <input type="email" id="forgotEmail" placeholder="Enter your registered email" required>
+                        <label for="forgotEmail">Email address</label>
+                        <div class="login-input">
+                            <i class="ph ph-envelope-simple"></i>
+                            <input type="email" id="forgotEmail" placeholder="Enter your email address" autocomplete="email" required>
+                        </div>
                     </div>
-                    <button type="submit" class="btn-primary" style="width: 100%; margin-top: 1rem;">Send Recovery Email</button>
-                    <p style="text-align: center; margin-top: 1.5rem; color: #cbd5e1; font-weight: 500;">Remember your password? <a href="#" id="backToLoginBtn" style="color: #38bdf8; text-decoration: none;">Back to Login</a></p>
+                    <button type="submit" class="btn-primary">Send Recovery Email</button>
+                    <p><a href="#" id="backToLoginBtn">Back to login</a></p>
                 </form>
             </div>
-
         </div>
     </div>
 
     <!-- Main App Wrapper (Hidden by default until logged in) -->
     <div id="mainAppWrapper" class="hidden">
-        <!-- Sidebar Navigation -->
-        <aside class="top-nav sidebar-nav no-print">
-            <div class="sidebar-brand">
-                <div class="sidebar-brand-icon"><i class="ph-fill ph-graduation-cap"></i></div>
-                <div>
-                    <div class="brand-title">Result<span>Forge</span></div>
-                    <div class="sidebar-brand-sub">Examination Portal</div>
-                </div>
+        <aside id="portalNav" aria-label="School navigation" class="top-nav sidebar-nav no-print">
+            <div class="nav-logo">
+                <div class="rf-brand"><img src="school-mark.svg" alt="" width="44" height="44">Result<span>Forge</span></div>
+                <button class="round-btn" id="closeNav" aria-label="Close menu"><i class="ph ph-x"></i></button>
             </div>
 
             <div class="sidebar-nav-section">
-                <span class="sidebar-section-label">Workspace</span>
-                <button class="btn-primary tab-btn sidebar-item active-nav" id="tabManageBtn"><i class="ph ph-users-three"></i><span>Student Database</span></button>
+                <span class="sidebar-section-label">Academics</span>
+                <button class="btn-primary tab-btn sidebar-item active-nav" id="tabManageBtn" aria-current="page"><i class="ph ph-users-three"></i><span>Student Database</span></button>
                 <button type="button" class="btn-secondary tab-btn sidebar-item" id="tabGenerateBtn"><i class="ph ph-file-text"></i><span>Generate Results</span></button>
                 <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowAdmitCardBtn"><i class="ph ph-identification-card"></i><span>Generate Admit Card</span></button>
+            </div>
+            <div class="sidebar-nav-section">
+                <span class="sidebar-section-label">Finance</span>
                 <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowFeeManagerBtn"><i class="ph ph-wallet"></i><span>Fee Management</span></button>
                 <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowReportBtn"><i class="ph ph-book-open"></i><span>View Report</span></button>
             </div>
@@ -138,21 +141,29 @@
                         <span class="user-role">School Admin</span>
                     </div>
                 </div>
-                <div class="sidebar-footer-actions">
-                    <button class="btn-secondary" id="themeToggleBtn" title="Toggle Dark Mode">
-                        <i class="ph ph-moon" id="themeIcon" style="font-size: 18px;"></i>
-                    </button>
-                    <button class="btn-secondary tab-btn" id="logoutBtn"><i class="ph ph-sign-out" style="font-size: 18px;"></i><span>Logout</span></button>
-                </div>
+                <button class="btn-secondary tab-btn" id="logoutBtn"><i class="ph ph-sign-out"></i><span>Logout</span></button>
             </div>
         </aside>
-    
+        <div class="nav-shade no-print" hidden></div>
+        <header class="workspace-header no-print">
+            <button class="round-btn" id="openNav" aria-controls="portalNav" aria-expanded="false" aria-label="Open menu"><i class="ph ph-list"></i></button>
+            <div class="school-title">
+                <i class="ph ph-buildings"></i>
+                <span id="schoolName">School workspace</span>
+            </div>
+            <div class="date-label"><i class="ph ph-calendar-blank"></i><time id="schoolDate"></time></div>
+            <button class="round-btn" id="themeToggleBtn" title="Switch theme" aria-label="Switch theme"><i class="ph ph-moon" id="themeIcon"></i></button>
+            <button class="round-btn" id="activityShortcut" title="History &amp; Activity" aria-label="History and activity"><i class="ph ph-bell"></i></button>
+        </header>
+
     <div class="app-container">
 
         <!-- Input Section -->
         <div class="form-section no-print">
             <div id="generateView" class="hidden">
-                <h2>Result Details</h2>
+                <header class="page-title"><h2>Generate Results</h2>
+                    <p>Enter school details, choose a student and fill in marks to prepare a report card.</p>
+                </header>
                 <form id="resultForm">
                     <h3>Institution Details</h3>
                     <div class="form-row">
@@ -371,8 +382,10 @@
 
             <!-- Admit Card workspace: students and classes are loaded from the same database as Results. -->
             <div id="admitCardView" class="hidden">
-                <h2>Generate Admit Card</h2>
-                <p style="color:var(--text-muted);margin-top:-8px;">Select a class and student from your Student Database. Student details will be fetched automatically.</p>
+                <header class="page-title">
+                    <h2>Generate Admit Card</h2>
+                    <p>Choose a class and student to load their details.</p>
+                </header>
                 <div class="form-row">
                     <div class="form-group half">
                         <label>Select Class</label>
@@ -395,7 +408,15 @@
 
             <!-- Manage Database View -->
             <div id="manageView">
-                <h2>Manage Students Database</h2>
+                <header class="student-hero">
+                    <div>
+                        <h2>Student Database</h2>
+                        <p>Find students, update details and track results.</p>
+                        <div class="section-actions">
+                            <button type="button" id="newStudent" class="btn-primary"><i class="ph ph-plus"></i>Add Student</button>
+                        </div>
+                    </div>
+                </header>
                 
                 <!-- Dashboard Statistics Cards -->
                 <div class="stats-grid">
@@ -409,7 +430,7 @@
                     <div class="stat-card">
                         <div class="stat-icon"><i class="ph ph-graduation-cap" style="font-size:28px;"></i></div>
                         <div class="stat-details">
-                            <span class="stat-label">Active Classes</span>
+                            <span class="stat-label">Total Classes</span>
                             <span class="stat-value" id="statTotalClasses">0</span>
                         </div>
                     </div>
@@ -423,82 +444,93 @@
                 </div>
 
 
-                <form id="addStudentForm" class="option-card" style="margin-top: 0; margin-bottom: 30px;">
-                    <h3>Add New Student</h3>
-                    <div class="form-row">
-                        <div class="form-group half">
-                            <label>Class</label>
-                            <div class="input-wrapper">
-                                <i class="ph ph-graduation-cap"></i>
-                                <select id="dbClass" required>
-                                    <option value="">-- Select --</option>
-                                    <option value="LKG">NURSERY</option>
-                                    <option value="UKG">UKG</option>
-                                    <option value="1ST">1ST</option>
-                                    <option value="2ND">2ND</option>
-                                    <option value="3RD">3RD</option>
-                                    <option value="4TH">4TH</option>
-                                    <option value="5TH">5TH</option>
-                                    <option value="6TH">6TH</option>
-                                    <option value="7TH">7TH</option>
-                                    <option value="8TH">8TH</option>
-                                    <option value="9TH">9TH</option>
-                                <option value="10TH">10TH</option>
-                                <option value="PG">PG</option>
-                                </select>
+                <dialog id="studentDialog" aria-labelledby="studentFormTitle">
+                    <header>
+                        <h3 id="studentFormTitle">Add Student</h3>
+                        <button id="closeStudentDialog" class="round-btn" type="button" aria-label="Close form"><i class="ph ph-x"></i></button>
+                    </header>
+                    <form id="addStudentForm">
+                        <div class="form-row">
+                            <div class="form-group half">
+                                <label for="dbClass">Class</label>
+                                <div class="input-wrapper">
+                                    <i class="ph ph-graduation-cap"></i>
+                                    <select id="dbClass" required>
+                                        <option value="">-- Select --</option>
+                                        <option value="LKG">NURSERY</option>
+                                        <option value="UKG">UKG</option>
+                                        <option value="1ST">1ST</option>
+                                        <option value="2ND">2ND</option>
+                                        <option value="3RD">3RD</option>
+                                        <option value="4TH">4TH</option>
+                                        <option value="5TH">5TH</option>
+                                        <option value="6TH">6TH</option>
+                                        <option value="7TH">7TH</option>
+                                        <option value="8TH">8TH</option>
+                                        <option value="9TH">9TH</option>
+                                    <option value="10TH">10TH</option>
+                                    <option value="PG">PG</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="form-group half">
+                                <label for="dbStudentName">Student Name</label>
+                                <div class="input-wrapper">
+                                    <i class="ph ph-user"></i>
+                                    <input type="text" id="dbStudentName" required>
+                                </div>
                             </div>
                         </div>
-                        <div class="form-group half">
-                            <label>Student Name</label>
-                            <div class="input-wrapper">
-                                <i class="ph ph-user"></i>
-                                <input type="text" id="dbStudentName" required>
+                        <div class="form-row">
+                            <div class="form-group half">
+                                <label for="dbFatherName">Father's Name</label>
+                                <div class="input-wrapper">
+                                    <i class="ph ph-users"></i>
+                                    <input type="text" id="dbFatherName" required>
+                                </div>
+                            </div>
+                            <div class="form-group half">
+                                <label for="dbMotherName">Mother's Name</label>
+                                <div class="input-wrapper">
+                                    <i class="ph ph-users-three"></i>
+                                    <input type="text" id="dbMotherName" required>
+                                </div>
                             </div>
                         </div>
-                    </div>
-                    <div class="form-row">
-                        <div class="form-group half">
-                            <label>Father's Name</label>
-                            <div class="input-wrapper">
-                                <i class="ph ph-users"></i>
-                                <input type="text" id="dbFatherName" required>
+                        <div class="form-row">
+                            <div class="form-group half">
+                                <label for="dbPanId">PAN / PEN ID</label>
+                                <div class="input-wrapper">
+                                    <i class="ph ph-identification-card"></i>
+                                    <input type="text" id="dbPanId" maxlength="20" placeholder="PAN or Student PEN">
+                                </div>
+                            </div>
+                            <div class="form-group half">
+                                <label for="dbDob">DOB (DD-MM-YYYY)</label>
+                                <div class="input-wrapper">
+                                    <i class="ph ph-calendar"></i>
+                                    <input type="text" id="dbDob" required>
+                                </div>
                             </div>
                         </div>
-                        <div class="form-group half">
-                            <label>Mother's Name</label>
-                            <div class="input-wrapper">
-                                <i class="ph ph-users-three"></i>
-                                <input type="text" id="dbMotherName" required>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="form-row">
-                        <div class="form-group half">
-                            <label>PAN / PEN ID</label>
-                            <div class="input-wrapper">
-                                <i class="ph ph-identification-card"></i>
-                                <input type="text" id="dbPanId" maxlength="20" placeholder="PAN or Student PEN">
-                            </div>
-                        </div>
-                        <div class="form-group half">
-                            <label>DOB (DD-MM-YYYY)</label>
-                            <div class="input-wrapper">
-                                <i class="ph ph-calendar"></i>
-                                <input type="text" id="dbDob" required>
-                            </div>
-                        </div>
-                    </div>
-                    
-                    <button type="submit" class="btn-primary"><i class="ph ph-floppy-disk" style="font-size: 20px;"></i> Save Student</button>
-                </form>
 
-                <h3>Database Records</h3>
-                <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 15px; flex-wrap: wrap; gap: 10px;">
-                    <div class="form-group" style="margin-bottom: 0;">
-                        <label>Filter by Class</label>
+                        <footer>
+                            <button type="button" id="cancelStudentEdit" class="btn-secondary">Cancel</button>
+                            <button type="submit" class="btn-primary"><i class="ph ph-floppy-disk"></i> Save Student</button>
+                        </footer>
+                    </form>
+                </dialog>
+
+                <section class="records-panel" aria-labelledby="recordsTitle">
+                    <header class="records-tools">
+                        <h3 id="recordsTitle">Student records <span id="recordCount"></span></h3>
+                        <div class="input-wrapper">
+                            <i class="ph ph-magnifying-glass"></i>
+                            <input type="search" id="recordSearch" placeholder="Search name, parent or ID" aria-label="Search by student name, parent or ID">
+                        </div>
                         <div class="input-wrapper">
                             <i class="ph ph-funnel"></i>
-                            <select id="filterClassDb" style="width: 200px;">
+                            <select id="filterClassDb" aria-label="Filter by class">
                                 <option value="ALL">All Classes</option>
                                 <option value="LKG">NURSERY</option>
                                 <option value="UKG">UKG</option>
@@ -515,41 +547,52 @@
                                 <option value="PG">PG</option>
                             </select>
                         </div>
-                    </div>
-                    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-                        <button type="button" id="exportDbBtn" class="btn-success"><i class="ph ph-export" style="font-size: 20px;"></i> Quick CSV Export</button>
-                        <button type="button" id="importDbClicker" class="btn-secondary"><i class="ph ph-import" style="font-size: 20px;"></i> Quick Import</button>
+                        <details id="recordMenu">
+                            <summary class="round-btn" aria-label="More student tools" title="More student tools"><i class="ph ph-dots-three"></i></summary>
+                            <div>
+                                <button type="button" id="exportDbBtn"><i class="ph ph-export"></i> Quick CSV Export</button>
+                                <button type="button" id="importDbClicker"><i class="ph ph-import"></i> Quick Import</button>
+                                <button type="button" id="fixColumnsBtn"><i class="ph ph-wrench"></i> Fix Shifted Columns</button>
+                                <button type="button" id="deleteAllStudentsBtn"><i class="ph ph-trash"></i> Delete All Students</button>
+                            </div>
+                        </details>
                         <input type="file" id="importDbFile" accept=".csv,.xlsx,.xls" class="hidden">
-                        <button type="button" id="fixColumnsBtn" style="background:#8b5cf6; color:white; border:none; padding:0.5rem 1rem; border-radius:10px; font-family:'Space Grotesk',sans-serif; font-weight:600; cursor:pointer; display:flex; align-items:center; gap:6px; font-size:0.85rem;">
-                            <i class="ph ph-wrench" style="font-size:18px;"></i> Fix Shifted Columns
-                        </button>
-                        <button type="button" id="deleteAllStudentsBtn" style="background:#ef4444; color:white; border:none; padding:0.5rem 1rem; border-radius:10px; font-family:'Space Grotesk',sans-serif; font-weight:600; cursor:pointer; display:flex; align-items:center; gap:6px; font-size:0.85rem;">
-                            <i class="ph ph-trash" style="font-size:18px;"></i> Delete All Students
-                        </button>
-                    </div>
-                </div>
-                
+                    </header>
                 <div style="overflow-x: auto; width: 100%;">
                     <table class="db-table">
                         <thead>
                             <tr>
                                 <th>Student Name</th>
                                 <th>Class</th>
-                                <th>Father Name</th>
-                                <th>Status</th>
-                                <th>Action</th>
+                                <th>Father’s name</th>
+                                <th>Result</th>
+                                <th>Actions</th>
                             </tr>
                         </thead>
                         <tbody id="dbTableBody">
                         </tbody>
                     </table>
                 </div>
+                    <footer class="records-foot">
+                        <span id="recordRange" role="status"></span>
+                        <select aria-label="Students per page" id="recordLimit">
+                            <option value="10">10 per page</option>
+                            <option value="25">25 per page</option>
+                            <option value="50">50 per page</option>
+                            <option value="0">Show all</option>
+                        </select>
+                        <button id="prevRecords" class="round-btn" aria-label="Previous page"><i class="ph ph-caret-left"></i></button>
+                        <button id="nextRecords" class="round-btn" aria-label="Next page"><i class="ph ph-caret-right"></i></button>
+                    </footer>
+                </section>
             </div>
         <!-- Saved Results / Bulk Print View -->
         <div id="savedView" class="hidden">
             <div id="savedTermFolders" class="no-print" style="width:100%;margin:0 0 18px;">
-                <h2 style="margin:0 0 8px;">Saved Results</h2>
-                <p style="color:var(--text-muted);margin:0 0 16px;">Choose an exam or term folder to view its saved student results.</p>
+                <header class="page-title">
+                    <h2>Saved Results</h2>
+                    <p>Open an exam or term to view and print results.</p>
+                </header>
                 <div id="savedTermFolderGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;"></div>
             </div>
             <div id="savedTermDetailHeader" class="hidden no-print" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 14px;">
@@ -604,8 +647,10 @@
         </div>
         <div id="savedAdmitView" class="hidden no-print" style="width:100%;margin:0;padding:0;">
             <div id="savedAdmitFolders" style="width:100%;margin:0 0 18px;">
-                <h2 style="margin:0 0 8px;">Saved Admit Cards</h2>
-                <p style="color:var(--text-muted);margin:0 0 16px;">Choose an exam folder, then pick a class folder to view or print admit cards.</p>
+                <header class="page-title">
+                    <h2>Saved Admit Cards</h2>
+                    <p>Choose an exam and class to view or print admit cards.</p>
+                </header>
                 <div id="savedAdmitFolderGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;"></div>
             </div>
             <div id="savedAdmitClassFolders" class="hidden" style="width:100%;margin:0 0 18px;">
@@ -749,8 +794,10 @@
         <!-- Fee Management View -->
         <div id="feeManagerView" class="hidden no-print" style="width:100%;margin:0;padding:0;">
             <div id="feeFoldersView">
-                <h2 style="margin:0 0 8px;">Fee Management</h2>
-                <p style="color:var(--text-muted);margin:0 0 18px;">Choose a class folder to view student fees, apply discounts, and track paid &amp; pending balances.</p>
+                <header class="page-title">
+                    <h2>Fee Management</h2>
+                    <p>Open a class to review payments, discounts and outstanding fees.</p>
+                </header>
                 <div class="stats-grid" id="feeOverviewStats">
                     <div class="stat-card">
                         <div class="stat-icon"><i class="ph ph-currency-inr" style="font-size:26px;"></i></div>
@@ -1004,10 +1051,11 @@
         })();
     </script>
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-    <script src="document.js?v=2.36"></script>
+    <script src="document.js?v=2.37"></script>
     <script src="fee-ledger.js?v=1.0"></script>
     <script src="activity-history.js?v=1.1"></script>
     <script src="money-report.js?v=1"></script>
-    <script src="transfer-tools.js?v=1.0"></script>
+    <script src="transfer-tools.js?v=1.1"></script>
+    <script src="school.js?v=1"></script>
 </body>
 </html>
