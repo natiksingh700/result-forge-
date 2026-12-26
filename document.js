@@ -1416,6 +1416,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 renderDbTable();
                 return;
             }
+            const saved=await res.json();
+            for(const profile of saved.sessions||[]){
+                const student=data.find(x=>String(x.id)===String(profile.id));
+                if(student){const {id,...meta}=profile;Object.assign(student,meta);delete student.newAdmission;}
+            }
         } catch(err) {
             currentDbState = previousState; // Rollback on network error
             console.error("Failed to save backend data:", err);
@@ -1523,6 +1528,8 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('newStudent').addEventListener('click', () => {
         addStudentForm.reset();
         editingStudentId.value = '';
+        document.getElementById('dbAdmissionStatus').disabled=false;
+        for(const radio of addStudentForm.querySelectorAll('[name=dbTransport]'))radio.required=true;
         if (filterClassDb.value !== 'ALL') document.getElementById('dbClass').value = filterClassDb.value;
         studentTitle.textContent = 'Add Student';
         addStudentSubmit.innerHTML = '<i class="ph ph-floppy-disk"></i> Save Student';
@@ -1549,7 +1556,10 @@ document.addEventListener('DOMContentLoaded', () => {
                         fatherName: document.getElementById('dbFatherName').value.trim(),
                         motherName: document.getElementById('dbMotherName').value.trim(),
                         dob: document.getElementById('dbDob').value.trim(),
-                        panId: (document.getElementById('dbPanId').value || '').trim().toUpperCase()
+                        panId: (document.getElementById('dbPanId').value || '').trim().toUpperCase(),
+                        academicYearStart:currentDbState.find(x=>String(x.id)===String(editingId))?.academicYearStart,
+                        usesTransport:addStudentForm.querySelector('[name=dbTransport]:checked')?addStudentForm.querySelector('[name=dbTransport]:checked').value==='yes':undefined,
+                        newAdmission:document.getElementById('dbAdmissionStatus').value==='new'
                     };
                     try {
                         const response = await apiFetch('/api/students/' + encodeURIComponent(editingId), {
@@ -1560,7 +1570,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         const result = await response.json().catch(() => ({}));
                         if (!response.ok) throw new Error(result.error || 'Student details could not be updated.');
                         const localStudent = currentDbState.find(item => String(item.id) === String(editingId));
-                        if (localStudent) Object.assign(localStudent, updatedDetails);
+                        if (localStudent) {Object.assign(localStudent, updatedDetails,{academicYearStart:result.academicYearStart,admissionYearStart:result.admissionYearStart,academicCompleted:result.academicCompleted});delete localStudent.newAdmission;}
                         studentDialog.close();
                         renderDbTable();
                         alert('Student details updated successfully.');
@@ -1580,7 +1590,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
 
                 const student = {
-                    id: Date.now().toString(),
+                    id: crypto.randomUUID(),
+                    newAdmission:document.getElementById('dbAdmissionStatus').value==='new',
+                    usesTransport:addStudentForm.querySelector('[name=dbTransport]:checked')?.value==='yes',
                     classSection: document.getElementById('dbClass').value,
                     studentName: document.getElementById('dbStudentName').value,
                     fatherName: document.getElementById('dbFatherName').value,
@@ -1647,6 +1659,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 document.getElementById('dbMotherName').value = student.motherName || '';
                 document.getElementById('dbDob').value = student.dob || '';
                 document.getElementById('dbPanId').value = student.panId || student.studentPen || '';
+                for(const radio of addStudentForm.querySelectorAll('[name=dbTransport]')){radio.required=false;radio.checked=student.usesTransport===true?radio.value==='yes':student.usesTransport===false?radio.value==='no':false;}
+                const admission=document.getElementById('dbAdmissionStatus');
+                admission.value=student.admissionYearStart!=null&&student.admissionYearStart===student.academicYearStart?'new':'continuing';
+                admission.disabled=!!student.academicCompleted||(student.admissionYearStart!=null&&student.admissionYearStart<student.academicYearStart);
                 editingStudentId.value = String(student.id);
                 if (addStudentSubmit) addStudentSubmit.innerHTML = '<i class="ph ph-floppy-disk"></i> Update Student';
                 studentTitle.textContent = 'Edit Student';
@@ -1854,7 +1870,8 @@ document.addEventListener('DOMContentLoaded', () => {
             identifier.textContent = 'ID ' + student.admitCardNo;
             label.append(identifier);
         }
-        row.querySelector('.class-tag').textContent = student.classSection || '—';
+        row.querySelector('.class-tag').textContent = (student.classSection || '—')+(student.academicCompleted?' · Completed':'');
+        const transport=document.createElement('small');transport.textContent='Transport: '+(student.usesTransport===true?'Yes':student.usesTransport===false?'No':'Not set');label.append(transport);
         row.querySelector('.parent-name').textContent = student.fatherName || '—';
         const tag = row.querySelector('.result-tag');
         tag.classList.toggle('generated', done);
@@ -2188,6 +2205,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     "Found " + importedData.length + " unique student records.\n\nClick OK to ADD them to your existing students (recommended).\nClick Cancel to REPLACE the entire database."
                 );
                 const replaceDatabase = !mergeDatabase;
+                importedData.forEach(student=>{student.newAdmission=false;});
 
                 // Preserve the demo account's 10-student maximum for both
                 // replacement and merge imports.
@@ -2657,6 +2675,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!exists) {
                 db.push({
                     id: Date.now().toString() + Math.random().toString(36).slice(2,6),
+                    newAdmission:false,
                     studentName:  exS.name,
                     fatherName:   exS.fatherName,
                     motherName:   exS.motherName,
@@ -3013,6 +3032,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
 
                 const newResultSnapshot = {
+                    classSection:fullDb[dbIndex].classSection,
                     passingPolicy:policy(),
                     examName: newExamValue,
                     sessionYear: newSessionValue,
@@ -3662,7 +3682,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function refreshAdmitClassOptions() {
         if (!admitClassSelect) return;
         const studentsList = (typeof getDb === 'function' ? getDb() : currentDbState) || [];
-        const classes = [...new Set(studentsList.map(s => normalizeAdmitClass(s.classSection)).filter(Boolean))];
+        const classes = [...new Set(studentsList.filter(s=>!s.academicCompleted).map(s => normalizeAdmitClass(s.classSection)).filter(Boolean))];
         const classOrder = ['PG','LKG','UKG','1ST','2ND','3RD','4TH','5TH','6TH','7TH','8TH','9TH','10TH'];
         classes.sort((a,b) => {
             const ai = classOrder.indexOf(a), bi = classOrder.indexOf(b);
@@ -3728,7 +3748,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const studentsList = (typeof getDb === 'function' ? getDb() : currentDbState) || [];
         const seenIds = new Set();
         return studentsList.filter(s => {
-            if (!normalizedCls || normalizeAdmitClass(s.classSection) !== normalizedCls) return false;
+            if (s.academicCompleted || !normalizedCls || normalizeAdmitClass(s.classSection) !== normalizedCls) return false;
             const idKey = String(s.id ?? '');
             if (idKey && seenIds.has(idKey)) return false;
             if (idKey) seenIds.add(idKey);
@@ -4210,7 +4230,22 @@ document.addEventListener('DOMContentLoaded', () => {
     // ---------------- FEE MANAGEMENT (CLASS FOLDERS & PER-STUDENT LEDGER) ---------------- //
     let activeFeeClassKey = null;
     let feeSaveTimer = null;
-    let feeLedgerPaidTotals = new Map();
+    function schoolYearStart(){const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'numeric'}).formatToParts(new Date());return Number(parts.find(x=>x.type==='year').value)-(Number(parts.find(x=>x.type==='month').value)<4?1:0);}
+    let currentFeeYear=schoolYearStart(),selectedFeeYear=currentFeeYear;
+    let feeLedgerPaidTotals = new Map(),feeHistoryRows=[];
+    const historicalFeeView=()=>selectedFeeYear!==currentFeeYear;
+    const getFeeRoster=()=>historicalFeeView()?feeHistoryRows.map(item=>{
+        const student=getDb().find(s=>String(s.id)===String(item.student_id));
+        return student?{...student,classSection:item.historical_class,feeAmount:Number(item.base_fee),historicalAdmission:Number(item.admission_fee),historicalNew:item.new_admission,feeDiscount:Number(item.legacy_discount)}:null;
+    }).filter(Boolean):getDb().filter(s=>!s.academicCompleted);
+    const getFeeMembers=cls=>getFeeRoster().filter(s=>normalizeAdmitClass(s.classSection)===cls).sort((a,b)=>String(a.studentName).localeCompare(String(b.studentName)));
+    function updateFeeYearOptions(years=[currentFeeYear]){
+        const select=document.getElementById('feeRegisterYear');
+        select.replaceChildren(...[...new Set([currentFeeYear,...years])].map(y=>new Option(y+'-'+(Number(y)+1)+(y===currentFeeYear?' (current)':''),String(y))));
+        select.value=String(selectedFeeYear);
+        document.getElementById('feeSessionHint').textContent=historicalFeeView()?'Previous session · saved class and fee settings; payment history remains available.':'Current session · admission fee applies only to new admissions.';
+    }
+
     let feeLedgerTotalsRequest = null;
     let feeLedgerTotalsRequestVersion = 0;
     const feePaymentSeenKey = () => 'resultForgeFeePaymentSeen_' + (sessionStorage.getItem('currentUser') || 'default');
@@ -4264,17 +4299,20 @@ document.addEventListener('DOMContentLoaded', () => {
         const request = (async () => {
             try {
                 const token = sessionStorage.getItem('authToken');
-                const response = await fetch('/api/fee-ledger/class-summary', {
+                const response = await fetch('/api/fee-ledger/class-summary?year='+selectedFeeYear, {
                     cache: 'no-store',
                     headers: token ? { Authorization: 'Bearer ' + token } : {}
                 });
                 if (!response.ok) throw new Error('Unable to refresh fee ledger totals.');
                 const payload = await response.json();
                 if (requestVersion !== feeLedgerTotalsRequestVersion) return;
+                currentFeeYear=Number(payload.currentYear)||currentFeeYear;
                 const next = new Map();
-                (Array.isArray(payload.students) ? payload.students : []).forEach(item => {
-                    if (item.has_ledger) next.set(String(item.student_id), { openingBalance: parseNonNegNum(item.opening_balance_total), payments: parseNonNegNum(item.payments_total), discount: parseNonNegNum(item.discount_total), discountMonths: Array.isArray(item.discount_months) ? item.discount_months : [], latestPaymentId: item.latest_payment_id || null });
+                feeHistoryRows=Array.isArray(payload.students)?payload.students:[];
+                feeHistoryRows.forEach(item => {
+                    next.set(String(item.student_id), { hasLedger:item.has_ledger,openingBalance: parseNonNegNum(item.opening_balance_total), payments: parseNonNegNum(item.payments_total), discount: parseNonNegNum(item.discount_total), discountMonths: Array.isArray(item.discount_months) ? item.discount_months : [], latestPaymentId: item.latest_payment_id || null });
                 });
+                updateFeeYearOptions(payload.years);
                 feeLedgerPaidTotals = next;
                 if (activeFeeClassKey && !document.getElementById('feeDetailView')?.classList.contains('hidden')) {
                     renderFeeTable();
@@ -4328,7 +4366,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const defaults = readClassFeeDefaults();
         let changed = false;
         list.forEach(s => {
-            if (!s) return;
+            if (!s || s.academicCompleted) return;
             const hasCustom = s.feeAmount !== undefined && s.feeAmount !== null && s.feeAmount !== '';
             if (hasCustom) return;
             const clsKey = normalizeAdmitClass(s.classSection);
@@ -4341,17 +4379,22 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         return changed;
     }
+    const admissionDefault=cls=>parseNonNegNum(schoolState.data.admissionFees?.[cls]);
+    const isNewAdmission=student=>historicalFeeView()?!!student.historicalNew:
+        student.admissionYearStart===currentFeeYear||(student.academicYearStart==null&&student.newAdmission===true);
     const getStudentFeeValues = (student, classFeeDefault = 0) => {
         const hasCustomFee = student.feeAmount !== undefined && student.feeAmount !== null && student.feeAmount !== '';
-        const fee = hasCustomFee ? parseNonNegNum(student.feeAmount) : parseNonNegNum(classFeeDefault);
+        const base = hasCustomFee ? parseNonNegNum(student.feeAmount) : parseNonNegNum(classFeeDefault);
+        const admission=historicalFeeView()?parseNonNegNum(student.historicalAdmission):isNewAdmission(student)?admissionDefault(normalizeAdmitClass(student.classSection)):0;
+        const fee=Math.round((base+admission)*100)/100;
         const ledgerTotals = feeLedgerPaidTotals.get(String(student.id));
-        const discount = ledgerTotals ? ledgerTotals.discount : parseNonNegNum(student.feeDiscount);
+        const discount = ledgerTotals?.hasLedger ? ledgerTotals.discount : parseNonNegNum(student.feeDiscount);
         // For ledger-backed students, actual Fee Paid is only the sum of recorded receipts.
         // Opening balances are kept separate and never counted as payments.
         const paid = ledgerTotals?.payments ?? 0;
         const net = Math.max(0, fee - discount);
         const remaining = Math.max(0, Math.round((net-paid)*100)/100);
-        return { fee, discount, paid, net, remaining };
+        return { base,admission,fee, discount, paid, net, remaining };
     };
     function setFeeSaveStatus(msg, isError = false) {
         const el = document.getElementById('feeSaveStatus');
@@ -4403,7 +4446,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function updateFeeClassSummary(clsKey) {
         const classDefault = getEffectiveClassFee(clsKey);
-        const students = getAdmitClassStudents(clsKey);
+        const students = getFeeMembers(clsKey);
         let totalNet = 0, totalPaid = 0, totalRemaining = 0;
         students.forEach(s => {
             const { net, paid, remaining } = getStudentFeeValues(s, classDefault);
@@ -4428,7 +4471,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     // Sync ONLY the Fee (₹) across every student in clsKey; Discount & Paid remain untouched.
     function applyClassWideFeeLive(clsKey, feeAmount, sourceInput = null) {
-        if (!clsKey) return;
+        if (!clsKey||historicalFeeView()) return;
         const cleanFee = parseNonNegNum(feeAmount);
         const defaults = readClassFeeDefaults();
         defaults[clsKey] = cleanFee;
@@ -4436,7 +4479,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const fullDb = getDb();
         fullDb.forEach(s => {
-            if (normalizeAdmitClass(s.classSection) === clsKey) {
+            if (!s.academicCompleted&&normalizeAdmitClass(s.classSection) === clsKey) {
                 s.feeAmount = cleanFee;
             }
         });
@@ -4458,6 +4501,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (st) {
                     const next = getStudentFeeValues(st, cleanFee);
                     updateRemainingBadge(tr.querySelector('td[data-rem-cell]'), next.remaining,next.fee);
+                    if(tr.querySelector('[data-total-fee]'))tr.querySelector('[data-total-fee]').textContent=formatRupee(next.fee);
                 }
             });
         }
@@ -4470,12 +4514,11 @@ document.addEventListener('DOMContentLoaded', () => {
         const grid = document.getElementById('feeClassFolderGrid');
         if (!foldersView || !detailView || !grid) return;
 
-        const studentsList = (typeof getDb === 'function' ? getDb() : currentDbState) || [];
-        ensureAllStudentsAdmitCardNumbers(studentsList, false);
-        ensureClassFeesOnStudents(studentsList);
+        const studentsList = getFeeRoster();
+        if(!historicalFeeView()){ensureAllStudentsAdmitCardNumbers(studentsList, false);ensureClassFeesOnStudents(studentsList);}
         const defaults = readClassFeeDefaults();
         const classOrder = ['PG','LKG','UKG','1ST','2ND','3RD','4TH','5TH','6TH','7TH','8TH','9TH','10TH'];
-        const groups = new Map(schoolState.data.classes.map(cls=>[cls,[]]));
+        const groups = new Map(historicalFeeView()?[]:schoolState.data.classes.map(cls=>[cls,[]]));
         studentsList.forEach(s => {
             const clsKey = normalizeAdmitClass(s.classSection) || 'UNASSIGNED';
             if (!groups.has(clsKey)) groups.set(clsKey, []);
@@ -4514,7 +4557,7 @@ document.addEventListener('DOMContentLoaded', () => {
             card.innerHTML = `
                 <div class="fee-folder-top">
                     <span class="fee-folder-icon"><i class="ph ph-folder-open"></i></span>
-                    <span class="fee-badge">${classFee > 0 ? formatRupee(classFee) : 'Set Fee'}</span>
+                    <span class="fee-badge">${historicalFeeView()?'Saved session':classFee > 0 ? formatRupee(classFee) : 'Set Fee'}</span>
                 </div>
                 <strong class="fee-folder-title">Class: ${clsLabel}</strong>
                 ${hasUnreadClassPayment ? '<span class="fee-payment-new-badge">NEW PAYMENT</span>' : ''}
@@ -4555,6 +4598,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (titleEl) titleEl.textContent = 'Class: ' + admitClassLabel(clsKey) + ' — Fee Register';
         const effectiveFee = getEffectiveClassFee(clsKey);
         if (defaultInput) defaultInput.value = effectiveFee || '';
+        document.getElementById('feeClassAdmissionInput').value=admissionDefault(clsKey)||'';
+        document.getElementById('feeClassSettings').classList.toggle('hidden',historicalFeeView());
+        document.getElementById('saveFeeChangesBtn').classList.toggle('hidden',historicalFeeView());
         if (searchInput) searchInput.value = '';
         setFeeSaveStatus('');
         foldersView?.classList.add('hidden');
@@ -4567,7 +4613,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!tbody || !activeFeeClassKey) return;
         const classDefault = getEffectiveClassFee(activeFeeClassKey);
         const query = (document.getElementById('feeStudentSearch')?.value || '').trim().toLowerCase();
-        const students = getAdmitClassStudents(activeFeeClassKey).filter(s => {
+        const students = getFeeMembers(activeFeeClassKey).filter(s => {
             if (!query) return true;
             return String(s.studentName || '').toLowerCase().includes(query) ||
                    String(s.fatherName || '').toLowerCase().includes(query) ||
@@ -4576,7 +4622,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         tbody.innerHTML = '';
         if (!students.length) {
-            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:24px;">No students match your search.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:24px;">No students match your search.</td></tr>';
             updateFeeClassSummary(activeFeeClassKey);
             return;
         }
@@ -4637,6 +4683,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 input.className = 'fee-num-input';
                 input.dataset.feeField = field;
                 input.value = val;
+                input.readOnly=historicalFeeView();
                 const hasFeeLedger = field === 'feePaid';
                 if (hasFeeLedger) {
                     const receiptPart = feeLedgerPaidTotals.get(String(student.id))?.payments || 0;
@@ -4646,12 +4693,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     const breakdown = document.createElement('small');
                     breakdown.style.cssText = 'display:block;margin-top:3px;font-size:10px;line-height:1.35;color:var(--text-muted);white-space:nowrap;';
                     breakdown.textContent = 'Receipts recorded: ' + formatRupee(receiptPart);
-                    if(!feeLedgerPaidTotals.has(String(student.id))&&parseNonNegNum(student.feePaid)){
+                    if(!feeLedgerPaidTotals.get(String(student.id))?.hasLedger&&!historicalFeeView()&&parseNonNegNum(student.feePaid)){
                         breakdown.textContent+=' · Previous manual value '+formatRupee(student.feePaid)+' (verify separately)';
                     }
                     td.appendChild(breakdown);
                 }
                 input.addEventListener('input', () => {
+                    if(historicalFeeView())return;
                     const digitsOnly = String(input.value || '').replace(/,/g,''); if(!/^\d*(?:\.\d{0,2})?$/.test(digitsOnly))return setFeeSaveStatus('Use an amount with up to two decimal places.',true);
                     if (input.value !== digitsOnly) input.value = digitsOnly;
                     const num = parseNonNegNum(digitsOnly);
@@ -4678,8 +4726,10 @@ document.addEventListener('DOMContentLoaded', () => {
             tr.append(
                 makeIdCell,
                 nameCell,
-                makeNumInput(vals.fee, 'feeAmount'),
-                (() => { const ledger = feeLedgerPaidTotals.get(String(student.id)); if (!ledger) return makeNumInput(vals.discount, 'feeDiscount'); const td = document.createElement('td'); const total = document.createElement('strong'); total.textContent = formatRupee(ledger.discount || 0); td.appendChild(total); if (ledger.discountMonths?.length) { const note = document.createElement('small'); note.style.cssText = 'display:block;margin-top:3px;font-size:10px;line-height:1.35;color:var(--text-muted);'; const labels = {'04':'April','05':'May','06':'June','07':'July','08':'August','09':'September','10':'October','11':'November','12':'December','01':'January','02':'February','03':'March'}; note.textContent = 'Discount months: ' + ledger.discountMonths.map(x => (labels[x.month]||x.month)+' '+(x.year||'')).join(', '); td.appendChild(note); } return td; })(),
+                makeNumInput(vals.base, 'feeAmount'),
+                (()=>{const td=document.createElement('td');td.textContent=formatRupee(vals.admission);const note=document.createElement('small');note.style.cssText='display:block;color:var(--text-muted);font-size:11px;';note.textContent=isNewAdmission(student)?'New admission':'Continuing';td.append(note);return td;})(),
+                (()=>{const td=document.createElement('td');td.dataset.totalFee='1';td.textContent=formatRupee(vals.fee);return td;})(),
+                (() => { const ledger = feeLedgerPaidTotals.get(String(student.id)); if (!ledger?.hasLedger) return makeNumInput(vals.discount, 'feeDiscount'); const td = document.createElement('td'); const total = document.createElement('strong'); total.textContent = formatRupee(ledger.discount || 0); td.appendChild(total); if (ledger.discountMonths?.length) { const note = document.createElement('small'); note.style.cssText = 'display:block;margin-top:3px;font-size:10px;line-height:1.35;color:var(--text-muted);'; const labels = {'04':'April','05':'May','06':'June','07':'July','08':'August','09':'September','10':'October','11':'November','12':'December','01':'January','02':'February','03':'March'}; note.textContent = 'Discount months: ' + ledger.discountMonths.map(x => (labels[x.month]||x.month)+' '+(x.year||'')).join(', '); td.appendChild(note); } return td; })(),
                 makeNumInput(vals.paid, 'feePaid'),
                 remCell
             );
@@ -4703,7 +4753,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const appContainer = document.querySelector('#mainAppWrapper .app-container');
         if (appContainer) appContainer.classList.remove('has-results');
         activeFeeClassKey = null;
+        if(schoolYearStart()!==currentFeeYear||getDb().some(x=>x.academicYearStart!=null&&x.academicYearStart!==schoolYearStart())){
+            currentFeeYear=selectedFeeYear=schoolYearStart();feeLedgerPaidTotals.clear();
+            apiFetch('/api/students').then(r=>r.json()).then(data=>{if(Array.isArray(data)){currentDbState=data;renderFeeClassFolders();}}).catch(()=>{});
+        }
         setActiveSidebarNav('navShowFeeManagerBtn');
+        if(!document.getElementById('feeRegisterYear').options.length)updateFeeYearOptions();
         renderFeeClassFolders();
     });
     document.getElementById('navShowActivityHistoryBtn')?.addEventListener('click', async () => {
@@ -4723,6 +4778,24 @@ document.addEventListener('DOMContentLoaded', () => {
         activeFeeClassKey = null;
         renderFeeClassFolders();
     });
+    document.getElementById('feeRegisterYear').addEventListener('change',async e=>{
+        if(feeSaveTimer)await flushFeeSave();
+        selectedFeeYear=Number(e.target.value)||currentFeeYear;
+        activeFeeClassKey=null;feeLedgerPaidTotals.clear();feeHistoryRows=[];
+        document.getElementById('feeSessionHint').textContent='Loading academic session…';
+        document.getElementById('feeClassFolderGrid').textContent='Loading class folders…';
+        for(const id of ['feeOverviewTotal','feeOverviewPaid','feeOverviewPending'])document.getElementById(id).textContent='—';
+        await refreshFeeRegisterLedgerTotals(true);
+    });
+    function applyAdmissionFee(){
+        if(!activeFeeClassKey||historicalFeeView())return;
+        const field=document.getElementById('feeClassAdmissionInput');
+        if(!field.reportValidity()||Number(field.value)>9999999999.99)return setFeeSaveStatus('Enter a valid admission fee.',true);
+        const fees={...(schoolState.data.admissionFees||{}),[activeFeeClassKey]:parseNonNegNum(field.value)};
+        schoolState.set('admissionFees',fees);
+        renderFeeTable();
+    }
+    document.getElementById('feeClassAdmissionInput').addEventListener('change',applyAdmissionFee);
     document.getElementById('feeStudentSearch')?.addEventListener('input', renderFeeTable);
     document.getElementById('feeClassDefaultInput')?.addEventListener('input', (e) => {
         if (!activeFeeClassKey) return;
@@ -4748,7 +4821,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if(!field.value||!field.reportValidity())return alert('Enter a valid class fee.');
         const val = parseNonNegNum(field.value);
         applyClassWideFeeLive(activeFeeClassKey, val);
+        applyAdmissionFee();
         await flushFeeSave();
+        await schoolState.flush();
     });
     document.getElementById('applyFeeToClassBtn')?.addEventListener('click', async () => {
         if (!activeFeeClassKey) return;
@@ -4756,7 +4831,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if(!field.value||!field.reportValidity())return alert('Enter a valid class fee.');
         const val = parseNonNegNum(field.value);
         applyClassWideFeeLive(activeFeeClassKey, val);
+        applyAdmissionFee();
         await flushFeeSave();
+        await schoolState.flush();
     });
     document.getElementById('saveFeeChangesBtn')?.addEventListener('click', flushFeeSave);
 

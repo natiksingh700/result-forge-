@@ -88,7 +88,7 @@
                     money(total(y.academic_year)) +
                     '</span></div><strong class="fee-folder-title">' +
                     esc(y.academic_year) +
-                    '</strong><span class="fee-folder-meta">' +
+                    '</strong><span class="fee-folder-meta">'+(y.class_section?'Class: '+esc(y.class_section)+' · Regular '+money(y.base_fee)+' · Admission '+money(y.admission_fee)+'<br>':'') +
                     forYear(y.academic_year).length +
                     ' receipt(s) · Opening ' +
                     money(y.opening_balance) +
@@ -248,7 +248,7 @@
             esc(student.studentName) +
             ' · ' +
             esc(year) +
-            '</h2><p style="margin:0;color:var(--text-muted);">Opening balance: ' +
+            '</h2><p style="margin:0;color:var(--text-muted);">'+(y.class_section?'Class: '+esc(y.class_section)+' · Regular fee: '+money(y.base_fee)+' · Admission fee: '+money(y.admission_fee)+' · ':'')+'Opening balance: ' +
             money(y.opening_balance) +
             ' · Payments: ' +
             money(total(year)) +
@@ -552,7 +552,7 @@
             '</span></div><div class="row"><b>Student</b><span>' +
             esc(student.studentName) +
             '</span></div><div class="row"><b>Class</b><span>' +
-            esc(student.classSection) +
+            esc(p.student_snapshot?.class||data.years.find(y=>y.academic_year===p.academic_year)?.class_section||student.classSection) +
             '</span></div><div class="row"><b>Father</b><span>' +
             esc(student.fatherName || '—') +
             '</span></div><div class="row"><b>Academic Year</b><span>' +
