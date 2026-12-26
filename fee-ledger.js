@@ -76,6 +76,7 @@
     async function load() {
         const version=openVersion;const loaded=await api(ledgerPath() + encodeURIComponent(student.id));
         if(version!==openVersion)return;data=loaded;
+        student.archived=!!data.archived;
         data.discounts = Array.isArray(data.discounts) ? data.discounts : [];
     }
     function renderYears() {
@@ -124,7 +125,11 @@
                 '<div class="option-card" style="padding:22px;color:var(--text-muted);">The current academic year is created automatically when you open fee history.</div>') +
             '</div>';
         root.querySelector('#ledgerBackClass').onclick = backClass;
-        root.querySelector('#createLedgerYear').onclick = createYear;
+        if(student.archived){
+            root.querySelector('#createLedgerYear').classList.add('hidden');
+            root.querySelectorAll('[data-edit-opening]').forEach(b=>b.classList.add('hidden'));
+            const note=document.createElement('p');note.textContent='Archived student: original receipts remain available. Only payment-mode corrections are allowed.';root.prepend(note);
+        }else root.querySelector('#createLedgerYear').onclick = createYear;
         root.querySelectorAll('[data-year]').forEach(
             (b) =>
                 (b.onclick = () => {
@@ -312,7 +317,7 @@
                     esc(p.transaction_id || '—') +
                     '<div style="font-size:12px;color:var(--text-muted);">' +
                     esc(p.remarks || '') +
-                    '</div></td><td><button class="btn-secondary" data-receipt="' +
+                    '</div>'+(ledgerType==='transport'?'<div style="font-size:12px;color:var(--text-muted);">Receipt route: '+esc(p.student_snapshot?.route||'Not recorded')+'</div>':'')+'</td><td><button class="btn-secondary" data-receipt="' +
                     p.id +
                     '">Receipt</button></td><td>' +
                     (p.voucher_data
@@ -356,9 +361,18 @@
                 : '<p style="color:var(--text-muted);">No payments recorded for this month.</p>') +
             '</div>';
         root.querySelector('#ledgerBackMonths').onclick = renderMonths;
-        root.querySelector('#ledgerPaymentForm').onsubmit = savePayment;
+        if(student.archived){
+            root.querySelector('#ledgerPaymentForm').closest('.option-card').classList.add('hidden');
+            root.querySelectorAll('#ledgerDiscountForm input, #ledgerDiscountForm button').forEach(el=>el.disabled=true);
+            root.querySelectorAll('[data-delete-payment]').forEach(el=>el.disabled=true);
+            const note=document.createElement('p');note.textContent='Archived student · Receipt mode correction only';root.prepend(note);
+        }else root.querySelector('#ledgerPaymentForm').onsubmit = savePayment;
+        // Actual receipts may never be future-dated, even for future month folders.
+        const receiptDate = root.querySelector('#ledgerPaymentForm [name=paymentDate]');
+        if (receiptDate) receiptDate.max = new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});
         root.querySelector('#ledgerDiscountForm').onsubmit = async (e) => {
             e.preventDefault();
+            if(student.archived)return;
             const amount = Number(new FormData(e.currentTarget).get('discount'));
             if (!Number.isFinite(amount) || amount < 0 || amount > 100000000)
                 return alert('Enter a valid non-negative discount.');
@@ -447,6 +461,7 @@
         }
     }
     async function deletePayment(paymentId) {
+        if(student.archived)return;
         const payment = data.payments.find((p) => String(p.id) === String(paymentId));
         if (!payment) return;
         const label = money(payment.amount) + ' on ' + dateLabel(payment.payment_date);
@@ -555,10 +570,10 @@
             '<!doctype html><html><head><title>Fee Receipt</title><style>body{font-family:Arial;padding:28px;color:#111}.receipt{max-width:680px;margin:auto;border:2px solid #222;padding:24px}h1{text-align:center;margin:0 0 5px}.sub{text-align:center;color:#555;margin:0 0 22px}.row{display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding:11px 0;gap:18px}.amount{font-size:24px;font-weight:bold}.foot{display:flex;justify-content:space-between;margin-top:65px}@media print{body{padding:0}}</style></head><body><div class="receipt"><h1>'+(ledgerType==='transport'?'TRANSPORTATION FEE':'FEE')+' PAYMENT RECEIPT</h1><p class="sub">Result Forge · '+(ledgerType==='transport'?'Transportation Fee':'School Fee')+' Management</p><div class="row"><b>Receipt No.</b><span>' +
             esc(p.receipt_no) +
             '</span></div><div class="row"><b>Student</b><span>' +
-            esc(student.studentName) +
+            esc(p.student_snapshot?.name||student.studentName) +
             '</span></div><div class="row"><b>Class</b><span>' +
             esc(p.student_snapshot?.class||data.years.find(y=>y.academic_year===p.academic_year)?.class_section||student.classSection) +
-            '</span></div>'+ (ledgerType==='transport'?'<div class="row"><b>Route</b><span>'+esc(p.student_snapshot?.route||data.years.find(y=>y.academic_year===p.academic_year)?.route_name||'Not recorded')+'</span></div>':'')+'<div class="row"><b>Father</b><span>' +
+            '</span></div>'+ (ledgerType==='transport'?'<div class="row"><b>Route</b><span>'+esc(p.student_snapshot?.route||'Not recorded')+'</span></div>':'')+'<div class="row"><b>Father</b><span>' +
             esc(student.fatherName || '—') +
             '</span></div><div class="row"><b>Academic Year</b><span>' +
             esc(p.academic_year) +

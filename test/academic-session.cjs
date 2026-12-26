@@ -11,6 +11,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
   await a.api('school-records','PUT',{version:0,payload:{classes:[],cards:[],templates:{},fees:{PG:12000,LKG:15000,UKG:16000,'10TH':20000},admissionFees:{PG:2000,LKG:3000,UKG:4000}}});
   await a.api('students','POST',{students:[{id:pg,studentName:'Old PG',classSection:'PG',fatherName:'Parent',feeAmount:12000,feeDiscount:0,admitCardNo:'PG-1',usesTransport:true,newAdmission:true},{id:nur,studentName:'Old Nursery',classSection:'LKG',feeAmount:15000,newAdmission:false},{id:last,studentName:'Final Pupil',classSection:'10TH',feeAmount:20000,newAdmission:false}]});
   await b.api('students','POST',{students:[{id:other,studentName:'Other School',classSection:'PG'}]});
+  await db.query('UPDATE student_session_profiles SET admission_year=$3 WHERE user_email=$1 AND student_id=$2',[a.email,pg,prior]);
   await a.api('fee-ledger/'+pg+'/payments','POST',{requestId:randomUUID(),amount:2500,paymentDate:prior+'-12-26',paymentTime:'12:00',paymentMode:'Cash'});
   // Simulate crossing April in a disposable database without changing the production clock.
   await db.query('UPDATE student_session_profiles SET start_year=$2::integer,admission_year=CASE WHEN student_id=$3 THEN $2::integer ELSE NULL END WHERE user_email=$1',[a.email,prior,pg]);

@@ -3,6 +3,7 @@
 // Only manual transactions live here. Fee receipts are read directly so an
 // import, mode correction or deletion never needs a second write to the report.
 const { tidy, reportFolderKey } = require('./school-data');
+const { readRefundState, checkEntryChange } = require('./salary-refunds');
 const schema = `
     CREATE TABLE IF NOT EXISTS report_entries (
         user_email TEXT NOT NULL,
@@ -228,6 +229,9 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
         const deleting = req.method === 'DELETE';
         const id = adding ? body.id : req.params.id;
         const entry = deleting ? null : parseEntry(body);
+        if (!deleting && validDate(body.date) && body.date > require('./school-data').todayInIndia()) {
+            return res.status(400).json({ error: 'Actual payment date cannot be in the future.' });
+        }
         if (
             typeof id !== 'string' ||
             !uuid.test(id) ||
@@ -260,6 +264,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                         });
                 }
             }
+            const refundState = await readRefundState(client,email,entry?.payKind?.endsWith('refund'));
             let after = null;
             if (deleting) {
                 await client.query('DELETE FROM report_entries WHERE user_email = $1 AND id = $2', [email, id]);
@@ -307,6 +312,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                         });
                 }
             }
+            checkEntryChange(refundState,id,after);
             if(after){
                 const person=reportFolderKey('person',after.name,after.staffRef);
                 const oldPerson=before&&reportFolderKey('person',before.name,before.staffRef);
@@ -340,6 +346,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
             res.status(adding ? 201 : 200).json({ success: true });
         } catch (err) {
             if (client) await client.query('ROLLBACK').catch(() => {});
+            if (err.status === 400) return res.status(400).json({error:err.message});
             console.error('Report change failed', err.code);
             res.status(500).json({ error: 'Could not save the change. Refresh the report before trying again.' });
         } finally {

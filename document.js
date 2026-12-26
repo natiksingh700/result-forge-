@@ -2180,8 +2180,13 @@ document.addEventListener('DOMContentLoaded', () => {
                             father = clean(row[4]);
                             mother = clean(row[5]);
                         }
-                        if (!cls || !name || /^(class|total|grand total)$/i.test(cls) ||
+                        if (/^(class|total|grand total)$/i.test(cls) ||
                             /^(name|student name|list of all students)/i.test(name)) return;
+                        if(!cls||!name){
+                            if(headerIndex>=0&&classCol>=0&&nameCol>=0&&(cls||name))
+                                throw Object.assign(Error('Student name and class are required for every student record. Review the import file.'),{studentInput:true});
+                            return;
+                        }
                         addImportedStudent({
                             id: 'import_' + Date.now() + '_' + sheetIndex + '_' + index + '_' + Math.random().toString(36).slice(2, 8),
                             classSection: normalizeImportedClass(cls),
@@ -2205,21 +2210,21 @@ document.addEventListener('DOMContentLoaded', () => {
                     });
                 });
 
+                function importStudentIdentity(student){
+                    const identityPart=value=>String(value??'').normalize('NFKC').trim().replace(/\s+/gu,' ').toLowerCase();
+                    return JSON.stringify([identityPart(student.studentName),identityPart(normalizeImportedClass(student.classSection)),identityPart(student.fatherName),identityPart(student.motherName)]);
+                }
+                function sameImportedStudent(existing,incoming){
+                    const penA=cleanPen(existing.studentPen||existing.panId),penB=cleanPen(incoming.studentPen||incoming.panId);
+                    if(penA&&penB)return penA===penB;
+                    return !penA&&!penB&&importStudentIdentity(existing)===importStudentIdentity(incoming);
+                }
                 function addImportedStudent(student) {
-                    if (!student.classSection) student.classSection = 'UNSPECIFIED';
-                    if (!student.studentName) student.studentName = 'Unnamed Student ' + (importedData.length + 1);
-                    const pen = cleanPen(student.studentPen || student.panId);
-                    const classKey = normal(normalizeImportedClass(student.classSection));
-                    const nameKey = normal(student.studentName);
-                    // Same child appearing twice in a workbook is one record.
-                    // Distinct PENs are kept as distinct students, even if names match.
-                    const match = importedData.find(existing => {
-                        const existingPen = cleanPen(existing.studentPen || existing.panId);
-                        if (pen && existingPen) return pen === existingPen;
-                        return !pen && !existingPen &&
-                            normal(normalizeImportedClass(existing.classSection)) === classKey &&
-                            normal(existing.studentName) === nameKey;
-                    });
+                    if (!String(student.classSection||'').trim()||!String(student.studentName||'').trim())
+                        throw Object.assign(Error('Student name and class are required for every student record. Review the import file.'),{studentInput:true});
+                    // Merge repeated rows only if they identify the same student.
+                    // Same names with different parents should never merge.
+                    const match = importedData.find(existing => sameImportedStudent(existing,student));
                     if (match) {
                         Object.entries(student).forEach(([key, value]) => {
                             if (key === 'id') return;
@@ -2266,16 +2271,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     if(!await saveDb(importedData,true))return;
                 } else {
                     // Add only students not already in the account; update matching records with any missing imported details.
-                    const merged = [];
+                    const merged = existingDb.map(student=>({...student}));
                     const mergeOneStudent = incoming => {
-                        const incomingPen = cleanPen(incoming.studentPen || incoming.panId);
-                        const matchIndex = merged.findIndex(existing => {
-                            const existingPen = clean(existing.studentPen || existing.panId).toUpperCase();
-                            if (incomingPen && existingPen) return incomingPen === existingPen;
-                            return !incomingPen && !existingPen &&
-                                normal(normalizeImportedClass(existing.classSection)) === normal(normalizeImportedClass(incoming.classSection)) &&
-                                normal(existing.studentName) === normal(incoming.studentName);
-                        });
+                        const matches=merged.map((existing,i)=>sameImportedStudent(existing,incoming)?i:-1).filter(i=>i!==-1);
+                        if(matches.length>1)throw Object.assign(Error('This import matches more than one existing student. Review the duplicate student records before importing.'),{studentInput:true});
+                        const matchIndex=matches[0]??-1;
                         if (matchIndex < 0) {
                             merged.push({ ...incoming });
                             return;
@@ -2289,8 +2289,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             extraDetails: { ...(existing.extraDetails || {}), ...(incoming.extraDetails || {}) }
                         };
                     };
-                    // Clean pre-existing duplicate records as well, then add the new file's unique students.
-                    existingDb.forEach(mergeOneStudent);
+                    // Existing records, even legacy duplicates, keep their identity and ledger.
                     importedData.forEach(mergeOneStudent);
                     if(!await saveDb(merged))return;
                 }
@@ -2299,7 +2298,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 alert("Data imported successfully!");
             } catch (error) {
                 console.error("Import Error:", error);
-                alert("The file could not be imported. Please verify that it is a valid CSV, XLSX, or XLS file and try again.");
+                alert(error.studentInput?error.message:"The file could not be imported. Please verify that it is a valid CSV, XLSX, or XLS file and try again.");
             } finally {
                 importDbFile.value = ''; // Allow selecting the same file again.
             }
@@ -4273,7 +4272,8 @@ document.addEventListener('DOMContentLoaded', () => {
     let feeSaveTimer = null;
     function schoolYearStart(){const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'numeric'}).formatToParts(new Date());return Number(parts.find(x=>x.type==='year').value)-(Number(parts.find(x=>x.type==='month').value)<4?1:0);}
     let currentFeeYear=schoolYearStart(),selectedFeeYear=currentFeeYear;
-    let feeLedgerPaidTotals = new Map(),feeHistoryRows=[];
+    let feeLedgerPaidTotals = new Map(),feeHistoryRows=[],archivedFeeRows=[];
+    const archivedFeeKey='__ARCHIVED_FEES__';
     const historicalFeeView=()=>selectedFeeYear!==currentFeeYear;
     const getFeeRoster=()=>historicalFeeView()?feeHistoryRows.map(item=>{
         const student=getDb().find(s=>String(s.id)===String(item.student_id));
@@ -4350,6 +4350,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 currentFeeYear=Number(payload.currentYear)||currentFeeYear;
                 const next = new Map();
                 feeHistoryRows=Array.isArray(payload.students)?payload.students:[];
+                archivedFeeRows=Array.isArray(payload.archived)?payload.archived:[];
                 feeHistoryRows.forEach(item => {
                     next.set(String(item.student_id), { hasLedger:item.has_ledger,openingBalance: parseNonNegNum(item.opening_balance_total), payments: parseNonNegNum(item.payments_total), discount: parseNonNegNum(item.discount_total), discountMonths: Array.isArray(item.discount_months) ? item.discount_months : [], latestPaymentId: item.latest_payment_id || null });
                 });
@@ -4617,8 +4618,18 @@ document.addEventListener('DOMContentLoaded', () => {
             grid.appendChild(card);
         });
 
-        if (!sortedKeys.length) {
+        if (!sortedKeys.length&&!archivedFeeRows.length) {
             grid.innerHTML = '<p style="color:var(--text-muted);">No students in database yet. Add students in Student Database first.</p>';
+        }
+        if(archivedFeeRows.length){
+            const card=document.createElement('button');card.type='button';card.className='option-card fee-folder-card';card.id='archivedSchoolFeeFolder';
+            card.innerHTML='<div class="fee-folder-top"><span class="fee-folder-icon"><i class="ph ph-archive"></i></span><span class="fee-badge">Archived</span></div><strong class="fee-folder-title">Deleted students · Fee history</strong><span class="fee-folder-meta"></span><div class="fee-folder-summary"><span class="fee-pill-paid"></span></div>';
+            card.querySelector('.fee-folder-meta').textContent=archivedFeeRows.length+' archived student(s)';
+            const archivedPaid=archivedFeeRows.reduce((n,r)=>n+Number(r.payments_total||0),0);
+            card.querySelector('.fee-pill-paid').textContent='Receipts: '+formatRupee(archivedPaid);
+            overviewPaid+=archivedPaid; // real cash receipts remain collected after a student leaves.
+
+            card.onclick=()=>openFeeClassFolder(archivedFeeKey);grid.append(card);
         }
         const ovTotal = document.getElementById('feeOverviewTotal');
         const ovPaid = document.getElementById('feeOverviewPaid');
@@ -4638,12 +4649,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const titleEl = document.getElementById('feeDetailClassTitle');
         const defaultInput = document.getElementById('feeClassDefaultInput');
         const searchInput = document.getElementById('feeStudentSearch');
-        if (titleEl) titleEl.textContent = 'Class: ' + admitClassLabel(clsKey) + ' — Fee Register';
+        if (titleEl) titleEl.textContent = clsKey===archivedFeeKey?'Deleted students · Fee history':'Class: ' + admitClassLabel(clsKey) + ' — Fee Register';
         const effectiveFee = getEffectiveClassFee(clsKey);
         if (defaultInput) defaultInput.value = effectiveFee || '';
         document.getElementById('feeClassAdmissionInput').value=admissionDefault(clsKey)||'';
-        document.getElementById('feeClassSettings').classList.toggle('hidden',historicalFeeView());
-        document.getElementById('saveFeeChangesBtn').classList.toggle('hidden',historicalFeeView());
+        document.getElementById('feeClassSettings').classList.toggle('hidden',historicalFeeView()||clsKey===archivedFeeKey);
+        document.getElementById('saveFeeChangesBtn').classList.toggle('hidden',historicalFeeView()||clsKey===archivedFeeKey);
         if (searchInput) searchInput.value = '';
         setFeeSaveStatus('');
         foldersView?.classList.add('hidden');
@@ -4654,6 +4665,25 @@ document.addEventListener('DOMContentLoaded', () => {
     function renderFeeTable() {
         const tbody = document.getElementById('feeTableBody');
         if (!tbody || !activeFeeClassKey) return;
+        if(activeFeeClassKey===archivedFeeKey){
+            const query=(document.getElementById('feeStudentSearch').value||'').trim().toLowerCase();
+            const rows=archivedFeeRows.filter(r=>[r.name,r.class,r.admission].some(x=>String(x||'').toLowerCase().includes(query)));
+            tbody.replaceChildren();
+            for(const r of rows){
+                const tr=document.createElement('tr');tr.dataset.studentId=r.student_id;
+                const cell=(value)=>{const td=document.createElement('td');td.textContent=value;return td;};
+                const name=cell(r.name);const sub=document.createElement('div');sub.textContent='Deleted student · Class '+(r.class||'—');name.append(sub);
+                const btn=document.createElement('button');btn.type='button';btn.className='btn-secondary';btn.textContent='Payment History';
+                btn.onclick=()=>window.openStudentFeeLedger({id:r.student_id,studentName:r.name,classSection:r.class,admitCardNo:r.admission,archived:true});
+                name.append(btn);tr.append(cell(r.admission||'—'),name,cell('—'),cell('—'),cell('—'),cell('—'),cell(formatRupee(r.payments_total)),cell('Archived'));tbody.append(tr);
+            }
+            if(!rows.length)tbody.innerHTML='<tr><td colspan="8">No matching archived students.</td></tr>';
+            document.getElementById('feeClassStudentCount').textContent=String(rows.length);
+            document.getElementById('feeClassTotalNet').textContent='—';
+            document.getElementById('feeClassTotalPaid').textContent=formatRupee(rows.reduce((n,r)=>n+Number(r.payments_total||0),0));
+            document.getElementById('feeClassTotalRemaining').textContent='—';
+            return;
+        }
         const classDefault = getEffectiveClassFee(activeFeeClassKey);
         const query = (document.getElementById('feeStudentSearch')?.value || '').trim().toLowerCase();
         const students = getFeeMembers(activeFeeClassKey).filter(s => {
@@ -4843,7 +4873,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('feeRegisterYear').addEventListener('change',async e=>{
         if(feeSaveTimer)await flushFeeSave();
         selectedFeeYear=Number(e.target.value)||currentFeeYear;
-        activeFeeClassKey=null;feeLedgerPaidTotals.clear();feeHistoryRows=[];
+        activeFeeClassKey=null;feeLedgerPaidTotals.clear();feeHistoryRows=[];archivedFeeRows=[];
         document.getElementById('feeSessionHint').textContent='Loading academic session…';
         document.getElementById('feeClassFolderGrid').textContent='Loading class folders…';
         for(const id of ['feeOverviewTotal','feeOverviewPaid','feeOverviewPending'])document.getElementById(id).textContent='—';

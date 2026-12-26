@@ -110,9 +110,9 @@ async function run(){
     await fill('#salaryPeriod','2027-01');await wait('#salaryStats','16,000');
     assert.deepEqual((await page.locator('#salaryStats strong').allTextContents()).map(x=>x.replace(/[^0-9]/g,'')),['16000','0','0','16000']);
     await click('#reportAdd');assert.equal(await page.locator('#reportForm [name=period]').inputValue(),'2027-01');
-    assert((await page.locator('#reportForm [name=date]').inputValue()).startsWith('2027-01'));
+    assert.equal(await page.locator('#reportForm [name=date]').inputValue(), ['2027-01-'+new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'}).slice(8),new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'})].sort()[0]);
     await fill('#reportForm [name=date]','2027-01-31');await fill('#reportForm [name=period]','2027-02');
-    assert.equal(await page.locator('#reportForm [name=date]').inputValue(),'2027-02-28');
+    assert.equal(await page.locator('#reportForm [name=date]').inputValue(),['2027-02-28',new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'})].sort()[0]);
     await click('#reportClose');
     await click('#allFolders');await wait('#reportOut','18,150');
     assert((await page.locator('[data-expense-folder=all]').innerText()).includes('18,150'));

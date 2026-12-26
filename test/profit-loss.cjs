@@ -14,7 +14,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
  await a.api('money-report','POST',{...row,id:randomUUID(),date:'2026-12-15',name:'QA Staff',amount:500,mode:'Cash',payKind:'advance',period:'2026-12'});
  await a.api('money-report','POST',{...row,id:randomUUID(),date:'2026-12-20',direction:'in',amount:1000,purpose:'Rent received',mode:'Cheque'});
  await a.api('money-report','POST',{...row,id:randomUUID(),date:'2026-11-25',direction:'out',amount:15000});
- await a.api('money-report','POST',{...row,id:randomUUID(),date:'2027-01-10',direction:'in',amount:4000,purpose:'Donation'});
+ await a.api('money-report','POST',{...row,id:randomUUID(),date:'2026-01-10',direction:'in',amount:4000,purpose:'Donation'});
  await a.api('salary','PUT',{name:'QA Staff',period:'2026-12',amount:16000}); // wages configured are not cash
  await b.api('money-report','POST',{...row,id:randomUUID(),amount:99999});
  const path='profit-loss?from=2026-12-01&to=2026-12-31';
@@ -25,9 +25,9 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
  for(const [field,direction] of [['income','in'],['expenses','out']])assert.equal(m[field],report.entries.filter(e=>e.direction===direction).reduce((s,e)=>s+Math.round(Number(e.amount)*100),0));
  assert.equal(summarize((await b.api(path)).rows,range('monthly','2026-12').buckets).expenses,9999900);
  const yearly=summarize((await a.api('profit-loss?from=2026-01-01&to=2026-12-31')).rows,range('yearly','',2026,'calendar').buckets);
- assert.equal(yearly.net,-1050000);
+ assert.equal(yearly.net,-650000);
  const academic=summarize((await a.api('profit-loss?from=2026-04-01&to=2027-03-31')).rows,range('yearly','',2026,'academic').buckets);
- assert.equal(academic.net,-650000);
+ assert.equal(academic.net,-1050000);
  await a.api('profit-loss?from=2026-01-01&to=2027-12-31','GET',undefined,400);
  await a.api('profit-loss?from=2026-02-30&to=2026-12-31','GET',undefined,400);
  await a.api('money-report/'+row.id,'PUT',{...row,version:1,amount:1500});
@@ -52,10 +52,10 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
   await p.locator('#plExpenseSectors button').first().click();assert((await p.locator('#plExpenseSectorDetail').innerText()).includes('6,000'));
   await p.click('#plShowAll');assert((await p.locator('#plExpenseSectors').innerText()).includes('Transport'));
   await p.locator('#plModes button').filter({hasText:'Bank Transfer'}).click();assert((await p.locator('#plModeDetail').innerText()).includes('6,000'));
-  await p.click('#plYearly');await p.fill('#plYear','2026');await p.waitForFunction(()=>!plDashboard.hidden&&plNet.textContent==='₹10,500');
+  await p.click('#plYearly');await p.fill('#plYear','2026');await p.waitForFunction(()=>!plDashboard.hidden&&plNet.textContent==='₹6,500');
   assert((await p.locator('#plNetLabel').innerText()).includes('loss'));assert.equal(await p.locator('#plTrend button').count(),12);
   await p.locator('[data-bucket="2026-11"]').click();assert((await p.locator('#plIdeas').innerText()).includes('₹15,000'));
-  await p.selectOption('#plYearType','academic');await p.waitForFunction(()=>!plDashboard.hidden&&plNet.textContent==='₹6,500');assert((await p.locator('#plRange').innerText()).includes('2027'));
+  await p.selectOption('#plYearType','academic');await p.waitForFunction(()=>!plDashboard.hidden&&plNet.textContent==='₹10,500');assert((await p.locator('#plRange').innerText()).includes('2027'));
   await p.click('#plMonthly');await p.fill('#plMonth','2025-02');await p.waitForFunction(()=>!plDashboard.hidden&&plIncome.textContent==='₹0');
   assert.equal(await p.locator('#plTrend button').count(),28);assert((await p.locator('#plIdeas').innerText()).includes('No transactions'));
   await p.fill('#plMonth','2026-12');await p.waitForFunction(()=>!plDashboard.hidden&&plIncome.textContent==='₹13,000');

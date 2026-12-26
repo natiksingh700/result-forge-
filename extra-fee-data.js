@@ -92,22 +92,29 @@ function install(route,audit){
       UNION SELECT start_year::text||'-'||(start_year+1)::text FROM student_session_history WHERE user_email=$1`,[email,type])
   ]);
   const rows=new Map();
-  const make=(id,name,cls,admission,father,former=false)=>({id,name,class:cls,admission,father,former,paid:0,count:0,quantity:0,terms:{'half-yearly':{paid:0,amount:null},yearly:{paid:0,amount:null}}});
+  const make=(id,name,cls,admission,father,former=false,archived=false)=>({id,name,class:cls,admission,father,former,archived,paid:0,count:0,quantity:0,terms:{'half-yearly':{paid:0,amount:null},yearly:{paid:0,amount:null}}});
   for(const s of roster.rows)if((year===yearLabel(now())&&!s.completed)||s.historical||paid.rows.some(p=>p.student_id===s.id)||charges.rows.some(p=>p.student_id===s.id))
     rows.set(s.id,make(s.id,s.name,s.class,s.admission,s.father,!!s.completed));
   for(const p of paid.rows){
-   if(!rows.has(p.student_id)){const s=p.snapshot;rows.set(p.student_id,make(p.student_id,s.name,s.class,s.admission,'',true));}
+   if(!rows.has(p.student_id)){const s=p.snapshot;rows.set(p.student_id,make(p.student_id,s.name,s.class,s.admission,'',true,true));}
    const row=rows.get(p.student_id);row.paid+=Number(p.paid);row.count+=Number(p.count);row.quantity+=Number(p.quantity||0);
    if(p.exam_term)row.terms[p.exam_term].paid=Number(p.paid);
   }
-  for(const p of charges.rows)if(rows.has(p.student_id))rows.get(p.student_id).terms[p.exam_term].amount=Number(p.amount);
+  for(const p of charges.rows){
+   if(!rows.has(p.student_id))rows.set(p.student_id,make(p.student_id,'Deleted student · '+p.student_id,'','','',true,true));
+   rows.get(p.student_id).terms[p.exam_term].amount=Number(p.amount);
+  }
   return {year,currentYear:now(),years:[...new Set([yearLabel(now()),year,...history.rows.map(r=>r.academic_year)])].sort().reverse(),students:[...rows.values()].sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''))||String(a.class||'').localeCompare(String(b.class||'')))};
  });
  route('get','extra-fees/:type/:studentId',async(c,email,b,req)=>{
   const type=validType(req.params.type),id=req.params.studentId;
   const rows=(await c.query('SELECT * FROM extra_fee_payments WHERE user_email=$1 AND student_id=$2 AND fee_type=$3 ORDER BY payment_date DESC,payment_time DESC,created_at DESC',[email,id,type])).rows;
-  if(!rows.length)await owned(c,email,id);
-  return {payments:rows.map(safe)};
+  const active=(await c.query('SELECT 1 FROM students WHERE user_email=$1 AND id=$2',[email,id])).rowCount;
+  if(!active&&!rows.length){
+   const charges=type==='exam'?(await c.query('SELECT 1 FROM exam_fee_amounts WHERE user_email=$1 AND student_id=$2 LIMIT 1',[email,id])).rowCount:0;
+   if(!charges)throw bad('Student fee history not found in this school.',404);
+  }
+  return {payments:rows.map(safe),archived:!active};
  });
  route('put','extra-fees/exam/:studentId/amount',async(c,email,b,req)=>{
   await academic.ensure(c,email);const s=await owned(c,email,req.params.studentId),y=validateYear(b.academicYear),term=validTerm(b.examTerm);
@@ -133,6 +140,7 @@ function install(route,audit){
     return {payment:safe(old),skipped:true};
    }
   }
+  await school.validateStudentReceipt(c,email,s.id,v[1],v[0]);
   const historical=(await c.query('SELECT class_section FROM student_session_history WHERE user_email=$1 AND student_id=$2 AND start_year=$3',[email,s.id,Number(year.slice(0,4))])).rows[0];
   const snapshot={name:s.studentName,class:historical?.class_section||s.classSection||'',admission:JSON.parse(s.resultData||'{}').admitCardNo||''};
   const id=randomUUID(),receipt=({uniform:'UF-',exam:'EF-',material:'MF-'})[type]+v[1].slice(0,4)+'-'+id.toUpperCase();
@@ -142,8 +150,11 @@ function install(route,audit){
  });
  for(const method of ['put','delete']) route(method,'extra-fees/:type/:studentId/payments/:paymentId',async(c,email,b,req)=>{
   const type=validType(req.params.type),id=req.params.paymentId;if(!/^[0-9a-f-]{36}$/i.test(id))throw bad('Invalid receipt ID.');
-  const s=await owned(c,email,req.params.studentId),args=[email,s.id,type,id],old=(await c.query('SELECT * FROM extra_fee_payments WHERE user_email=$1 AND student_id=$2 AND fee_type=$3 AND id=$4',args)).rows[0];
+  const sid=req.params.studentId,args=[email,sid,type,id],old=(await c.query('SELECT * FROM extra_fee_payments WHERE user_email=$1 AND student_id=$2 AND fee_type=$3 AND id=$4',args)).rows[0];
   if(!old)throw bad('Receipt not found.',404);
+  // Mode correction is scoped to this exact historical receipt. Deletion
+  // still requires a live student, and no new charges can be posted.
+  const s=method==='delete'?await owned(c,email,sid):{id:sid,studentName:old.student_snapshot?.name,classSection:old.student_snapshot?.class};
   if(method==='delete'){await c.query('DELETE FROM extra_fee_payments WHERE user_email=$1 AND student_id=$2 AND fee_type=$3 AND id=$4',args);await log(req,c,s,type,'deleted',id,'Receipt deleted · '+old.receipt_no,safe(old),null);return {success:true};}
   if(!['Cash','UPI','Bank Transfer','Cheque','Card','Other'].includes(b.paymentMode))throw bad('Choose a payment mode.');
   const p=(await c.query('UPDATE extra_fee_payments SET payment_mode=$5 WHERE user_email=$1 AND student_id=$2 AND fee_type=$3 AND id=$4 RETURNING *',[...args,b.paymentMode])).rows[0];

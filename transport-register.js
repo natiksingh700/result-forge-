@@ -14,14 +14,19 @@
  const request=(path,options={})=>window.rfFeeRequest('/api/transport-ledger/'+path,{...options,headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken'),'Content-Type':'application/json',...options.headers}},{idempotent:options.method==='PUT',onRetry:()=>set('transportRouteStatus','Connection interrupted. Reconnecting…')});
  const balance=r=>{const net=Math.max(0,cents(r.feeAmount)-cents(r.discount)),paid=cents(r.paid);return {net,paid,due:Math.max(0,net-paid)};};
  const sums=rows=>rows.reduce((s,r)=>{const b=balance(r);s.net+=b.net;s.paid+=b.paid;s.due+=b.due;return s;},{net:0,paid:0,due:0});
+ // Student balances and historic route collections are distinct dimensions.
+ // One group per route, even when an old route has no current student.
  const groups=()=>{
   const map=new Map();
+  const group=(key,name)=>{if(!map.has(key))map.set(key,{key,name:name||'Unassigned route',historyOnly:true,rows:[],collection:{paid:0,receipts:0,students:[]}});return map.get(key);};
   for(const r of data.students){
-   const key=r.historyOnly?'history:'+r.routeKey:'route:'+r.routeKey;
-   if(!map.has(key))map.set(key,{id:key,key:r.routeKey,name:r.routeName||'Unassigned address',historyOnly:r.historyOnly,rows:[]});
-   map.get(key).rows.push(r);
+   const g=group(r.routeKey,r.routeName);
+   g.rows.push(r);if(!r.historyOnly)g.historyOnly=false;
   }
-  return [...map.values()].sort((a,b)=>Number(a.historyOnly)-Number(b.historyOnly)||a.name.localeCompare(b.name));
+  for(const entry of data.routeCollections||[]){
+   const g=group(entry.routeKey,entry.routeName);g.collection=entry;
+  }
+  return [...map.values()].map(g=>({...g,id:(g.historyOnly?'history:':'route:')+g.key})).sort((a,b)=>Number(a.historyOnly)-Number(b.historyOnly)||a.name.localeCompare(b.name));
  };
  async function load(force=false){
   if(!active()&&!force)return;
@@ -39,15 +44,15 @@
  function render(){
   const all=groups();$('transportFoldersView').classList.toggle('hidden',!!route);$('transportDetailView').classList.toggle('hidden',!route);
   if(route){renderDetail(all.find(g=>g.id===route));return;}
-  const rows=data.students,tot=sums(rows);set('transportTotalNet',money(tot.net/100));set('transportTotalPaid',money(tot.paid/100));set('transportTotalDue',money(tot.due/100));
+  const rows=data.students,tot=sums(rows);set('transportTotalNet',money(tot.net/100));set('transportTotalPaid',money((data.routeCollections||[]).reduce((n,r)=>n+cents(r.paid),0)/100));set('transportTotalDue',money(tot.due/100));
   const box=$('transportRouteGrid');box.replaceChildren();
-  if(!rows.length){box.append(node('p','No transport students yet. Mark Transport Yes in Student Database and enter their route address.'));return;}
+  if(!all.length){box.append(node('p','No transport students yet. Mark Transport Yes in Student Database and enter their route address.'));return;}
   for(const g of all){
    const t=sums(g.rows),card=node('button','','option-card fee-folder-card');card.type='button';card.dataset.transportRoute=g.id;
    if(g.rows.some(unread))card.classList.add('fee-payment-unread');
-   const top=node('div','','fee-folder-top');top.append(node('span','🚌','fee-folder-icon'),node('span',g.historyOnly?'Previous users':g.rows[0].configured?money(g.rows[0].feeAmount):'Set Fee','fee-badge'));
-   const summary=node('div','','fee-folder-summary');summary.append(node('span','Paid: '+money(t.paid/100),'fee-pill-paid'),node('span','Due: '+money(t.due/100),'fee-pill-due'));
-   card.append(top,node('strong',(g.historyOnly?'Previous users · ':'Route: ')+g.name,'fee-folder-title'),node('span',g.rows.length+' student(s) · All classes','fee-folder-meta'),summary);
+   const top=node('div','','fee-folder-top');top.append(node('span','🚌','fee-folder-icon'),node('span',g.historyOnly?'Past records':g.rows.find(r=>!r.historyOnly)?.configured?money(g.rows.find(r=>!r.historyOnly).feeAmount):'Set Fee','fee-badge'));
+   const summary=node('div','','fee-folder-summary');summary.append(node('span','Route collected: '+money(g.collection.paid),'fee-pill-paid'),node('span','Due: '+money(t.due/100),'fee-pill-due'));
+   card.append(top,node('strong',(g.historyOnly?'Past records · ':'Route: ')+g.name,'fee-folder-title'),node('span',g.rows.length+' student(s) · All classes','fee-folder-meta'),summary);
    card.onclick=()=>{route=g.id;$('transportSearch').value='';render();};box.append(card);
   }
  }
@@ -59,12 +64,26 @@
  function renderDetail(g){
   if(!g){route=null;render();return;}
   set('transportRouteTitle','Route: '+g.name+' — '+year+'-'+(year+1));
-  const t=sums(g.rows);set('transportStudentCount',String(g.rows.length));set('transportRouteNet',money(t.net/100));set('transportRoutePaid',money(t.paid/100));set('transportRouteDue',money(t.due/100));
+  const t=sums(g.rows);set('transportStudentCount',String(g.rows.length));set('transportRouteNet',money(t.net/100));set('transportRoutePaid',money(g.collection.paid));set('transportRouteDue',money(t.due/100));
   const canEdit=year===data.currentYear&&!g.historyOnly&&!!g.key;
   $('transportRateSettings').classList.toggle('hidden',!canEdit);
-  set('transportRouteStatus',g.historyOnly?'Transport is no longer active for these students. Their existing receipts remain accessible.':!g.key?'Add these students’ addresses in Student Database to configure a route.':year!==data.currentYear?'Previous session: saved fees are read-only; existing payment history remains accessible.':'');
+  set('transportRouteStatus',g.historyOnly?'Past route records and collections are shown below. Current student balances are separate from historical route collections.':!g.key?'Add these students’ addresses in Student Database to configure a route.':year!==data.currentYear?'Previous session: saved fees are read-only; existing payment history remains accessible.':'Route collection is attributed to the original receipt route; student balances include all session payments, even after a route change.');
   if(canEdit){const r=data.rates.find(x=>x.route_key===g.key);$('transportFeeBasis').value=r?.basis||'annual';$('transportFeeAmount').value=r?String(Number(r.rate)):'';$('transportFeeMonths').value=String(r?.basis==='monthly'?r.months:12);rateHint();}
   renderRows(g);
+  renderRouteCollections(g);
+ }
+ function renderRouteCollections(g){
+  const tbody=$('transportCollectionRows');tbody.replaceChildren();
+  const people=g.collection.students||[];
+  for(const p of people){
+   const tr=node('tr'),name=node('td',p.studentName);
+   const pupil=data.students.find(r=>r.id===p.id);
+   if(pupil&&pupil.routeKey!==g.key)name.append(node('div','Current roster: '+(pupil.routeName||'Unassigned route')));
+   const history=pupil&&node('button','Payment History','btn-secondary');
+   if(history){history.type='button';history.style.cssText='margin-top:4px;padding:5px 8px;font-size:12px';history.onclick=()=>{mark(pupil);window.openStudentFeeLedger(pupil,'transport');};name.append(history);}
+   tr.append(name,node('td',p.classSection||'—'),node('td',String(p.receipts)),node('td',money(p.paid)));tbody.append(tr);
+  }
+  if(!people.length){const row=node('tr'),cell=node('td','No receipts were issued for this route in the selected session.');cell.colSpan=4;row.append(cell);tbody.append(row);}
  }
  function renderRows(g){
   const query=$('transportSearch').value.trim().toLowerCase(),body=$('transportTableBody');body.replaceChildren();
@@ -72,8 +91,9 @@
   for(const r of rows){
    const tr=node('tr');tr.dataset.studentId=r.id;if(unread(r))tr.classList.add('fee-payment-unread');
    const name=node('td'),title=node('strong',r.studentName||'Unnamed student');
+   if(r.historyOnly)title.append(node('small',' · Previous student'));
    if(unread(r))title.append(node('span','NEW PAYMENT','fee-payment-new-badge'));
-   const line=node('div','Class: '+(r.classSection||'—')+' · Father: '+(r.fatherName||'—'));line.style.cssText='font-size:12px;color:var(--text-muted);';
+   const line=node('div','Class: '+(r.classSection||'—')+(r.archived?' · Deleted student · Archived receipts':' · Father: '+(r.fatherName||'—')));line.style.cssText='font-size:12px;color:var(--text-muted);';
    const history=node('button','Payment History','btn-secondary');history.type='button';history.style.cssText='margin-top:7px;padding:6px 10px;font-size:12px;';
    history.onclick=()=>{mark(r);window.openStudentFeeLedger(r,'transport');};
    name.append(title,line,history);
