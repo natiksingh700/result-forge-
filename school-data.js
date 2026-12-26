@@ -1,0 +1,368 @@
+'use strict';
+const crypto = require('node:crypto');
+const dateOK = (s) =>
+    typeof s === 'string' &&
+    /^[1-9]\d{3}-\d\d-\d\d$/.test(s) &&
+    Number.isFinite(Date.parse(s)) &&
+    new Date(s).toISOString().slice(0, 10) === s;
+const dobOK = (s) =>
+    !s ||
+    dateOK(
+        String(s)
+            .trim()
+            .replace(/^(\d\d)[/. -](\d\d)[/. -](\d{4})$/, '$3-$2-$1'),
+    );
+const yearOK = (y) => {
+    const parts = /^(\d{4})\s*[-–/]\s*(\d{2}|\d{4})$/.exec(y);
+    return !!parts && String(Number(parts[1]) + 1).endsWith(parts[2]);
+};
+const inYear = (date, year) =>
+    dateOK(date) &&
+    yearOK(year) &&
+    Number(date.slice(0, 4)) === Number(year.slice(0, 4)) + (date.slice(5, 7) < '04' ? 1 : 0);
+const money = (x) => /^\d{1,10}(\.\d{1,2})?$/.test(String(x));
+const tidy = (s) =>
+    String(s || '')
+        .normalize('NFC')
+        .trim()
+        .replace(/\s+/gu, ' ');
+const bad = (message) => Object.assign(new Error(message), { status: 400 });
+const migration = `
+CREATE TABLE IF NOT EXISTS school_records (
+ user_email TEXT PRIMARY KEY, version INTEGER NOT NULL DEFAULT 1, payload JSONB NOT NULL);
+CREATE TABLE IF NOT EXISTS school_salaries (
+ user_email TEXT NOT NULL, party TEXT NOT NULL, name TEXT NOT NULL, staff_ref TEXT NOT NULL,
+ period TEXT NOT NULL, amount NUMERIC(12,2) NOT NULL CHECK(amount>=0), PRIMARY KEY(user_email,party,period));
+ALTER TABLE report_entries ADD COLUMN IF NOT EXISTS staff_ref TEXT NOT NULL DEFAULT '',
+ ADD COLUMN IF NOT EXISTS pay_kind TEXT NOT NULL DEFAULT '', ADD COLUMN IF NOT EXISTS period TEXT NOT NULL DEFAULT '';
+ALTER TABLE fee_ledger_payments ADD COLUMN IF NOT EXISTS student_snapshot JSONB,
+ ADD COLUMN IF NOT EXISTS request_key TEXT,
+ ADD COLUMN IF NOT EXISTS archive_id UUID DEFAULT gen_random_uuid();
+CREATE UNIQUE INDEX IF NOT EXISTS rf_archive_receipt ON fee_ledger_payments(user_email,archive_id);
+CREATE UNIQUE INDEX IF NOT EXISTS payment_requests ON fee_ledger_payments(user_email,student_id,request_key);
+CREATE INDEX IF NOT EXISTS receipt_lookup ON fee_ledger_payments(user_email,receipt_no);
+CREATE OR REPLACE FUNCTION rf_snapshot_student() RETURNS trigger AS $$
+DECLARE st students%ROWTYPE;
+BEGIN
+ IF TG_OP='INSERT' THEN
+  IF NEW.student_snapshot IS NULL THEN
+   SELECT * INTO st FROM students WHERE id=NEW.student_id AND user_email=NEW.user_email;
+   NEW.student_snapshot:=jsonb_build_object('name',st."studentName",'class',st."classSection",'admission',st."resultData"::jsonb->>'admitCardNo');
+  END IF;
+  RETURN NEW;
+ END IF;
+ UPDATE fee_ledger_payments SET student_snapshot=jsonb_build_object('name',OLD."studentName",'class',OLD."classSection",'admission',OLD."resultData"::jsonb->>'admitCardNo')
+ WHERE user_email=OLD.user_email AND student_id=OLD.id AND student_snapshot IS NULL;
+ RETURN OLD;
+END; $$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS rf_payment_snapshot ON fee_ledger_payments;
+CREATE TRIGGER rf_payment_snapshot BEFORE INSERT ON fee_ledger_payments FOR EACH ROW EXECUTE FUNCTION rf_snapshot_student();
+DROP TRIGGER IF EXISTS rf_student_snapshot ON students;
+CREATE TRIGGER rf_student_snapshot BEFORE DELETE ON students FOR EACH ROW EXECUTE FUNCTION rf_snapshot_student();
+`;
+
+async function transaction(pool, fn) {
+    const c = await pool.connect();
+    try {
+        await c.query('BEGIN');
+        const result = await fn(c);
+        await c.query('COMMIT');
+        return result;
+    } catch (e) {
+        await c.query('ROLLBACK');
+        throw e;
+    } finally {
+        c.release();
+    }
+}
+const hash = (obj) => crypto.createHash('sha256').update(JSON.stringify(obj)).digest('hex');
+
+function normalize(row) {
+    const year = tidy(row.academicYear ?? row.academic_year);
+    const date = String(row.paymentDate ?? row.payment_date ?? '');
+    const time = row.paymentTime ?? row.payment_time ?? '12:00';
+    const amount = row.amount;
+    const mode = row.paymentMode ?? row.payment_mode;
+    const voucher = row.voucherData || row.voucher_data || null;
+    const ref = row.transactionId || row.transaction_id || null;
+    const remarks = row.remarks || null;
+    if (
+        !inYear(date, year) ||
+        !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) ||
+        !money(amount) ||
+        Number(amount) <= 0 ||
+        !['Cash', 'UPI', 'Bank Transfer', 'Cheque', 'Card', 'Other'].includes(mode) ||
+        (voucher &&
+            (!/^data:(image\/(png|jpeg|jpg|webp)|application\/pdf);base64,[A-Za-z0-9+/]+=*$/.test(voucher) ||
+                voucher.length > 12 * 1024 * 1024)) ||
+        [ref, remarks, mode, year].some((value) => String(value).includes('\0')) ||
+        String(ref).length > 120 ||
+        String(remarks).length > 500
+    )
+        throw bad('Check the academic year, calendar date, time, amount, mode and voucher.');
+    return [year, date, time, Number(amount), mode, ref, remarks, voucher];
+}
+
+async function addPayment(c, email, sid, row, importing, occurrences) {
+    const values = normalize(row);
+    let receipt = importing ? String(row.receiptNo || row.receipt_no || '').trim() : '';
+    if (receipt.length > 160 || receipt.includes('\0')) throw bad('Receipt number is too long.');
+    let key = null;
+    if (importing && !receipt) {
+        // Occurrence count preserves two identical rows in the same legacy file.
+        const base = hash([sid, ...values]);
+        const n = (occurrences.get(base) || 0) + 1;
+        occurrences.set(base, n);
+        receipt = 'LEG-' + base + '-' + n;
+    }
+    if (!importing && row.requestId) key = String(row.requestId);
+    if (key && key.length > 120) throw bad('Invalid payment request.');
+    const prior = (
+        await c.query(
+            `SELECT * FROM fee_ledger_payments WHERE user_email=$1 AND
+        ((receipt_no=$2 AND $2<>'') OR (student_id=$3 AND request_key=$4))`,
+            [email, receipt, sid, key],
+        )
+    ).rows;
+    if (prior.length) {
+        const p = prior[0];
+        if (p.student_id !== sid || JSON.stringify(normalize(p)) !== JSON.stringify(values))
+            throw bad('That receipt already exists with different details.');
+        return { payment: p, skipped: true };
+    }
+    if (!receipt) receipt = 'RF-' + values[1].slice(0, 4) + '-' + crypto.randomUUID().toUpperCase();
+    if (importing)
+        await c.query(
+            'INSERT INTO fee_ledger_years(user_email,student_id,academic_year) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',
+            [email, sid, values[0]],
+        );
+    else if (
+        !(
+            await c.query(
+                'SELECT 1 FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2 AND academic_year=$3',
+                [email, sid, values[0]],
+            )
+        ).rowCount
+    )
+        throw bad('Create the academic year first.');
+    const payment = (
+        await c.query(
+            `INSERT INTO fee_ledger_payments
+        (user_email,student_id,academic_year,payment_date,payment_time,amount,payment_mode,transaction_id,remarks,voucher_data,receipt_no,request_key)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+            [email, sid, ...values, receipt, key],
+        )
+    ).rows[0];
+    return { payment };
+}
+
+async function importFees(c, email, sid, body) {
+    const { payments = [], years = [], discounts = [] } = body;
+    if (
+        ![payments, years, discounts].every(Array.isArray) ||
+        payments.length > 5000 ||
+        years.length > 100 ||
+        discounts.length > 1200 ||
+        !(payments.length + years.length + discounts.length)
+    )
+        throw bad('Choose a valid fee file.');
+    const counts = { added: 0, skipped: 0, rejected: 0, years: 0, discounts: 0, errors: [] };
+    const occurrences = new Map();
+    const labels = new Map(
+        (
+            await c.query('SELECT academic_year FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2', [
+                email,
+                sid,
+            ])
+        ).rows.map((r) => [r.academic_year.slice(0, 4), r.academic_year]),
+    );
+    for (const [kind, list] of Object.entries({ years, discounts, payments })) {
+        for (const [i, row] of list.entries()) {
+            try {
+                if (!row || typeof row !== 'object') throw bad('Invalid row.');
+                const label = tidy(row.academicYear || row.academic_year);
+                const existing = labels.get(label.slice(0, 4));
+                if (existing && label !== existing) throw bad('Match the existing year label ' + existing + '.');
+                if (kind === 'payments') {
+                    const result = await addPayment(c, email, sid, row, true, occurrences);
+                    counts[result.skipped ? 'skipped' : 'added']++;
+                    labels.set(label.slice(0, 4), label);
+                    continue;
+                }
+                const y = tidy(row.academicYear || row.academic_year);
+                const opening = kind === 'years';
+                const amount = opening ? (row.opening_balance ?? row.openingBalance) : row.amount;
+                if (!yearOK(y) || !money(amount) || (!opening && !/^(0[1-9]|1[012])$/.test(row.month)))
+                    throw bad('Invalid year, month or amount.');
+                if (!opening && !existing) throw bad('Create the academic year before importing discounts.');
+                labels.set(y.slice(0, 4), y);
+                const args = [email, sid, y, amount];
+                const saved = opening
+                    ? await c.query(
+                          `INSERT INTO fee_ledger_years(user_email,student_id,academic_year,opening_balance)
+                    VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`,
+                          args,
+                      )
+                    : await c.query(
+                          `INSERT INTO fee_ledger_month_discounts(user_email,student_id,academic_year,amount,month)
+                    VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
+                          [...args, row.month],
+                      );
+                if (saved.rowCount) counts[kind]++;
+                else {
+                    const old = opening
+                        ? await c.query(
+                              'SELECT opening_balance AS amount FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2 AND academic_year=$3',
+                              args.slice(0, 3),
+                          )
+                        : await c.query(
+                              'SELECT amount FROM fee_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 AND academic_year=$3 AND month=$4',
+                              [email, sid, y, row.month],
+                          );
+                    if (Number(old.rows[0].amount) !== Number(amount))
+                        throw bad('Existing value differs. Review manually.');
+                }
+            } catch (e) {
+                if (e.status !== 400) throw e;
+                counts.rejected++;
+                counts.errors.push(kind + ' row ' + (i + 1) + ': ' + e.message);
+            }
+        }
+    }
+    if (counts.errors.length && !counts.added && !counts.skipped && !counts.years && !counts.discounts)
+        throw Object.assign(bad(counts.errors[0]), { counts });
+    return { ...counts, imported: counts.added };
+}
+
+function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
+    const route = (method, path, fn) =>
+        app[method]('/api/' + path, requireAuth, async (req, res) => {
+            try {
+                await dbReady;
+                const email = req.user.email;
+                const out = await transaction(pool, async (c) => {
+                    await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [email]);
+                    return fn(c, email, req.body || {}, req);
+                });
+                res.set('Cache-Control', 'no-store')
+                    .status(method === 'post' ? 201 : 200)
+                    .json(out);
+            } catch (e) {
+                if (!e.status) console.error('School operation failed', e.code || e.message);
+                res.status(e.status || 500).json({
+                    error: e.status ? e.message : 'Operation failed. No changes committed.',
+                    ...e.counts,
+                });
+            }
+        });
+    for (const action of ['import', 'payments'])
+        route('post', 'fee-ledger/:studentId/' + action, async (c, email, body, req) => {
+            const sid = req.params.studentId;
+            if (
+                !(
+                    await c.query('SELECT id FROM students WHERE id=$1 AND user_email=$2 FOR KEY SHARE', [
+                        sid,
+                        email,
+                    ])
+                ).rowCount
+            )
+                throw Object.assign(bad('Student not found.'), { status: 404 });
+            return action === 'import' ? importFees(c, email, sid, body) : addPayment(c, email, sid, body, false);
+        });
+    route(
+        'get',
+        'school-records',
+        async (c, email) =>
+            (await c.query('SELECT version,payload FROM school_records WHERE user_email=$1', [email])).rows[0] || {
+                version: 0,
+                payload: {},
+            },
+    );
+    route('put', 'school-records', async (c, email, { version, payload }, req) => {
+        if (
+            !payload ||
+            !Array.isArray(payload.cards) ||
+            payload.cards.some((card) => !card?.id) ||
+            !Array.isArray(payload.classes) ||
+            payload.classes.some((cls) => typeof cls !== 'string' || !cls.trim()) ||
+            !payload.templates ||
+            typeof payload.templates !== 'object' ||
+            Array.isArray(payload.templates)
+        )
+            throw bad('Invalid school records.');
+        for (const template of Object.values(payload.templates)) {
+            if (!template || !Array.isArray(template.schedule || [])) throw bad('Invalid admit template.');
+            const dates = [template.startDate, template.endDate, ...(template.schedule || []).map((r) => r?.[1])];
+            if (dates.some((x) => x && !dateOK(x)) || (dates[0] && dates[1] && dates[0] > dates[1]))
+                throw bad('Enter valid examination dates.');
+        }
+        if (payload.policy)
+            try {
+                require('./results')('Example: 100', payload.policy);
+            } catch (e) {
+                throw bad(e.message);
+            }
+        const before = (await c.query('SELECT * FROM school_records WHERE user_email=$1 FOR UPDATE', [email]))
+            .rows[0];
+        if ((before?.version || 0) !== version)
+            throw Object.assign(bad('Records changed on another device. Refresh before saving.'), { status: 409 });
+        if (before && require('node:util').isDeepStrictEqual(before.payload, payload))
+            return { version: before.version };
+        const saved = await c.query(
+            `INSERT INTO school_records(user_email,payload) VALUES($1,$2)
+            ON CONFLICT(user_email) DO UPDATE SET payload=excluded.payload,version=school_records.version+1 RETURNING version`,
+            [email, payload],
+        );
+        await writeAuditEvent(
+            req,
+            {
+                category: 'admit',
+                action: 'edited',
+                entityType: 'school_records',
+                summary:
+                    'School records saved · ' +
+                    payload.cards.length +
+                    ' admit cards · ' +
+                    payload.classes.length +
+                    ' custom classes',
+            },
+            c,
+        );
+        return saved.rows[0];
+    });
+    route('put', 'salary', async (c, email, body, req) => {
+        const name = tidy(body.name),
+            ref = tidy(body.staffRef),
+            period = body.period;
+        if (!name || name.length > 160 || ref.length > 60 || !dateOK(period + '-01') || !money(body.amount))
+            throw bad('Choose a staff member, month and valid salary.');
+        const party = JSON.stringify([name.toLowerCase(), ref.toLowerCase()]);
+        const args = [email, party, period];
+        const before = (
+            await c.query('SELECT * FROM school_salaries WHERE user_email=$1 AND party=$2 AND period=$3', args)
+        ).rows[0];
+        if (before && Number(before.amount) === Number(body.amount)) return before;
+        const after = (
+            await c.query(
+                `INSERT INTO school_salaries(user_email,party,period,name,staff_ref,amount)
+            VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(user_email,party,period) DO UPDATE SET amount=excluded.amount RETURNING *`,
+                [...args, name, ref, body.amount],
+            )
+        ).rows[0];
+        await writeAuditEvent(
+            req,
+            {
+                category: 'report',
+                action: before ? 'edited' : 'added',
+                entityType: 'salary',
+                summary: name + ' · ' + period + ' salary set to ₹' + after.amount,
+                beforeData: before,
+                afterData: after,
+            },
+            c,
+        );
+        return after;
+    });
+    require('./school-backup')(route, secret, writeAuditEvent);
+}
+module.exports = { migration, install, money, dateOK, dobOK, yearOK, tidy };

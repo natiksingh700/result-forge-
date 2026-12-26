@@ -1,4 +1,4 @@
-/* Keep the portal's sidebar on desktop. On phones, use the report's back button. */
+/* Keep the portal navigation available at every report breakpoint. */
 #mainAppWrapper > .app-container:not(.has-results) > .form-section:has(#moneyReportView:not(.hidden)) {
     padding: 0 !important;
     max-width: 1020px;
@@ -261,10 +261,44 @@ body:has(#reportDialog[open]) { overflow: hidden; }
     .mr-footer { gap: 7px; padding-inline: 12px; }
 }
 @media (max-width: 980px) {
-    #mainAppWrapper:has(#moneyReportView:not(.hidden)) .sidebar-nav { display: none !important; }
+
     #mainAppWrapper:has(#moneyReportView:not(.hidden)) > .app-container { padding: 0 !important; transition: none; }
     #mainAppWrapper > .app-container > .form-section:has(#moneyReportView:not(.hidden)),
     #moneyReportView, #moneyReportView .mr-header { border: none !important; border-radius: 0 !important; }
     #moneyReportView { min-height: 100dvh; display: flex; flex-direction: column; }
     #reportRows { flex: 1; }
+}
+
+#moneyReportView .mr-dates > *, #moneyReportView .mr-dates input { min-width:0; max-width:100%; box-sizing:border-box }
+#moneyReportView .mr-dates label { display:grid; grid-template-columns:minmax(0,1fr); padding:0; gap:4px; background:transparent !important; color:white !important; text-align:left }
+#moneyReportView .mr-dates input { width:100%; border-radius:8px !important; padding-inline:9px }
+#moneyReportView .mr-dates { align-items:end; grid-template-columns:repeat(3,minmax(0,1fr)) }
+#moneyReportView :is(.cash-cards,#salaryStats,#ledgerFolders) {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr)); gap:10px}
+.cash-cards {padding:var(--pad); padding-bottom:10px}
+.cash-cards div,#salaryStats div {font-size:13px; font-weight:700; color:var(--muted); background:var(--wash); padding:15px; border-radius:14px; overflow-wrap:anywhere}
+.cash-cards strong,#salaryStats strong {display:block; color:var(--ink); font-size:clamp(17px,2vw,24px); margin-top:5px}
+#ledgerPanel {padding:0 var(--pad) 16px}
+#cashBreakdown,.ledger-toolbar {display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:8px 0}
+#cashBreakdown {max-height:110px;overflow:auto}
+#cashBreakdown span {font-size:12px;color:var(--muted); padding:5px 8px; border:1px solid var(--line);border-radius:9px;overflow-wrap:anywhere}
+.ledger-toolbar strong {margin-right:auto}
+#moneyReportView #ledgerFolders button,#moneyReportView #salaryRows button {display:grid; text-align:left;justify-content:start;overflow-wrap:anywhere;background:var(--wash);padding:12px}
+#ledgerFolders {max-height:240px;overflow:auto}
+#ledgerFolders small,#salaryPanel small {color:var(--muted);line-height:1.5}
+#salaryPanel {margin-top:12px}
+#salaryPanel input {width:auto;max-width:100%;margin:0 0 10px}
+#salaryRows {display:grid;gap:5px;max-height:165px;overflow:auto}
+#salaryDialog {width:min(430px,94vw);margin:auto;padding:20px;border:0;background:var(--paper);color:var(--ink);border-radius:18px}
+#salaryDialog::backdrop {background:#0d204599}
+#salaryForm {display:grid;gap:12px}
+#salaryForm label {color:var(--ink);font-size:13px;text-transform:none}
+#salaryForm input {margin-top:5px}
+@container money-report (max-width:720px){
+ #moneyReportView .mr-dates {grid-template-columns:repeat(2,minmax(0,1fr))}
+ #moneyReportView .cash-cards {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .cash-cards div:last-child {grid-column:1/-1}
+}
+@container money-report (max-width:400px){
+ #moneyReportView .mr-dates,#moneyReportView .mr-pair {grid-template-columns:minmax(0,1fr)}
+ #moneyReportView .mr-title {flex-wrap:wrap}
 }

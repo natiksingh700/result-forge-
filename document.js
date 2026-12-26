@@ -1,63 +1,3 @@
-// Automatically audit browser-only school data (admit cards, templates and class fee defaults).
-(() => {
-    if (window.__resultForgeLocalAuditInstalled) return;
-    window.__resultForgeLocalAuditInstalled = true;
-    const proto = Storage.prototype;
-    const originalSet = proto.setItem;
-    const originalRemove = proto.removeItem;
-    const originalClear = proto.clear;
-    const originalGet = proto.getItem;
-    const tracked = key => /^(resultForgeSavedAdmitCards_|resultForgeAdmitClassTemplates_|resultForgeClassFees_|resultForgeSubjectTemplatesV1$|resultForgeSubjectTemplateVersion$)/.test(String(key));
-    const safe = raw => {
-        if (raw == null) return null;
-        let parsed = raw;
-        try { parsed = JSON.parse(raw); } catch (_) {}
-        const scrub = value => {
-            if (Array.isArray(value)) return value.slice(0, 300).map(scrub);
-            if (!value || typeof value !== 'object') return typeof value === 'string' && value.length > 1500 ? value.slice(0, 1500) + '…' : value;
-            const out = {};
-            Object.entries(value).forEach(([key, item]) => {
-                out[key] = /html|base64|photo|image|logo|signature|voucher|dataurl/i.test(key)
-                    ? (item ? '[content omitted]' : item) : scrub(item);
-            });
-            return out;
-        };
-        const result = scrub(parsed), json = JSON.stringify(result);
-        return json.length > 12000 ? { truncated: true, preview: json.slice(0, 12000) } : result;
-    };
-    const send = (key, action, before, after) => {
-        const token = sessionStorage.getItem('authToken');
-        if (!token || !tracked(key) || JSON.stringify(before) === JSON.stringify(after)) return;
-        fetch('/api/client-audit', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-            body: JSON.stringify({ key, action, before, after })
-        }).catch(error => console.warn('Local activity audit could not be sent:', error));
-    };
-    proto.setItem = function(key, value) {
-        const k = String(key), before = tracked(k) ? safe(originalGet.call(this, k)) : null;
-        const result = originalSet.call(this, key, value);
-        if (tracked(k)) send(k, before === null ? 'created' : 'edited', before, safe(String(value)));
-        return result;
-    };
-    proto.removeItem = function(key) {
-        const k = String(key), before = tracked(k) ? safe(originalGet.call(this, k)) : null;
-        const result = originalRemove.call(this, key);
-        if (tracked(k) && before !== null) send(k, 'deleted', before, null);
-        return result;
-    };
-    proto.clear = function() {
-        const changes = [];
-        for (let i = 0; i < this.length; i++) {
-            const key = this.key(i);
-            if (tracked(key)) changes.push([key, safe(originalGet.call(this, key))]);
-        }
-        const result = originalClear.call(this);
-        changes.forEach(([key, before]) => send(key, 'deleted', before, null));
-        return result;
-    };
-})();
-
 document.addEventListener('DOMContentLoaded', () => {
     // --- Theme Toggle Logic ---
     const themeToggleBtn = document.getElementById('themeToggleBtn');
@@ -95,7 +35,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // --- Auto Session Logic ---
     const sessionInput = document.getElementById('sessionYear');
-    if (sessionInput && sessionInput.value === "2023-2024") {
+    if (sessionInput && !sessionInput.value) {
         const now = new Date();
         const year = now.getFullYear();
         const month = now.getMonth();
@@ -276,6 +216,11 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
         
+        schoolState.init().then(()=>{
+            renderDbTable();
+            refreshSavedAdmitCards();
+            refreshAdmitClassOptions();
+        }).catch(err=>alert('Could not load school records. '+err.message));
         // Fetch students from backend
         apiFetch('/api/students')
             .then(res => res.json())
@@ -439,15 +384,7 @@ document.addEventListener('DOMContentLoaded', () => {
         logoutBtn.addEventListener('click', async () => {
             const currentUser = sessionStorage.getItem('currentUser');
             
-            // If demo account - clear all students on logout
-            if (currentUser === 'demo@school.com') {
-                try {
-                    await apiFetch('/api/demo/reset', { method: 'POST' });
-                } catch(err) {
-                    console.error('Demo reset failed:', err);
-                }
-            }
-            
+            try { await window.rfStudents.flush(); } catch { if(!confirm('Some changes are unsaved. Log out anyway?')) return; }
             sessionStorage.removeItem('currentUser');
             sessionStorage.removeItem('authToken');
             // Reload to clear state and show login screen
@@ -577,7 +514,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return String(dbMatch?.fatherName || '').trim();
     };
     function readSavedAdmits() {
-        try { const value = JSON.parse(localStorage.getItem(savedAdmitKey()) || '[]'); return Array.isArray(value) ? value : []; }
+        try { const value = JSON.parse(schoolState.getItem(savedAdmitKey()) || '[]'); return Array.isArray(value) ? value : []; }
         catch (_) { return []; }
     }
     function openSavedAdmitFolder(key, label) {
@@ -722,7 +659,7 @@ document.addEventListener('DOMContentLoaded', () => {
             ].filter(Boolean).join(' · ');
             const actions=document.createElement('div'); actions.style.cssText='display:flex;gap:8px;';
             const print=document.createElement('button'); print.type='button'; print.className='btn-primary'; print.textContent='Print'; print.onclick=()=>printSavedAdmitRecords([record]);
-            const del=document.createElement('button'); del.type='button'; del.className='btn-secondary'; del.textContent='Delete'; del.onclick=()=>{ localStorage.setItem(savedAdmitKey(),JSON.stringify(readSavedAdmits().filter(x=>x.id!==record.id))); refreshSavedAdmitCards(); };
+            const del=document.createElement('button'); del.type='button'; del.className='btn-secondary'; del.textContent='Delete'; del.onclick=()=>{ schoolState.setItem(savedAdmitKey(),JSON.stringify(readSavedAdmits().filter(x=>x.id!==record.id))); refreshSavedAdmitCards(); };
             actions.append(print,del); card.append(title,meta,actions); list.appendChild(card);
         });
     }
@@ -766,14 +703,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (confirm(msg)) {
             if (activeSavedAdmitFolderKey && activeSavedAdmitClassKey) {
                 const remaining = readSavedAdmits().filter(r => !(savedAdmitFolderKey(r) === activeSavedAdmitFolderKey && savedAdmitClassKey(r) === activeSavedAdmitClassKey));
-                localStorage.setItem(savedAdmitKey(), JSON.stringify(remaining));
+                schoolState.setItem(savedAdmitKey(), JSON.stringify(remaining));
                 activeSavedAdmitClassKey = null;
             } else if (activeSavedAdmitFolderKey) {
                 const remaining = readSavedAdmits().filter(r => savedAdmitFolderKey(r) !== activeSavedAdmitFolderKey);
-                localStorage.setItem(savedAdmitKey(), JSON.stringify(remaining));
+                schoolState.setItem(savedAdmitKey(), JSON.stringify(remaining));
                 activeSavedAdmitFolderKey = null;
             } else {
-                localStorage.removeItem(savedAdmitKey());
+                schoolState.removeItem(savedAdmitKey());
             }
             refreshSavedAdmitCards();
         }
@@ -1432,7 +1369,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return currentDbState;
     }
     
-    async function saveDb(data) {
+    async function saveDb(data,replaceRoster=false) {
         if (typeof ensureAllStudentsAdmitCardNumbers === 'function') {
             ensureAllStudentsAdmitCardNumbers(data, false);
         }
@@ -1449,7 +1386,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const res = await apiFetch('/api/students', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ user_email: currentUser, students: data })
+                body: JSON.stringify({ user_email: currentUser, students: data,replaceRoster })
             });
             if (!res.ok) {
                 const errData = await res.json();
@@ -1533,10 +1470,20 @@ document.addEventListener('DOMContentLoaded', () => {
                 // We'll handle setting the value inside the if(studentSelect) block above instead of here.
             }
         }
+        return true;
     }
 
     // Add Student
     const addStudentForm = document.getElementById('addStudentForm');
+    function validDateField(field){
+        const date=field.value.trim().replace(/^(\d\d)[/. -](\d\d)[/. -](\d{4})$/, '$3-$2-$1');
+        return !date||(/^[1-9]\d{3}-\d\d-\d\d$/.test(date)&&Number.isFinite(Date.parse(date))&&new Date(date).toISOString().slice(0,10)===date);
+    }
+    addStudentForm.addEventListener('submit',e=>{
+        if(!validDateField(document.getElementById('dbDob'))){
+            e.preventDefault();e.stopImmediatePropagation();alert('Enter a valid date of birth.');
+        }
+    },true);
     const editingStudentId = document.createElement('input');
     editingStudentId.type = 'hidden';
     editingStudentId.id = 'editingStudentId';
@@ -1622,7 +1569,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     panId: (document.getElementById('dbPanId').value || '').trim().toUpperCase(),
                     studentPen: (document.getElementById('dbPanId').value || '').trim()
                 };
-                await saveDb([...getDb(), student]);
+                if(!await saveDb([...getDb(), student]))return;
                 renderDbTable();
                 if (currentDbState.includes(student)) {
                     studentDialog.close();
@@ -1737,7 +1684,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
             if (confirm(`⚠️ Are you sure you want to delete ALL ${db.length} students?\nThis action cannot be undone!`)) {
-                await saveDb([]);
+                if(!await saveDb([],true))return;
                 renderDbTable();
                 alert('✅ All students deleted!');
             }
@@ -1839,12 +1786,18 @@ document.addEventListener('DOMContentLoaded', () => {
         const db = getDb();
         const totalStudents = db.length;
         
-        // Count the school's configured class options, not variations found in student records.
-        // This keeps sections, spelling differences and imported class labels from inflating the total.
-        const classSelect = document.getElementById('dbClass');
-        const totalClasses = classSelect
-            ? Array.from(classSelect.options).filter(option => String(option.value || '').trim() !== '').length
-            : 0;
+        const classes = new Set([...schoolState.data.classes,...db.map(row=>normalizeClassValue(row.classSection))].filter(Boolean));
+        const totalClasses=classes.size;
+        for(const id of ['dbClass','filterClassDb','selectClassToGenerate','selectClassBulk']){
+            const select=document.getElementById(id);
+            if(!select)continue;
+            for(const option of [...select.options]) if(option.dataset.custom&&!classes.has(option.value))option.remove();
+            for(const cls of classes) if(![...select.options].some(o=>o.value===cls)){
+                const option=new Option(cls,cls);
+                option.dataset.custom='yes';
+                select.add(option);
+            }
+        }
 
         // Calculate generated results
         const totalResults = db.filter(s => !!s.subjectsData).length;
@@ -2230,7 +2183,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
 
                 if (replaceDatabase) {
-                    await saveDb(importedData);
+                    if(!await saveDb(importedData,true))return;
                 } else {
                     // Add only students not already in the account; update matching records with any missing imported details.
                     const merged = [];
@@ -2259,7 +2212,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     // Clean pre-existing duplicate records as well, then add the new file's unique students.
                     existingDb.forEach(mergeOneStudent);
                     importedData.forEach(mergeOneStudent);
-                    await saveDb(merged);
+                    if(!await saveDb(merged))return;
                 }
 
                 renderDbTable();
@@ -2380,7 +2333,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (targetStudent && targetStudent.subjectsData) {
                 // Generated, show the card
                 const resultForm = document.getElementById('resultForm');
-                if(resultForm) resultForm.dispatchEvent(new Event('submit'));
+                if(resultForm) resultForm.dispatchEvent(new CustomEvent('submit',{detail:'preview'}));
                 
                 const resultCard = document.getElementById('resultCard');
                 if(resultCard) {
@@ -2411,7 +2364,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const PRIMARY_CLASS_SUBJECTS = ['HINDI', 'ENGLISH', 'MATH', 'ENVIRONMENTAL STUDIES', 'COMPUTER', 'GK', 'ART & CRAFT'];
     function getSubjectTemplates() {
         try {
-            const templates = JSON.parse(localStorage.getItem(SUBJECT_TEMPLATE_STORAGE_KEY) || '{}');
+            const templates = JSON.parse(schoolState.getItem(SUBJECT_TEMPLATE_STORAGE_KEY) || '{}');
             const previousDefaults = ['HINDI', 'ENGLISH', 'MATHEMATICS', 'ENVIRONMENTAL SCIENCE', 'COMPUTER', 'GENERAL KNOWLEDGE', 'ART and CRAFT'];
             const requestedDefaults = ['HINDI', 'ENGLISH', 'MATHEMATICS', 'S.S.T', 'SCIENCE', 'COMPUTER', 'SANSKRIT', 'GK', 'ART & CRAFT'];
             Object.keys(templates).forEach(key => {
@@ -2422,14 +2375,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     templates[key] = [...requestedDefaults];
                 }
             });
-            // Apply the school's new class-wise subject setup once per browser.
-            // Existing student records and their stored marks are not modified.
-            if (localStorage.getItem(SUBJECT_TEMPLATE_VERSION_KEY) !== '4') {
-                ['PG', 'LKG', 'UKG'].forEach(key => { templates[key] = [...EARLY_CLASS_SUBJECTS]; });
-                ['1ST', '2ND', '3RD', '4TH', '5TH'].forEach(key => { templates[key] = [...PRIMARY_CLASS_SUBJECTS]; });
-                localStorage.setItem(SUBJECT_TEMPLATE_VERSION_KEY, '4');
-            }
-            localStorage.setItem(SUBJECT_TEMPLATE_STORAGE_KEY, JSON.stringify(templates));
+            for(const key of ['PG','LKG','UKG']) templates[key]??=[...EARLY_CLASS_SUBJECTS];
+            for(const key of ['1ST','2ND','3RD','4TH','5TH']) templates[key]??=[...PRIMARY_CLASS_SUBJECTS];
             return templates;
         } catch (_) { return {}; }
     }
@@ -2445,7 +2392,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!names.length) return;
         const templates = getSubjectTemplates();
         templates[key] = [...new Set(names)];
-        try { localStorage.setItem(SUBJECT_TEMPLATE_STORAGE_KEY, JSON.stringify(templates)); }
+        try { schoolState.setItem(SUBJECT_TEMPLATE_STORAGE_KEY, JSON.stringify(templates)); }
         catch (error) { console.warn('Could not save class subject template:', error); }
     }
     function applyClassSubjectTemplate(classValue) {
@@ -2485,13 +2432,11 @@ document.addEventListener('DOMContentLoaded', () => {
         const panInput = document.getElementById('panId');
         if (panInput) panInput.value = (student.panId || student.studentPen || 'NA').toString().trim().toUpperCase();
         
-        // Load existing term details if they exist in DB
-        if (student.termName) document.getElementById('termName').value = typeof canonicalizeTermName === 'function' ? canonicalizeTermName(student) : student.termName;
-        // Keep the exam name entered by the user when switching between students.
-        if (student.sessionYear) document.getElementById('sessionYear').value = student.sessionYear;
-        if (student.minMarksVal) document.getElementById('minMarks').value = student.minMarksVal;
-        if (student.reopenDate) document.getElementById('reopenDate').value = student.reopenDate;
-
+        byId('termName').value=student.termName?canonicalizeTermName(student):byId('termName').defaultValue;
+        byId('examName').value=student.examName||byId('examName').defaultValue||'';
+        sessionInput.value=student.sessionYear||defaultSession;
+        byId('reopenDate').value=student.reopenDate||'';
+        byId('teacherRemarks').value=student.autoRemark||'';
         // Load Co-Scholastic
         if (student.coScholasticData) {
             const grades = student.coScholasticData.split('|');
@@ -2529,7 +2474,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const match = excelImportedData.find(d => {
                     const n = d.name.trim().toUpperCase();
                     const sn = student.studentName.trim().toUpperCase();
-                    return n === sn || n.includes(sn) || sn.includes(n);
+                    return n===sn && (!d.classSection||normalizeClassValue(d.classSection)===normalizeClassValue(student.classSection));
                 });
                 if (match && Object.keys(match.subjects || {}).length > 0) {
                     if(subjectsContainer) {
@@ -2558,7 +2503,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Once a class template exists, keep every student in that class on the same subject list.
         // Existing marks are retained for matching subject names; newly added subjects start blank.
-        if (!applyClassSubjectTemplate(student.classSection || document.getElementById('classSection')?.value)) {
+        if (!student.subjectsData && !applyClassSubjectTemplate(student.classSection || document.getElementById('classSection')?.value)) {
             saveClassSubjectTemplate();
         }
         
@@ -2568,7 +2513,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (student.subjectsData) {
             setTimeout(() => {
                 const resultForm = document.getElementById('resultForm');
-                if(resultForm) resultForm.dispatchEvent(new Event('submit'));
+                if(resultForm) resultForm.dispatchEvent(new CustomEvent('submit',{detail:'preview'}));
                 
                 const resultCard = document.getElementById('resultCard');
                 if(resultCard) {
@@ -2596,10 +2541,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const row = document.createElement('div');
         row.className = 'subject-row';
         row.innerHTML = `
-            <input type="text" name="subjectName[]" placeholder="Subject" value="${sub}" required>
-            <input type="text" name="obtainedMarks[]" placeholder="Marks / A (Absent)" value="${marks}" inputmode="decimal" autocomplete="off">
+            <input type="text" name="subjectName[]" placeholder="Subject" required>
+            <input type="text" name="obtainedMarks[]" placeholder="Marks / A (Absent)" inputmode="decimal" autocomplete="off">
             <button type="button" class="btn-remove" title="Remove Subject">×</button>
         `;
+        row.querySelectorAll('input')[0].value=sub;
+        row.querySelectorAll('input')[1].value=marks;
         row.querySelector('.btn-remove').addEventListener('click', () => {
             row.remove();
             saveClassSubjectTemplate();
@@ -2608,7 +2555,6 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
         subjectsContainer.appendChild(row);
-        saveClassSubjectTemplate();
     }
 
     // =============================================
@@ -2661,9 +2607,9 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!rawName) return null;
             const subjects = {};
             subjectCols.forEach(col => {
-                const val = String(row[col] || '').trim();
-                const marks = parseFloat(val);
-                if (!isNaN(marks)) subjects[col.trim().toUpperCase()] = marks;
+                const val=String(row[col]??'').trim();
+                assess(col+': '+val);
+                subjects[col.trim().toUpperCase()]=val;
             });
             return {
                 name:         rawName,
@@ -2765,6 +2711,18 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
 
+    const defaultSession=sessionInput.value;
+    const byId=id=>document.getElementById(id);
+    const policy=()=>({min:byId('minMarks').value,aggregate:byId('aggregateMin').value,
+        required:byId('subjectRequired').checked,rules:byId('subjectRules').value});
+    byId('savePolicy').onclick=async()=>{
+        try{
+            assess('Example: 100',policy());
+            schoolState.set('policy',policy());
+            await schoolState.flush();
+            alert('School passing rules saved.');
+        }catch(e){alert(e.message);}
+    };
     const initialSubjects = PRIMARY_CLASS_SUBJECTS;
     initialSubjects.forEach(sub => addSubjectRow(sub));
 
@@ -2802,6 +2760,23 @@ document.addEventListener('DOMContentLoaded', () => {
 
     resultForm.addEventListener('submit', (e) => {
         if(e && e.preventDefault) e.preventDefault();
+        let assessment;
+        try{
+            if(!validDateField(byId('dob')))throw Error('Enter a valid date of birth.');
+            const pairs=[...subjectsContainer.querySelectorAll('.subject-row')].map(row=>{
+                const [name,marks]=row.querySelectorAll('input');
+                if(/[|:]/.test(name.value+marks.value))throw Error('Do not use | or : in subjects or marks.');
+                return name.value+': '+marks.value;
+            });
+            assessment=assess(pairs.join('|'),policy());
+            byId('marksError').textContent='';
+        }catch(err){
+            byId('marksError').textContent=err.message;
+            byId('resultCard').classList.add('hidden');
+            byId('printBtn').disabled=true;
+            if(e.isTrusted)byId('marksError').scrollIntoView({block:'center'});
+            return;
+        }
         // Animate layout to split screen if not already
         const appContainer = document.querySelector('#mainAppWrapper .app-container');
         if (appContainer && !appContainer.classList.contains('has-results')) {
@@ -2855,17 +2830,17 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('dispTermName').textContent = termName.toUpperCase();
         
         document.getElementById('dispExamName').textContent = document.getElementById('examName') ? document.getElementById('examName').value : 'FINAL EXAM Marks Statement';
-        document.getElementById('dispSessionYear').textContent = document.getElementById('sessionYear') ? document.getElementById('sessionYear').value : '2023-2024';
+        document.getElementById('dispSessionYear').textContent = document.getElementById('sessionYear') ? document.getElementById('sessionYear').value : '';
         
-        const minMarksVal = parseFloat(document.getElementById('minMarks').value) || 33;
+        const minMarksVal = Number(policy().min);
         const subjectNames = document.querySelectorAll('input[name="subjectName[]"]');
         const obtained = document.querySelectorAll('input[name="obtainedMarks[]"]');
         
         const marksTableBody = document.getElementById('marksTableBody');
         marksTableBody.innerHTML = '';
 
-        let grandTotal = 0;
-        let maxTotalMarks = subjectNames.length * 100;
+        const grandTotal = assessment.grandTotal;
+        const maxTotalMarks = assessment.maxTotalMarks;
         let hasFailedSubjects = false;
         let failedSubjects = [];
 
@@ -2873,9 +2848,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const sub = subjectNames[i].value;
             const enteredValue = (obtained[i].value || '').trim().toUpperCase();
             const isAbsent = enteredValue === 'A';
-            const numericMarks = isAbsent ? 0 : Number(enteredValue);
-            const marks = Number.isFinite(numericMarks) && numericMarks >= 0 && numericMarks <= 100 ? numericMarks : 0;
-            grandTotal += marks;
+            const {marks,minimum}=assessment.rows[i];
+
 
             let grade = 'E';
             if (isAbsent) {
@@ -2889,9 +2863,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 else if(marks >= 61) grade = 'B2';
                 else if(marks >= 51) grade = 'C1';
                 else if(marks >= 41) grade = 'C2';
-                else if(marks >= minMarksVal) grade = 'D';
+                else if(marks >= minimum) grade = 'D';
 
-                if(marks < minMarksVal) {
+                if(marks < minimum) {
                     hasFailedSubjects = true;
                     failedSubjects.push(sub.toUpperCase());
                 }
@@ -2899,9 +2873,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
             marksTableBody.innerHTML += `
                 <tr>
-                    <td>${sub.toUpperCase()}</td>
+                    <td>${new Option(sub.toUpperCase()).innerHTML}</td>
                     <td>100</td>
-                    <td>${minMarksVal}</td>
+                    <td>${minimum}</td>
                     <td>${isAbsent ? 'A' : marks}</td>
                     <td>${grade}</td>
                 </tr>
@@ -2940,9 +2914,9 @@ document.addEventListener('DOMContentLoaded', () => {
         else if(percentage >= 61) { overallGrade = 'B2'; autoRemark = 'Good, but needs more focus.'; }
         else if(percentage >= 51) { overallGrade = 'C1'; autoRemark = 'Satisfactory, hard work required.'; }
         else if(percentage >= 41) { overallGrade = 'C2'; autoRemark = 'Needs significant improvement.'; }
-        else if(percentage >= 35) { overallGrade = 'D'; autoRemark = 'Passed, needs careful attention.'; }
+        else if(assessment.resultStatus==='Passed') { overallGrade = 'D'; autoRemark = 'Passed, needs careful attention.'; }
         
-        if (percentage >= 35) {
+        if (assessment.resultStatus==='Passed') {
             if (hasFailedSubjects) {
                 autoRemark = `Passed. Needs to work hard in: ${failedSubjects.join(', ')}`;
             }
@@ -2956,8 +2930,8 @@ document.addEventListener('DOMContentLoaded', () => {
         
         document.getElementById('dispRemarks').textContent = autoRemark;
 
-        const cgpa = (percentage / 9.5).toFixed(1);
-        const resultStatus = (percentage >= 35) ? 'Passed' : 'Failed';
+        const cgpa = assessment.cgpa;
+        const resultStatus = assessment.resultStatus;
 
         document.getElementById('dispTotalMarks').textContent = `${grandTotal}/${maxTotalMarks}`;
         document.getElementById('dispPercentage').textContent = percentage.toFixed(2);
@@ -2966,7 +2940,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('dispResult').textContent = resultStatus;
 
         // --- Save to Database ---
-        if(currentClassList.length > 0 && currentStudentIndex < currentClassList.length) {
+        if(e.detail!=='preview' && currentStudentIndex>=0 && currentClassList.length > 0 && currentStudentIndex < currentClassList.length) {
             const currentStudentObj = currentClassList[currentStudentIndex];
             const fullDb = getDb();
             const dbIndex = fullDb.findIndex(s => s.id === currentStudentObj.id);
@@ -3018,6 +2992,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
 
                 const newResultSnapshot = {
+                    passingPolicy:policy(),
                     examName: newExamValue,
                     sessionYear: newSessionValue,
                     termName: newTermValue,
@@ -3223,7 +3198,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (currentClassList.length > 0 && currentStudentIndex < currentClassList.length - 1) {
                 // Auto-save the current student's form before moving
                 const resultForm = document.getElementById('resultForm');
-                if(resultForm) resultForm.dispatchEvent(new Event('submit'));
+                if(resultForm) resultForm.dispatchEvent(new CustomEvent('submit',{detail:'preview'}));
 
                 currentStudentIndex++;
                 loadStudent(currentStudentIndex);
@@ -3406,8 +3381,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 const parts = subStr.split(':');
                 if(parts.length >= 2) {
                     const name = parts[0].trim();
-                    const marks = parseFloat(parts[1].trim()) || 0;
-                    const minM = parseFloat(student.minMarksVal) || 33;
+                    const checked=assess(subStr,student.passingPolicy||{min:student.minMarksVal??33}).rows[0];
+                    const marks=checked.absent?'A':checked.marks;
+                    const minM=checked.minimum;
                     
                     let grade = 'E';
                     if(marks >= 91) grade = 'A1';
@@ -3420,55 +3396,24 @@ document.addEventListener('DOMContentLoaded', () => {
 
                     marksBody.innerHTML += `
                         <tr>
-                            <td style="text-align:left;">${name}</td>
+                            <td style="text-align:left;">${new Option(name).innerHTML}</td>
                             <td>100</td>
                             <td>${minM}</td>
                             <td>${marks}</td>
-                            <td>${grade}</td>
+                            <td>${checked.absent?'A':grade}</td>
                         </tr>
                     `;
                 }
             });
         }
         
-        if(q('#dispTotalMarks')) q('#dispTotalMarks').textContent = student.grandTotal ? (student.grandTotal + '/' + (student.maxTotalMarks || '')) : '';
+        if(q('#dispTotalMarks')) q('#dispTotalMarks').textContent = student.grandTotal!=null ? (student.grandTotal + '/' + (student.maxTotalMarks || '')) : '';
         if(q('#dispPercentage')) q('#dispPercentage').textContent = student.percentage ? student.percentage + '%' : '';
         if(q('#dispOverallGrade')) q('#dispOverallGrade').textContent = student.overallGrade || '';
         if(q('#dispCGPA')) q('#dispCGPA').textContent = student.cgpa || '';
         
-        // Recalculate result status & remarks on-the-fly based on 35% rule
-        const storedPerc = parseFloat(student.percentage) || 0;
-        const recalcStatus = (storedPerc >= 35) ? 'Passed' : 'Failed';
-        
-        // Recalculate remarks based on failed subjects
-        let recalcRemark = student.autoRemark || '';
-        if (student.subjectsData) {
-            const minM = parseFloat(student.minMarksVal) || 33;
-            const subs2 = student.subjectsData.split('|');
-            const failedSubs2 = [];
-            subs2.forEach(subStr => {
-                const parts = subStr.split(':');
-                if(parts.length >= 2) {
-                    const marks2 = parseFloat(parts[1].trim()) || 0;
-                    if(marks2 < minM) failedSubs2.push(parts[0].trim().toUpperCase());
-                }
-            });
-            if(storedPerc >= 35) {
-                if(failedSubs2.length > 0) {
-                    recalcRemark = `Passed. Needs to work hard in: ${failedSubs2.join(', ')}`;
-                } else {
-                    // Use original remark if it was a positive one
-                    recalcRemark = student.autoRemark || 'Passed.';
-                }
-            } else {
-                if(failedSubs2.length > 0) {
-                    recalcRemark = `Failed. Needs to work hard in: ${failedSubs2.join(', ')}`;
-                } else {
-                    recalcRemark = 'Failed, please meet the class teacher.';
-                }
-            }
-        }
-        
+        const recalcStatus=student.resultStatus||'';
+        const recalcRemark=student.autoRemark||'';
         if(q('#dispResult')) {
             const el = q('#dispResult');
             el.textContent = recalcStatus;
@@ -3851,7 +3796,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const admitClassTemplatesKey = () => 'resultForgeAdmitClassTemplates_' + (sessionStorage.getItem('currentUser') || 'default');
     function readAdmitClassTemplates() {
         try {
-            const parsed = JSON.parse(localStorage.getItem(admitClassTemplatesKey()) || '{}');
+            const parsed = JSON.parse(schoolState.getItem(admitClassTemplatesKey()) || '{}');
             return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
         } catch (_) {
             return {};
@@ -3867,14 +3812,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!key) return;
         const all = readAdmitClassTemplates();
         all[key] = data;
-        try { localStorage.setItem(admitClassTemplatesKey(), JSON.stringify(all)); } catch (_) {}
+        try { schoolState.setItem(admitClassTemplatesKey(), JSON.stringify(all)); } catch (_) {}
     }
     function clearAdmitClassTemplate(cls) {
         const key = normalizeAdmitClass(cls);
         if (!key) return;
         const all = readAdmitClassTemplates();
         delete all[key];
-        try { localStorage.setItem(admitClassTemplatesKey(), JSON.stringify(all)); } catch (_) {}
+        try { schoolState.setItem(admitClassTemplatesKey(), JSON.stringify(all)); } catch (_) {}
     }
 
     // Admit-card setup form with an editable date sheet (supports single student & whole-class bulk mode).
@@ -4045,6 +3990,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 alert('Please enter student name, class and examination name.');
                 return;
             }
+            if((!isBulkMode&&!validDateField(modal.querySelector('#acDob'))) ||
+                [...modal.querySelectorAll('input[type=date]')].some(el=>!el.validity.valid) ||
+                (value('acStartDate') && value('acEndDate') && value('acStartDate')>value('acEndDate'))){
+                alert('Enter valid calendar dates in chronological order.');
+                return;
+            }
             if (!schedule.length) {
                 alert('Please add at least one date sheet entry.');
                 return;
@@ -4118,7 +4069,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const savedKey = savedAdmitKey();
             let saved = [];
-            try { saved = JSON.parse(localStorage.getItem(savedKey) || '[]'); if (!Array.isArray(saved)) saved = []; } catch (_) { saved = []; }
+            try { saved = JSON.parse(schoolState.getItem(savedKey) || '[]'); if (!Array.isArray(saved)) saved = []; } catch (_) { saved = []; }
 
             const targetStudents = isBulkMode ? bulkStudents : [{
                 id: student.id,
@@ -4131,7 +4082,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 admitCardNo: value('acNumber')
             }];
 
-            const finishWithPhoto = photoData => {
+            const finishWithPhoto = async photoData => {
                 const createdRecords = [];
                 targetStudents.forEach(s => {
                     const info = {
@@ -4145,6 +4096,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     };
                     const admitDocumentHtml = buildSingleAdmitHtml(info, isBulkMode ? '' : photoData);
                     const newRecord = {
+                        studentId:s.id,
                         id: 'AC-' + Date.now() + '-' + Math.random().toString(36).slice(2,7),
                         name: info.name,
                         fatherName: info.fatherName,
@@ -4156,7 +4108,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         html: admitDocumentHtml
                     };
                     saved = saved.filter(r => !(
-                        String(r.name || '').trim().toUpperCase() === newRecord.name.toUpperCase() &&
+                        (r.studentId ? r.studentId===s.id : !!r.admitCardNo && r.admitCardNo===info.admitCardNo) &&
                         normalizeAdmitClass(r.className) === normalizeAdmitClass(newRecord.className) &&
                         normalizeFolderPart(r.examName) === normalizeFolderPart(newRecord.examName) &&
                         normalizeFolderPart(r.session) === normalizeFolderPart(newRecord.session)
@@ -4166,14 +4118,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
 
                 try {
-                    localStorage.setItem(savedKey, JSON.stringify(saved));
+                    schoolState.setItem(savedKey, JSON.stringify(saved));
+                    await schoolState.flush();
                     refreshSavedAdmitCards();
                     if (admitClassSelect?.value) populateAdmitStudentOptions(admitClassSelect.value, admitStudentSelect?.value || '');
                 } catch (_) {
-                    if (saveOnly) {
-                        alert('Could not save admit card(s). Storage quota exceeded or photo too large.');
-                        return;
-                    }
+                    alert('Could not save admit card(s). Check your connection and try again.');
+                    return;
                 }
 
                 if (saveOnly) {
@@ -4322,16 +4273,16 @@ document.addEventListener('DOMContentLoaded', () => {
     const feeClassDefaultsKey = () => 'resultForgeClassFees_' + (sessionStorage.getItem('currentUser') || 'default');
     function readClassFeeDefaults() {
         try {
-            const parsed = JSON.parse(localStorage.getItem(feeClassDefaultsKey()) || '{}');
+            const parsed = JSON.parse(schoolState.getItem(feeClassDefaultsKey()) || '{}');
             return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
         } catch (_) {
             return {};
         }
     }
     function writeClassFeeDefaults(map) {
-        try { localStorage.setItem(feeClassDefaultsKey(), JSON.stringify(map)); } catch (_) {}
+        try { schoolState.setItem(feeClassDefaultsKey(), JSON.stringify(map)); } catch (_) {}
     }
-    const formatRupee = num => '₹' + Math.round(Number(num) || 0).toLocaleString('en-IN');
+    const formatRupee = num => '₹' + (Number(num) || 0).toLocaleString('en-IN');
     const parseNonNegNum = val => {
         const n = Number(val);
         return Number.isFinite(n) && n > 0 ? n : 0;
@@ -4376,9 +4327,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const discount = ledgerTotals ? ledgerTotals.discount : parseNonNegNum(student.feeDiscount);
         // For ledger-backed students, actual Fee Paid is only the sum of recorded receipts.
         // Opening balances are kept separate and never counted as payments.
-        const paid = ledgerTotals ? ledgerTotals.payments : parseNonNegNum(student.feePaid);
+        const paid = ledgerTotals?.payments ?? 0;
         const net = Math.max(0, fee - discount);
-        const remaining = Math.max(0, net - paid);
+        const remaining = Math.max(0, Math.round((net-paid)*100)/100);
         return { fee, discount, paid, net, remaining };
     };
     function setFeeSaveStatus(msg, isError = false) {
@@ -4396,7 +4347,7 @@ document.addEventListener('DOMContentLoaded', () => {
         setFeeSaveStatus('Saving...');
         feeSaveTimer = setTimeout(async () => {
             feeSaveTimer = null;
-            await saveDb(getDb());
+            if(!await saveDb(getDb()))return setFeeSaveStatus('Could not save fees.',true);
             setFeeSaveStatus('✓ Saved automatically');
         }, 650);
     }
@@ -4410,7 +4361,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
         setFeeSaveStatus('Saving...');
-        await saveDb(getDb());
+        if(!await saveDb(getDb()))return setFeeSaveStatus('Could not save fees.',true);
         setFeeSaveStatus('✓ All fee records saved to database!');
     }
     async function updateStudentFeeDiscount(studentId, discountAmount) {
@@ -4448,9 +4399,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (paidEl) paidEl.textContent = formatRupee(totalPaid);
         if (remEl) remEl.textContent = formatRupee(totalRemaining);
     }
-    function updateRemainingBadge(cell, remVal) {
+    function updateRemainingBadge(cell, remVal, fee) {
         if (!cell) return;
-        cell.innerHTML = remVal === 0
+        cell.innerHTML = !fee ? '<span>Fee not set</span>' : remVal === 0
             ? '<span class="fee-status-paid">₹0 · Paid</span>'
             : `<span class="fee-status-due">${formatRupee(remVal)}</span>`;
     }
@@ -4485,7 +4436,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
                 if (st) {
                     const next = getStudentFeeValues(st, cleanFee);
-                    updateRemainingBadge(tr.querySelector('td[data-rem-cell]'), next.remaining);
+                    updateRemainingBadge(tr.querySelector('td[data-rem-cell]'), next.remaining,next.fee);
                 }
             });
         }
@@ -4503,7 +4454,7 @@ document.addEventListener('DOMContentLoaded', () => {
         ensureClassFeesOnStudents(studentsList);
         const defaults = readClassFeeDefaults();
         const classOrder = ['PG','LKG','UKG','1ST','2ND','3RD','4TH','5TH','6TH','7TH','8TH','9TH','10TH'];
-        const groups = new Map();
+        const groups = new Map(schoolState.data.classes.map(cls=>[cls,[]]));
         studentsList.forEach(s => {
             const clsKey = normalizeAdmitClass(s.classSection) || 'UNASSIGNED';
             if (!groups.has(clsKey)) groups.set(clsKey, []);
@@ -4654,18 +4605,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const remCell = document.createElement('td');
             remCell.dataset.remCell = '1';
-            updateRemainingBadge(remCell, vals.remaining);
+            updateRemainingBadge(remCell, vals.remaining,vals.fee);
 
             const makeNumInput = (val, field) => {
                 const td = document.createElement('td');
                 const input = document.createElement('input');
                 input.type = 'text';
-                input.inputMode = 'numeric';
-                input.pattern = '[0-9]*';
+                input.inputMode = 'decimal';
+                input.pattern = '[0-9]+([.][0-9]{1,2})?';
                 input.className = 'fee-num-input';
                 input.dataset.feeField = field;
                 input.value = val;
-                const hasFeeLedger = field === 'feePaid' && feeLedgerPaidTotals.has(String(student.id));
+                const hasFeeLedger = field === 'feePaid';
                 if (hasFeeLedger) {
                     const receiptPart = feeLedgerPaidTotals.get(String(student.id))?.payments || 0;
                     input.readOnly = true;
@@ -4674,10 +4625,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     const breakdown = document.createElement('small');
                     breakdown.style.cssText = 'display:block;margin-top:3px;font-size:10px;line-height:1.35;color:var(--text-muted);white-space:nowrap;';
                     breakdown.textContent = 'Receipts recorded: ' + formatRupee(receiptPart);
+                    if(!feeLedgerPaidTotals.has(String(student.id))&&parseNonNegNum(student.feePaid)){
+                        breakdown.textContent+=' · Previous manual value '+formatRupee(student.feePaid)+' (verify separately)';
+                    }
                     td.appendChild(breakdown);
                 }
                 input.addEventListener('input', () => {
-                    const digitsOnly = String(input.value || '').replace(/[^0-9]/g, '');
+                    const digitsOnly = String(input.value || '').replace(/,/g,''); if(!/^\d*(?:\.\d{0,2})?$/.test(digitsOnly))return setFeeSaveStatus('Use an amount with up to two decimal places.',true);
                     if (input.value !== digitsOnly) input.value = digitsOnly;
                     const num = parseNonNegNum(digitsOnly);
                     if (field === 'feeAmount') {
@@ -4692,7 +4646,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         student[field] = num;
                     }
                     const next = getStudentFeeValues(student, getEffectiveClassFee(activeFeeClassKey));
-                    updateRemainingBadge(remCell, next.remaining);
+                    updateRemainingBadge(remCell, next.remaining,next.fee);
                     updateFeeClassSummary(activeFeeClassKey);
                     scheduleFeeSave();
                 });
@@ -4704,7 +4658,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 makeIdCell,
                 nameCell,
                 makeNumInput(vals.fee, 'feeAmount'),
-                (() => { const ledger = feeLedgerPaidTotals.get(String(student.id)); if (!ledger) return makeNumInput(vals.discount, 'feeDiscount'); const td = document.createElement('td'); const total = document.createElement('strong'); total.textContent = formatRupee(ledger.discount || 0); td.appendChild(total); if (ledger.discountMonths?.length) { const note = document.createElement('small'); note.style.cssText = 'display:block;margin-top:3px;font-size:10px;line-height:1.35;color:var(--text-muted);'; const labels = {'04':'April','05':'May','06':'June','07':'July','08':'August','09':'September','10':'October','11':'November','12':'December','01':'January','02':'February','03':'March'}; note.textContent = 'Discount months: ' + ledger.discountMonths.map(x => labels[x.month] || x.month).join(', '); td.appendChild(note); } return td; })(),
+                (() => { const ledger = feeLedgerPaidTotals.get(String(student.id)); if (!ledger) return makeNumInput(vals.discount, 'feeDiscount'); const td = document.createElement('td'); const total = document.createElement('strong'); total.textContent = formatRupee(ledger.discount || 0); td.appendChild(total); if (ledger.discountMonths?.length) { const note = document.createElement('small'); note.style.cssText = 'display:block;margin-top:3px;font-size:10px;line-height:1.35;color:var(--text-muted);'; const labels = {'04':'April','05':'May','06':'June','07':'July','08':'August','09':'September','10':'October','11':'November','12':'December','01':'January','02':'February','03':'March'}; note.textContent = 'Discount months: ' + ledger.discountMonths.map(x => (labels[x.month]||x.month)+' '+(x.year||'')).join(', '); td.appendChild(note); } return td; })(),
                 makeNumInput(vals.paid, 'feePaid'),
                 remCell
             );
@@ -4751,7 +4705,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('feeStudentSearch')?.addEventListener('input', renderFeeTable);
     document.getElementById('feeClassDefaultInput')?.addEventListener('input', (e) => {
         if (!activeFeeClassKey) return;
-        const digitsOnly = String(e.target.value || '').replace(/[^0-9]/g, '');
+        const digitsOnly = String(e.target.value || '').replace(/,/g,''); if(!/^\d*(?:\.\d{0,2})?$/.test(digitsOnly))return setFeeSaveStatus('Use an amount with up to two decimal places.',true);
         if (e.target.value !== digitsOnly) e.target.value = digitsOnly;
         applyClassWideFeeLive(activeFeeClassKey, digitsOnly, e.target);
     });
@@ -4769,13 +4723,17 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     document.getElementById('saveFeeClassDefaultBtn')?.addEventListener('click', async () => {
         if (!activeFeeClassKey) return;
-        const val = parseNonNegNum(document.getElementById('feeClassDefaultInput')?.value);
+        const field=document.getElementById('feeClassDefaultInput');
+        if(!field.value||!field.reportValidity())return alert('Enter a valid class fee.');
+        const val = parseNonNegNum(field.value);
         applyClassWideFeeLive(activeFeeClassKey, val);
         await flushFeeSave();
     });
     document.getElementById('applyFeeToClassBtn')?.addEventListener('click', async () => {
         if (!activeFeeClassKey) return;
-        const val = parseNonNegNum(document.getElementById('feeClassDefaultInput')?.value);
+        const field=document.getElementById('feeClassDefaultInput');
+        if(!field.value||!field.reportValidity())return alert('Enter a valid class fee.');
+        const val = parseNonNegNum(field.value);
         applyClassWideFeeLive(activeFeeClassKey, val);
         await flushFeeSave();
     });
@@ -4806,4 +4764,33 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    for(const action of ['createClass','removeClass'])byId(action).onclick=async()=>{
+        const cls=normalizeClassValue(prompt('Class name'));
+        if(!cls)return;
+        if(getDb().some(row=>normalizeClassValue(row.classSection)===cls))return alert('This class already has students.');
+        const list=new Set(schoolState.data.classes);
+        if(action==='createClass')list.add(cls);
+        else if(!list.delete(cls))return alert('Select an existing empty class.');
+        schoolState.set('classes',[...list]);
+        await schoolState.flush();
+        renderDbTable();
+        renderFeeClassFolders();
+    };
+    window.rfStudents={getDb,saveDb,renderDbTable,refreshSavedAdmitCards,
+        async flush(){
+            if(resultSaveTimer){clearTimeout(resultSaveTimer);resultSaveTimer=null;if(!await saveDb(getDb()))throw Error('Result could not be saved.');}
+            if(feeSaveTimer)await flushFeeSave();
+            await schoolState.flush();
+        },
+        async reload(){
+        await schoolState.init();
+        currentDbState=await schoolState.request('students');
+        await loadSettingsFromServer(sessionStorage.currentUser);
+        applySavedSettingsToUI(sessionStorage.currentUser);
+        renderDbTable();
+        refreshSavedAdmitCards();
+        refreshAdmitClassOptions();
+        await window.refreshFeeRegisterLedgerTotals?.(true);
+        window.dispatchEvent(new Event('resultForge:activity-updated'));
+    }};
 });

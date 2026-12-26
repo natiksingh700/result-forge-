@@ -19,15 +19,18 @@ function setup(t) {
             payment_date TEXT, payment_time TEXT, amount REAL, payment_mode TEXT, transaction_id TEXT,
             remarks TEXT, receipt_no TEXT, academic_year TEXT, created_at TEXT);
         INSERT INTO students VALUES ('s1','one','Pupil 1','5TH'), ('s2','two','Pupil 2','4TH');
+        ALTER TABLE students ADD COLUMN "resultData" TEXT;
+        CREATE TABLE school_salaries(user_email TEXT,name TEXT,staff_ref TEXT,period TEXT,amount REAL);
         INSERT INTO fee_ledger_payments VALUES
           (1,'one','s1','2026-12-01','09:00',100,'Cash',NULL,NULL,'R1','2026-27','2026-12-01'),
           (2,'one','s1','2026-12-01','09:00',120,'UPI','abc',NULL,'R2','2026-27','2026-12-01'),
           (3,'two','s2','2026-12-01','10:15',500,'Cash',NULL,NULL,'R3','2026-27','2026-12-01');`);
+    db.exec("ALTER TABLE fee_ledger_payments ADD COLUMN student_snapshot TEXT");
     const pool = {
         connect: async () => pool,
         release() {},
         async query(sql, args = []) {
-            const query = sql.replace('DEFAULT NOW()', 'DEFAULT CURRENT_TIMESTAMP').replace(' FOR UPDATE', '');
+            const query = sql.replaceAll('::jsonb', '').replace('DEFAULT NOW()', 'DEFAULT CURRENT_TIMESTAMP').replace(' FOR UPDATE', '');
             const params = Object.fromEntries(args.map((v, i) => ['$' + (i + 1), v]));
             return {rows: db.prepare(query).all(params)};
         }
