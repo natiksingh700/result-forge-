@@ -9,7 +9,7 @@
     const filters = ['reportSource', 'reportClass', 'reportFlow', 'reportSearch'];
     const pageSize = 75;
     let request, normalizeClass, controller, selected;
-    let studentRoster = [], pickerVersion = 0, directory=[], activeAccount=null, archivedFolders=[];
+    let studentRoster = [], pickerVersion = 0, directory=[], activeAccount=null, archivedFolders=[], cashbookName='Expenses';
     let entries = [],
         filtered = [],
         visible = pageSize,
@@ -131,11 +131,13 @@
             if (!response.ok || !Array.isArray(data.entries)) throw Error();
             if (
                 !loaded ||
-                JSON.stringify([entries, salaries, payroll,directory,archivedFolders]) !==
-                    JSON.stringify([data.entries, data.salaries, data.payroll,data.directory||[],data.archivedFolders||[]])
+                JSON.stringify([entries, salaries, payroll,directory,archivedFolders,cashbookName]) !==
+                    JSON.stringify([data.entries, data.salaries, data.payroll,data.directory||[],data.archivedFolders||[],data.cashbookName||'Expenses'])
             ) {
                 directory=data.directory||[];
                 archivedFolders=data.archivedFolders||[];
+                cashbookName=data.cashbookName||'Expenses';
+                if(isExpenseFolder()&&!folder.category)folder.name=cashbookName;
                 salaries = data.salaries || [];
                 payroll = data.payroll || [];
                 entries = data.entries;
@@ -213,6 +215,7 @@
     const archiveKey=(kind,name,ref='')=>JSON.stringify([kind,clean(name).toLowerCase(),kind==='person'?clean(ref).toLowerCase():'']);
     const isArchived=(kind,name,ref='')=>archivedFolders.some(x=>x.key===archiveKey(kind,name,ref));
     const canDeleteFolder=()=>!!folder&&!isModeFolder()&&(!isExpenseFolder()||!!folder.category);
+    const canRenameFolder=()=>!!folder&&!isModeFolder();
     let archiveSaving=false;
     async function changeFolderVisibility(row,archive){
         if(archiveSaving)return;
@@ -244,9 +247,9 @@
     const renameDialog=$('reportRenameDialog'),renameForm=$('reportRenameForm');
     let renameTarget=null,renameSaving=false;
     $('reportRenameFolder').onclick=()=>{
-        if(!canDeleteFolder())return;
+        if(!canRenameFolder())return;
         renameTarget={...folder};
-        renameForm.elements.newName.value=isExpenseFolder()?folder.category:folder.name;
+        renameForm.elements.newName.value=folder.name;
         $('reportRenameError').hidden=true;
         renameDialog.showModal();renameForm.elements.newName.select();
     };
@@ -254,7 +257,7 @@
     renameDialog.addEventListener('cancel',e=>{if(renameSaving)e.preventDefault();});
     renameForm.onsubmit=async e=>{
         e.preventDefault();if(renameSaving||!renameTarget)return;
-        const target=renameTarget,kind=target.kind==='expense'?'expense':'person';
+        const target=renameTarget,kind=target.kind==='expense'?(target.category?'expense':'cashbook'):'person';
         const name=kind==='expense'?target.category:target.name,newName=clean(renameForm.elements.newName.value);
         const error=$('reportRenameError');
         if(!newName){error.textContent='Enter a folder name.';error.hidden=false;return;}
@@ -263,6 +266,7 @@
         try{
             const res=await request('/api/report-folders/rename',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,name,newName,staffRef:target.staffRef||''})});
             const data=await res.json();if(!res.ok||!data.success)throw Error(data.error||'Unable to rename folder.');
+            if(kind==='cashbook')cashbookName=data.name;
             folder={...target,name:data.name,...(kind==='expense'?{category:data.name}:{})};
             renameDialog.close();
             window.dispatchEvent(new Event('resultForge:activity-updated'));
@@ -577,7 +581,7 @@
         $('reportAdd').setAttribute('aria-label',folder?'Add entry to '+folderName:'Add Entry');
         $('allFolders').hidden=!folder;
         $('reportDeleteFolder').hidden=!canDeleteFolder();
-        $('reportRenameFolder').hidden=!canDeleteFolder();
+        $('reportRenameFolder').hidden=!canRenameFolder();
         $('reportArchivedFoldersBtn').hidden=!!folder||!archivedFolders.length;
         $('reportArchivedFoldersBtn').textContent='Archived folders ('+archivedFolders.length+')';
         $('expenseFolderSection').hidden=!!folder;
@@ -594,7 +598,7 @@
         };
         if(!folder){
             const schoolTotals=totals(filtered,false);
-            const root=btnFor('Expenses','School cash book · Got '+rupees(schoolTotals.received)+' · Gave '+rupees(schoolTotals.paid),()=>openFolder({kind:'expense',name:'Expenses',category:null}));
+            const root=btnFor(cashbookName,'School cash book · Got '+rupees(schoolTotals.received)+' · Gave '+rupees(schoolTotals.paid),()=>openFolder({kind:'expense',name:cashbookName,category:null}));
             root.dataset.expenseFolder='all';
             catBox.append(root);
             for(const mode of paymentModes){
@@ -1149,7 +1153,7 @@
 
     window.openMoneyReport = (apiFetch, normalize) => {
         const account=sessionStorage.getItem('currentUser');
-        if(account!==activeAccount){activeAccount=account;advancedFiltersOpen=false;selectedWorkPeriod='';salaryViewMode='';folder=null;directory=[];archivedFolders=[];salaries=[];payroll=[];entries=[];loaded=false;setPeriod('month');}
+        if(account!==activeAccount){activeAccount=account;advancedFiltersOpen=false;selectedWorkPeriod='';salaryViewMode='';folder=null;directory=[];archivedFolders=[];cashbookName='Expenses';salaries=[];payroll=[];entries=[];loaded=false;setPeriod('month');}
 
         if (!request) {
             request = apiFetch;

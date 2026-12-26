@@ -148,7 +148,9 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                  FROM report_entries WHERE user_email=$1`,[req.user.email]
             );
             const archives=await pool.query('SELECT folder_key AS key,kind,name,staff_ref AS "staffRef" FROM report_folder_archives WHERE user_email=$1 ORDER BY archived_at DESC',[req.user.email]);
+            const cashbook=(await pool.query('SELECT name FROM report_cashbook_names WHERE user_email=$1',[req.user.email])).rows[0];
             res.set('Cache-Control', 'no-store').json({
+                cashbookName:cashbook?.name||'Expenses',
                 archivedFolders:archives.rows,
                 directory:directory.rows,
                 entries: result.rows,
