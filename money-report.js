@@ -144,10 +144,10 @@
         }
     }
 
-    function totals(list = filtered) {
+    function totals(list = filtered, personView = isPersonFolder()) {
         // Add in paise so fractional payments do not accumulate rounding errors.
         const sums = { in: 0, out: 0 };
-        for (const e of list) sums[e.direction] += Math.round(Number(e.amount) * 100);
+        for (const e of list) sums[viewDirection(e.direction,personView)] += Math.round(Number(e.amount) * 100);
         return { received: sums.in / 100, paid: sums.out / 100, net: (sums.in - sums.out) / 100 };
     }
     const clean = (s) =>
@@ -160,7 +160,24 @@
     const expenseName = (row) => clean(row.expenseCategory)||'Expenses';
     const categoryKey = (name) => clean(name).toLowerCase();
     const normalExpense = (row) => row.direction==='out'&&!row.payKind&&row.source!=='fee';
-    const byCategory = (row,category) => normalExpense(row)&&(!category||categoryKey(expenseName(row))===categoryKey(category));
+    // The stored direction always belongs to the school. A recipient sees the inverse.
+    const isPersonFolder = () => !!folder && folder.kind!=='expense';
+    const viewDirection = (direction,personView=isPersonFolder()) => personView ? (direction==='out'?'in':'out') : direction;
+    const expenseTransaction = row => row.source!=='fee' && (row.direction==='out'||!!row.payKind);
+    const byCategory = (row,category) => expenseTransaction(row)&&(!category||categoryKey(expenseName(row))===categoryKey(category));
+    const salarySetting = (person,month) => salaries.filter(x=>key(x)===key(person)&&x.period<=month)
+        .sort((a,b)=>b.period.localeCompare(a.period))[0];
+    const selectedReportMonth = () => {
+        const from=$('reportFrom').value,to=$('reportTo').value;
+        return from&&to&&from.slice(0,7)===to.slice(0,7)?from.slice(0,7):day(new Date()).slice(0,7);
+    };
+    function dateInMonth(date,month) {
+        if(!/^\d{4}-\d{2}$/.test(month))return date;
+        const [y,m]=month.split('-').map(Number);
+        if(y<1000||m<1||m>12)return date;
+        const d=Math.min(Number(date?.slice(8,10))||1,new Date(y,m,0).getDate());
+        return month+'-'+String(d).padStart(2,'0');
+    }
     function isStaff(row) {
         return !!row&&row.kind!=='expense'&&(row.partyType==='staff'||!!row.payKind||
             directory.some(x=>key(x)===key(row)&&(x.partyType==='staff'||x.payKind))||
@@ -213,7 +230,8 @@
         payroll = [];
     const period = $('salaryPeriod');
     period.value = day(new Date()).slice(0, 7);
-    function openFolder(row) {
+    function openFolder(row, month) {
+        if(row && row.kind!=='expense' && !isPersonFolder()) period.value=month||selectedReportMonth();
         folder = row;
         visible = pageSize;
         for (const id of filters) $(id).value = '';
@@ -225,10 +243,10 @@
     $('salarySetup').onclick = () => {
         if(folder&&!isStaff(folder)) return;
         setup.reset();
-        const match = salaries.find((x) => folder && key(x) === key(folder) && x.period === period.value);
+        const match = folder ? salarySetting(folder,period.value) : null;
         for (const field of ['name', 'staffRef', 'amount', 'period'])
             setup.elements[field].value =
-                match?.[field] ??
+                (field==='period'?period.value:match?.[field]) ??
                 (field === 'period' ? period.value : field === 'amount' ? '' : folder?.[field] || '');
         $('salaryDialog').showModal();
     };
@@ -248,7 +266,7 @@
             if (!response.ok) throw Error(result.error);
             $('salaryDialog').close();
             period.value = data.period;
-            openFolder({...data,partyType:'staff'});
+            openFolder({...data,partyType:'staff'},data.period);
             window.dispatchEvent(new Event('resultForge:activity-updated'));
         } catch (err) {
             alert(err.message);
@@ -257,7 +275,7 @@
         }
     };
     function salarySummary(person, month) {
-        const setting = salaries.find((x) => key(x) === key(person) && x.period === month);
+        const setting = salarySetting(person,month);
         const rows = payroll.filter((x) => key(x) === key(person) && x.period === month);
         const sum = (k) =>
             rows.reduce((n, r) => n + (r.payKind === k ? Math.round(Number(r.amount) * 100) : 0), 0);
@@ -312,7 +330,7 @@
             return groups.get(id);
         };
         const rememberCategory=(row)=>{
-            if(normalExpense(row)) categories.set(categoryKey(expenseName(row)),expenseName(row));
+            if(expenseTransaction(row)) categories.set(categoryKey(expenseName(row)),expenseName(row));
         };
         // Directory stays visible across range changes. Only matching transactions contribute to the totals.
         for(const r of directory){group(r);rememberCategory(r);}
@@ -320,7 +338,7 @@
         for(const e of filtered){
             if(e.source==='manual'){group(e).items.push(e);rememberCategory(e);}
             const category=e.source==='fee'?'Student fees':payLabels[e.payKind]||(normalExpense(e)?expenseName(e):clean(e.purpose));
-            const label=(e.direction==='out'?'Paid · ':'Received · ')+category;
+            const label=(viewDirection(e.direction)==='out'?'Paid · ':'Received · ')+category;
             breakdown.set(label,(breakdown.get(label)||0)+Math.round(Number(e.amount)*100));
         }
         $('cashBreakdown').replaceChildren(...[...breakdown].map(([k,v])=>element('span',k+' '+rupees(v/100))));
@@ -341,8 +359,8 @@
             return btn;
         };
         if(!folder){
-            const list=filtered.filter(normalExpense);
-            const root=btnFor('Expenses','All general expenses · '+rupees(totals(list).paid),()=>openFolder({kind:'expense',name:'Expenses',category:null}));
+            const list=filtered.filter(expenseTransaction);
+            const root=btnFor('Expenses','All expenses · '+rupees(totals(list,false).paid),()=>openFolder({kind:'expense',name:'Expenses',category:null}));
             root.dataset.expenseFolder='all';
             catBox.append(root);
             for(const [id,name] of [...categories].sort(([a],[b])=>a.localeCompare(b))){
@@ -357,7 +375,7 @@
                 if(isArchived('person',row.name,row.staffRef))continue;
                 // Search is applied to transactions as well as names; a date filter never removes a folder.
                 if(words.length&&!items.length&&!words.every(w=>caption(row).toLowerCase().includes(w)))continue;
-                const t=totals(items);
+                const t=totals(items,true);
                 const btn=btnFor(caption(row),(isStaff(row)?'Staff · ':'')+'Got '+rupees(t.received)+' · Gave '+rupees(t.paid)+' · Net '+rupees(t.net),()=>openFolder(row));
                 box.append(btn);
             }
@@ -373,7 +391,7 @@
             if (
                 (source && e.source !== source) ||
                 (cls && classLabel(e) !== cls) ||
-                (direction && e.direction !== direction)
+                (direction && viewDirection(e.direction) !== direction)
             )
                 return false;
             if (!words.length) return true;
@@ -383,7 +401,7 @@
                 e.period,
                 payLabels[e.payKind],
                 e.purpose,
-                normalExpense(e)?expenseName(e):'',
+                expenseTransaction(e)?expenseName(e):'',
                 e.className,
                 classLabel(e),
                 e.mode,
@@ -403,6 +421,9 @@
             return words.every((word) => fields.includes(word));
         });
         const { received, paid, net } = totals();
+        $('reportInLabel').textContent=isPersonFolder()?'You Got (recipient)':'Total Income';
+        $('reportOutLabel').textContent=isPersonFolder()?'You Gave (recipient)':'Total Expenses';
+        $('reportPerspective').textContent=isPersonFolder()?'Recipient perspective: money received from the school is You Got.':'School perspective: money paid by the school is You Gave.';
         $('reportNet').textContent = loaded ? rupees(net) : '—';
         $('reportNet').className = net < 0 ? 'mr-out' : 'mr-in';
         $('reportIn').textContent = loaded ? rupees(received) : '—';
@@ -434,7 +455,7 @@
                     join([
                         payLabels[row.payKind] === row.purpose ? '' : payLabels[row.payKind],
                         row.period,
-                        normalExpense(row)?expenseName(row):'',
+                        expenseTransaction(row)?expenseName(row):'',
                         row.mode,
                         row.receipt || row.reference,
                         row.notes,
@@ -444,12 +465,12 @@
             const amount = rupees(row.amount);
             button.setAttribute(
                 'aria-label',
-                join([party(row.direction), title, amount, row.purpose, row.date, row.time]),
+                join([party(viewDirection(row.direction)), title, amount, row.purpose, row.date, row.time]),
             );
             button.append(
                 info,
-                element('span', row.direction === 'out' ? amount : '', 'mr-out'),
-                element('span', row.direction === 'in' ? amount : '', 'mr-in'),
+                element('span', viewDirection(row.direction) === 'out' ? amount : '', 'mr-out'),
+                element('span', viewDirection(row.direction) === 'in' ? amount : '', 'mr-in'),
             );
             button.addEventListener('click', () => details(row));
             rows.append(button);
@@ -470,14 +491,14 @@
     function details(row) {
         selected = row;
         const box = $('reportDetails');
-        box.replaceChildren(element('strong', rupees(row.amount), row.direction === 'in' ? 'mr-in' : 'mr-out'));
+        box.replaceChildren(element('strong', rupees(row.amount), viewDirection(row.direction) === 'in' ? 'mr-in' : 'mr-out'));
         const values = [
-            [party(row.direction), caption(row)],
+            [party(viewDirection(row.direction)), isPersonFolder()?'School':caption(row)],
             ['Admission ID', row.admission],
             ['Type', payLabels[row.payKind]],
             ['Salary month', row.period],
             ['Purpose', row.purpose],
-            ['Expense category',normalExpense(row)?expenseName(row):''],
+            ['Expense category',expenseTransaction(row)?expenseName(row):''],
             ['Class', classLabel(row)],
             ['Date & time', join([dateLabel(row.date), timeLabel(row.time)])],
             ['Mode', row.mode],
@@ -498,7 +519,7 @@
                 element('p', 'This receipt updates automatically. Manage it in Fee Management.', 'mr-hint'),
             );
         }
-        showDialog(row.direction === 'in' ? 'You Got' : 'You Gave', false);
+        showDialog(viewDirection(row.direction) === 'in' ? 'You Got' : 'You Gave', false);
     }
     function edit(row) {
         form.reset();
@@ -507,10 +528,10 @@
             name: isExpenseFolder()?'':folder?.name,
             staffRef: isExpenseFolder()?'':folder?.staffRef,
             expenseCategory:isExpenseFolder()?(folder.category||'Expenses'):'',
-            period: period.value,
+            period: isStaff(folder)?period.value:selectedReportMonth(),
             id: crypto.randomUUID(),
             direction: isExpenseFolder()?'out':'in',
-            date: day(now),
+            date: dateInMonth(day(now),isStaff(folder)?period.value:selectedReportMonth()),
             time: now.toTimeString().slice(0, 5),
             mode: 'Cash',
         };
@@ -530,15 +551,16 @@
             'reference',
             'notes',
         ]) {
-            form.elements.namedItem(key).value = selected[key] ?? '';
+            form.elements.namedItem(key).value = key==='direction'&&row ? viewDirection(row.direction) : selected[key] ?? '';
         }
         // A salary folder or an existing payroll entry defaults to Staff. Student fees always use a roster ID.
         form.elements.partyType.value = (selected.partyType==='staff'||selected.payKind||isStaff(folder)) ? 'staff':'other';
-        form.elements.partyType.querySelector('option[value="student"]').disabled = isExpenseFolder()||!!(row && (row.direction !== 'in' || row.payKind));
+        form.elements.partyType.querySelector('option[value="student"]').disabled = !!folder||!!(row && (row.direction !== 'in' || row.payKind));
         $('reportStudentClass').value = '';
         $('reportStudent').replaceChildren(new Option('Select student',''));
         $('reportStudentHint').hidden=true;
         pickerVersion++;
+        if(!row&&isStaff(folder)){form.elements.payKind.value='salary';syncDateToPeriod();}
         syncType();
         showDialog(row ? 'Edit Entry' : 'Add Entry', true);
         form.elements.namedItem('name').focus();
@@ -579,6 +601,10 @@
     }
     $('reportStudentClass').onchange=fillStudents;
     form.elements.partyType.onchange=()=>{
+        if(form.elements.partyType.value==='staff'&&!form.elements.payKind.value) {
+            form.elements.payKind.value='salary';
+            if(!selected?.source) syncDateToPeriod();
+        } else if(form.elements.partyType.value==='other') form.elements.payKind.value='';
         syncType();
         if(form.elements.partyType.value==='student') loadStudents();
         else pickerVersion++;
@@ -621,7 +647,10 @@
         if (saving || selected.source === 'fee') return;
         const values = remove ? {} : Object.fromEntries(new FormData(form));
         if(!remove&&values.partyType==='student') return saveStudentFee(values);
-        if(!remove) values.payKind ||= '';
+        if(!remove) {
+            values.payKind ||= '';
+            values.direction=viewDirection(values.direction);
+        }
         if (!remove && (!values.name.trim() || !values.purpose.trim() || !(Number(values.amount) > 0))) {
             return showError('Enter a name, purpose and amount greater than zero.');
         }
@@ -675,7 +704,7 @@
                 // Keep the saved entry visible if a previous filter excluded it.
                 if ($('reportSource').value === 'fee') $('reportSource').value = '';
                 if ($('reportClass').value !== classLabel(values)) $('reportClass').value = '';
-                if ($('reportFlow').value !== values.direction) $('reportFlow').value = '';
+                if ($('reportFlow').value !== viewDirection(values.direction)) $('reportFlow').value = '';
                 $('reportSearch').value = '';
             }
             load();
@@ -710,8 +739,11 @@
         for(const id of ['reportDirectionFields','reportManualHint','reportNameLabel','reportStaffRefLabel','reportPayKindLabel','reportPurposeLabel','reportClassLabel']) $(id).hidden=student;
         for(const field of ['name','purpose','staffRef','payKind','className']) form.elements[field].disabled=student;
         $('reportDirectionFields').hidden=student||expenseFolder;
-        $('reportPayKindLabel').hidden=student||expenseFolder;
-        if(expenseFolder){form.elements.direction.value='out';form.elements.payKind.value='';form.elements.payKind.disabled=true;}
+        // Payroll may be recorded from the main Expenses folder as well as a staff folder.
+        $('reportPayKindLabel').hidden=student||(expenseFolder&&form.elements.partyType.value!=='staff'&&!form.elements.payKind.value);
+        if(expenseFolder&&!form.elements.payKind.value)form.elements.direction.value='out';
+        $('reportManualHint').textContent=isPersonFolder()?'You Got means the school paid this person; You Gave means the person paid the school.':'You Gave means the school paid; You Got means the school received.';
+
         if(converting) for(const field of ['amount','mode','date','time','notes','reference']) form.elements[field].value=selected[field]??'';
         $('reportExpenseCategoryLabel').hidden=true;
         form.elements.expenseCategory.disabled=true;
@@ -735,17 +767,34 @@
         form.elements.period.required = !!kind;
         if (kind) {
             form.elements.partyType.value='staff';
-            if (!form.elements.period.value) form.elements.period.value = period.value;
-            form.elements.direction.value = kind.endsWith('refund') ? 'in' : 'out';
+            if (!form.elements.period.value) form.elements.period.value = isPersonFolder()?period.value:selectedReportMonth();
+            form.elements.direction.value = viewDirection(kind.endsWith('refund') ? 'in' : 'out');
             if (!form.elements.purpose.value || Object.values(payLabels).includes(form.elements.purpose.value))
                 form.elements.purpose.value = payLabels[kind];
         }
-        const showCategory=form.elements.direction.value==='out'&&!form.elements.payKind.value;
+        const showCategory=viewDirection(form.elements.direction.value)==='out'||!!form.elements.payKind.value;
         $('reportExpenseCategoryLabel').hidden=!showCategory;
         form.elements.expenseCategory.disabled=!showCategory;
         if(showCategory&&!form.elements.expenseCategory.value) form.elements.expenseCategory.value=expenseFolder?(folder.category||'Expenses'):'Expenses';
-        $('reportParty').textContent = party(form.elements.direction.value);
+        $('reportParty').textContent = isPersonFolder()?'Person / item':party(form.elements.direction.value);
     }
+    function syncDateToPeriod(){
+        form.elements.date.value=dateInMonth(form.elements.date.value,form.elements.period.value);
+    }
+    form.elements.period.addEventListener('change',syncDateToPeriod);
+    form.elements.payKind.addEventListener('change',()=>{
+        if(form.elements.payKind.value&&!selected?.source)syncDateToPeriod();
+    });
+    // Match known staff automatically, while keeping an explicit General entry available for reimbursements.
+    form.elements.name.addEventListener('change',()=>{
+        if(selected?.source||isPersonFolder()||form.elements.partyType.value==='student')return;
+        const current={name:form.elements.name.value,staffRef:form.elements.staffRef.value};
+        if(isStaff(current)&&form.elements.partyType.value!=='staff'){
+            form.elements.partyType.value='staff';
+            form.elements.payKind.value='salary';
+            syncDateToPeriod();
+        }
+    });
     form.onchange = syncType;
     form.onsubmit = (event) => {
         event.preventDefault();
@@ -800,6 +849,7 @@
             ...filters.slice(0, 3).map((id) => $(id).selectedOptions[0].textContent),
             $('reportSearch').value.trim(),
             folder ? caption(folder) : '',
+            isPersonFolder()?'Recipient perspective':'School perspective',
         ]);
         const { received, paid, net } = totals();
         const summary = [
@@ -832,8 +882,8 @@
             e.name,
             classLabel(e),
             e.purpose,
-            e.direction === 'out' ? Number(e.amount) : null,
-            e.direction === 'in' ? Number(e.amount) : null,
+            viewDirection(e.direction) === 'out' ? Number(e.amount) : null,
+            viewDirection(e.direction) === 'in' ? Number(e.amount) : null,
             e.mode,
             e.receipt,
             e.reference,
@@ -844,7 +894,7 @@
             e.staffRef,
             payLabels[e.payKind],
             e.period,
-            normalExpense(e)?expenseName(e):'',
+            expenseTransaction(e)?expenseName(e):'',
         ]);
         const people = new Map();
         for (const e of filtered)
@@ -854,17 +904,17 @@
             }
         const ledgers = [['Person / item', 'Received', 'Paid', 'Net']];
         for (const list of people.values()) {
-            const t = totals(list);
+            const t = totals(list,true);
             ledgers.push([caption(list[0]), t.received, t.paid, t.net]);
         }
         const categoryTotals=new Map();
-        for(const e of filtered.filter(normalExpense)){
+        for(const e of filtered.filter(expenseTransaction)){
             const k=categoryKey(expenseName(e));
             if(!categoryTotals.has(k))categoryTotals.set(k,{name:expenseName(e),rows:[]});
             categoryTotals.get(k).rows.push(e);
         }
         ledgers.push([],['Expense categories (same transactions; do not sum with recipient totals)','Received','Paid','Net']);
-        for(const item of categoryTotals.values()){const t=totals(item.rows);ledgers.push([item.name,t.received,t.paid,t.net]);}
+        for(const item of categoryTotals.values()){const t=totals(item.rows,false);ledgers.push([item.name,t.received,t.paid,t.net]);}
         const periods = new Map();
         for (const e of filtered) if (e.payKind) periods.set(key(e) + e.period, e);
         if (isStaff(folder)) periods.set(key(folder) + period.value, { ...folder, period: period.value });
@@ -957,8 +1007,8 @@
                     ]),
             );
             tr.append(
-                element('td', e.direction === 'out' ? rupees(e.amount) : '', 'out'),
-                element('td', e.direction === 'in' ? rupees(e.amount) : '', 'in'),
+                element('td', viewDirection(e.direction) === 'out' ? rupees(e.amount) : '', 'out'),
+                element('td', viewDirection(e.direction) === 'in' ? rupees(e.amount) : '', 'in'),
             );
         }
         print.focus();

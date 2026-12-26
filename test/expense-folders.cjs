@@ -70,10 +70,10 @@ async function run(){
     assert.equal(await page.locator('#ledgerFolders button').count(),1);
     assert((await page.locator('[data-expense-folder=all]').innerText()).includes('2,000'));
     assert((await page.locator('#ledgerFolders button').first().innerText()).includes('2,000'));
-    await page.locator('#ledgerFolders button').filter({hasText:'Neha'}).click();await wait('#reportOut','2,000');
+    await page.locator('#ledgerFolders button').filter({hasText:'Neha'}).click();await wait('#reportIn','2,000');
     assert(!(await page.isVisible('#salarySetup')));
-    await click('#reportAdd');await page.check('#reportForm [name=direction][value=out]');await fill('#reportForm [name=expenseCategory]','Stationery');await fill('#reportForm [name=purpose]','Pens');await fill('#reportForm [name=amount]',300);
-    await click('#reportForm button[type=submit]');await page.waitForSelector('#reportDialog',{state:'hidden'});await wait('#reportOut','2,300');
+    await click('#reportAdd');await page.check('#reportForm [name=direction][value=in]');await fill('#reportForm [name=expenseCategory]','Stationery');await fill('#reportForm [name=purpose]','Pens');await fill('#reportForm [name=amount]',300);
+    await click('#reportForm button[type=submit]');await page.waitForSelector('#reportDialog',{state:'hidden'});await wait('#reportIn','2,300');
     await click('#allFolders');await wait('#reportOut','2,300');
     assert((await page.locator('[data-expense-folder=stationery]').innerText()).includes('300'));
     await click('[data-expense-folder=stationery]');await wait('#reportOut','300');
@@ -87,10 +87,38 @@ async function run(){
     assert.equal(await page.locator('[data-expense-folder=stationery]').count(),0);
     await click('#salarySetup');await fill('#salaryForm [name=name]','Neha');await fill('#salaryForm [name=period]','2026-12');await fill('#salaryForm [name=amount]',16000);await click('#salaryForm button.mr-primary');await page.waitForSelector('#salaryDialog',{state:'hidden'});
     await wait('#salaryStats','16,000');
-    await click('#reportAdd');await page.selectOption('#reportForm [name=payKind]','advance');await fill('#reportForm [name=amount]',1000);await click('#reportForm button[type=submit]');await page.waitForSelector('#reportDialog',{state:'hidden'});await wait('#salaryStats','15,000');await wait('#reportOut','3,000');
-    await click('#allFolders');await wait('#reportOut','3,000');assert((await page.locator('[data-expense-folder=all]').innerText()).includes('2,000'));
-    await page.selectOption('#reportPeriod','previous');await page.waitForFunction(()=>reportOut.textContent!=='—');assert.equal(await page.locator('#ledgerFolders button').count(),1);
-    console.log('PASS browser Expenses→Neha, both folders, one total, category/edit/delete sync, salary only staff, advance excluded from general expense folder');
+    await click('#reportAdd');await page.selectOption('#reportForm [name=payKind]','advance');await fill('#reportForm [name=amount]',1000);await click('#reportForm button[type=submit]');await page.waitForSelector('#reportDialog',{state:'hidden'});await wait('#salaryStats','15,000');await wait('#reportIn','3,000');
+    await click('#allFolders');await wait('#reportOut','3,000');assert((await page.locator('[data-expense-folder=all]').innerText()).includes('3,000'));
+    // Root Add Entry -> one expense -> recipient perspective and Expenses.
+    await click('#reportAdd');await page.check('#reportForm [name=direction][value=out]');await fill('#reportForm [name=name]','Vendor');await fill('#reportForm [name=purpose]','Electricity');await fill('#reportForm [name=amount]',150);
+    await click('#reportForm button[type=submit]');await page.waitForSelector('#reportDialog',{state:'hidden'});await wait('#reportOut','3,150');
+    assert((await page.locator('[data-expense-folder=all]').innerText()).includes('3,150'));
+    await click('[data-expense-folder=all]');await wait('#reportOut','3,150');
+    await click('#reportAdd');await fill('#reportForm [name=name]',' nEHA ');await page.selectOption('#reportForm [name=partyType]','staff');
+    await page.selectOption('#reportForm [name=payKind]','advance');await fill('#reportForm [name=period]','2026-12');
+    assert((await page.locator('#reportForm [name=date]').inputValue()).startsWith('2026-12'));
+    await fill('#reportForm [name=amount]',2000);await click('#reportForm button[type=submit]');await page.waitForSelector('#reportDialog',{state:'hidden'});await wait('#reportOut','5,150');
+    await click('#allFolders');await wait('#reportOut','5,150');
+    await page.locator('#ledgerFolders button').filter({hasText:/Neha/i}).click();await wait('#salaryStats','13,000');await wait('#reportIn','5,000');
+    await click('#reportAdd');assert.equal(await page.locator('#reportForm [name=direction]:checked').inputValue(),'in');
+    assert.equal(await page.locator('#reportForm [name=payKind]').inputValue(),'salary');
+    await fill('#reportForm [name=amount]',13000);await click('#reportForm button[type=submit]');await page.waitForSelector('#reportDialog',{state:'hidden'});await wait('#salaryStats','₹0');await wait('#reportIn','18,000');
+    assert.deepEqual((await page.locator('#salaryStats strong').allTextContents()).map(x=>x.replace(/[^0-9]/g,'')),['16000','3000','13000','0']);
+    await fill('#salaryPeriod','2027-01');await wait('#salaryStats','16,000');
+    assert.deepEqual((await page.locator('#salaryStats strong').allTextContents()).map(x=>x.replace(/[^0-9]/g,'')),['16000','0','0','16000']);
+    await click('#reportAdd');assert.equal(await page.locator('#reportForm [name=period]').inputValue(),'2027-01');
+    assert((await page.locator('#reportForm [name=date]').inputValue()).startsWith('2027-01'));
+    await fill('#reportForm [name=date]','2027-01-31');await fill('#reportForm [name=period]','2027-02');
+    assert.equal(await page.locator('#reportForm [name=date]').inputValue(),'2027-02-28');
+    await click('#reportClose');
+    await click('#allFolders');await wait('#reportOut','18,150');
+    assert((await page.locator('[data-expense-folder=all]').innerText()).includes('18,150'));
+    const finalReport=await ui.req('money-report');
+    assert.equal(finalReport.entries.length,5);
+    assert.equal(finalReport.entries.reduce((n,r)=>n+Number(r.amount),0),18150);
+    assert(finalReport.entries.every(r=>r.direction==='out'));
+    await page.selectOption('#reportPeriod','previous');await page.waitForFunction(()=>reportOut.textContent!=='—');assert.equal(await page.locator('#ledgerFolders button').count(),2);
+    console.log('PASS browser Expenses→Neha, both folders, one total, category/edit/delete sync, salary only staff, advance included in main expense folder');
   }finally{await browser.close();}
 }
 run().catch(err=>{console.error(err);process.exitCode=1;});
