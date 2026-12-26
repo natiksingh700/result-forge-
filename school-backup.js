@@ -3,6 +3,8 @@ const { createHmac } = require('node:crypto');
 // Explicit allowlist. Never back up passwords, sessions, or reset tokens.
 const tables = {
     students: ['id'],
+    student_session_profiles: ['student_id'],
+    student_session_history: ['student_id','start_year'],
     user_settings: ['email'],
     school_records: ['user_email'],
     fee_ledger_years: ['student_id', 'academic_year'],
@@ -51,7 +53,7 @@ module.exports = (route, secret, audit) => {
                 'fee_ledger_payments',
                 'audit_events',
             ].includes(t);
-            const rows = ['report_folder_archives','report_cashbook_names'].includes(t) && !Object.hasOwn(archive.data,t) ? [] : archive.data[t];
+            const rows = ['report_folder_archives','report_cashbook_names','student_session_profiles','student_session_history'].includes(t) && !Object.hasOwn(archive.data,t) ? [] : archive.data[t];
             if (!Array.isArray(rows)) throw invalid('Incomplete backup.');
             const cols = (await c.query('SELECT * FROM ' + t + ' LIMIT 0')).fields
                 .map((x) => x.name)
@@ -80,7 +82,7 @@ module.exports = (route, secret, audit) => {
                                 conflicts.push('Card ' + card.id);
                         }
                         current.classes = [...new Set([...current.classes, ...source.classes])];
-                        for (const field of ['templates', 'fees', 'subjects']) {
+                        for (const field of ['templates', 'fees', 'subjects', 'admissionFees']) {
                             for (const [k, v] of Object.entries(source[field] || {})) {
                                 current[field] ??= {};
                                 if (!Object.hasOwn(current[field], k)) current[field][k] = v;

@@ -895,3 +895,11 @@
 #portalNav #navAccountSectionBtn .account-chevron {margin-left:auto;transition:transform .15s}
 #portalNav #navAccountSectionBtn[aria-expanded="true"] .account-chevron {transform:rotate(180deg)}
 #portalNav #navAccountSectionBtn.account-active {color:#fff!important;background:#ffffff14!important}
+
+/* Clear, keyboard-accessible yes/no transport choices. */
+#studentDialog .student-transport {border:1px solid var(--line);border-radius:10px;margin:0 0 15px;padding:10px 12px;color:var(--ink);min-width:0}
+#studentDialog .student-transport legend {font-weight:700;font-size:13px;padding:0 5px}
+#studentDialog .student-transport-choices {display:flex;gap:10px;flex-wrap:wrap}
+#studentDialog .student-transport-choices label {display:flex;align-items:center;gap:8px;cursor:pointer;flex:1 1 85px;margin:0;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--wash);color:var(--ink)}
+#studentDialog .student-transport-choices label:has(input:checked){border-color:var(--action);background:var(--soft-blue)}
+#studentDialog .student-transport-choices input {width:17px!important;height:17px!important;min-width:17px!important;margin:0!important;accent-color:var(--action)}

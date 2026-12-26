@@ -1,0 +1,111 @@
+'use strict';
+// Server-owned school sessions, running April through March in India.
+// Existing pupils are baselined in their currently recorded class on rollout.
+const order=['PG','LKG','UKG','1ST','2ND','3RD','4TH','5TH','6TH','7TH','8TH','9TH','10TH','11TH','12TH'];
+const schema=`
+CREATE TABLE IF NOT EXISTS student_session_profiles (
+ user_email TEXT NOT NULL,student_id TEXT NOT NULL,start_year INTEGER NOT NULL,
+ admission_year INTEGER,completed BOOLEAN NOT NULL DEFAULT FALSE,
+ PRIMARY KEY(user_email,student_id)
+);
+CREATE TABLE IF NOT EXISTS student_session_history (
+ user_email TEXT NOT NULL,student_id TEXT NOT NULL,start_year INTEGER NOT NULL,
+ class_section TEXT NOT NULL,base_fee NUMERIC(12,2) NOT NULL DEFAULT 0,admission_fee NUMERIC(12,2) NOT NULL DEFAULT 0,
+ new_admission BOOLEAN NOT NULL DEFAULT FALSE,legacy_discount NUMERIC(12,2) NOT NULL DEFAULT 0,
+ PRIMARY KEY(user_email,student_id,start_year)
+);
+INSERT INTO student_session_profiles(user_email,student_id,start_year)
+ SELECT user_email,id,EXTRACT(YEAR FROM (NOW() AT TIME ZONE 'Asia/Kolkata' - INTERVAL '3 months'))::integer FROM students
+ ON CONFLICT DO NOTHING;
+`;
+const yearForDate=(date=new Date())=>{
+ const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'numeric'}).formatToParts(date);
+ const year=Number(parts.find(x=>x.type==='year').value),month=Number(parts.find(x=>x.type==='month').value);
+ return year-(month<4?1:0);
+};
+const yearLabel=y=>y+'-'+(Number(y)+1);
+const clean=raw=>String(raw||'').trim().toUpperCase().replace(/\s+/g,' ');
+function normalizeClass(raw){
+ let base=clean(raw).split(/[/-]/)[0].trim().replace(/\s+[A-Z]$/,'').replace(/\s/g,'');
+ if(['NUR','NURSERY','LKG'].includes(base))return 'LKG';
+ const roman=['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'];
+ if(roman.includes(base))return order[roman.indexOf(base)+3];
+ const n=/^(?:CLASS)?(1[0-2]|[1-9])(?:ST|ND|RD|TH)?$/.exec(base);
+ if(n)return order[Number(n[1])+2];return base;
+}
+function nextClass(value,max='10TH'){
+ const cls=normalizeClass(value),i=order.indexOf(cls),limit=order.indexOf(max);
+ if(i<0)return {classSection:value,completed:false,review:true};
+ if(i>=limit||i===order.length-1)return {classSection:value,completed:true};
+ const section=clean(value).match(/(?:\s+|[-/])([A-Z])$/);
+ return {classSection:order[i+1]+(section?' '+section[1]:''),completed:false};
+}
+const num=x=>x!==undefined&&x!==null&&x!==''&&Number.isFinite(Number(x))&&Number(x)>=0&&Number(x)<=9999999999.99?Math.round(Number(x)*100)/100:0;
+const has=x=>x!==undefined&&x!==null&&x!=='';
+function feeFor(className,data,settings,newAdmission){
+ const key=normalizeClass(className),defaults=settings.fees||{},admissions=settings.admissionFees||{};
+ return {base:has(data.feeAmount)?num(data.feeAmount):num(defaults[key]),admission:newAdmission?num(admissions[key]):0,discount:num(data.feeDiscount)};
+}
+// Save the last generated result under its historical class before a promotion,
+// and clear only the current result fields; all saved results and identity stay.
+const resultFields=['passingPolicy','examName','sessionYear','termName','minMarksVal','reopenDate','coScholasticData','subjectsData','grandTotal','maxTotalMarks','percentage','overallGrade','cgpa','resultStatus','autoRemark'];
+function rolloverResult(data,from,year){
+ const copy={...data};
+ const saved=copy.savedResults&&typeof copy.savedResults==='object'&&!Array.isArray(copy.savedResults)?{...copy.savedResults}:{};
+ for(const [k,value] of Object.entries(saved))if(value&&typeof value==='object'&&!value.classSection)saved[k]={...value,classSection:from};
+ if(copy.subjectsData){
+  const snapshot=Object.fromEntries(resultFields.filter(k=>Object.hasOwn(copy,k)).map(k=>[k,copy[k]]));
+  snapshot.classSection=from;snapshot.sessionYear=snapshot.sessionYear||yearLabel(year);
+  saved['academic:'+year+':'+String(snapshot.examName||'')+':'+String(snapshot.termName||'')]=snapshot;
+ }
+ if(Object.keys(saved).length)copy.savedResults=saved;
+ for(const k of resultFields)delete copy[k];
+ delete copy.feeAmount;delete copy.feePaid;delete copy.feeDiscount;
+ return copy;
+}
+async function ensure(c,email,target=yearForDate()){
+ // Caller holds the same per-school advisory lock as student, fee and backup writes.
+ await c.query('INSERT INTO student_session_profiles(user_email,student_id,start_year) SELECT user_email,id,$2 FROM students WHERE user_email=$1 ON CONFLICT DO NOTHING',[email,target]);
+ const candidates=(await c.query(`SELECT s.*,p.start_year,p.admission_year,p.completed FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND p.start_year<$2 FOR UPDATE OF s,p`,[email,target])).rows;
+ if(!candidates.length)return 0;
+ const settings=(await c.query('SELECT payload FROM school_records WHERE user_email=$1',[email])).rows[0]?.payload||{};
+ const available=(await c.query('SELECT DISTINCT "classSection" AS cls FROM students WHERE user_email=$1',[email])).rows.map(r=>normalizeClass(r.cls));
+ const offered=[...available,...(settings.classes||[]).map(normalizeClass),...Object.keys(settings.fees||{}).map(normalizeClass)];
+ const max=offered.includes('12TH')?'12TH':offered.includes('11TH')?'11TH':'10TH';
+ let promoted=0;
+ for(const s of candidates){
+  let oldYear=s.start_year,cls=s.classSection||'',completed=s.completed;
+  let data=JSON.parse(s.resultData||'{}');
+  if(completed){await c.query('UPDATE student_session_profiles SET start_year=$3 WHERE user_email=$1 AND student_id=$2',[email,s.id,target]);continue;}
+  while(oldYear<target&&!completed){
+   const isNew=s.admission_year===oldYear,fees=feeFor(cls,data,settings,isNew);
+   await c.query(`INSERT INTO student_session_history(user_email,student_id,start_year,class_section,base_fee,admission_fee,new_admission,legacy_discount)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,[email,s.id,oldYear,cls,fees.base,fees.admission,isNew,fees.discount]);
+   const next=nextClass(cls,max),from=cls;
+   // Unknown custom class labels are retained for manual review. Never guess a destination.
+   data=rolloverResult(data,from,oldYear);cls=next.classSection||'';completed=next.completed;
+   if(!completed&&has(settings.fees?.[normalizeClass(cls)]))data.feeAmount=num(settings.fees[normalizeClass(cls)]);
+   await c.query(`INSERT INTO audit_events(user_email,actor_email,category,action,entity_type,entity_id,student_id,student_name,class_section,summary,before_data,after_data)
+      VALUES($1,$1,'student','edited','academic_promotion',$2,$2,$3,$4,$5,$6::jsonb,$7::jsonb)`,
+      [email,s.id,s.studentName,cls,completed?'Completed final class · '+s.studentName:next.review?'Academic session advanced; review custom class · '+s.studentName:'Promoted '+s.studentName+' · '+from+' → '+cls,
+       JSON.stringify({classSection:from,academicYear:yearLabel(oldYear)}),JSON.stringify({classSection:cls,academicYear:yearLabel(oldYear+1),completed})]);
+   oldYear++;promoted++;
+  }
+  // Receipts and discounts stay in the old year; snapshot their class at receipt time
+  // for legacy receipts which do not already have a snapshot.
+  await c.query(`UPDATE fee_ledger_payments SET student_snapshot=jsonb_build_object('name',$3::text,'class',$4::text,'admission',$5::text)
+    WHERE user_email=$1 AND student_id=$2 AND student_snapshot IS NULL`,[email,s.id,s.studentName,s.classSection,JSON.parse(s.resultData||'{}').admitCardNo||'']);
+  await c.query('UPDATE students SET "classSection"=$3,"resultData"=$4,subjects=$5 WHERE user_email=$1 AND id=$2',[email,s.id,cls,JSON.stringify(data),'[]']);
+  await c.query('UPDATE student_session_profiles SET start_year=$3,completed=$4 WHERE user_email=$1 AND student_id=$2',[email,s.id,target,completed]);
+ }
+ return promoted;
+}
+async function enroll(c,email,id,newAdmission,target=yearForDate()){
+ await c.query(`INSERT INTO student_session_profiles(user_email,student_id,start_year,admission_year) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`,[email,id,target,newAdmission?target:null]);
+}
+async function setAdmission(c,email,id,isNew){
+ if(typeof isNew!=='boolean')return;
+ await c.query(`UPDATE student_session_profiles SET admission_year=CASE WHEN $3 THEN start_year ELSE NULL END
+  WHERE user_email=$1 AND student_id=$2 AND completed=FALSE AND (admission_year IS NULL OR admission_year=start_year) AND (NOT $3 OR NOT EXISTS (SELECT 1 FROM student_session_history h WHERE h.user_email=student_session_profiles.user_email AND h.student_id=student_session_profiles.student_id))`,[email,id,isNew]);
+}
+module.exports={schema,yearForDate,yearLabel,normalizeClass,nextClass,feeFor,rolloverResult,ensure,enroll,setAdmission};

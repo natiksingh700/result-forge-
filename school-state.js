@@ -7,7 +7,7 @@ window.schoolState = (() => {
         resultForgeSubjectTemplatesV1: 'subjects',
     };
     const field = (key) => fields[key.split('_')[0]] || key;
-    const empty = () => ({ classes: [], cards: [], templates: {}, fees: {}, subjects: {} });
+    const empty = () => ({ classes: [], cards: [], templates: {}, fees: {}, admissionFees: {}, subjects: {} });
     let data = empty(),
         version = 0,
         ready = false,

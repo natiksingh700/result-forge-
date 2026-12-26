@@ -73,7 +73,7 @@ BEGIN
  IF TG_OP='INSERT' THEN
   IF NEW.student_snapshot IS NULL THEN
    SELECT * INTO st FROM students WHERE id=NEW.student_id AND user_email=NEW.user_email;
-   NEW.student_snapshot:=jsonb_build_object('name',st."studentName",'class',st."classSection",'admission',st."resultData"::jsonb->>'admitCardNo');
+   NEW.student_snapshot:=jsonb_build_object('name',st."studentName",'class',COALESCE((SELECT class_section FROM student_session_history WHERE user_email=NEW.user_email AND student_id=NEW.student_id AND start_year=left(NEW.academic_year,4)::integer),st."classSection"),'admission',st."resultData"::jsonb->>'admitCardNo');
   END IF;
   RETURN NEW;
  END IF;
@@ -337,6 +337,8 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
             Array.isArray(payload.templates)
         )
             throw bad('Invalid school records.');
+        if(payload.admissionFees!==undefined&&(!payload.admissionFees||typeof payload.admissionFees!=='object'||Array.isArray(payload.admissionFees)||
+            Object.values(payload.admissionFees).some(amount=>!money(amount))))throw bad('Enter valid admission fees.');
         for (const template of Object.values(payload.templates)) {
             if (!template || !Array.isArray(template.schedule || [])) throw bad('Invalid admit template.');
             const dates = [template.startDate, template.endDate, ...(template.schedule || []).map((r) => r?.[1])];
