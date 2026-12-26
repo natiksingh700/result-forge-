@@ -482,6 +482,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('navShowProfitLossBtn')?.addEventListener('click', () => {
             resetTabs();
             setActiveSidebarNav('navShowProfitLossBtn');
+            window.openProfitLoss(apiFetch);
             window.scrollTo(0, 0);
         });
         document.getElementById('reportBack')?.addEventListener('click', () => {

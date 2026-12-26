@@ -107,6 +107,27 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
         }
     }
 
+    // Cash-basis analytics use the same canonical tables as View Report.
+    // Aggregate on the server and never expose student/person identities here.
+    app.get('/api/profit-loss', requireAuth, ensureReport, async (req,res)=>{
+        const {from,to}=req.query;
+        if(!validDate(from)||!validDate(to)||from>to||(Date.parse(to)-Date.parse(from))/86400000>365)
+            return res.status(400).json({error:'Choose a valid monthly or yearly date range.'});
+        try{
+            const result=await pool.query(`
+                SELECT 'manual' AS source,to_char(entry_date,'YYYY-MM-DD') AS date,direction,mode,pay_kind AS "payKind",
+                       expense_category AS "expenseCategory",purpose,SUM(amount) AS amount,COUNT(*) AS count
+                FROM report_entries WHERE user_email=$1 AND entry_date BETWEEN $2 AND $3
+                GROUP BY entry_date,direction,mode,pay_kind,expense_category,purpose
+                UNION ALL
+                SELECT 'fee',to_char(payment_date,'YYYY-MM-DD'),'in',payment_mode,'',NULL,'Student fees',SUM(amount),COUNT(*)
+                FROM fee_ledger_payments WHERE user_email=$1 AND payment_date BETWEEN $2 AND $3 GROUP BY payment_date,payment_mode
+                ORDER BY date
+            `,[req.user.email,from,to]);
+            res.set('Cache-Control','no-store').json({from,to,rows:result.rows});
+        }catch(err){console.error('Profit and loss read failed',err.code);res.status(500).json({error:'Could not load Loss & Profit. Please try again.'});}
+    });
+
     const path = '/api/money-report';
     app.get(path, requireAuth, ensureReport, async (req, res) => {
         const { from = '1000-01-01', to = '9999-12-31' } = req.query;

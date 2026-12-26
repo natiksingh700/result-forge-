@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="money-report.css?v=9">
     <link rel="icon" href="school-mark.svg" type="image/svg+xml">
     <link rel="stylesheet" href="school.css?v=5">
+    <link rel="stylesheet" href="profit-loss.css?v=1">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
@@ -698,8 +699,43 @@
             </div>
         </div>
         <section id="profitLossView" class="hidden no-print" aria-labelledby="profitLossTitle">
-            <header class="page-title"><h2 id="profitLossTitle">Loss &amp; Profit</h2></header>
-            <p>Coming soon.</p>
+            <header class="pl-hero">
+                <div><span class="pl-kicker">ACCOUNT SECTION / FINANCIAL ANALYSIS</span><h2 id="profitLossTitle">Loss &amp; Profit</h2><p>See what came in, what went out and where your money went.</p></div>
+                <button type="button" id="plRefresh" aria-label="Refresh Loss and Profit">↻ Refresh</button>
+            </header>
+            <div class="pl-controls">
+                <div role="group" aria-label="Report period" class="pl-segment">
+                    <button type="button" id="plMonthly" aria-pressed="true">Monthly</button>
+                    <button type="button" id="plYearly" aria-pressed="false">Yearly</button>
+                </div>
+                <label id="plMonthLabel">Month <input type="month" id="plMonth" min="1000-01" max="9999-12"></label>
+                <label id="plYearLabel" hidden>Year <input type="number" id="plYear" min="1000" max="9998" step="1" inputmode="numeric"></label>
+                <label id="plYearTypeLabel" hidden>Year type <select id="plYearType"><option value="calendar">Calendar (Jan–Dec)</option><option value="academic">Academic (Apr–Mar)</option></select></label>
+                <span id="plRange" class="pl-range"></span>
+            </div>
+            <p id="plStatus" class="pl-status" role="status" aria-live="polite">Loading financial report…</p>
+            <div id="plDashboard" hidden>
+                <div class="pl-kpis">
+                    <article class="pl-kpi pl-in"><span>Total income / received</span><strong id="plIncome">—</strong><small id="plIncomeCount"></small></article>
+                    <article class="pl-kpi pl-out"><span>Total expenses / paid</span><strong id="plExpenses">—</strong><small id="plExpenseCount"></small></article>
+                    <article class="pl-kpi" id="plNetCard"><span id="plNetLabel">Net profit / loss</span><strong id="plNet">—</strong><small id="plNetNote"></small></article>
+                    <article class="pl-kpi"><span>Net margin</span><strong id="plMargin">—</strong><small>Net ÷ received</small></article>
+                </div>
+                <p class="pl-basis">Cash-basis view: actual recorded receipts minus payments. Unpaid fees, unpaid salary, opening balances and non-cash adjustments are not included. Salary refunds are shown as money received, not as student fee revenue.</p>
+                <section class="pl-panel">
+                    <div class="pl-section-head"><div><h3 id="plTrendTitle">Income vs expenses</h3><p id="plTrendHint">Select a bar to inspect that date, or view the whole period.</p></div><button id="plShowAll" type="button" disabled>Whole period</button></div>
+                    <div class="pl-chart-tools"><div class="pl-legend" id="plLegend"><span><i class="pl-key pl-in-key"></i>Income</span><span><i class="pl-key pl-out-key"></i>Expenses</span></div><div class="pl-chart-toggle" role="group" aria-label="Chart display"><button type="button" id="plFlowChart" aria-pressed="true">Income &amp; expenses</button><button type="button" id="plNetChart" aria-pressed="false">Net profit / loss</button></div></div>
+                    <div class="pl-chart-row"><div id="plAxis" aria-hidden="true"></div><div class="pl-chart-scroll"><div id="plTrend" role="group" aria-label="Interactive income and expenses chart"></div></div></div>
+                    <div id="plChartDetail" class="pl-chart-detail" aria-live="polite"></div>
+                </section>
+                <div class="pl-section-head pl-break-head"><div><h3 id="plBreakdownHeading">Sector breakdown</h3><p id="plScope"></p></div></div>
+                <div class="pl-two-col">
+                    <section class="pl-panel"><h3>Income sources</h3><p class="pl-muted">Where the money came from</p><div id="plIncomeSectors" class="pl-sectors"></div><p id="plIncomeSectorDetail" class="pl-sector-detail" aria-live="polite"></p></section>
+                    <section class="pl-panel"><h3>Expense sectors</h3><p class="pl-muted">Where the money was spent</p><div id="plExpenseSectors" class="pl-sectors"></div><p id="plExpenseSectorDetail" class="pl-sector-detail" aria-live="polite"></p></section>
+                </div>
+                <section class="pl-panel"><div class="pl-section-head"><div><h3>Payment modes</h3><p>Cash, UPI, bank transfer, cheque, card and other. These are the same transactions, not additional income or expense.</p></div></div><div id="plModes" class="pl-modes"></div><p id="plModeDetail" class="pl-sector-detail" aria-live="polite"></p></section>
+                <section class="pl-panel pl-ideas-panel"><div class="pl-section-head"><div><h3>Ideas to reduce losses</h3><p>Suggestions based on the selected period’s recorded transactions, not guaranteed savings.</p></div></div><div id="plIdeas" class="pl-ideas"></div></section>
+            </div>
         </section>
         <!-- Standalone workspace. Fee Management keeps ownership of school receipts. -->
         <section id="moneyReportView" class="hidden no-print" aria-labelledby="reportTitle">
@@ -1172,10 +1208,11 @@
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
     <script src="school-state.js"></script><script src="results.js"></script>
-    <script src="document.js?v=2.40"></script>
+    <script src="document.js?v=2.41"></script>
     <script src="fee-ledger.js?v=1.0"></script>
     <script src="activity-history.js?v=1.1"></script>
     <script src="money-report.js?v=12"></script>
+    <script src="profit-loss.js?v=1"></script>
     <script src="transfer-tools.js?v=1.1"></script>
     <script src="school.js?v=2"></script>
 </body>
