@@ -29,9 +29,9 @@
         --soft-blue: #253f6d;
         --danger: #ffa6ad;
     }
-    html body { background: var(--canvas) !important; }
+    html body, html[data-theme] body { background: var(--canvas) !important; }
     .reset-page, .reset-page * { box-sizing: border-box; padding: 0; margin: 0; }
-    #authWrapper, #mainAppWrapper {
+    #authWrapper, #portalNav, .workspace-header, #mainAppWrapper .form-section {
         --text-main: var(--ink);
         --text-muted: var(--muted);
         --text-secondary: var(--body-ink);
@@ -73,6 +73,7 @@
         box-shadow: 0 0 0 3px #3c7cff21 !important;
     }
     #authWrapper input::placeholder, #mainAppWrapper input::placeholder { color: var(--muted); font-weight: 400; }
+    #moneyReportView .mr-header input::placeholder { color: #60728a; }
     #authWrapper .btn-primary, :is(#manageView, #generateView, #admitCardView, #feeManagerView, #savedView, #savedAdmitView, #activityHistoryView) .btn-primary {
         border: 1px solid transparent !important;
         background: var(--action) !important;
@@ -293,10 +294,10 @@
         height: 73px;
         gap: 12px;
     }
-    .school-title, .date-label { display: flex; align-items: center; gap: 10px; }
-    .school-title { margin-right: auto; font-weight: 750; font-size: 16px; letter-spacing: -.025em; min-width: 0; }
-    .school-title span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-    .school-title i { color: var(--action-ink); font-size: 24px; }
+    .workspace-name, .date-label { display: flex; align-items: center; gap: 10px; }
+    .workspace-name { margin-right: auto; font-weight: 750; font-size: 16px; letter-spacing: -.025em; min-width: 0; }
+    .workspace-name span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+    .workspace-name i { color: var(--action-ink); font-size: 24px; }
     .date-label { font-size: 13px; color: var(--body-ink); margin-right: 8px; flex-shrink: 0; font-weight: 600; }
     .date-label i { font-size: 19px; }
     #mainAppWrapper .round-btn {
@@ -501,6 +502,12 @@
         border-radius: 0 !important;
         box-shadow: none !important;
     }
+    #mainAppWrapper .db-table :is(th, td) {
+        border-inline: 0;
+        border-top: 0;
+        border-bottom: 1px solid var(--line);
+    }
+    #mainAppWrapper .db-table tr:last-child td { border-bottom: 0; }
     #mainAppWrapper .db-table th {
         background: var(--wash) !important;
         color: var(--muted) !important;
@@ -652,6 +659,21 @@
     }
     #feeClassFolderGrid button:nth-child(3n+2) .fee-folder-icon { background: #dcf8ef; color: #058366; }
     #feeClassFolderGrid button:nth-child(3n) .fee-folder-icon { background: #f3ebff; color: #7542bd; }
+    #feeDetailView .stats-grid { grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px !important; }
+    #feeDetailView .stats-grid .stat-card { padding: 14px !important; gap: 10px; }
+    #feeDetailView .stats-grid .stat-value { font-size: 18px !important; }
+    #feeDetailView .stats-grid .stat-icon { width: 38px; height: 38px; border-radius: 11px; }
+    #feeDetailView .fee-class-bar .form-row { row-gap: 14px; }
+    #feeDetailView .fee-table { min-width: 780px; border-color: var(--line) !important; }
+    #feeLedgerView h2 { margin-top: 16px !important; }
+    #feeManagerView .fee-payment-unread { outline: 2px solid #34be85; outline-offset: -2px; }
+    #feeManagerView tr.fee-payment-unread td { background: transparent; }
+    @media (prefers-reduced-motion: no-preference) {
+        #feeManagerView .fee-payment-unread .fee-payment-new-badge {
+            animation: payment-notice 1.15s ease-in-out infinite;
+        }
+        @keyframes payment-notice { 50% { background: #128856; color: white; } }
+    }
     #mainAppWrapper .fee-folder-title { color: var(--ink); font-size: 18px; }
     #mainAppWrapper .fee-folder-meta { color: var(--muted); }
     #mainAppWrapper .fee-folder-summary { border-color: var(--line); padding-top: 12px; }
@@ -681,6 +703,7 @@
     #mainAppWrapper .stat-card { gap: 12px; padding: 17px 15px !important; }
     #mainAppWrapper .stat-card .stat-icon { width: 44px; height: 44px; border-radius: 13px; }
     #mainAppWrapper .stat-label { font-size: 12px; }
+    #feeDetailView .stats-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
     .records-tools { gap: 9px; padding-inline: 16px; }
     .records-tools .input-wrapper:has(select) { flex-basis: 137px; }
     .student-hero { padding: 22px; }
@@ -767,11 +790,11 @@
 @media screen and (max-width: 620px) {
     :root { --gutter: 13px; }
     .workspace-header { gap: 7px; }
-    .school-title { font-size: 14px; }
-    .school-title i { display: none; }
+    .workspace-name { font-size: 14px; }
+    .workspace-name i { display: none; }
     #mainAppWrapper > .app-container { padding-top: 14px !important; }
     .student-hero { min-height: 0; padding: 18px 16px; border-radius: 16px; }
-    .student-hero::before { inset: 0 -4px auto auto; width: 35%; background-position: right top 14px; mask-image: linear-gradient(to top,transparent 0,black 23%); }
+    .student-hero::before { inset: 14px -4px auto auto; width: 35%; background-position: right top; mask-image: linear-gradient(to top,transparent 0,black 23%); }
     #mainAppWrapper .student-hero h2 { font-size: 21px !important; }
     .student-hero p { width: 63%; max-width: none; line-height: 1.5; font-size: 12px; }
     .section-actions { flex-wrap: nowrap; }
@@ -819,7 +842,9 @@
     #addStudentForm .form-group { margin-bottom: 12px; }
     #addStudentForm footer button { font-size: 13px; padding: 11px 13px; }
     #mainAppWrapper .form-group :is(input, select) { font-size: 16px; }
-    #mainAppWrapper .form-section #resultForm .form-group { flex-basis: 100%; }
+    #mainAppWrapper .form-section #resultForm .form-group { flex-basis: 100% !important; }
+    #resultForm .option-card div:has(> #removeLogoBtn) { flex-wrap: wrap; }
+    #mainAppWrapper .form-section #feeDetailView .stats-grid .stat-value { font-size: 16px !important; }
     #mainAppWrapper .form-section .subject-row { gap: 6px; }
     #mainAppWrapper .form-section .subject-row > * { min-width: 0; }
     #mainAppWrapper .form-section #admitCardView button { white-space: normal; }
