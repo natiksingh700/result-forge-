@@ -406,10 +406,21 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
     route('put', 'salary', async (c, email, body, req) => {
         const name = tidy(body.name),
             ref = tidy(body.staffRef),
-            period = body.period;
-        if (!name || name.length > 160 || ref.length > 60 || !dateOK(period + '-01') || !money(body.amount))
-            throw bad('Choose a staff member, month and valid salary.');
+            month = body.period,
+            salaryType = body.salaryType ?? 'monthly';
+        if (!name || name.length > 160 || ref.length > 60 || name.includes('\0') || ref.includes('\0') ||
+            !['monthly','datewise'].includes(salaryType) || !dateOK(month + '-01') || !money(body.amount))
+            throw bad('Choose a staff member, salary type, month and valid salary.');
+        if(salaryType==='datewise' && (!dateOK(body.date)||body.date.slice(0,7)!==month))
+            throw bad('Choose a valid work date in the selected month.');
+        // Keep the existing backup identity and primary key: YYYY-MM is a recurring
+        // salary setting; YYYY-MM-DD is a one-time amount for that work date.
+        // In one month a staff member can use only one of these salary schemes.
+        const period=salaryType==='datewise'?body.date:month;
         const party = JSON.stringify([name.toLowerCase(), ref.toLowerCase()]);
+        const overlapping=(await c.query('SELECT period FROM school_salaries WHERE user_email=$1 AND party=$2 AND left(period,7)=$3',[email,party,month])).rows;
+        if(overlapping.some(r=>(r.period.length===7)!==(salaryType==='monthly')))
+            throw bad('This staff member already has '+(salaryType==='monthly'?'date-wise':'monthly')+' salary set for this month. Edit that setup or choose a different month.');
         const args = [email, party, period];
         const before = (
             await c.query('SELECT * FROM school_salaries WHERE user_email=$1 AND party=$2 AND period=$3', args)
@@ -429,7 +440,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
                 category: 'report',
                 action: before ? 'edited' : 'added',
                 entityType: 'salary',
-                summary: name + ' · ' + period + ' salary set to ₹' + after.amount,
+                summary: name + ' · ' + period + ' · '+(salaryType==='datewise'?'Date-wise salary':'Monthly salary')+' set to ₹' + after.amount,
                 beforeData: before,
                 afterData: after,
             },
