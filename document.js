@@ -469,7 +469,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const savedView = document.getElementById('savedView');
 
     function setActiveSidebarNav(activeId) {
-        ['tabManageBtn', 'tabGenerateBtn', 'navShowAdmitCardBtn', 'navShowFeeManagerBtn', 'navShowSavedResultsBtn', 'navShowSavedAdmitsBtn', 'navShowActivityHistoryBtn'].forEach(id => {
+        document.getElementById('moneyReportView')?.classList.toggle('hidden', activeId !== 'navShowReportBtn');
+        ['tabManageBtn', 'tabGenerateBtn', 'navShowAdmitCardBtn', 'navShowFeeManagerBtn', 'navShowReportBtn', 'navShowSavedResultsBtn', 'navShowSavedAdmitsBtn', 'navShowActivityHistoryBtn'].forEach(id => {
             const el = document.getElementById(id);
             if (!el) return;
             const isActive = id === activeId;
@@ -512,6 +513,18 @@ document.addEventListener('DOMContentLoaded', () => {
             setActiveSidebarNav('tabManageBtn');
             renderDbTable();
         });
+        let previousTab = tabManageBtn;
+        const reportBtn = document.getElementById('navShowReportBtn');
+        reportBtn?.addEventListener('click', () => {
+            const current = document.querySelector('.sidebar-item.active-nav');
+            if (current && current !== reportBtn) previousTab = current;
+            resetTabs();
+            setActiveSidebarNav(reportBtn.id);
+            window.openMoneyReport(apiFetch, normalizeClassValue);
+            window.scrollTo(0, 0);
+        });
+        document.getElementById('reportBack')?.addEventListener('click', () => previousTab.click());
+
         function showSavedResultsView() {
             resetTabs();
             savedView.classList.remove('hidden');

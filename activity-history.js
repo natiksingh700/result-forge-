@@ -2,8 +2,8 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const esc = value => String(value == null || value === '' ? '—' : value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-const labels = {fee:'Fees & Payments',student:'Student Records',result:'Exam Results',admit:'Admit Cards',import:'Data Imports',other:'Other Changes'};
-const icons = {fee:'ph-wallet',student:'ph-student',result:'ph-chart-line-up',admit:'ph-identification-card',import:'ph-arrows-left-right',other:'ph-activity'};
+const labels = {report:'View Report',fee:'Fees & Payments',student:'Student Records',result:'Exam Results',admit:'Admit Cards',import:'Data Imports',other:'Other Changes'};
+const icons = {report:'ph-book-open',fee:'ph-wallet',student:'ph-student',result:'ph-chart-line-up',admit:'ph-identification-card',import:'ph-arrows-left-right',other:'ph-activity'};
 const fieldLabels = {
  studentName:'Student name',fatherName:'Father name',motherName:'Mother name',classSection:'Class',dob:'Date of birth',
  address:'Address',subjects:'Subjects',opening_balance:'Opening balance',amount:'Amount',payment_date:'Payment date',
@@ -34,7 +34,7 @@ const prettyValue=(v)=>{
  return s;
 };
 const parseData=v=>{if(v==null)return {};try{return typeof v==='string'?JSON.parse(v):v;}catch(_){return {};}};
-const ignoredKeys=new Set(['id','user_email','student_id','created_at','updated_at','password_hash','voucher_data','resultData']);
+const ignoredKeys=new Set(['version','id','user_email','student_id','created_at','updated_at','password_hash','voucher_data','resultData']);
 function changes(e){
  const before=parseData(e.before_data), after=parseData(e.after_data);
  const keys=[...new Set([...Object.keys(before||{}),...Object.keys(after||{})])].filter(k=>!ignoredKeys.has(k)&&!/^has_/.test(k) ? true : /^has_/.test(k));
@@ -42,6 +42,11 @@ function changes(e){
  for(const k of keys){
   const a=before?.[k], b=after?.[k];
   if(JSON.stringify(a)===JSON.stringify(b))continue;
+  if(e.category==='report' && k==='direction'){
+   const label=d=>d==='in'?'You Got':d==='out'?'You Gave':'—';
+   rows.push('<div class="audit-change"><span>Direction</span><div><del>'+label(a)+'</del><b>→</b><strong>'+label(b)+'</strong></div></div>');
+   continue;
+  }
   rows.push('<div class="audit-change"><span>'+esc(humanKey(k))+'</span><div><del>'+esc(prettyValue(a))+'</del><b>→</b><strong>'+esc(prettyValue(b))+'</strong></div></div>');
  }
  if(!rows.length){
@@ -92,7 +97,7 @@ function render(){
   const groups=feeStudentGroups();
   body='<div class="audit-breadcrumb"><button class="btn-secondary" id="auditBack">← Back</button><strong>Fees &amp; Payments · Students</strong><span>'+groups.length+' students</span></div><div class="audit-grid">'+(groups.map(g=>folder(g.name,'Class: '+g.className+' · '+g.events.length+' fee changes','ph-student',g.key,g.events,'data-student="'+esc(g.key)+'"')).join('')||'<p class="audit-empty">No student-wise fee activity found.</p>')+'</div>';
  }else if(!isEvents){
-  const cats=['fee','student','result','admit','import','other'];
+  const cats=['fee','report','student','result','admit','import','other'];
   body='<div class="audit-stats"><div class="stat-card"><span class="stat-label">Total changes</span><span class="stat-value">'+totalEvents+'</span></div><div class="stat-card"><span class="stat-label">Fee and payment changes</span><span class="stat-value">'+events.filter(e=>e.category==='fee').length+'</span></div><div class="stat-card"><span class="stat-label">Most recent change</span><span class="stat-value" style="font-size:15px;">'+(events[0]?esc(formatTime(events[0].created_at)):'None yet')+'</span></div></div><div class="audit-grid">'+folder('All Changes',events.length+' changes, newest first','ph-list-bullets','all',events,'data-all="1"')+cats.map(c=>{const list=events.filter(e=>displayCategory(e.category)===c);return folder(labels[c],list.length+' changes',(icons[c]||'ph-activity'),c,list,'data-cat="'+c+'"');}).join('')+'</div>';
  }else{
   const listToShow=category==='fee'&&studentKey?studentEvents:selected;
