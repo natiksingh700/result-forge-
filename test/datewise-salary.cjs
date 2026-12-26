@@ -55,7 +55,7 @@ async function run(){
         const wait=(s,t)=>p.waitForFunction(([s,t])=>document.querySelector(s)?.textContent.includes(t),[s,t]);
         const stats=async()=> (await p.locator('#salaryStats strong').allTextContents()).map(x=>x.replace(/[^0-9]/g,''));
         const field=s=>'#salaryForm [name='+s+']';
-        await p.goto(base);await fill('#loginEmail',a.email);await fill('#loginPassword',a.pass);await click('#loginForm [type=submit]');await p.waitForSelector('#newStudent');await click('#navShowReportBtn');await select('#reportPeriod','all');
+        await p.goto(base);await fill('#loginEmail',a.email);await fill('#loginPassword',a.pass);await click('#loginForm [type=submit]');await p.waitForSelector('#newStudent');if(!await p.isVisible('#navShowReportBtn'))await click('#navAccountSectionBtn');await click('#navShowReportBtn');await select('#reportPeriod','all');
         await p.waitForSelector('#salaryDueRows button');
         const dailyCard=p.locator('#ledgerFolders button').filter({hasText:/Daily Work QA/i});
         assert((await dailyCard.locator('.mr-due-badge').textContent()).includes('1,300'));

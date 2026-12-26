@@ -56,7 +56,7 @@ async function run(){
     await ctx.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
     const page=await ctx.newPage();page.setDefaultTimeout(8000);page.on('dialog',d=>d.accept());
     await page.goto(base);await page.fill('#loginEmail',ui.email);await page.fill('#loginPassword',ui.pass);await page.click('#loginForm button[type=submit]');await page.waitForSelector('#newStudent');
-    await page.click('#navShowReportBtn');await page.selectOption('#reportPeriod','all');
+    if(!await page.isVisible('#navShowReportBtn'))await page.click('#navAccountSectionBtn');await page.click('#navShowReportBtn');await page.selectOption('#reportPeriod','all');
     const click=(s)=>page.click(s), fill=(s,x)=>page.fill(s,String(x));
     const wait=async(s,t)=>page.waitForFunction(([s,t])=>document.querySelector(s)?.textContent.includes(t),[s,t]);
     await click('[data-expense-folder=all]');

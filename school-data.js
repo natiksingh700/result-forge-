@@ -403,6 +403,37 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
         },c);
         return {success:true,archived:body.archived};
     });
+    // Rename a custom folder across every linked transaction and salary period.
+    // Do not merge two existing ledgers or change monetary data.
+    route('put','report-folders/rename',async(c,email,body,req)=>{
+        const kind=body.kind, name=tidy(body.name), ref=kind==='person'?tidy(body.staffRef):'', newName=tidy(body.newName);
+        if(!['person','expense'].includes(kind)||typeof body.newName!=='string'||!name||!newName||name.length>160||newName.length>160||ref.length>60||[name,newName,ref].some(x=>x.includes('\0')))
+            throw bad('Choose a valid folder name.');
+        const oldKey=reportFolderKey(kind,name,ref), newKey=reportFolderKey(kind,newName,ref);
+        if(kind==='expense'&&[name,newName].some(x=>x.toLowerCase()==='expenses'))
+            throw bad('The main Expenses summary cannot be renamed or replaced.');
+        const rows=(await c.query(kind==='person'?
+            'SELECT DISTINCT name,staff_ref FROM report_entries WHERE user_email=$1 UNION SELECT DISTINCT name,staff_ref FROM school_salaries WHERE user_email=$1':
+            "SELECT DISTINCT expense_category AS name,'' AS staff_ref FROM report_entries WHERE user_email=$1 AND expense_category IS NOT NULL AND (direction='out' OR pay_kind<>'')",[email])).rows;
+        const matching=rows.filter(row=>reportFolderKey(kind,row.name,row.staff_ref)===oldKey);
+        const archives=(await c.query('SELECT folder_key FROM report_folder_archives WHERE user_email=$1 AND folder_key IN ($2,$3)',[email,oldKey,newKey])).rows;
+        if(!matching.length)throw Object.assign(bad('Folder not found in this school.'),{status:404});
+        if(oldKey!==newKey&&(rows.some(row=>reportFolderKey(kind,row.name,row.staff_ref)===newKey)||archives.some(row=>row.folder_key===newKey)))
+            throw Object.assign(bad('A folder with this name already exists. Choose another name.'),{status:409});
+        if(kind==='person'){
+            const updatedParty=JSON.stringify([newName.toLowerCase(),ref.toLowerCase()]);
+            for(const row of matching){
+                await c.query('UPDATE report_entries SET name=$4,version=version+1 WHERE user_email=$1 AND name=$2 AND staff_ref=$3 AND name<>$4',[email,row.name,row.staff_ref,newName]);
+            }
+            // Salary primary keys use normalized names; preserve every period and amount.
+            await c.query('UPDATE school_salaries SET party=$3,name=$4 WHERE user_email=$1 AND party=$2',[email,JSON.stringify([name.toLowerCase(),ref.toLowerCase()]),updatedParty,newName]);
+        }else{
+            for(const row of matching)await c.query('UPDATE report_entries SET expense_category=$3,version=version+1 WHERE user_email=$1 AND expense_category=$2 AND expense_category<>$3',[email,row.name,newName]);
+        }
+        await c.query('UPDATE report_folder_archives SET folder_key=$3,name=$4 WHERE user_email=$1 AND folder_key=$2',[email,oldKey,newKey,newName]);
+        await writeAuditEvent(req,{category:'report',action:'edited',entityType:'report_folder',entityId:newKey,summary:'Folder renamed · '+name+' → '+newName,beforeData:{kind,name,staffRef:ref},afterData:{kind,name:newName,staffRef:ref}},c);
+        return {success:true,name:newName};
+    });
     route('put', 'salary', async (c, email, body, req) => {
         const name = tidy(body.name),
             ref = tidy(body.staffRef),

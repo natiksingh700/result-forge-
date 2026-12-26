@@ -75,7 +75,7 @@ module.exports = async ({ school, base, pass, randomUUID }) => {
     const click = (s) => p.click(s),
         fill = (s, v) => p.fill(s, String(v));
     const report = async () => {
-        await click('#navShowReportBtn');
+        if(!await p.isVisible('#navShowReportBtn'))await click('#navAccountSectionBtn');await click('#navShowReportBtn');
         await p.selectOption('#reportPeriod', 'all');
         await p.waitForFunction(() => document.querySelector('#reportIn').textContent !== '—');
     };

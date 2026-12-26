@@ -887,3 +887,11 @@
     .welcome-brands { margin-right: 0; }
     .hrn-logo { width: clamp(102px, 29vw, 132px); }
 }
+
+/* Account section: expandable group, not a separate workspace. */
+#portalNav #accountSubnav:not([hidden]) {display:flex;flex-direction:column;gap:3px;margin-left:13px;padding-left:7px;border-left:1px solid #ffffff30}
+#portalNav #accountSubnav[hidden] {display:none!important}
+#portalNav #accountSubnav .sidebar-item {font-size:12px!important;min-width:0;width:100%!important}
+#portalNav #navAccountSectionBtn .account-chevron {margin-left:auto;transition:transform .15s}
+#portalNav #navAccountSectionBtn[aria-expanded="true"] .account-chevron {transform:rotate(180deg)}
+#portalNav #navAccountSectionBtn.account-active {color:#fff!important;background:#ffffff14!important}

@@ -100,7 +100,7 @@
 
     // A late response for another date range must never replace the current totals.
     async function load(silent = false) {
-        if (view.classList.contains('hidden') || (silent && (controller || saving || dialog.open))) return;
+        if (view.classList.contains('hidden') || (silent && (controller || saving || dialog.open || $('reportRenameDialog').open))) return;
         syncFilterVisibility();
         controller?.abort();
         controller = null;
@@ -241,6 +241,35 @@
             line.append(label,button);box.append(line);
         }
     }
+    const renameDialog=$('reportRenameDialog'),renameForm=$('reportRenameForm');
+    let renameTarget=null,renameSaving=false;
+    $('reportRenameFolder').onclick=()=>{
+        if(!canDeleteFolder())return;
+        renameTarget={...folder};
+        renameForm.elements.newName.value=isExpenseFolder()?folder.category:folder.name;
+        $('reportRenameError').hidden=true;
+        renameDialog.showModal();renameForm.elements.newName.select();
+    };
+    $('reportRenameCancel').onclick=()=>{if(!renameSaving)renameDialog.close();};
+    renameDialog.addEventListener('cancel',e=>{if(renameSaving)e.preventDefault();});
+    renameForm.onsubmit=async e=>{
+        e.preventDefault();if(renameSaving||!renameTarget)return;
+        const target=renameTarget,kind=target.kind==='expense'?'expense':'person';
+        const name=kind==='expense'?target.category:target.name,newName=clean(renameForm.elements.newName.value);
+        const error=$('reportRenameError');
+        if(!newName){error.textContent='Enter a folder name.';error.hidden=false;return;}
+        renameSaving=true;error.hidden=true;
+        for(const b of renameForm.querySelectorAll('button,input'))b.disabled=true;
+        try{
+            const res=await request('/api/report-folders/rename',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,name,newName,staffRef:target.staffRef||''})});
+            const data=await res.json();if(!res.ok||!data.success)throw Error(data.error||'Unable to rename folder.');
+            folder={...target,name:data.name,...(kind==='expense'?{category:data.name}:{})};
+            renameDialog.close();
+            window.dispatchEvent(new Event('resultForge:activity-updated'));
+            await load();
+        }catch(err){error.textContent=err.message;error.hidden=false;}
+        finally{renameSaving=false;for(const b of renameForm.querySelectorAll('button,input'))b.disabled=false;}
+    };
     $('reportDeleteFolder').onclick=()=>{if(canDeleteFolder())changeFolderVisibility(folder,true);};
     $('reportArchivedFoldersBtn').onclick=()=>{renderArchived();$('reportArchiveDialog').showModal();};
     $('reportArchiveClose').onclick=()=>$('reportArchiveDialog').close();
@@ -548,6 +577,7 @@
         $('reportAdd').setAttribute('aria-label',folder?'Add entry to '+folderName:'Add Entry');
         $('allFolders').hidden=!folder;
         $('reportDeleteFolder').hidden=!canDeleteFolder();
+        $('reportRenameFolder').hidden=!canDeleteFolder();
         $('reportArchivedFoldersBtn').hidden=!!folder||!archivedFolders.length;
         $('reportArchivedFoldersBtn').textContent='Archived folders ('+archivedFolders.length+')';
         $('expenseFolderSection').hidden=!!folder;

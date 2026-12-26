@@ -183,6 +183,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
         try {
             client = await pool.connect();
             await client.query('BEGIN');
+            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);
             let before = null;
             if (!adding) {
                 const current = await client.query(

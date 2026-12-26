@@ -457,3 +457,10 @@ body:has(#reportDialog[open]) { overflow: hidden; }
 #salaryDueRows {display:grid;gap:6px;margin-top:8px}
 #moneyReportView .mr-due-row {display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:9px;align-items:center;background:var(--paper);color:var(--ink);text-align:left;min-width:0}
 @container money-report(max-width:400px){#moneyReportView .mr-due-row{grid-template-columns:minmax(0,1fr) auto}#moneyReportView .mr-due-row .mr-due-badge{grid-column:1/-1}}
+
+#reportRenameDialog {width:min(460px,94vw);margin:auto;padding:20px;border:0;border-radius:18px;background:var(--paper);color:var(--ink)}
+#reportRenameDialog::backdrop {background:#0d204599}
+#reportRenameForm {display:grid;gap:12px}
+#reportRenameForm label {display:grid;gap:6px}
+#reportRenameError {color:var(--red);overflow-wrap:anywhere}
+#moneyReportView #reportRenameFolder {background:var(--wash);color:var(--ink)}
