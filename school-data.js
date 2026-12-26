@@ -16,6 +16,23 @@ const yearOK = (y) => {
     const parts = /^(\d{4})\s*[-–/]\s*(\d{2}|\d{4})$/.exec(y);
     return !!parts && String(Number(parts[1]) + 1).endsWith(parts[2]);
 };
+const academicYearForDate = (date) => {
+    if (!dateOK(date)) throw bad('Choose a valid payment date.');
+    const start = Number(date.slice(0, 4)) - (date.slice(5, 7) < '04' ? 1 : 0);
+    return start + '-' + (start + 1);
+};
+const currentAcademicYear = () => academicYearForDate(new Date().toLocaleDateString('en-CA', {timeZone:'Asia/Kolkata'}));
+// Caller holds the school advisory transaction lock. Preserve any existing short/full year label and opening balance.
+async function ensureAcademicYear(c, email, sid, year) {
+    if (!yearOK(year)) throw bad('Choose a valid academic year.');
+    const existing = await c.query(
+        'SELECT academic_year FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=$3 ORDER BY id LIMIT 1',
+        [email, sid, year.slice(0,4)]
+    );
+    if (existing.rowCount) return existing.rows[0].academic_year;
+    await c.query('INSERT INTO fee_ledger_years(user_email,student_id,academic_year,opening_balance) VALUES($1,$2,$3,0) ON CONFLICT DO NOTHING',[email,sid,year]);
+    return year;
+}
 const inYear = (date, year) =>
     dateOK(date) &&
     yearOK(year) &&
@@ -104,6 +121,12 @@ function normalize(row) {
 }
 
 async function addPayment(c, email, sid, row, importing, occurrences) {
+    // A payment entered directly from View Report need not have a pre-created year.
+    if (!importing) {
+        const year = row.academicYear ?? row.academic_year ?? academicYearForDate(row.paymentDate ?? row.payment_date);
+        normalize({...row, academicYear:year}); // validate before creating anything
+        row = {...row, academicYear:await ensureAcademicYear(c,email,sid,year)};
+    }
     const values = normalize(row);
     let receipt = importing ? String(row.receiptNo || row.receipt_no || '').trim() : '';
     if (receipt.length > 160 || receipt.includes('\0')) throw bad('Receipt number is too long.');
@@ -136,15 +159,7 @@ async function addPayment(c, email, sid, row, importing, occurrences) {
             'INSERT INTO fee_ledger_years(user_email,student_id,academic_year) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',
             [email, sid, values[0]],
         );
-    else if (
-        !(
-            await c.query(
-                'SELECT 1 FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2 AND academic_year=$3',
-                [email, sid, values[0]],
-            )
-        ).rowCount
-    )
-        throw bad('Create the academic year first.');
+
     const payment = (
         await c.query(
             `INSERT INTO fee_ledger_payments
@@ -269,6 +284,29 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
                 throw Object.assign(bad('Student not found.'), { status: 404 });
             return action === 'import' ? importFees(c, email, sid, body) : addPayment(c, email, sid, body, false);
         });
+    // Correct an existing manually recorded student fee without counting it twice.
+    route('post','fee-ledger/:studentId/convert-report',async(c,email,body,req)=>{
+        const sid=String(req.params.studentId), id=String(body.reportEntryId||'');
+        if(!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id) || !Number.isSafeInteger(body.version) || body.version<1)
+            throw bad('Choose a valid manual entry.');
+        const student=(await c.query('SELECT id,"studentName","classSection" FROM students WHERE id=$1 AND user_email=$2 FOR KEY SHARE',[sid,email])).rows[0];
+        if(!student) throw Object.assign(bad('Student not found.'),{status:404});
+        const requestId='report-conversion:'+id;
+        const prior=(await c.query('SELECT * FROM fee_ledger_payments WHERE user_email=$1 AND request_key=$2',[email,requestId])).rows[0];
+        if(prior) {
+            if(prior.student_id!==sid) throw Object.assign(bad('This entry was already converted for a different student.'),{status:409});
+            return {success:true,payment:prior,skipped:true};
+        }
+        const old=(await c.query('SELECT * FROM report_entries WHERE user_email=$1 AND id=$2 FOR UPDATE',[email,id])).rows[0];
+        if(!old || old.version!==body.version) throw Object.assign(bad('This manual entry changed. Refresh the report.'),{status:409});
+        if(old.direction!=='in'||old.pay_kind) throw bad('Only general received entries can be converted into student fees.');
+        const remarks=[old.purpose,old.notes].filter(Boolean).join(' · ');
+        if(remarks.length>500) throw bad('The original purpose and notes exceed the fee remarks limit. Shorten them before converting.');
+        const payment=await addPayment(c,email,sid,{requestId, paymentDate:String(old.entry_date).slice(0,10),paymentTime:old.entry_time,amount:old.amount,paymentMode:old.mode,transactionId:old.reference,remarks},false);
+        await c.query('DELETE FROM report_entries WHERE user_email=$1 AND id=$2',[email,id]);
+        await writeAuditEvent(req,{category:'report',action:'deleted',entityType:'report_entry',entityId:id, studentId:sid,studentName:student.studentName,classSection:student.classSection,summary:'Manual income converted to fee receipt '+payment.payment.receipt_no,beforeData:old,afterData:{receipt_no:payment.payment.receipt_no,student_id:sid}},c);
+        return {success:true,...payment};
+    });
     route(
         'get',
         'school-records',
@@ -365,4 +403,4 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
     });
     require('./school-backup')(route, secret, writeAuditEvent);
 }
-module.exports = { migration, install, money, dateOK, dobOK, yearOK, tidy };
+module.exports = { migration, install, money, dateOK, dobOK, yearOK, tidy, transaction, ensureAcademicYear, currentAcademicYear, academicYearForDate };

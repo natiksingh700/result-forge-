@@ -9,6 +9,7 @@
     const filters = ['reportSource', 'reportClass', 'reportFlow', 'reportSearch'];
     const pageSize = 75;
     let request, normalizeClass, controller, selected;
+    let studentRoster = [], pickerVersion = 0;
     let entries = [],
         filtered = [],
         visible = pageSize,
@@ -230,8 +231,9 @@
         return { labels, values, rows };
     }
     function renderSalary() {
-        $('salaryPanel').hidden = !folder;
-        if (!folder) return;
+        const isStaff=folder&&(salaries.some(x=>key(x)===key(folder))||payroll.some(x=>key(x)===key(folder)));
+        $('salaryPanel').hidden = !isStaff;
+        if (!isStaff) return;
         const { labels, values, rows } = salarySummary(folder, period.value);
         $('salaryStats').replaceChildren(
             ...labels.map((text, i) => {
@@ -454,6 +456,13 @@
         ]) {
             form.elements.namedItem(key).value = selected[key] ?? '';
         }
+        // A salary folder or an existing payroll entry defaults to Staff. Student fees always use a roster ID.
+        form.elements.partyType.value = selected.payKind || (folder && (salaries.some(x=>key(x)===key(folder)) || payroll.some(x=>key(x)===key(folder)))) ? 'staff' : 'other';
+        form.elements.partyType.querySelector('option[value="student"]').disabled = !!(row && (row.direction !== 'in' || row.payKind));
+        $('reportStudentClass').value = '';
+        $('reportStudent').replaceChildren(new Option('Select student',''));
+        $('reportStudentHint').hidden=true;
+        pickerVersion++;
         syncType();
         showDialog(row ? 'Edit Entry' : 'Add Entry', true);
         form.elements.namedItem('name').focus();
@@ -463,9 +472,79 @@
         $('reportError').hidden = false;
         $('reportError').scrollIntoView({ block: 'nearest' });
     }
+    function fillStudents() {
+        const cls=$('reportStudentClass').value, select=$('reportStudent'), previous=select.value;
+        select.replaceChildren(new Option('Select student',''));
+        for(const student of studentRoster.filter(s=>!cls||s.class===cls)){
+            const details=[student.name, student.class, student.admission?'ID '+student.admission:'', student.father?'Father: '+student.father:''].filter(Boolean).join(' · ');
+            select.add(new Option(details,String(student.id)));
+        }
+        select.value=[...select.options].some(o=>o.value===previous)?previous:'';
+    }
+    async function loadStudents(){
+        const version=++pickerVersion;
+        $('reportStudent').disabled=true;
+        $('reportStudentHint').hidden=false;
+        $('reportStudentHint').textContent='Loading school students…';
+        try {
+            const response=await request('/api/fee-ledger/student-picker',{cache:'no-store'});
+            const data=await response.json();
+            if(version!==pickerVersion) return;
+            if(!response.ok||!Array.isArray(data.students)) throw Error(data.error||'Unable to load students.');
+            studentRoster=data.students;
+            const cls=$('reportStudentClass');
+            cls.replaceChildren(new Option('All classes',''),...[...new Set(studentRoster.map(s=>s.class))].map(x=>new Option(x,x)));
+            fillStudents();
+            $('reportStudent').disabled=false;
+            $('reportStudentHint').textContent=studentRoster.length?'Select the exact student to credit their fee ledger.':'No students yet. Add a student in Student Database first.';
+        } catch(err){
+            if(version===pickerVersion) $('reportStudentHint').textContent=err.message || 'Unable to load students. Reopen this entry to retry.';
+        }
+    }
+    $('reportStudentClass').onchange=fillStudents;
+    form.elements.partyType.onchange=()=>{
+        syncType();
+        if(form.elements.partyType.value==='student') loadStudents();
+        else pickerVersion++;
+    };
+    function saveStudentFee(values){
+        const student=studentRoster.find(x=>String(x.id)===values.studentId);
+        if(!student||!values.studentId) return showError('Select a student from your school.');
+        const converting=selected.source==='manual';
+        if(!converting&&!(Number(values.amount)>0)) return showError('Enter an amount greater than zero.');
+        if(converting&&!confirm('Convert this existing income entry into a fee receipt for '+student.name+'? The original amount, date and payment mode will be preserved. It will no longer appear as a manual entry.')) return;
+        saving=true;
+        const buttons=dialog.querySelectorAll('button');
+        buttons.forEach(b=>b.disabled=true);
+        const timeout=new AbortController(), timer=setTimeout(()=>timeout.abort(),20000);
+        const url='/api/fee-ledger/'+encodeURIComponent(values.studentId)+(converting?'/convert-report':'/payments');
+        const payload=converting?{reportEntryId:selected.id,version:selected.version}:{
+            requestId:selected.id,paymentDate:values.date,paymentTime:values.time,amount:values.amount,paymentMode:values.mode,transactionId:values.reference,remarks:values.notes
+        };
+        return (async()=>{
+            try {
+                const res=await request(url,{method:'POST',headers:{'Content-Type':'application/json'},signal:timeout.signal,body:JSON.stringify(payload)});
+                const result=await res.json();
+                if(!res.ok||!result.payment) return showError(result.error||'Could not save the student fee.');
+                dialog.close();
+                folder=null;
+                const recorded=String(result.payment.payment_date).slice(0,10);
+                if($('reportPeriod').value!=='all' && (recorded<$('reportFrom').value||recorded>$('reportTo').value||!$('reportFrom').value)){
+                    $('reportPeriod').value='custom';$('reportFrom').value=$('reportTo').value=recorded;
+                }
+                for(const id of filters) $(id).value='';
+                window.dispatchEvent(new Event('resultForge:activity-updated'));
+                window.refreshFeeRegisterLedgerTotals?.(true);
+                await load();
+                alert('Student fee saved. Receipt '+result.payment.receipt_no+' is available in Fee Management.');
+            } catch(err){showError('Could not confirm the fee receipt. Refresh the report before retrying.');}
+            finally{clearTimeout(timer);buttons.forEach(b=>b.disabled=false);saving=false;}
+        })();
+    }
     async function save(remove) {
         if (saving || selected.source === 'fee') return;
         const values = remove ? {} : Object.fromEntries(new FormData(form));
+        if(!remove&&values.partyType==='student') return saveStudentFee(values);
         if (!remove && (!values.name.trim() || !values.purpose.trim() || !(Number(values.amount) > 0))) {
             return showError('Enter a name, purpose and amount greater than zero.');
         }
@@ -546,10 +625,31 @@
     $('reportCancel').onclick = () => details(selected);
     $('reportRemove').onclick = () => save(true);
     function syncType() {
+        const student=form.elements.partyType.value==='student';
+        const converting=student&&selected?.source==='manual';
+        $('reportStudentPicker').hidden=!student;
+        for(const id of ['reportDirectionFields','reportManualHint','reportNameLabel','reportStaffRefLabel','reportPayKindLabel','reportPurposeLabel','reportClassLabel']) $(id).hidden=student;
+        for(const field of ['name','purpose','staffRef','payKind','className']) form.elements[field].disabled=student;
+        for(const field of ['amount','mode','date','time','notes','reference']) form.elements[field].disabled=converting;
+        $('reportStudent').required=student;
+        $('reportStudent').disabled=!student||($('reportStudentHint').textContent==='Loading school students…');
+        if(student){
+            form.elements.direction.value='in';
+            form.elements.name.required=form.elements.purpose.required=false;
+            $('payPeriodLabel').hidden=true;
+            form.elements.period.required=false;
+            const date=converting?selected.date:form.elements.date.value;
+            const start=Number(date.slice(0,4))-(date.slice(5,7)<'04'?1:0);
+            $('reportStudentYear').textContent=date?'Academic year: '+start+'-'+(start+1)+' (automatic)':'Choose a payment date';
+            if(converting) $('reportStudentYear').textContent+=' · Convert original entry without changing its amount or date.';
+            return;
+        }
+        form.elements.name.required=form.elements.purpose.required=true;
         const kind = form.elements.payKind.value;
         $('payPeriodLabel').hidden = !kind;
         form.elements.period.required = !!kind;
         if (kind) {
+            form.elements.partyType.value='staff';
             if (!form.elements.period.value) form.elements.period.value = period.value;
             form.elements.direction.value = kind.endsWith('refund') ? 'in' : 'out';
             if (!form.elements.purpose.value || Object.values(payLabels).includes(form.elements.purpose.value))

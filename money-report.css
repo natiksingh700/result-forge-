@@ -302,3 +302,5 @@ body:has(#reportDialog[open]) { overflow: hidden; }
  #moneyReportView .mr-dates,#moneyReportView .mr-pair {grid-template-columns:minmax(0,1fr)}
  #moneyReportView .mr-title {flex-wrap:wrap}
 }
+
+#reportStudentPicker {display:grid;gap:10px;min-width:0}

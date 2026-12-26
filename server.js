@@ -1359,6 +1359,16 @@ app.get('/api/fee-ledger/class-summary', requireAuth, async (req, res) => {
     }
 });
 
+// Minimal, school-scoped roster for recording a receipt in View Report.
+app.get('/api/fee-ledger/student-picker', requireAuth, async (req,res)=>{
+    try {
+        const result=await pool.query(`SELECT id,"studentName" AS name,"classSection" AS class,
+            COALESCE("fatherName",'') AS father,COALESCE("resultData"::jsonb->>'admitCardNo','') AS admission
+            FROM students WHERE user_email=$1 ORDER BY "classSection","studentName",id`,[req.user.email]);
+        res.set('Cache-Control','no-store').json({students:result.rows});
+    } catch(err){console.error('Fee student picker error:',err);res.status(500).json({error:'Unable to load students.'});}
+});
+
 app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
     const email = req.user.email;
     const studentId = String(req.params.studentId || '');
@@ -1370,6 +1380,11 @@ app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
             pool.query('SELECT id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, voucher_data, receipt_no, created_at FROM fee_ledger_payments WHERE user_email = $1 AND student_id = $2 ORDER BY payment_date DESC, payment_time DESC, id DESC', [email, studentId]),
             pool.query('SELECT academic_year, month, amount, updated_at FROM fee_ledger_month_discounts WHERE user_email = $1 AND student_id = $2 ORDER BY academic_year DESC, month', [email, studentId])
         ]);
+        const current=school.currentAcademicYear();
+        // Show the current calendar automatically for every student. Persist it on first use,
+        // so viewing a student does not create financial history or block a later backup restore.
+        if (!years.rows.some(y=>y.academic_year.slice(0,4)===current.slice(0,4)))
+            years.rows.unshift({academic_year:current,opening_balance:0,created_at:null,automatic:true});
         res.json({ years: years.rows, payments: payments.rows, discounts: discounts.rows });
     } catch (err) {
         console.error('Fee ledger fetch error:', err);
@@ -1383,17 +1398,18 @@ app.post('/api/fee-ledger/:studentId/years', requireAuth, async (req, res) => {
     const academicYear = String(req.body?.academicYear || '').trim();
     if(!school.yearOK(academicYear)) return res.status(400).json({error:'Use consecutive academic years.'});
     const openingBalance = Number(req.body?.openingBalance || 0);
-    if (!/^\d{4}\s*[-–/]\s*\d{2,4}$/.test(academicYear) || !school.money(openingBalance) || openingBalance < 0 || openingBalance > 100000000) {
+    if (!school.yearOK(academicYear) || !school.money(openingBalance) || openingBalance < 0 || openingBalance > 100000000) {
         return res.status(400).json({ error: 'Enter a valid academic year and opening balance.' });
     }
     try {
         const owned = await pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
         if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
-        if((await pool.query('SELECT 1 FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=$3',[email,studentId,academicYear.slice(0,4)])).rowCount) return res.status(409).json({error:'This academic year already exists.'});
-        const result = await pool.query(
-            'INSERT INTO fee_ledger_years (user_email, student_id, academic_year, opening_balance) VALUES ($1, $2, $3, $4) ON CONFLICT (user_email, student_id, academic_year) DO NOTHING RETURNING academic_year, opening_balance, created_at',
-            [email, studentId, academicYear, openingBalance]
-        );
+        const result=await school.transaction(pool,async c=>{
+            await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);
+            if(!(await c.query('SELECT id FROM students WHERE id=$1 AND user_email=$2 FOR KEY SHARE',[studentId,email])).rowCount) return {rows:[]};
+            if((await c.query('SELECT 1 FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=$3',[email,studentId,academicYear.slice(0,4)])).rowCount) return {rows:[]};
+            return c.query('INSERT INTO fee_ledger_years (user_email, student_id, academic_year, opening_balance) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING academic_year,opening_balance,created_at',[email,studentId,academicYear,openingBalance]);
+        });
         if (!result.rows.length) return res.status(409).json({ error: 'This academic year folder already exists.' });
         res.status(201).json({ year: result.rows[0] });
     } catch (err) {
@@ -1407,12 +1423,20 @@ app.patch('/api/fee-ledger/:studentId/years/:academicYear', requireAuth, async (
     const studentId = String(req.params.studentId || '');
     const academicYear = decodeURIComponent(String(req.params.academicYear || '')).trim();
     const openingBalance = Number(req.body?.openingBalance);
-    if (!/^\d{4}\s*[-–/]\s*\d{2,4}$/.test(academicYear) || !school.money(openingBalance) || openingBalance < 0 || openingBalance > 100000000) return res.status(400).json({ error: 'Enter a valid opening balance.' });
+    if (!school.yearOK(academicYear) || !school.money(openingBalance) || openingBalance < 0 || openingBalance > 100000000) return res.status(400).json({ error: 'Enter a valid opening balance.' });
     try {
         const owned = await pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
         if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
 
-        const updated = await pool.query('UPDATE fee_ledger_years SET opening_balance = $1 WHERE user_email = $2 AND student_id = $3 AND academic_year = $4 RETURNING academic_year, opening_balance, created_at', [openingBalance, email, studentId, academicYear]);
+        const updated=await school.transaction(pool,async c=>{
+            await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);
+            const owned=await c.query('SELECT id FROM students WHERE id=$1 AND user_email=$2 FOR KEY SHARE',[studentId,email]);
+            if(!owned.rowCount) return {rows:[]};
+            const existing=await c.query('SELECT academic_year FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=$3',[email,studentId,academicYear.slice(0,4)]);
+            const year=existing.rows[0]?.academic_year || (academicYear===school.currentAcademicYear() ? await school.ensureAcademicYear(c,email,studentId,academicYear):null);
+            if(!year) return {rows:[]};
+            return c.query('UPDATE fee_ledger_years SET opening_balance=$1 WHERE user_email=$2 AND student_id=$3 AND academic_year=$4 RETURNING academic_year,opening_balance,created_at',[openingBalance,email,studentId,year]);
+        });
         if (!updated.rows.length) return res.status(404).json({ error: 'Academic year folder not found.' });
         res.json({ year: updated.rows[0] });
     } catch (err) {
@@ -1429,17 +1453,22 @@ app.put('/api/fee-ledger/:studentId/discounts/:academicYear/:month', requireAuth
     const email = req.user.email, studentId = String(req.params.studentId || '');
     const academicYear = decodeURIComponent(String(req.params.academicYear || '')).trim();
     const month = String(req.params.month || ''), amount = Number(req.body?.amount);
-    if (!/^\d{4}\s*[-–/]\s*\d{2,4}$/.test(academicYear) || !['04','05','06','07','08','09','10','11','12','01','02','03'].includes(month) || !school.money(amount) || amount < 0 || amount > 100000000)
+    if (!school.yearOK(academicYear) || !['04','05','06','07','08','09','10','11','12','01','02','03'].includes(month) || !school.money(amount) || amount < 0 || amount > 100000000)
         return res.status(400).json({ error: 'Enter a valid academic year, month and non-negative discount.' });
     try {
         const owned = await pool.query('SELECT "studentName","classSection" FROM students WHERE id=$1 AND user_email=$2 LIMIT 1',[studentId,email]);
         if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
-        const yearExists = await pool.query('SELECT 1 FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2 AND academic_year=$3',[email,studentId,academicYear]);
-        if (!yearExists.rows.length) return res.status(404).json({ error: 'Create the academic-year folder first.' });
-        const saved = await pool.query(`INSERT INTO fee_ledger_month_discounts (user_email,student_id,academic_year,month,amount,updated_at)
-            VALUES ($1,$2,$3,$4,$5,NOW()) ON CONFLICT (user_email,student_id,academic_year,month)
-            DO UPDATE SET amount=EXCLUDED.amount,updated_at=NOW() RETURNING academic_year,month,amount,updated_at`,
-            [email,studentId,academicYear,month,amount]);
+        const saved=await school.transaction(pool,async c=>{
+            await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);
+            if(!(await c.query('SELECT id FROM students WHERE id=$1 AND user_email=$2 FOR KEY SHARE',[studentId,email])).rowCount) return {rows:[]};
+            const existing=await c.query('SELECT academic_year FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=$3',[email,studentId,academicYear.slice(0,4)]);
+            const year=existing.rows[0]?.academic_year || (academicYear===school.currentAcademicYear() ? await school.ensureAcademicYear(c,email,studentId,academicYear):null);
+            if(!year) return {rows:[]};
+            return c.query(`INSERT INTO fee_ledger_month_discounts (user_email,student_id,academic_year,month,amount,updated_at)
+                 VALUES ($1,$2,$3,$4,$5,NOW()) ON CONFLICT (user_email,student_id,academic_year,month)
+                 DO UPDATE SET amount=EXCLUDED.amount,updated_at=NOW() RETURNING academic_year,month,amount,updated_at`,[email,studentId,year,month,amount]);
+        });
+        if(!saved.rows.length) return res.status(404).json({error:'Academic year not found.'});
         res.json({discount:saved.rows[0]});
     } catch(err) { console.error('Monthly discount save error:',err); res.status(500).json({error:'Unable to save this monthly discount.'}); }
 });
