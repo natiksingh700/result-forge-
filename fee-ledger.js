@@ -232,6 +232,9 @@
         const cards = months
             .map((m) => {
                 const ps = forYear(year).filter((p) => day(p.payment_date).slice(5, 7) === m[1]);
+                const billed=ledgerType==='transport'?y.billing_months?.find(x=>x.month.slice(5,7)===m[1]):null;
+                const chargeMarkup=billed?'<span class="fee-folder-meta">Charge: '+(billed.configured?money(billed.amount):'Not set')+' · '+esc(billed.route||'Unassigned route')+'</span>':'';
+
                 const signature = ps
                     .map((p) => String(p.id))
                     .sort()
@@ -251,7 +254,7 @@
                     (unread ? '<span class="fee-payment-new-badge">NEW PAYMENT</span>' : '') +
                     '<span class="fee-folder-meta">' +
                     ps.length +
-                    ' payment(s)</span></button>'
+                    ' payment(s)</span>'+chargeMarkup+'</button>'
                 );
             })
             .join('');
@@ -264,7 +267,7 @@
             money(y.opening_balance) +
             ' · Payments: ' +
             money(total(year)) +
-            '</p></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;">' +
+            '</p></div>'+transportBillingHistory(y)+'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;">' +
             cards +
             '</div>';
         root.querySelector('#ledgerBackYears').onclick = renderYears;
@@ -280,6 +283,16 @@
                     renderMonth();
                 }),
         );
+    }
+    function transportBillingHistory(y){
+        if(ledgerType!=='transport'||!y?.route_changes?.length)return '';
+        const label=r=>r?.rate?money(r.rate.rate)+' '+(r.rate.basis==='monthly'?'per month':'annual'):'Rate not set';
+        const changes=y.route_changes.map(e=>{
+            const when=new Date(e.changed_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
+            const effective=new Date(e.effective_month+'-01T00:00:00+05:30').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'Asia/Kolkata'});
+            return '<li>'+esc(e.from_state.name||'Unassigned')+' ('+esc(label(e.from_state))+') → '+esc(e.to_state.name||'Unassigned')+' ('+esc(label(e.to_state))+') · Changed '+esc(when)+' · Billing: '+esc(effective)+'</li>';
+        }).join('');
+        return '<div class="option-card" style="padding:14px;margin-bottom:14px"><h3>Transport route change history</h3><p style="color:var(--text-muted)">'+(y.billing_months?'First-day transfers use the new monthly fee immediately; mid-month transfers start the next month. Month cards show the billed route and fee. Actual receipts stay on their original route.':'Annual or mixed-rate contract: session fee uses the configured annual arrangement. Actual receipts stay on their original route.')+'</p><ul style="padding-left:20px;margin:8px 0">'+changes+'</ul></div>';
     }
     function renderMonth() {
         const m = months.find((x) => x[1] === month),

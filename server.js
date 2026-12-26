@@ -1111,7 +1111,7 @@ app.patch('/api/students/:id', requireAuth, async (req, res) => {
             const profile=(await c.query('SELECT start_year,admission_year,completed FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[user_email,studentId])).rows[0];
             if(!profile)return {rowCount:0,rows:[]};
             if(req.body.academicYearStart!=null&&Number(req.body.academicYearStart)!==profile.start_year)return {stale:true};
-            const previous=new Map((await c.query('SELECT id,"studentName","classSection","fatherName","motherName","resultData" FROM students WHERE user_email=$1',[user_email])).rows.map(row=>[String(row.id),row]));
+            const previous=new Map((await c.query('SELECT id,"studentName","classSection","fatherName","motherName",address,"resultData" FROM students WHERE user_email=$1',[user_email])).rows.map(row=>[String(row.id),row]));
             const old=previous.get(String(studentId));
             if(!old)return {rowCount:0,rows:[]};
             const proposed={...old,studentName,classSection,fatherName:fatherName||'',motherName:motherName||'',
@@ -1128,10 +1128,13 @@ app.patch('/api/students/:id', requireAuth, async (req, res) => {
                  address = COALESCE($10::text,address),
                  "resultData" = COALESCE("resultData"::jsonb, '{}'::jsonb) || jsonb_build_object('panId', $6::text, 'studentPen', $6::text) || CASE WHEN $9::boolean IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('usesTransport',$9::boolean) END || $11::jsonb
              WHERE id = $7 AND user_email = $8
-             RETURNING id`,
+             RETURNING id,address,"classSection","resultData"`,
             [studentName.trim(), classSection, (fatherName || '').trim(), (motherName || '').trim(), dob || '', (panId || '').trim().toUpperCase(), studentId, user_email, usesTransport??null,contactAddress??null,JSON.stringify(contactMeta)]
             );
-            if(updated.rowCount)await academic.setAdmission(c,user_email,studentId,req.body.newAdmission);
+            if(updated.rowCount){
+                await require('./transport-data').recordRouteChange(c,user_email,{...old,completed:profile.completed},{...updated.rows[0],completed:profile.completed},profile.start_year);
+                await academic.setAdmission(c,user_email,studentId,req.body.newAdmission);
+            }
             updated.profile=(await c.query('SELECT start_year AS "academicYearStart",admission_year AS "admissionYearStart",completed AS "academicCompleted" FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[user_email,studentId])).rows[0];
             if(updated.profile?.admissionYearStart!==profile.admission_year)await writeAuditEvent(req,{category:'fee',action:'edited',entityType:'admission_status',entityId:studentId,studentId,studentName,classSection,summary:'Admission status changed · '+studentName,beforeData:{admissionYear:profile.admission_year},afterData:{admissionYear:updated.profile.admissionYearStart}},c);
             return updated;
@@ -1323,6 +1326,7 @@ app.post('/api/students', requireAuth, async (req, res) => {
         );
         for (const row of rows) {
             const old = oldStudents.get(String(row.id));
+            if(old)await require('./transport-data').recordRouteChange(client,user_email,{...old,completed:old.academicCompleted},{...row,completed:old.academicCompleted},old.academicYearStart);
             const current = { studentName:row.studentName, classSection:row.classSection, fatherName:row.fatherName, motherName:row.motherName, dob:row.dob, address:row.address, subjects:row.subjects, resultData:row.resultData };
             if (!old) {
                 await auditInsert({category:'student',action:'added',entityType:'student',studentId:row.id,studentName:row.studentName,classSection:row.classSection,summary:'New student added: '+(row.studentName||row.id),afterData:current});

@@ -10,7 +10,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
  const reg=()=>a.api('transport-ledger/register'),path='transport-ledger/'+id;
  const rate=(key,amount)=>a.api('transport-ledger/route-fee','PUT',{routeKey:key,year,basis:'annual',rate:amount});
  await rate('North Route',5000);await rate('South Route',9000);
- const pay=(amount)=>({paymentDate:date,paymentTime:'12:00',amount,paymentMode:'Cash',requestId:randomUUID()});
+ const pay=(amount)=>({paymentDate:date,paymentTime:new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date()),amount,paymentMode:'Cash',requestId:randomUUID()});
  const first=(await a.api(path+'/payments','POST',pay(1200))).payment;
  await a.api('students/'+id,'PATCH',{...student,address:'South Route'});
  const second=(await a.api(path+'/payments','POST',pay(500))).payment;
