@@ -72,7 +72,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
    await p.waitForFunction(()=>feeSessionHint.textContent.startsWith('Current session')&&feeClassFolderGrid.textContent.includes('NURSERY')&&feeOverviewTotal.textContent==='₹50,000');
    assert(!((await p.locator('#feeClassFolderGrid').innerText()).includes('Class: 10TH')));
    await p.click('#tabManageBtn');await p.click('#newStudent');
-   await p.selectOption('#dbClass','LKG');await p.fill('#dbStudentName','Transport QA');await p.fill('#dbFatherName','Parent');await p.fill('#dbMotherName','Parent');await p.fill('#dbDob','01-01-2020');
+   await p.selectOption('#dbClass','LKG');await p.fill('#dbStudentName','Transport QA');await p.fill('#dbFatherName','Parent');await p.fill('#dbMotherName','Parent');await p.fill('#dbDob','01-01-2020');await p.fill('#dbAdmissionDate',require('../school-data').todayInIndia());
    await p.check('[name=dbTransport][value=yes]');await p.click('#addStudentForm [type=submit]');await p.waitForSelector('#studentDialog',{state:'hidden'});
    let added=(await a.api('students')).find(s=>s.studentName==='Transport QA');
    assert.equal(added.usesTransport,true);assert.equal(added.admissionYearStart,year);

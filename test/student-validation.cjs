@@ -63,7 +63,7 @@ async function account(){
     try{
         const p=await browser.newPage({viewport:{width:1366,height:900}});await p.route('**/*',route=>route.request().url().startsWith(origin)?route.continue():route.abort());
         await p.goto(origin);await p.fill('#loginEmail',a.email);await p.fill('#loginPassword',a.pass);await p.click('#loginForm button[type=submit]');await p.waitForSelector('#newStudent');
-        await p.click('#newStudent');await p.fill('#dbStudentName',' Duplicate   QA ');await p.selectOption('#dbClass','5TH');await p.fill('#dbFatherName',' Parent One ');await p.fill('#dbMotherName','Parent Two');await p.fill('#dbDob','01-01-2016');await p.check('[name=dbTransport][value=no]');
+        await p.click('#newStudent');await p.fill('#dbStudentName',' Duplicate   QA ');await p.selectOption('#dbClass','5TH');await p.fill('#dbFatherName',' Parent One ');await p.fill('#dbMotherName','Parent Two');await p.fill('#dbDob','01-01-2016');await p.fill('#dbAdmissionDate',require('../school-data').todayInIndia());await p.check('[name=dbTransport][value=no]');
         const warned=p.waitForEvent('dialog',{timeout:15000}).then(async d=>{const message=d.message();await d.accept();return message;});await p.locator('#addStudentForm button[type=submit]').click({noWaitAfter:true});
         assert.match(await warned,/Duplicate student/);
         assert(await p.locator('#studentDialog').isVisible());

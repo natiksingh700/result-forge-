@@ -29,7 +29,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
   await p.goto(base);await p.fill('#loginEmail',a.email);await p.fill('#loginPassword',a.pass);await p.click('#loginForm button[type=submit]');await p.waitForSelector('#newStudent');
   await p.click('#newStudent');assert(!(await p.locator('#dbMobileNumber').evaluate(e=>e.required)));
   const categories=await p.locator('#dbCategory option').evaluateAll(rows=>rows.map(r=>r.value));for(const v of ['General','OBC','SC','ST','EWS','Other'])assert(categories.includes(v));
-  await p.selectOption('#dbClass','LKG');await p.fill('#dbStudentName','New Contact QA');await p.fill('#dbFatherName','Parent A');await p.fill('#dbMotherName','Parent B');await p.fill('#dbDob','01-01-2021');
+  await p.selectOption('#dbClass','LKG');await p.fill('#dbStudentName','New Contact QA');await p.fill('#dbFatherName','Parent A');await p.fill('#dbMotherName','Parent B');await p.fill('#dbDob','01-01-2021');await p.fill('#dbAdmissionDate',require('../school-data').todayInIndia());
   await p.fill('#dbAddress','One line, New Road');await p.selectOption('#dbCategory','EWS');
   await p.click('#addStudentForm [type=submit]');await p.waitForSelector('#studentDialog',{state:'hidden'});
   let newContact=(await a.api('students')).find(s=>s.studentName==='New Contact QA');assert.equal(newContact.address,'One line, New Road');assert.equal(newContact.mobileNumber,'');assert.equal(newContact.category,'EWS');

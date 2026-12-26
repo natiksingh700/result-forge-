@@ -19,7 +19,7 @@ const date=todayInIndia(),future=new Date(Date.parse(date)+86400000).toISOString
   {id:continuing,studentName:'Continuing QA',classSection:'5TH',fatherName:'Father Continuing',motherName:'Mother Continuing',admitCardNo:'CONTQA',address:'North',usesTransport:true,newAdmission:false}
  ]});
  const ledgers=[['fee-ledger/',{}],['transport-ledger/',{}],['extra-fees/uniform/',{uniformSize:30,quantity:1}],['extra-fees/exam/',{examTerm:'half-yearly'}],['extra-fees/material/',{materialCategory:'Books',materialItem:'History',quantity:1}]];
- const pay=(d,meta={})=>({paymentDate:d,paymentTime:'10:30',amount:123,paymentMode:'Cash',requestId:randomUUID(),...meta});
+ const pay=(d,meta={})=>({paymentDate:d,paymentTime:'00:00',amount:123,paymentMode:'Cash',requestId:randomUUID(),...meta});
  for(const [path,meta] of ledgers){
   const freshPath=path+fresh+'/payments',continuingPath=path+continuing+'/payments';
   await api(freshPath,'POST',pay(future,meta),400);
@@ -52,7 +52,7 @@ const date=todayInIndia(),future=new Date(Date.parse(date)+86400000).toISOString
  // Future salary scheduling is still valid; today's payment can target a future period.
  const futureMonth=future.slice(0,7);
  await api('salary','PUT',{name:'Future Wages',salaryType:'datewise',date:future,amount:500});
- await api('money-report','POST',{id:randomUUID(),name:'Future Wages',purpose:'Prepaid wages',direction:'out',amount:100,date,time:'10:00',mode:'Cash',payKind:'advance',period:future});
+ await api('money-report','POST',{id:randomUUID(),name:'Future Wages',purpose:'Prepaid wages',direction:'out',amount:100,date,time:'00:00',mode:'Cash',payKind:'advance',period:future});
  // A legacy receipt invalid under the new guard is not deleted or blocked from identical replay and signed restore.
  const db=new Pool({connectionString:process.env.DATABASE_URL,ssl:false});
  try{

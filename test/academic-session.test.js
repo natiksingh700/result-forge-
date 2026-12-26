@@ -19,3 +19,13 @@ test('admission fees only apply to new enrollment; historical results retained',
  const migrated=academic.rolloverResult({feeAmount:1000,feePaid:500,feeDiscount:100,admitCardNo:'1',subjectsData:'English: 50',examName:'Final',sessionYear:'2026-27'},'PG',2026);
  assert.equal(migrated.feeAmount,undefined);assert.equal(migrated.subjectsData,undefined);assert.equal(migrated.admitCardNo,'1');assert.equal(Object.values(migrated.savedResults)[0].classSection,'PG');
 });
+test('optional actual admission dates use the India academic session, not row creation date',()=>{
+ const school=require('../school-data'),today=school.todayInIndia(),year=Number(school.currentAcademicYear().slice(0,4));
+ assert.equal(academic.admissionDate(undefined,year),null);
+ assert.equal(academic.admissionDate('',year),null);
+ assert.equal(academic.admissionDate(today,year),today);
+ assert.throws(()=>academic.admissionDate('2099-04-01',year),/future/);
+ assert.throws(()=>academic.admissionDate('2025-02-30'),/valid/);
+ assert.throws(()=>academic.admissionDate((year-1)+'-04-01',year),/session/);
+ assert.equal(academic.admissionDate((year-1)+'-04-01'),(year-1)+'-04-01');
+});

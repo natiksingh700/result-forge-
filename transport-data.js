@@ -43,6 +43,7 @@ async function routeEvents(c,email,id,start){
  return (await c.query('SELECT id,start_year,changed_at,effective_month,from_state,to_state FROM transport_route_changes WHERE user_email=$1 AND student_id=$2 AND start_year=$3 ORDER BY changed_at,id',[email,id,start])).rows;
 }
 function routeState(s,rate){
+ if(!isTransport(s))return {enabled:false,key:'',name:'',rate:null};
  return {key:routeKey(s.address),name:tidy(s.address),rate:rate?{basis:rate.basis,rate:Number(rate.rate),months:Number(rate.months)}:null};
 }
 function effectiveFee(start,events,s,rate){
@@ -52,14 +53,39 @@ function effectiveFee(start,events,s,rate){
 // Record a real route-to-route transfer under the same school lock as the
 // student's address edit. Existing records without a known transfer are left alone.
 async function recordRouteChange(c,email,old,next,start,now=new Date()){
- if(!old||!next||!isTransport(old)||!isTransport(next))return null;
- const from=routeKey(old.address),to=routeKey(next.address);
- if(!from||!to||from===to)return null;
+ if(!old||!next)return null;
+ const wasActive=isTransport(old),active=isTransport(next);
+ if(!wasActive&&!active)return null;
+ const from=wasActive?routeKey(old.address):'',to=active?routeKey(next.address):'';
+ if(wasActive===active&&from===to)return null;
  const [prior,current]=await Promise.all([rateFor(c,email,from,start),rateFor(c,email,to,start)]);
+ if(!wasActive&&active){
+  const saved=await findYear(c,email,next.id,start),events=await routeEvents(c,email,next.id,start);
+  if(saved?.fee_configured&&Number(saved.annual_fee)>0&&!events.length){
+   // Older deployments did not record the OFF date. Preserve the known
+   // saved obligation rather than assume the pupil was OFF since April.
+   const nextFee=rateTotal(current);
+   if(current?.basis!=='annual'||nextFee!==Number(saved.annual_fee))
+    throw Object.assign(bad('Existing transport bill has no recorded service-off date. Reactivating now would change its historical charges. Keep the existing annual amount, or reconcile the existing bill before changing its basis or reactivate in the next academic session.',409),{transportBillingConflict:true});
+  }
+ }
+
  const effective=billing.effectiveMonth(now),id=crypto.randomUUID();
  await c.query('INSERT INTO transport_route_changes(id,user_email,student_id,start_year,changed_at,effective_month,from_state,to_state) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
  [id,email,next.id,start,now,effective,routeState(old,prior),routeState(next,current)]);
- await snapshotYear(c,email,next,start);
+ // Persist the final charge even when the new state disables transport,
+ // rather than letting that roster edit hide or re-price historical months.
+ if(active)await snapshotYear(c,email,next,start);
+ else {
+  const before=await findYear(c,email,next.id,start),label=before?.academic_year||yearLabel(start);
+  const plan=billing.billingPlan(start,await routeEvents(c,email,next.id,start),routeState(next,null));
+  const amount=plan?.total??(before?Number(before.annual_fee):rateTotal(prior));
+  const configured=plan?.configured??(before?!!before.fee_configured:!!prior);
+  await c.query(`INSERT INTO transport_ledger_years(user_email,student_id,academic_year,route_key,route_name,class_section,annual_fee,fee_configured,billing_months)
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(user_email,student_id,academic_year) DO UPDATE SET
+   annual_fee=excluded.annual_fee,fee_configured=excluded.fee_configured,billing_months=excluded.billing_months`,
+   [email,next.id,label,from,tidy(old.address),old.classSection||'',amount,configured,plan?JSON.stringify(plan.months):null]);
+ }
  return {id,effective_month:effective};
 }
 async function findYear(c,email,id,start){
@@ -183,6 +209,14 @@ function install(route,writeAuditEvent){
   const students=(await c.query('SELECT s.*,p.completed FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1',[email])).rows.filter(s=>isTransport(s)&&routeKey(s.address)===key);
   if(!students.length)throw bad('No active transport students on this route.',404);
   const name=tidy(students[0].address),before=await rateFor(c,email,key,year);
+  if(!before||before.basis!==basis){
+   const conflict=(await c.query(`SELECT 1 FROM transport_route_changes WHERE user_email=$1 AND start_year=$2
+    AND (from_state->>'key'=$3 OR to_state->>'key'=$3)
+    AND ($4::boolean OR EXISTS(SELECT 1 FROM transport_route_changes other
+     WHERE other.user_email=$1 AND other.start_year=$2 AND other.student_id=transport_route_changes.student_id
+     AND (other.from_state->'rate'->>'basis'<>$5 OR other.to_state->'rate'->>'basis'<>$5))) LIMIT 1`,[email,year,key,!!before,basis])).rowCount;
+   if(conflict)throw bad('Cannot change the billing basis this academic session: transport transfer or service-change history uses this route. Keep the existing basis to preserve earlier charges; configure the new basis for the next academic session.',409);
+  }
   const after=(await c.query(`INSERT INTO transport_route_rates(user_email,route_key,start_year,route_name,basis,rate,months) VALUES($1,$2,$3,$4,$5,$6,$7)
    ON CONFLICT(user_email,route_key,start_year) DO UPDATE SET route_name=excluded.route_name,basis=excluded.basis,rate=excluded.rate,months=excluded.months RETURNING *`,[email,key,year,name,basis,rate,months])).rows[0];
   // Existing current-year snapshots of active users follow the configured rate.
@@ -247,6 +281,7 @@ function install(route,writeAuditEvent){
    return {payment:old,skipped:true};
   }
   await school.validateStudentReceipt(c,email,s.id,values[1],values[0]);
+  require('./payment-datetime').assertActualPaymentTime(values[1],values[2]);
   const no=receipt||'TF-'+values[1].slice(0,4)+'-'+crypto.randomUUID().toUpperCase();
   // Exported historical receipts retain their original collection route when re-imported.
   // A legacy file without a route must not be falsely credited to the current address.

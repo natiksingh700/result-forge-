@@ -23,9 +23,9 @@ function billingPlan(year,events,current){
  let total=0,known=0,unknown=0;
  const months=sessionMonths(year).map((month,i)=>{
   const next=sorted.find(e=>e.effective_month>month),state=next?next.from_state:current,rate=state?.rate||null;
-  const charge=rate?(i<Number(rate.months)?cents(rate.rate):0):null;
+  const charge=state?.enabled===false?0:rate?(i<Number(rate.months)?cents(rate.rate):0):null;
   if(charge===null)unknown++;else{known++;total+=charge;}
-  return {month,route:state?.name||'',routeKey:state?.key||'',amount:charge===null?null:charge/100,configured:charge!==null};
+  return {month,route:state?.name||'',routeKey:state?.key||'',amount:charge===null?null:charge/100,configured:charge!==null,...(state?.enabled===false?{serviceDisabled:true}:{})};
  });
  return {months,total:total/100,configured:known>0,partial:unknown>0&&known>0};
 }

@@ -1553,11 +1553,18 @@ document.addEventListener('DOMContentLoaded', () => {
         mobileNumber:document.getElementById('dbMobileNumber').value.trim(),
         category:document.getElementById('dbCategory').value
     });
+    const admissionDateInput=document.getElementById('dbAdmissionDate');
+    const admissionStatusInput=document.getElementById('dbAdmissionStatus');
+    const updateAdmissionDateRequired=()=>{admissionDateInput.required=!editingStudentId.value&&admissionStatusInput.value==='new';};
+    admissionStatusInput.addEventListener('change',updateAdmissionDateRequired);
+    const updateAdmissionDateMax=()=>{admissionDateInput.max=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());};
     document.getElementById('newStudent').addEventListener('click', () => {
+        updateAdmissionDateMax();
         addStudentForm.reset();
         setCategoryChoice();
         editingStudentId.value = '';
         document.getElementById('dbAdmissionStatus').disabled=false;
+        updateAdmissionDateRequired();
         for(const radio of addStudentForm.querySelectorAll('[name=dbTransport]'))radio.required=true;
         if (filterClassDb.value !== 'ALL') document.getElementById('dbClass').value = filterClassDb.value;
         studentTitle.textContent = 'Add Student';
@@ -1589,6 +1596,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         panId: (document.getElementById('dbPanId').value || '').trim().toUpperCase(),
                         academicYearStart:currentDbState.find(x=>String(x.id)===String(editingId))?.academicYearStart,
                         usesTransport:addStudentForm.querySelector('[name=dbTransport]:checked')?addStudentForm.querySelector('[name=dbTransport]:checked').value==='yes':undefined,
+                        admissionDate:admissionDateInput.value||null,
                         newAdmission:document.getElementById('dbAdmissionStatus').value==='new'
                     };
                     try {
@@ -1600,7 +1608,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         const result = await response.json().catch(() => ({}));
                         if (!response.ok) throw new Error(result.error || 'Student details could not be updated.');
                         const localStudent = currentDbState.find(item => String(item.id) === String(editingId));
-                        if (localStudent) {Object.assign(localStudent, updatedDetails,{academicYearStart:result.academicYearStart,admissionYearStart:result.admissionYearStart,academicCompleted:result.academicCompleted});delete localStudent.newAdmission;}
+                        if (localStudent) {Object.assign(localStudent, updatedDetails,{academicYearStart:result.academicYearStart,admissionYearStart:result.admissionYearStart,admissionDate:result.admissionDate,academicCompleted:result.academicCompleted});delete localStudent.newAdmission;}
                         studentDialog.close();
                         renderDbTable();
                         alert('Student details updated successfully.');
@@ -1621,7 +1629,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 const student = {
                     id: crypto.randomUUID(),
-                    newAdmission:document.getElementById('dbAdmissionStatus').value==='new',
+                    admissionDate:admissionDateInput.value||null,
+                        newAdmission:document.getElementById('dbAdmissionStatus').value==='new',
                     usesTransport:addStudentForm.querySelector('[name=dbTransport]:checked')?.value==='yes',
                     classSection: document.getElementById('dbClass').value,
                     studentName: document.getElementById('dbStudentName').value,
@@ -1693,10 +1702,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 setCategoryChoice(studentDetailValue(student,'category',['category','casteCategory','socialCategory']));
                 document.getElementById('dbPanId').value = student.panId || student.studentPen || '';
                 for(const radio of addStudentForm.querySelectorAll('[name=dbTransport]')){radio.required=false;radio.checked=student.usesTransport===true?radio.value==='yes':student.usesTransport===false?radio.value==='no':false;}
+                updateAdmissionDateMax();
+                admissionDateInput.value=student.admissionDate||'';
                 const admission=document.getElementById('dbAdmissionStatus');
                 admission.value=student.admissionYearStart!=null&&student.admissionYearStart===student.academicYearStart?'new':'continuing';
                 admission.disabled=!!student.academicCompleted||(student.admissionYearStart!=null&&student.admissionYearStart<student.academicYearStart);
                 editingStudentId.value = String(student.id);
+                updateAdmissionDateRequired();
                 if (addStudentSubmit) addStudentSubmit.innerHTML = '<i class="ph ph-floppy-disk"></i> Update Student';
                 studentTitle.textContent = 'Edit Student';
                 studentDialog.showModal();
@@ -1959,7 +1971,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const importDbFile = document.getElementById('importDbFile');
 
     function convertToCSV(objArray) {
-        let str = "ID,Class/Section,Student Name,Father's Name,Mother's Name,PAN / PEN ID,DOB,Exam Name,Session,Term,Min Marks,Subjects & Marks,Total Obtained,Max Marks,Percentage,Grade,CGPA,Result Status,Remarks,School Reopen,CoScholastic,Address,Mobile Number,Category\r\n";
+        let str = "ID,Class/Section,Student Name,Father's Name,Mother's Name,PAN / PEN ID,DOB,Exam Name,Session,Term,Min Marks,Subjects & Marks,Total Obtained,Max Marks,Percentage,Grade,CGPA,Result Status,Remarks,School Reopen,CoScholastic,Address,Mobile Number,Category,Admission Date,Admission Year Start\r\n";
         for (let i = 0; i < objArray.length; i++) {
             const s = objArray[i];
             const exam = s.examName || '';
@@ -1979,7 +1991,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const panId = (s.panId || '').replace(/"/g, '""');
             const csvDetail=v=>String(v??'').replace(/"/g,'""');
-            str += `"${s.id}","${s.classSection}","${s.studentName}","${s.fatherName}","${s.motherName}","${panId}","${s.dob}","${exam}","${sess}","${term}","${minM}","${subMarks}","${total}","${maxM}","${perc}","${grd}","${cgpa}","${status}","${rem}","${reopen}","${coSchol}","${csvDetail(s.address)}","${csvDetail(s.mobileNumber)}","${csvDetail(s.category)}"\r\n`;
+            str += `"${s.id}","${s.classSection}","${s.studentName}","${s.fatherName}","${s.motherName}","${panId}","${s.dob}","${exam}","${sess}","${term}","${minM}","${subMarks}","${total}","${maxM}","${perc}","${grd}","${cgpa}","${status}","${rem}","${reopen}","${coSchol}","${csvDetail(s.address)}","${csvDetail(s.mobileNumber)}","${csvDetail(s.category)}","${csvDetail(s.admissionDate)}","${csvDetail(s.admissionYearStart)}"\r\n`;
         }
         return str;
     }
@@ -2044,7 +2056,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     reader.onload = (event) => {
                         try {
                             const readOptions = extension === 'csv'
-                                ? { type: 'string' }
+                                ? { type: 'string',raw:true }
                                 : { type: 'array' };
                             resolve(XLSX.read(event.target.result, readOptions));
                         } catch (error) {
@@ -2084,7 +2096,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 workbook.SheetNames.forEach((sheetName, sheetIndex) => {
                     const sheet = workbook.Sheets[sheetName];
                     const rows = XLSX.utils.sheet_to_json(sheet, {
-                        header: 1, defval: '', raw: false, blankrows: false
+                        header: 1, defval: '', raw: false, dateNF:'yyyy-mm-dd', blankrows: false
                     });
                     if (!rows || !rows.length) return;
 
@@ -2115,6 +2127,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     const addressCol=findCol('address','homeaddress','residentialaddress','studentaddress','addr');
                     const mobileCol=findCol('mobilenumber','mobileno','mobile','phonenumber','phoneno','phone','contactnumber','parentmobilenumber');
                     const categoryCol=findCol('category','castecategory','socialcategory');
+                    const admissionDateCol=findCol('admissiondate','actualadmissiondate','dateofadmission');
+                    const admissionYearCol=findCol('admissionyearstart');
+                    const admissionFields=row=>({...((admissionDateCol>=0&&clean(row[admissionDateCol]))?{admissionDate:clean(row[admissionDateCol])}:{}),...((admissionYearCol>=0&&clean(row[admissionYearCol]))?{admissionYearStart:Number(clean(row[admissionYearCol]))}:{})});
 
                     // Standard Result Forge backup has ID, Class, Student Name, Father's Name...
                     const backupHeader = headers.length >= 7 &&
@@ -2134,6 +2149,7 @@ document.addEventListener('DOMContentLoaded', () => {
                                 address: addressCol>=0?clean(row[addressCol]):'',
                                 ...(mobileCol>=0?{mobileNumber:clean(row[mobileCol])}:{}),
                                 ...(categoryCol>=0?{category:clean(row[categoryCol])}:{}),
+                                ...admissionFields(row),
                                 dob: clean(row[headers.indexOf('dob')] ?? row[6]),
                                 examName: clean(row[headers.indexOf('examname')] ?? row[7]),
                                 sessionYear: clean(row[headers.indexOf('sessionyear')] ?? row[8]) || null,
@@ -2198,6 +2214,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             address: addressCol>=0?clean(row[addressCol]):'',
                             ...(mobileCol>=0?{mobileNumber:clean(row[mobileCol])}:{}),
                             ...(categoryCol>=0?{category:clean(row[categoryCol])}:{}),
+                                ...admissionFields(row),
                             dob: '',
                             extraDetails: buildExtraDetails(
                                 row,
@@ -2251,7 +2268,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     "Found " + importedData.length + " unique student records.\n\nClick OK to ADD them to your existing students (recommended).\nClick Cancel to REPLACE the entire database."
                 );
                 const replaceDatabase = !mergeDatabase;
-                importedData.forEach(student=>{student.newAdmission=false;});
+                const isoToday=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+                const currentYear=Number(isoToday.slice(0,4))-(isoToday.slice(5,7)<'04'?1:0);
+                importedData.forEach(student=>{student.newAdmission=student.admissionYearStart===currentYear;});
 
                 // Preserve the demo account's 10-student maximum for both
                 // replacement and merge imports.

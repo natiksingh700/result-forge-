@@ -216,6 +216,10 @@
             alert(e.message);
         }
     }
+    const receiptToday = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    const sessionEnd = () => (Number(year.slice(0,4))+1)+'-03-31';
+    const lateStart = () => (Number(year.slice(0,4))+1)+'-04-01';
+    const receiptMonth = (p) => day(p.payment_date)>sessionEnd()?'late':day(p.payment_date).slice(5,7);
     function renderMonths() {
         const y = data.years.find((x) => x.academic_year === year);
         if (!y) return renderYears();
@@ -229,11 +233,13 @@
             seenMonths = JSON.parse(localStorage.getItem(seenKey) || '{}') || {};
         } catch (_) {}
         const monthSignatures = {};
-        const cards = months
+        const folders = [...months];
+        if(receiptToday()>=lateStart()||forYear(year).some(p=>receiptMonth(p)==='late'))folders.push(['Late Receipts','late']);
+        const cards = folders
             .map((m) => {
-                const ps = forYear(year).filter((p) => day(p.payment_date).slice(5, 7) === m[1]);
+                const ps = forYear(year).filter((p) => receiptMonth(p) === m[1]);
                 const billed=ledgerType==='transport'?y.billing_months?.find(x=>x.month.slice(5,7)===m[1]):null;
-                const chargeMarkup=billed?'<span class="fee-folder-meta">Charge: '+(billed.configured?money(billed.amount):'Not set')+' · '+esc(billed.route||'Unassigned route')+'</span>':'';
+                const chargeMarkup=billed?'<span class="fee-folder-meta">Charge: '+(billed.configured?money(billed.amount):'Not set')+' · '+esc(billed.serviceDisabled?'Transport off':(billed.route||'Unassigned route'))+'</span>':'';
 
                 const signature = ps
                     .map((p) => String(p.id))
@@ -286,18 +292,19 @@
     }
     function transportBillingHistory(y){
         if(ledgerType!=='transport'||!y?.route_changes?.length)return '';
-        const label=r=>r?.rate?money(r.rate.rate)+' '+(r.rate.basis==='monthly'?'per month':'annual'):'Rate not set';
+        const label=r=>r?.enabled===false?'No transport charge':r?.rate?money(r.rate.rate)+' '+(r.rate.basis==='monthly'?'per month':'annual'):'Rate not set';
         const changes=y.route_changes.map(e=>{
             const when=new Date(e.changed_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
             const effective=new Date(e.effective_month+'-01T00:00:00+05:30').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'Asia/Kolkata'});
-            return '<li>'+esc(e.from_state.name||'Unassigned')+' ('+esc(label(e.from_state))+') → '+esc(e.to_state.name||'Unassigned')+' ('+esc(label(e.to_state))+') · Changed '+esc(when)+' · Billing: '+esc(effective)+'</li>';
+            return '<li>'+esc(e.from_state.enabled===false?'Transport off':(e.from_state.name||'Unassigned'))+' ('+esc(label(e.from_state))+') → '+esc(e.to_state.enabled===false?'Transport off':(e.to_state.name||'Unassigned'))+' ('+esc(label(e.to_state))+') · Changed '+esc(when)+' · Billing: '+esc(effective)+'</li>';
         }).join('');
-        return '<div class="option-card" style="padding:14px;margin-bottom:14px"><h3>Transport route change history</h3><p style="color:var(--text-muted)">'+(y.billing_months?'First-day transfers use the new monthly fee immediately; mid-month transfers start the next month. Month cards show the billed route and fee. Actual receipts stay on their original route.':'Annual or mixed-rate contract: session fee uses the configured annual arrangement. Actual receipts stay on their original route.')+'</p><ul style="padding-left:20px;margin:8px 0">'+changes+'</ul></div>';
+        return '<div class="option-card" style="padding:14px;margin-bottom:14px"><h3>Transport route change history</h3><p style="color:var(--text-muted)">'+(y.billing_months?'First-day service changes use the new monthly fee immediately; mid-month changes start the next month. Disabled months have no transport charge. Month cards show the billed route and fee. Actual receipts stay on their original route.':'Annual or mixed-rate contract: session fee uses the configured annual arrangement. Actual receipts stay on their original route.')+'</p><ul style="padding-left:20px;margin:8px 0">'+changes+'</ul></div>';
     }
     function renderMonth() {
-        const m = months.find((x) => x[1] === month),
+        const late=month==='late';
+        const m = late?['Late Receipts','late']:months.find((x) => x[1] === month),
             entries = forYear(year)
-                .filter((p) => day(p.payment_date).slice(5, 7) === month)
+                .filter((p) => receiptMonth(p) === month)
                 .sort((a, b) =>
                     (day(a.payment_date) + a.payment_time).localeCompare(day(b.payment_date) + b.payment_time),
                 );
@@ -354,16 +361,16 @@
             entries.length +
             ' payment(s) · Total ' +
             money(entries.reduce((s, p) => s + Number(p.amount || 0), 0)) +
-            '</p></div><div class="option-card" style="padding:16px;margin-bottom:16px;"><h3>Monthly Discount</h3><form id="ledgerDiscountForm" style="display:flex;align-items:end;gap:12px;flex-wrap:wrap;"><div class="form-group" style="flex:1;min-width:180px;margin:0;"><label>Discount for ' +
+            '</p></div>'+(late?'<p>Record money received after '+esc(sessionEnd())+' for this older academic session. The actual receipt date is used in View Report and Loss &amp; Profit.</p>':'<div class="option-card" style="padding:16px;margin-bottom:16px;"><h3>Monthly Discount</h3><form id="ledgerDiscountForm" style="display:flex;align-items:end;gap:12px;flex-wrap:wrap;"><div class="form-group" style="flex:1;min-width:180px;margin:0;"><label>Discount for ' +
             m[0] +
             ' (₹)</label><input type="number" name="discount" min="0" max="100000000" step="0.01" value="' +
             esc((data.discounts.find((x) => x.academic_year === year && x.month === month) || {}).amount || 0) +
-            '" style="width:100%;"></div><button class="btn-primary" type="submit">Save Monthly Discount</button></form></div><div class="option-card" style="padding:16px;margin-bottom:16px;"><h3>Add '+feeLabel()+' Payment</h3><form id="ledgerPaymentForm"><div class="form-row"><div class="form-group"><label>Payment Date</label><input required type="date" name="paymentDate" value="' +
-            (new Date().toLocaleDateString('en-CA').slice(0, 7) === monthStart().slice(0, 7)
-                ? new Date().toLocaleDateString('en-CA')
+            '" style="width:100%;"></div><button class="btn-primary" type="submit">Save Monthly Discount</button></form></div>')+'<div class="option-card" style="padding:16px;margin-bottom:16px;"><h3>Add '+feeLabel()+' Payment</h3><form id="ledgerPaymentForm"><div class="form-row"><div class="form-group"><label>Payment Date</label><input required type="date" name="paymentDate" value="' +
+            (late||receiptToday().slice(0, 7) === monthStart().slice(0, 7)
+                ? receiptToday()
                 : monthStart()) +
             '"></div><div class="form-group"><label>Payment Time</label><input required type="time" name="paymentTime" value="' +
-            new Date().toTimeString().slice(0, 5) +
+            window.rfReceiptClock().time +
             '"></div><div class="form-group"><label>Amount (₹)</label><input required min="0.01" step="0.01" type="number" name="amount" placeholder="Enter amount"></div><div class="form-group"><label>Payment Mode</label><select name="paymentMode" required><option>Cash</option><option>UPI</option><option>Bank Transfer</option><option>Cheque</option><option>Card</option><option>Other</option></select></div><div class="form-group"><label>Transaction ID / UTR</label><input name="transactionId" maxlength="120"></div><div class="form-group"><label>Remarks</label><input name="remarks" maxlength="500"></div><div class="form-group" style="flex:1 1 100%;"><label>Screenshot / Voucher (PNG, JPG, WEBP or PDF; max 9 MB)</label><input type="file" name="voucher" accept="image/png,image/jpeg,image/webp,application/pdf"></div></div><button class="btn-primary" type="submit">Save Payment & Generate Receipt</button></form></div><div class="option-card" style="padding:16px;"><h3>Payment History — ' +
             m[0] +
             '</h3>' +
@@ -371,7 +378,7 @@
                 ? '<div style="overflow-x:auto;"><table class="fee-table"><thead><tr><th>Date & Time</th><th>Amount</th><th>Mode</th><th>Transaction / Remarks</th><th>Receipt</th><th>Voucher</th><th>Action</th></tr></thead><tbody>' +
                   rows +
                   '</tbody></table></div>'
-                : '<p style="color:var(--text-muted);">No payments recorded for this month.</p>') +
+                : '<p style="color:var(--text-muted);">No payments recorded in this folder.</p>') +
             '</div>';
         root.querySelector('#ledgerBackMonths').onclick = renderMonths;
         if(student.archived){
@@ -382,8 +389,16 @@
         }else root.querySelector('#ledgerPaymentForm').onsubmit = savePayment;
         // Actual receipts may never be future-dated, even for future month folders.
         const receiptDate = root.querySelector('#ledgerPaymentForm [name=paymentDate]');
-        if (receiptDate) receiptDate.max = new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});
-        root.querySelector('#ledgerDiscountForm').onsubmit = async (e) => {
+        if (receiptDate) {
+            receiptDate.max = receiptToday();
+            receiptDate.min = late?lateStart():monthStart();
+            const receiptTime=root.querySelector('#ledgerPaymentForm [name=paymentTime]');
+            const sync=()=>window.rfReceiptTimeLimit(receiptDate,receiptTime);
+            receiptDate.addEventListener('change',sync);
+            for(const event of ['focus','input','change'])receiptTime.addEventListener(event,sync);
+            sync();
+        }
+        if(!late)root.querySelector('#ledgerDiscountForm').onsubmit = async (e) => {
             e.preventDefault();
             if(student.archived)return;
             const amount = Number(new FormData(e.currentTarget).get('discount'));
@@ -521,11 +536,11 @@
         const date = d.get('paymentDate');
         if (
             !date ||
-            date.slice(0, 7) !== monthStart().slice(0, 7) ||
+            (month==='late'?date<lateStart():date.slice(0, 7)!==monthStart().slice(0, 7)) ||
             !Number.isFinite(Date.parse(date)) ||
             new Date(date).toISOString().slice(0, 10) !== date
         )
-            return alert('Payment date must be in the month folder currently open.');
+            return alert(month==='late'?'Enter an actual receipt date after the allocated session ended.':'Payment date must be in the month folder currently open. For later cash receipts use Late Receipts.');
         if (!Number.isFinite(amount) || amount <= 0) return alert('Enter a valid amount.');
         if (file && file.size > 9 * 1024 * 1024) return alert('Voucher must be under 9 MB.');
         if (file && !['image/png', 'image/jpeg', 'image/webp', 'application/pdf'].includes(file.type))

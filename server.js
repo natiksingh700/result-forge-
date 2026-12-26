@@ -1049,7 +1049,7 @@ app.get('/api/students', requireAuth, async (req, res) => {
     try {
 
         const result = await pool.query(
-            `SELECT s.*,p.start_year AS "academicYearStart",p.admission_year AS "admissionYearStart",p.completed AS "academicCompleted" FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email = $1`,
+            `SELECT s.*,p.start_year AS "academicYearStart",p.admission_year AS "admissionYearStart",p.admission_date::text AS "admissionDate",p.completed AS "academicCompleted" FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email = $1`,
             [user_email]
         );
         
@@ -1058,7 +1058,7 @@ app.get('/api/students', requireAuth, async (req, res) => {
             return {
                 ...r, resultData: undefined,
                 subjects: JSON.parse(r.subjects || '[]'),
-                ...parsedResultData,academicYearStart:r.academicYearStart,admissionYearStart:r.admissionYearStart,academicCompleted:r.academicCompleted
+                ...parsedResultData,academicYearStart:r.academicYearStart,admissionYearStart:r.admissionYearStart,admissionDate:r.admissionDate,academicCompleted:r.academicCompleted
             };
         });
         res.json(students);
@@ -1108,7 +1108,7 @@ app.patch('/api/students/:id', requireAuth, async (req, res) => {
         const result = await school.transaction(pool,async c=>{
             await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[user_email]);
             await academic.ensure(c,user_email);
-            const profile=(await c.query('SELECT start_year,admission_year,completed FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[user_email,studentId])).rows[0];
+            const profile=(await c.query('SELECT start_year,admission_year,admission_date::text,completed FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[user_email,studentId])).rows[0];
             if(!profile)return {rowCount:0,rows:[]};
             if(req.body.academicYearStart!=null&&Number(req.body.academicYearStart)!==profile.start_year)return {stale:true};
             const previous=new Map((await c.query('SELECT id,"studentName","classSection","fatherName","motherName",address,"resultData" FROM students WHERE user_email=$1',[user_email])).rows.map(row=>[String(row.id),row]));
@@ -1133,10 +1133,10 @@ app.patch('/api/students/:id', requireAuth, async (req, res) => {
             );
             if(updated.rowCount){
                 await require('./transport-data').recordRouteChange(c,user_email,{...old,completed:profile.completed},{...updated.rows[0],completed:profile.completed},profile.start_year);
-                await academic.setAdmission(c,user_email,studentId,req.body.newAdmission);
+                await academic.setAdmission(c,user_email,studentId,req.body.newAdmission,req.body.admissionDate);
             }
-            updated.profile=(await c.query('SELECT start_year AS "academicYearStart",admission_year AS "admissionYearStart",completed AS "academicCompleted" FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[user_email,studentId])).rows[0];
-            if(updated.profile?.admissionYearStart!==profile.admission_year)await writeAuditEvent(req,{category:'fee',action:'edited',entityType:'admission_status',entityId:studentId,studentId,studentName,classSection,summary:'Admission status changed · '+studentName,beforeData:{admissionYear:profile.admission_year},afterData:{admissionYear:updated.profile.admissionYearStart}},c);
+            updated.profile=(await c.query('SELECT start_year AS "academicYearStart",admission_year AS "admissionYearStart",admission_date::text AS "admissionDate",completed AS "academicCompleted" FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[user_email,studentId])).rows[0];
+            if(updated.profile?.admissionYearStart!==profile.admission_year||updated.profile?.admissionDate!==profile.admission_date)await writeAuditEvent(req,{category:'fee',action:'edited',entityType:'admission_status',entityId:studentId,studentId,studentName,classSection,summary:'Admission status changed · '+studentName,beforeData:{admissionYear:profile.admission_year,admissionDate:profile.admission_date},afterData:{admissionYear:updated.profile.admissionYearStart,admissionDate:updated.profile.admissionDate}},c);
             return updated;
         });
         if(result.stale)return res.status(409).json({error:'Academic session changed. Refresh the roster before saving.'});
@@ -1147,6 +1147,7 @@ app.patch('/api/students/:id', requireAuth, async (req, res) => {
         return res.json({ message: "Student details updated successfully.", id: result.rows[0].id,...result.profile });
     } catch (err) {
         if(err.studentValidation)return res.status(400).json({error:err.message});
+        if(err.transportBillingConflict)return res.status(409).json({error:err.message});
         console.error("Student update error:", err);
         return res.status(500).json({ error: "Unable to update student details right now. Please try again." });
     }
@@ -1220,7 +1221,7 @@ app.post('/api/students', requireAuth, async (req, res) => {
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[user_email]);
         // Do not suppress the rollover's audit trail; the bulk-save audit is handled below.
         await academic.ensure(client,user_email);
-        const oldRowsResult = await client.query('SELECT s.*,p.start_year AS "academicYearStart",p.admission_year AS "admissionYearStart",p.completed AS "academicCompleted" FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email = $1 FOR UPDATE OF s,p', [user_email]);
+        const oldRowsResult = await client.query('SELECT s.*,p.start_year AS "academicYearStart",p.admission_year AS "admissionYearStart",p.admission_date::text AS "admissionDate",p.completed AS "academicCompleted" FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email = $1 FOR UPDATE OF s,p', [user_email]);
         const oldStudents = new Map(oldRowsResult.rows.map(r => [String(r.id), r]));
         const promotedIds=new Set((await client.query('SELECT DISTINCT student_id FROM student_session_history WHERE user_email=$1',[user_email])).rows.map(r=>String(r.student_id)));
         if(students.some(row=>{
@@ -1268,13 +1269,14 @@ app.post('/api/students', requireAuth, async (req, res) => {
         const rows = students.map(s => {
             const {
                 id, user_email: ignoredEmail, studentName, classSection,
-                fatherName, motherName, address, dob, subjects, resultData: ignoredRaw, academicYearStart, admissionYearStart, academicCompleted, newAdmission, ...resultData
+                fatherName, motherName, address, dob, subjects, resultData: ignoredRaw, academicYearStart, admissionYearStart, admissionDate, academicCompleted, newAdmission, ...resultData
             } = s;
             const prior=oldStudents.get(String(id)),priorResult=JSON.parse(prior?.resultData||'{}');
             for(const k of ['usesTransport','mobileNumber','category','admitCardNo'])if(resultData[k]===undefined&&priorResult[k]!==undefined)resultData[k]=priorResult[k];
             return {
                 id: String(id ?? crypto.randomUUID()),
                 newAdmission: newAdmission!==false,
+                admissionDate,admissionYearStart,
                 studentName: studentName || '',
                 classSection: classSection || '',
                 fatherName: fatherName || '',
@@ -1313,7 +1315,11 @@ app.post('/api/students', requireAuth, async (req, res) => {
                 return res.status(409).json({error:'Student ID already in use. Review the imported file.'});
             }
         }
-        for(const row of rows)if(!oldStudents.has(String(row.id)))await academic.enroll(client,user_email,row.id,row.newAdmission);
+        for(const row of rows){
+            if(!oldStudents.has(String(row.id)))await academic.enroll(client,user_email,row.id,row.newAdmission,academic.yearForDate(),row.admissionDate,row.admissionYearStart);
+            else if(row.admissionDate!==undefined&&row.admissionDate!==(oldStudents.get(String(row.id)).admissionDate??null))
+                await academic.setAdmission(client,user_email,row.id,undefined,row.admissionDate);
+        }
         // Capture adds, removals and meaningful edits from the bulk-save path (results, fee fields and student details).
         const newIds = new Set(rows.map(r => String(r.id)));
         const auditInsert = async (event) => client.query(
@@ -1356,12 +1362,13 @@ app.post('/api/students', requireAuth, async (req, res) => {
         for (const [id, old] of oldStudents) {
             if (!newIds.has(id)) await auditInsert({category:'student',action:'deleted',entityType:'student',studentId:id,studentName:old.studentName,classSection:old.classSection,summary:'Student record removed: '+(old.studentName||id),beforeData:old});
         }
-        const profiles=(await client.query('SELECT p.student_id AS id,p.start_year AS "academicYearStart",p.admission_year AS "admissionYearStart",p.completed AS "academicCompleted" FROM student_session_profiles p JOIN students s ON s.user_email=p.user_email AND s.id=p.student_id WHERE p.user_email=$1',[user_email])).rows;
+        const profiles=(await client.query('SELECT p.student_id AS id,p.start_year AS "academicYearStart",p.admission_year AS "admissionYearStart",p.admission_date::text AS "admissionDate",p.completed AS "academicCompleted" FROM student_session_profiles p JOIN students s ON s.user_email=p.user_email AND s.id=p.student_id WHERE p.user_email=$1',[user_email])).rows;
         await client.query('COMMIT');
         res.json({ message: "Database saved successfully",sessions:profiles });
     } catch(err) {
         await client.query('ROLLBACK');
-        res.status(500).json({ error: err.message });
+        if(err.transportBillingConflict)return res.status(409).json({error:err.message});
+        res.status(err.studentValidation?400:500).json({ error: err.message });
     } finally {
         client.release();
     }
@@ -1402,7 +1409,7 @@ app.post('/api/migrate', requireAuth, async (req, res) => {
             catch(err){throw Object.assign(err,{studentValidation:true});}
             let count=0;
             for (const s of incoming) {
-                const { id, user_email: ue, studentName, classSection, fatherName, motherName, address, dob, subjects, resultData: ignoredRaw, academicYearStart, admissionYearStart, academicCompleted,newAdmission, ...resultData } = s;
+                const { id, user_email: ue, studentName, classSection, fatherName, motherName, address, dob, subjects, resultData: ignoredRaw, academicYearStart, admissionYearStart, admissionDate, academicCompleted,newAdmission, ...resultData } = s;
                 const inserted = await client.query(
                     `INSERT INTO students (id, user_email, "studentName", "classSection", "fatherName", "motherName", address, dob, subjects, "resultData")
                      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -1410,7 +1417,7 @@ app.post('/api/migrate', requireAuth, async (req, res) => {
                     [id,email,studentName,classSection,fatherName,motherName,address,dob,JSON.stringify(subjects||[]),JSON.stringify(resultData)]
                 );
                 if(!inserted.rowCount)throw Object.assign(Error('Student ID already in use. Review the imported file.'),{studentValidation:true});
-                await academic.enroll(client,email,id,false);
+                await academic.enroll(client,email,id,false,academic.yearForDate(),admissionDate,admissionYearStart);
                 count++;
             }
             await writeAuditEvent(req, {
