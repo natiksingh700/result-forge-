@@ -131,8 +131,8 @@
             if (!response.ok || !Array.isArray(data.entries)) throw Error();
             if (
                 !loaded ||
-                JSON.stringify([entries, salaries, payroll,directory,archivedFolders,cashbookName]) !==
-                    JSON.stringify([data.entries, data.salaries, data.payroll,data.directory||[],data.archivedFolders||[],data.cashbookName||'Expenses'])
+                JSON.stringify([entries, salaries, payroll,automaticSalaryPayments,directory,archivedFolders,cashbookName]) !==
+                    JSON.stringify([data.entries, data.salaries, data.payroll,data.automaticSalaryPayments||[],data.directory||[],data.archivedFolders||[],data.cashbookName||'Expenses'])
             ) {
                 directory=data.directory||[];
                 archivedFolders=data.archivedFolders||[];
@@ -140,6 +140,7 @@
                 if(isExpenseFolder()&&!folder.category)folder.name=cashbookName;
                 salaries = data.salaries || [];
                 payroll = data.payroll || [];
+                automaticSalaryPayments=data.automaticSalaryPayments||[];
                 entries = data.entries;
                 updateClasses();
                 loaded = true;
@@ -309,7 +310,7 @@
     };
     let folder = null,
         salaries = [],
-        payroll = [];
+        payroll = [], automaticSalaryPayments=[];
     const period = $('salaryPeriod'), workPeriod=$('salaryWorkPeriod');
     let selectedWorkPeriod='', salaryViewMode='', periodModeManual=false;
     period.value = day(new Date()).slice(0, 7);
@@ -424,13 +425,16 @@
             button.disabled = false;
         }
     };
+    // Derived salary allocations are views of original general payments, never new transactions.
+    const salaryPayments=()=>[...payroll,...automaticSalaryPayments.map(row=>({...row,payKind:'salary',period:row.date,autoSalary:true}))];
+    const salaryDetail=row=>details({...row,source:'manual',...(row.autoSalary?{payKind:'',period:'',autoSalary:false}:{})});
     function salarySummary(person, scope) {
         const month=scope.slice(0,7), specific=scope.length===10;
         const monthSetting=salarySchedule(person,month);
         const wage=specific?monthSetting.dailyRows.find(x=>x.period===scope):null;
         const setting=specific?{...monthSetting,amount:wage?Number(wage.amount):null,dailyRows:wage?[wage]:[]}:monthSetting;
         const configured=setting.amount!==null;
-        const monthRows=payroll.filter(x=>key(x)===key(person)&&x.period.slice(0,7)===month);
+        const monthRows=salaryPayments().filter(x=>key(x)===key(person)&&x.period.slice(0,7)===month);
         const rows=specific?monthRows.filter(x=>x.period===scope):monthRows;
         const sum = (k,list=rows) =>
             list.reduce((n, r) => n + (r.payKind === k ? Math.round(Number(r.amount) * 100) : 0), 0);
@@ -465,7 +469,7 @@
     }
     function datewiseDueRows(today=day(new Date())) {
         const paid=new Map();
-        for(const r of payroll){
+        for(const r of salaryPayments()){
             if(r.period.length!==10||r.date>today)continue;
             const id=key(r)+r.period;
             const amount=Math.round(Number(r.amount)*100)*(r.payKind.endsWith('refund')?-1:1);
@@ -522,7 +526,7 @@
         const due=dueRows.find(x=>key(x)===key(folder)&&x.period===scope);
         $('salaryTypeSummary').textContent=isDate?'Date-wise wages · '+dateLabel(scope):setting.amount===null?'Salary not set':'Monthly recurring salary';
         if(due)$('salaryTypeSummary').append(' ',dueBadge(due.due));
-        $('salaryPeriodHint').textContent=isDate?'Salary and payments assigned to this work date only.':'Full salary period, including all dated and whole-month payments.';
+        $('salaryPeriodHint').textContent=isDate?'Salary and payments for this work date, including same-day general payments unless excluded.':'Full salary period, including all dated and whole-month payments.';
         $('salaryAllocationHint').hidden=!(isDate&&unallocated.length);
         $('salaryAllocationHint').textContent=isDate&&unallocated.length?rupees(unallocatedNet/100)+' in older whole-month payments is not assigned to a work date. Edit an entry below to link it.':'';
         $('salaryUnassignedRows').hidden=!(isDate&&unallocated.length);
@@ -550,8 +554,8 @@
             return block;
         }));
         $('salaryRows').replaceChildren(...rows.map(r=>{
-            const btn=element('button',join([r.date,r.period.length===10?'Work date '+dateLabel(r.period):'Whole month',payLabels[r.payKind],rupees(r.amount),r.mode,r.notes]));
-            btn.onclick=()=>details({...r,source:'manual'});
+            const btn=element('button',join([r.date,r.period.length===10?'Work date '+dateLabel(r.period):'Whole month',r.autoSalary?'Other salary paid (automatic)':payLabels[r.payKind],rupees(r.amount),r.mode,r.notes]));
+            btn.onclick=()=>salaryDetail(r);
             return btn;
         }));
     }
@@ -783,6 +787,7 @@
             ['Admission ID', row.admission],
             ['Type', payLabels[row.payKind]],
             ['Salary period', row.period],
+            ['Salary allocation', automaticSalaryPayments.some(r=>r.id===row.id)&&row.source==='manual'?'Date-wise salary · '+dateLabel(row.date)+' (automatic)':row.salaryExcluded?'Excluded from date-wise salary':''],
             ['Purpose', row.purpose],
             ['Expense category',expenseTransaction(row)?expenseName(row):''],
             ['Class', classLabel(row)],
@@ -840,6 +845,7 @@
         ]) {
             form.elements.namedItem(key).value = key==='direction'&&row ? viewDirection(row.direction) : key==='period'?String(selected.period||'').slice(0,7):selected[key] ?? '';
         }
+        form.elements.salaryExcluded.checked=!!selected.salaryExcluded;
         form.elements.payPeriodMode.value=selected.period?.length===10?'date':'month';
         form.elements.payWorkDate.value=selected.period?.length===10?selected.period:'';
         if(!row&&selectedWorkPeriod&&isStaff(folder)){
@@ -945,6 +951,7 @@
         if(!remove&&values.partyType==='student') return saveStudentFee(values);
         if(!remove) {
             values.payKind ||= '';
+            values.salaryExcluded=!values.payKind&&form.elements.salaryExcluded.checked&&!form.elements.salaryExcluded.disabled;
             if(values.payKind&&values.payPeriodMode==='date'){
                 if(!values.payWorkDate)return showError('Choose the work date this salary payment applies to.');
                 values.period=values.payWorkDate;
@@ -1052,6 +1059,8 @@
         $('reportManualHint').textContent=isPersonFolder()?'You Got means the school paid this person; You Gave means the person paid the school.':'You Gave means the school paid; You Got means the school received.';
 
         if(converting) for(const field of ['amount','mode','date','time','notes','reference']) form.elements[field].value=selected[field]??'';
+        $('reportSalaryExcludedLabel').hidden=true;
+        form.elements.salaryExcluded.disabled=true;
         $('reportExpenseCategoryLabel').hidden=true;
         form.elements.expenseCategory.disabled=true;
         for(const field of ['amount','mode','date','time','notes','reference']) form.elements[field].disabled=converting;
@@ -1082,6 +1091,9 @@
         }
         syncPayPeriod(!!kind);
         const showCategory=viewDirection(form.elements.direction.value)==='out'||!!form.elements.payKind.value;
+        const generalOut=!kind&&viewDirection(form.elements.direction.value)==='out';
+        $('reportSalaryExcludedLabel').hidden=!generalOut;
+        form.elements.salaryExcluded.disabled=!generalOut;
         $('reportExpenseCategoryLabel').hidden=!showCategory;
         form.elements.expenseCategory.disabled=!showCategory;
         if(showCategory&&!form.elements.expenseCategory.value) form.elements.expenseCategory.value=expenseFolder?(folder.category||'Expenses'):'Expenses';
@@ -1176,7 +1188,7 @@
 
     window.openMoneyReport = (apiFetch, normalize) => {
         const account=sessionStorage.getItem('currentUser');
-        if(account!==activeAccount){activeAccount=account;advancedFiltersOpen=false;selectedWorkPeriod='';salaryViewMode='';folder=null;directory=[];archivedFolders=[];cashbookName='Expenses';salaries=[];payroll=[];entries=[];loaded=false;setPeriod('month');}
+        if(account!==activeAccount){activeAccount=account;advancedFiltersOpen=false;selectedWorkPeriod='';salaryViewMode='';folder=null;directory=[];archivedFolders=[];cashbookName='Expenses';salaries=[];payroll=[];automaticSalaryPayments=[];entries=[];loaded=false;setPeriod('month');}
 
         if (!request) {
             request = apiFetch;

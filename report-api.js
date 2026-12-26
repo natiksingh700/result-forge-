@@ -18,14 +18,14 @@ const schema = `
         reference TEXT NOT NULL,
         notes TEXT NOT NULL,
         staff_ref TEXT NOT NULL DEFAULT '', pay_kind TEXT NOT NULL DEFAULT '', period TEXT NOT NULL DEFAULT '',
-        party_type TEXT, expense_category TEXT,
+        party_type TEXT, expense_category TEXT, salary_excluded BOOLEAN NOT NULL DEFAULT FALSE,
         version INTEGER NOT NULL DEFAULT 1,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         PRIMARY KEY (user_email, id)
     )`;
 const columns = `id, direction, name, purpose, amount,
     to_char(entry_date, 'YYYY-MM-DD') AS date, entry_time AS time,
-    mode, class_name AS "className", reference, notes, staff_ref AS "staffRef", pay_kind AS "payKind", period, version, party_type AS "partyType", expense_category AS "expenseCategory"`;
+    mode, class_name AS "className", reference, notes, staff_ref AS "staffRef", pay_kind AS "payKind", period, version, party_type AS "partyType", expense_category AS "expenseCategory", salary_excluded AS "salaryExcluded"`;
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const modes = ['Cash', 'UPI', 'Bank Transfer', 'Cheque', 'Card', 'Other'];
@@ -75,6 +75,8 @@ function parseEntry(body) {
         return null;
     const category=body.expenseCategory ?? '';
     if(typeof category!=='string'||category.length>160||category.includes('\0')) return null;
+    if(body.salaryExcluded!=null&&typeof body.salaryExcluded!=='boolean')return null;
+    row.salaryExcluded=!row.payKind&&direction==='out'&&body.salaryExcluded===true;
     row.partyType=row.payKind?'staff':body.partyType||null;
     row.expenseCategory=direction==='out'||row.payKind ? (row.payKind&&(!tidy(category)||tidy(category).toLowerCase()==='expenses')?null:tidy(category)||'Expenses') : null;
     return row.name && row.purpose ? row : null;
@@ -116,7 +118,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                 `
                 SELECT 'manual' AS source, CAST(id AS TEXT) AS id, direction, name, purpose, amount,
                        to_char(entry_date, 'YYYY-MM-DD') AS date, entry_time AS time,
-                       mode, class_name AS "className", reference, notes, staff_ref AS "staffRef", pay_kind AS "payKind", period, version, party_type AS "partyType", expense_category AS "expenseCategory",
+                       mode, class_name AS "className", reference, notes, staff_ref AS "staffRef", pay_kind AS "payKind", period, version, party_type AS "partyType", expense_category AS "expenseCategory", salary_excluded AS "salaryExcluded",
                        '' AS receipt, '' AS year, '' AS "studentId", '' AS admission, created_at
                 FROM report_entries
                 WHERE user_email = $1 AND entry_date BETWEEN $2 AND $3
@@ -125,7 +127,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                        COALESCE(NULLIF(p.student_snapshot->>'name',''),NULLIF(s."studentName", ''), 'Student ' || p.student_id),
                        'School fee', p.amount, to_char(p.payment_date, 'YYYY-MM-DD'), p.payment_time,
                        p.payment_mode, COALESCE(p.student_snapshot->>'class',s."classSection", ''), COALESCE(p.transaction_id, ''),
-                       COALESCE(p.remarks, ''), '', '', '', NULL, NULL, NULL, COALESCE(p.receipt_no, ''),
+                       COALESCE(p.remarks, ''), '', '', '', NULL, NULL, NULL, FALSE, COALESCE(p.receipt_no, ''),
                        p.academic_year, p.student_id, COALESCE(p.student_snapshot->>'admission',s."resultData"::jsonb->>'admitCardNo',''), p.created_at
                 FROM fee_ledger_payments p
                 LEFT JOIN students s ON s.id = p.student_id AND s.user_email = p.user_email
@@ -142,6 +144,16 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                 `SELECT ${columns} FROM report_entries WHERE user_email=$1 AND pay_kind<>'' ORDER BY entry_date DESC,entry_time DESC`,
                 [req.user.email],
             );
+            // General payments to the exact person on a configured work date also
+            // settle that day's wage. Keep them as their original cash entries,
+            // and allow explicitly unrelated expenses to opt out.
+            const workDates=new Set(salaries.rows.filter(r=>r.period.length===10)
+                .map(r=>reportFolderKey('person',r.name,r.staffRef)+r.period));
+            const general=workDates.size?(await pool.query(
+                `SELECT ${columns} FROM report_entries WHERE user_email=$1 AND direction='out' AND pay_kind='' AND salary_excluded=FALSE
+                 AND to_char(entry_date,'YYYY-MM-DD') IN (SELECT period FROM school_salaries WHERE user_email=$1 AND length(period)=10)
+                 ORDER BY entry_date DESC,entry_time DESC`,[req.user.email])).rows:[];
+            const automaticSalaryPayments=general.filter(r=>workDates.has(reportFolderKey('person',r.name,r.staffRef)+r.date));
             // Directory is independent of the cash-report date filter. Only manual entries create person/item folders.
             const directory=await pool.query(
                 `SELECT DISTINCT name,staff_ref AS "staffRef",party_type AS "partyType",pay_kind AS "payKind",direction,expense_category AS "expenseCategory"
@@ -156,6 +168,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                 entries: result.rows,
                 salaries: salaries.rows,
                 payroll: payroll.rows,
+                automaticSalaryPayments,
             });
         } catch (err) {
             console.error('Report read failed', err.code);
@@ -224,17 +237,18 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                     entry.period,
                     entry.partyType,
                     entry.expenseCategory,
+                    entry.salaryExcluded?1:0,
                 ];
                 const saved = await client.query(
                     adding
                         ? `
                     INSERT INTO report_entries (user_email, id, direction, name, purpose, amount,
-                        entry_date, entry_time, mode, class_name, reference, notes,staff_ref,pay_kind,period,party_type,expense_category)
-                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+                        entry_date, entry_time, mode, class_name, reference, notes,staff_ref,pay_kind,period,party_type,expense_category,salary_excluded)
+                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
                     ON CONFLICT (user_email, id) DO NOTHING RETURNING ${columns}`
                         : `
                     UPDATE report_entries SET direction=$3, name=$4, purpose=$5, amount=$6,
-                        entry_date=$7, entry_time=$8, mode=$9, class_name=$10, reference=$11, notes=$12,staff_ref=$13,pay_kind=$14,period=$15,party_type=$16,expense_category=$17,
+                        entry_date=$7, entry_time=$8, mode=$9, class_name=$10, reference=$11, notes=$12,staff_ref=$13,pay_kind=$14,period=$15,party_type=$16,expense_category=$17,salary_excluded=$18,
                         version=version+1 WHERE user_email=$1 AND id=$2 RETURNING ${columns}`,
                     values,
                 );

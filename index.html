@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ResultForge | School Portal</title>
     <link rel="stylesheet" href="jk.caa.css?v=13">
-    <link rel="stylesheet" href="money-report.css?v=8">
+    <link rel="stylesheet" href="money-report.css?v=9">
     <link rel="icon" href="school-mark.svg" type="image/svg+xml">
     <link rel="stylesheet" href="school.css?v=5">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
@@ -885,6 +885,7 @@
                     <label id="payPeriodModeLabel" hidden>Salary period type<select name="payPeriodMode"><option value="month">Whole month</option><option value="date">Specific work date</option></select></label>
                     <label id="payPeriodLabel" hidden>Salary period (month)<input type="month" name="period"></label>
                     <label id="payWorkDateLabel" hidden>Work date this payment applies to<input type="date" name="payWorkDate" disabled><small class="mr-hint">The work date and actual payment date can be different.</small></label>
+                    <label id="reportSalaryExcludedLabel" hidden><span><input type="checkbox" name="salaryExcluded" disabled> Do not deduct this expense from date-wise salary</span><small class="mr-hint">General payments to a person on a configured work date automatically reduce their wage due unless excluded.</small></label>
                     <label id="reportExpenseCategoryLabel" hidden>Expense category<input name="expenseCategory" list="expenseCategoryOptions" maxlength="160" placeholder="Expenses, Electricity, Stationery…"><small class="mr-hint">Use an existing category or type a new one. This does not create a second payment.</small></label>
                     <datalist id="expenseCategoryOptions"></datalist>
                     <label id="reportPurposeLabel">Purpose<input name="purpose" required maxlength="160" placeholder="What was this payment for?"></label>
@@ -1174,7 +1175,7 @@
     <script src="document.js?v=2.40"></script>
     <script src="fee-ledger.js?v=1.0"></script>
     <script src="activity-history.js?v=1.1"></script>
-    <script src="money-report.js?v=11"></script>
+    <script src="money-report.js?v=12"></script>
     <script src="transfer-tools.js?v=1.1"></script>
     <script src="school.js?v=2"></script>
 </body>

@@ -120,6 +120,41 @@ async function run(){
         await click('#reportForm [type=submit]');await p.waitForSelector('#reportDialog',{state:'hidden'});await wait('#salaryStats div:last-child strong','₹0');
         assert(!(await p.isVisible('#salaryAllocationHint')));await p.waitForFunction(()=>salaryDuePanel.hidden);
         const legacy=(await api('money-report')).entries.find(r=>r.name==='Legacy Date QA');assert.equal(legacy.period,'2026-12-11');assert.equal(legacy.date,'2026-12-22');
+        // Reproduce a normal cash expense recorded before salary setup, including
+        // a staff reference, multiple dates, an unrelated expense and a namesake.
+        const general={id:randomUUID(),name:'Staff Auto',staffRef:'Staff Auto',partyType:'other',purpose:'TRANSPORT',direction:'out',amount:650,date:'2026-12-26',time:'01:06',mode:'Cash',expenseCategory:'Expenses'};
+        await api('money-report','POST',general);
+        await api('money-report','POST',{...general,id:randomUUID(),name:' staff AUTO ',date:'2026-12-25',amount:300});
+        await api('money-report','POST',{...general,id:randomUUID(),amount:20,salaryExcluded:true});
+        await api('money-report','POST',{...general,id:randomUUID(),staffRef:'Another ID',amount:100});
+        await api('money-report','POST',{...general,id:randomUUID(),direction:'in',amount:10});
+        assert.equal((await api('money-report')).automaticSalaryPayments.length,0);
+        await api('salary','PUT',{name:'STAFF AUTO',staffRef:'STAFF AUTO',salaryType:'datewise',date:'2026-12-26',amount:700});
+        await api('salary','PUT',{name:'STAFF AUTO',staffRef:'STAFF AUTO',salaryType:'datewise',date:'2026-12-25',amount:500});
+        const matched=await api('money-report?from=2026-12-01&to=2026-12-01');
+        assert.equal(matched.entries.length,0);assert.equal(matched.automaticSalaryPayments.length,2);
+        assert.deepEqual(matched.automaticSalaryPayments.map(x=>[x.date,+x.amount]),[['2026-12-26',650],['2026-12-25',300]]);
+        await click('#allFolders');await click('#reportRefresh');await wait('#salaryDueRows','STAFF AUTO');
+        const autoDue=p.locator('#salaryDueRows button').filter({hasText:/Staff Auto/i});
+        assert.equal(await autoDue.count(),2);
+        assert((await autoDue.filter({hasText:'26 Dec'}).innerText()).includes('₹50'));
+        assert((await autoDue.filter({hasText:'25 Dec'}).innerText()).includes('₹200'));
+        await autoDue.filter({hasText:'26 Dec'}).click();await wait('#salaryStats div:last-child strong','₹50');
+        assert.deepEqual(await stats(),['700','0','650','50']);
+        assert((await p.locator('#salaryRows button').innerText()).includes('automatic'));
+        await fill('#salaryWorkPeriod','2026-12-25');await wait('#salaryStats div:last-child strong','₹200');assert.deepEqual(await stats(),['500','0','300','200']);
+        await fill('#salaryWorkPeriod','2026-12-26');await wait('#salaryStats div:last-child strong','₹50');
+        await p.locator('#salaryRows button').click();await click('#reportEdit');
+        assert.equal(await p.locator('#reportForm [name=payKind]').inputValue(),'');
+        await p.check('#reportForm [name=salaryExcluded]');await click('#reportForm [type=submit]');await p.waitForSelector('#reportDialog',{state:'hidden'});await wait('#salaryStats div:last-child strong','₹700');
+        const entry=p.locator('#reportRows button').filter({hasText:'₹650'});await entry.click();await click('#reportEdit');
+        assert(await p.locator('#reportForm [name=salaryExcluded]').isChecked());
+        await p.uncheck('#reportForm [name=salaryExcluded]');await fill('#reportForm [name=amount]',700);await click('#reportForm [type=submit]');await p.waitForSelector('#reportDialog',{state:'hidden'});await wait('#salaryStats div:last-child strong','₹0');
+        assert.equal(await p.locator('#salaryTypeSummary .mr-due-badge').count(),0);
+        const savedGeneral=(await api('money-report')).entries.find(x=>x.id===general.id);
+        assert.equal(savedGeneral.payKind,'');assert.equal(savedGeneral.expenseCategory,'Expenses');assert.equal(+savedGeneral.amount,700);
+        await p.locator('#salaryRows button').click();await click('#reportDelete');await click('#reportRemove');await p.waitForSelector('#reportDialog',{state:'hidden'});await wait('#salaryStats div:last-child strong','₹700');
+        console.log('PASS automatic general wage payments: 700-650=50; separate dates, exclusions, namesake, date filters, edit/delete and no double count');
         assert.deepEqual(errors,[]);
         console.log('PASS browser pure date-wise controls, per-date advances/settlement, due badges, no future alerts, no recurrence, monthly history, independent payment date, no duplicate expense');
     }finally{await browser.close();}
