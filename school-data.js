@@ -43,8 +43,14 @@ const tidy = (s) =>
         .normalize('NFC')
         .trim()
         .replace(/\s+/gu, ' ');
+const reportFolderKey=(kind,name,ref='')=>JSON.stringify([kind,tidy(name).toLowerCase(),kind==='person'?tidy(ref).toLowerCase():'']);
+const folderArchiveSchema=`CREATE TABLE IF NOT EXISTS report_folder_archives (
+    user_email TEXT NOT NULL, folder_key TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('person','expense')),
+    name TEXT NOT NULL, staff_ref TEXT NOT NULL DEFAULT '', archived_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY(user_email,folder_key))`;
 const bad = (message) => Object.assign(new Error(message), { status: 400 });
 const migration = `
+${folderArchiveSchema};
 CREATE TABLE IF NOT EXISTS school_records (
  user_email TEXT PRIMARY KEY, version INTEGER NOT NULL DEFAULT 1, payload JSONB NOT NULL);
 CREATE TABLE IF NOT EXISTS school_salaries (
@@ -369,6 +375,34 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
         );
         return saved.rows[0];
     });
+    // Folders are views over financial transactions. Delete hides the view, never deletes money.
+    route('put','report-folders/visibility',async(c,email,body,req)=>{
+        const kind=body.kind,name=tidy(body.name),ref=kind==='person'?tidy(body.staffRef):'';
+        if(!['person','expense'].includes(kind)||typeof body.archived!=='boolean'||!name||name.length>160||ref.length>60||name.includes('\0')||ref.includes('\0'))
+            throw bad('Choose a valid folder.');
+        if(kind==='expense'&&name.toLowerCase()==='expenses')throw bad('The main Expenses summary cannot be removed.');
+        const key=reportFolderKey(kind,name,ref);
+        let changed;
+        if(body.archived){
+            const directory=kind==='person'?
+                (await c.query(`SELECT DISTINCT name,staff_ref FROM report_entries WHERE user_email=$1
+                   UNION SELECT DISTINCT name,staff_ref FROM school_salaries WHERE user_email=$1`,[email])).rows:
+                (await c.query(`SELECT DISTINCT expense_category AS name,'' AS staff_ref FROM report_entries
+                   WHERE user_email=$1 AND direction='out' AND pay_kind='' AND expense_category IS NOT NULL`,[email])).rows;
+            if(!directory.some(row=>reportFolderKey(kind,row.name,row.staff_ref)===key))
+                throw Object.assign(bad('Folder not found in this school.'),{status:404});
+            changed=await c.query(`INSERT INTO report_folder_archives(user_email,folder_key,kind,name,staff_ref)
+                VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING folder_key`,[email,key,kind,name,ref]);
+        }else{
+            changed=await c.query('DELETE FROM report_folder_archives WHERE user_email=$1 AND folder_key=$2 RETURNING folder_key',[email,key]);
+        }
+        if(changed.rowCount)await writeAuditEvent(req,{
+            category:'report',action:body.archived?'archived':'restored',entityType:'report_folder',entityId:key,
+            summary:(body.archived?'Folder archived · ':'Folder restored · ')+name+' · All transactions kept',
+            afterData:{kind,name,staffRef:ref,archived:body.archived}
+        },c);
+        return {success:true,archived:body.archived};
+    });
     route('put', 'salary', async (c, email, body, req) => {
         const name = tidy(body.name),
             ref = tidy(body.staffRef),
@@ -380,6 +414,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
         const before = (
             await c.query('SELECT * FROM school_salaries WHERE user_email=$1 AND party=$2 AND period=$3', args)
         ).rows[0];
+        await c.query('DELETE FROM report_folder_archives WHERE user_email=$1 AND folder_key=$2',[email,reportFolderKey('person',name,ref)]);
         if (before && Number(before.amount) === Number(body.amount)) return before;
         const after = (
             await c.query(
@@ -404,4 +439,4 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
     });
     require('./school-backup')(route, secret, writeAuditEvent);
 }
-module.exports = { migration, install, money, dateOK, dobOK, yearOK, tidy, transaction, ensureAcademicYear, currentAcademicYear, academicYearForDate };
+module.exports = { migration, install, money, dateOK, dobOK, yearOK, tidy, transaction, ensureAcademicYear, currentAcademicYear, academicYearForDate, reportFolderKey, folderArchiveSchema };

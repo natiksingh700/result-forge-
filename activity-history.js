@@ -19,7 +19,7 @@ const loadSeen=()=>{try{seen=JSON.parse(localStorage.getItem(seenKey())||'{}')||
 const saveSeen=()=>{seen.page=maxId(events);try{localStorage.setItem(seenKey(),JSON.stringify(seen));}catch(_){}};
 const maxId=list=>list.reduce((m,e)=>Math.max(m,Number(e.id)||0),0);
 const unread=list=>maxId(list)>Number(seen.page||0);
-const actionLabel=e=>({added:'Added',created:'Created',edited:'Updated',deleted:'Deleted',updated:'Updated',imported:'Imported',exported:'Exported',reset:'Reset',changed:'Changed'}[String(e.action||'').toLowerCase()]||'Updated');
+const actionLabel=e=>({added:'Added',created:'Created',edited:'Updated',deleted:'Deleted',archived:'Archived',restored:'Restored',updated:'Updated',imported:'Imported',exported:'Exported',reset:'Reset',changed:'Changed'}[String(e.action||'').toLowerCase()]||'Updated');
 const displayCategory=c=>c==='settings'?'other':c;
 const categoryLabel=c=>labels[displayCategory(c)]||'Other Changes';
 const formatTime=v=>{const d=new Date(v);return isNaN(d)?'Date not available':d.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});};

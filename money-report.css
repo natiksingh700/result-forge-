@@ -310,3 +310,9 @@ body:has(#reportDialog[open]) { overflow: hidden; }
 #expenseFolders small {color:var(--muted);line-height:1.5}
 .mr-section-heading {font-size:14px;font-weight:750;margin:7px 0;color:var(--muted)}
 #ledgerFolders {margin-top:8px}
+
+#moneyReportView #reportDeleteFolder {color:var(--red);background:var(--rose)}
+#reportArchiveDialog {width:min(480px,94vw);margin:auto;padding:20px;border:0;border-radius:18px;background:var(--paper);color:var(--ink)}
+#reportArchiveDialog::backdrop {background:#0d204599}
+#reportArchiveRows {display:grid;gap:8px;margin-top:14px}
+#reportArchiveRows div {display:flex;justify-content:space-between;gap:12px;align-items:center;overflow-wrap:anywhere;padding:10px;background:var(--wash);border-radius:9px}
