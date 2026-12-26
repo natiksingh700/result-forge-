@@ -256,7 +256,7 @@ module.exports = async ({ school, base, pass, randomUUID }) => {
         await p.waitForTimeout(800);
         assert.equal(+(await api('students'))[0].cgpa, 10);
         console.log('PASS result browser validation, passing and CGPA');
-        await click('#navShowFeeManagerBtn');
+        if(!await p.isVisible('#navShowFeeManagerBtn'))await click('#navFeeSectionBtn');await click('#navShowFeeManagerBtn');
         await click('#feeClassFolderGrid button');
         await wait('#feeTableBody', 'Fee not set');
         await fill('#feeClassDefaultInput', '12000');

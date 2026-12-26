@@ -10,7 +10,7 @@
  const unread=r=>!!r.latestPaymentId&&String(seen()[r.id]||'')!==String(r.latestPaymentId);
  const mark=r=>{const s=seen();if(r.latestPaymentId)s[r.id]=String(r.latestPaymentId);localStorage.setItem(seenKey(),JSON.stringify(s));};
  let data={students:[],rates:[],year:currentYear(),currentYear:currentYear(),years:[currentYear()]},year=currentYear(),route=null,seq=0,loaded=false,saving=false,account=null;
- const active=()=>!$('feeManagerView').classList.contains('hidden')&&$('feeManagementType').value==='transport';
+ const active=()=>!$('feeManagerView').classList.contains('hidden')&&$('navShowTransportBtn').getAttribute('aria-current')==='page';
  const request=async(path,options={})=>{const r=await fetch('/api/transport-ledger/'+path,{...options,cache:'no-store',headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken'),'Content-Type':'application/json',...options.headers}});const v=await r.json();if(!r.ok)throw Error(v.error||'Unable to load transportation fees.');return v;};
  const balance=r=>{const net=Math.max(0,cents(r.feeAmount)-cents(r.discount)),paid=cents(r.paid);return {net,paid,due:Math.max(0,net-paid)};};
  const sums=rows=>rows.reduce((s,r)=>{const b=balance(r);s.net+=b.net;s.paid+=b.paid;s.due+=b.due;return s;},{net:0,paid:0,due:0});

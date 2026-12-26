@@ -77,7 +77,7 @@ async function run(){
     await page.click('#reportForm button[type=submit]'); await page.waitForSelector('#reportDialog',{state:'hidden'});
     await page.waitForFunction(()=>reportIn.textContent.includes('6,750'));
     assert.equal(await page.locator('#ledgerFolders button').count(),0);
-    await page.click('#navShowFeeManagerBtn');
+    if(!await page.isVisible('#navShowFeeManagerBtn'))await page.click('#navFeeSectionBtn');await page.click('#navShowFeeManagerBtn');
     await page.getByRole('button',{name:/Class: 5TH/}).click();
     await page.waitForFunction(()=>document.querySelector('#feeTableBody').textContent.includes('5,750'));
     await page.click('#feeTableBody button');
