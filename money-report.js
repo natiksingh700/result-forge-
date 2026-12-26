@@ -27,6 +27,8 @@
         [date.getFullYear(), date.getMonth() + 1, date.getDate()]
             .map((part) => String(part).padStart(2, '0'))
             .join('-');
+    const receiptToday = () => new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});
+    const actualDate = date => [date, receiptToday()].sort()[0];
     const dateLabel = (date) =>
         new Date(date + 'T00:00:00').toLocaleDateString('en-GB', {
             day: '2-digit',
@@ -837,7 +839,7 @@
             period: isStaff(folder)?period.value:selectedReportMonth(),
             id: crypto.randomUUID(),
             direction: isExpenseFolder()?'out':'in',
-            date: dateInMonth(day(now),isStaff(folder)?period.value:selectedReportMonth()),
+            date: actualDate(dateInMonth(receiptToday(),isStaff(folder)?period.value:selectedReportMonth())),
             time: now.toTimeString().slice(0, 5),
             mode: isModeFolder()?folder.mode:'Cash',
         };
@@ -859,6 +861,7 @@
         ]) {
             form.elements.namedItem(key).value = key==='direction'&&row ? viewDirection(row.direction) : key==='period'?String(selected.period||'').slice(0,7):selected[key] ?? '';
         }
+        form.elements.date.max=receiptToday();
         form.elements.salaryExcluded.checked=!!selected.salaryExcluded;
         form.elements.payPeriodMode.value=selected.period?.length===10?'date':'month';
         form.elements.payWorkDate.value=selected.period?.length===10?selected.period:'';
@@ -1197,8 +1200,8 @@
         // of a saved payment must not change its actual transaction date.
         if(selected?.source)return;
         if(form.elements.payPeriodMode.value==='date'&&form.elements.payWorkDate.value)
-            form.elements.date.value=form.elements.payWorkDate.value;
-        else form.elements.date.value=dateInMonth(form.elements.date.value,form.elements.period.value);
+            form.elements.date.value=actualDate(form.elements.payWorkDate.value);
+        else form.elements.date.value=actualDate(dateInMonth(form.elements.date.value,form.elements.period.value));
     }
     form.elements.period.addEventListener('change',()=>{syncPayPeriod(!!form.elements.payKind.value);syncDateToPeriod();});
     form.elements.payPeriodMode.addEventListener('change',()=>{periodModeManual=true;syncPayPeriod(!!form.elements.payKind.value);syncDateToPeriod();});

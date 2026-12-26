@@ -19,7 +19,7 @@ async function createAccount(){
 }
 async function run(){
   const a=await createAccount(), b=await createAccount(), id=randomUUID(), id2=randomUUID();
-  await a.req('students','POST',{students:[{id,studentName:'Aarav Test',classSection:'5TH',admitCardNo:'A01'},{id:id2,studentName:'Aarav Test',classSection:'6TH',admitCardNo:'A02'}]});
+  await a.req('students','POST',{students:[{id,studentName:'Aarav Test',classSection:'5TH',admitCardNo:'A01'},{id:id2,studentName:'Aarav Test',classSection:'6TH',admitCardNo:'A02',newAdmission:false}]});
   const ledger='fee-ledger/'+id, ledger2='fee-ledger/'+id2;
   assert.equal((await a.req('fee-ledger/student-picker')).students.length,2);
   assert.equal((await b.req('fee-ledger/student-picker')).students.length,0);

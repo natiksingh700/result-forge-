@@ -44,7 +44,7 @@ async function run() {
     await a(fee + '/years', 'POST', { academicYear: year, openingBalance: 12000 });
     const payment = {
         academicYear: year,
-        paymentDate: '2026-12-31',
+        paymentDate: '2026-12-26',
         paymentTime: '09:30',
         amount: '5000.25',
         paymentMode: 'UPI',
@@ -107,7 +107,7 @@ async function run() {
         purpose: 'Advance',
         period,
         payKind: 'advance',
-        date: '2026-12-31',
+        date: '2026-12-26',
         time: '16:20',
     };
     await a(manual, 'POST', { ...entry, date: '2026-02-30' }, 400);
@@ -115,7 +115,7 @@ async function run() {
     await a(manual, 'POST', entry, 409);
     await a(manual, 'POST', { ...entry, id: randomUUID(), name: 'nia', amount: 1000 });
     await a(manual, 'POST', { ...entry, id: randomUUID(), name: 'Nia', payKind: 'salary', amount: 13000 });
-    const report = await a(manual + '?from=2026-12-31&to=2026-12-31');
+    const report = await a(manual + '?from=2026-12-26&to=2026-12-26');
     assert.equal(report.entries.length, 5);
     assert.equal(
         report.payroll.reduce((s, r) => s + Number(r.amount), 0),

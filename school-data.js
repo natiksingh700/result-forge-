@@ -21,7 +21,11 @@ const academicYearForDate = (date) => {
     const start = Number(date.slice(0, 4)) - (date.slice(5, 7) < '04' ? 1 : 0);
     return start + '-' + (start + 1);
 };
-const currentAcademicYear = () => academicYearForDate(new Date().toLocaleDateString('en-CA', {timeZone:'Asia/Kolkata'}));
+// Cash receipts use the school's India calendar, independent of the server or browser timezone.
+const todayInIndia = (now = new Date()) => new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
+}).format(now);
+const currentAcademicYear = () => academicYearForDate(todayInIndia());
 // Caller holds the school advisory transaction lock. Preserve any existing short/full year label and opening balance.
 async function ensureAcademicYear(c, email, sid, year) {
     if (!yearOK(year)) throw bad('Choose a valid academic year.');
@@ -49,6 +53,18 @@ const folderArchiveSchema=`CREATE TABLE IF NOT EXISTS report_folder_archives (
     name TEXT NOT NULL, staff_ref TEXT NOT NULL DEFAULT '', archived_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY(user_email,folder_key))`;
 const bad = (message) => Object.assign(new Error(message), { status: 400 });
+// Enforce at the insertion boundary, not when reading/comparing saved receipts.
+// That preserves pre-existing records, identical import replay and signed backups.
+async function validateStudentReceipt(c, email, sid, date, year) {
+    if (!dateOK(date) || date > todayInIndia()) throw bad('Actual payment date cannot be in the future.');
+    const profile = (await c.query(
+        'SELECT admission_year FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',
+        [email, sid]
+    )).rows[0];
+    if (profile?.admission_year != null && Number(year.slice(0, 4)) < Number(profile.admission_year))
+        throw bad('Payment cannot be recorded for a session before this student was admitted.');
+}
+
 const cashbookNameSchema=`CREATE TABLE IF NOT EXISTS report_cashbook_names (user_email TEXT PRIMARY KEY, name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 160))`;
 const migration = `
 ${folderArchiveSchema};
@@ -163,6 +179,7 @@ async function addPayment(c, email, sid, row, importing, occurrences) {
             throw bad('That receipt already exists with different details.');
         return { payment: p, skipped: true };
     }
+    await validateStudentReceipt(c, email, sid, values[1], values[0]);
     if (!receipt) receipt = 'RF-' + values[1].slice(0, 4) + '-' + crypto.randomUUID().toUpperCase();
     if (importing)
         await c.query(
@@ -427,6 +444,8 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
         if(body.preview===true)return preview;
         if(typeof body.confirmation!=='string'||body.confirmation!==preview.confirmation)
             throw Object.assign(bad('Folder contents changed or deletion was not confirmed. Open the folder and try again.'),{status:409});
+        const refundState = await require('./salary-refunds').readRefundState(c,email);
+        require('./salary-refunds').checkFolderDelete(refundState,rows,settings);
         const removed=(await c.query('DELETE FROM report_entries WHERE user_email=$1 AND id=ANY($2::uuid[]) RETURNING *',[email,rows.map(r=>r.id)])).rows;
         if(removed.length!==rows.length)throw Object.assign(bad('Folder contents changed. Try again.'),{status:409});
         if(settings.length)await c.query('DELETE FROM school_salaries WHERE user_email=$1 AND party=$2',[email,settings[0].party]);
@@ -535,4 +554,4 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
     require('./extra-fee-data').install(route,writeAuditEvent);
     require('./school-backup')(route, secret, writeAuditEvent);
 }
-module.exports = { migration, install, normalizeFeePayment:normalize, money, dateOK, dobOK, yearOK, tidy, transaction, ensureAcademicYear, currentAcademicYear, academicYearForDate, reportFolderKey, folderArchiveSchema, cashbookNameSchema };
+module.exports = { migration, install, normalizeFeePayment:normalize, money, dateOK, dobOK, yearOK, tidy, transaction, ensureAcademicYear, currentAcademicYear, academicYearForDate, todayInIndia, validateStudentReceipt, reportFolderKey, folderArchiveSchema, cashbookNameSchema };

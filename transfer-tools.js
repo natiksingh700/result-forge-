@@ -382,6 +382,7 @@
                             remarks: p.remarks || '',
                             receiptNo: p.receipt_no || '',
                             voucherData: p.voucher_data || '',
+                            ...(scope==='transport'?{routeAtPayment:p.student_snapshot?.route??''}:{}),
                         })),
                     ].map((row) => ({ ...row, studentId: id,feeType:scope==='transport'?'transport':'school' }));
                     rowsToFile(rows, fmt, (scope==='transport'?'transport-fee-transactions-':'fee-transactions-') + id);
@@ -459,11 +460,14 @@
                     map = new Map(existing.map((s) => [String(s.id), s]));
                 let added = 0,
                     updated = 0;
+                const importedIds=new Set();
                 source.forEach((item) => {
-                    if (!item || typeof item !== 'object' || !item.studentName) return;
+                    if (!item||typeof item!=='object'||Array.isArray(item)||typeof item.studentName!=='string'||!item.studentName.trim()||typeof item.classSection!=='string'||!item.classSection.trim()) throw Error('Student name and class are required for every student record. Review the import file.');
                     const key = String(
                         item.id || 'import_' + Date.now() + '_' + Math.random().toString(36).slice(2),
                     );
+                    if(importedIds.has(key))throw Error('Duplicate student ID in this import file. Review the duplicate rows.');
+                    importedIds.add(key);
                     const prior = map.get(key);
                     const date=new Date(),parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'numeric'}).formatToParts(date);
                     const current=Number(parts.find(p=>p.type==='year').value)-(Number(parts.find(p=>p.type==='month').value)<4?1:0);
@@ -632,6 +636,7 @@
                         r.transactionId || r.transaction_id || r['Transaction ID'] || r.UTR || r['UTR ID'],
                     remarks: r.remarks || r.Remarks || r.description || '',
                     voucherData: r.voucherData || r.voucher_data || null,
+                    ...(scope==='transport'?{routeAtPayment:r.routeAtPayment??r.student_snapshot?.route??''}:{}),
                 }));
                 const years =
                     parsed.format === 'json'

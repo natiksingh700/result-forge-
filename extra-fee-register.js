@@ -32,7 +32,7 @@ function render(){
  for(const s of visible){
   const tr=create('tr');tr.dataset.extraStudent=s.id;
   const name=create('td'),btn=create('button','Payment History','btn-secondary');btn.type='button';btn.style.cssText='margin-top:6px;padding:6px 10px;font-size:12px';btn.onclick=()=>openStudent(s);
-  name.append(create('strong',s.name),create('div','Class: '+(s.class||'—')+(s.former?' · Former student':'')),btn);
+  name.append(create('strong',s.name),create('div','Class: '+(s.class||'—')+(s.archived?' · Deleted student · Archived receipts':s.former?' · Former student':'')),btn);
   tr.append(create('td',s.admission||'—'),name,...(type!=='exam'?[create('td',String(s.count)),create('td',String(s.quantity))]:[termCell(s.terms['half-yearly']),termCell(s.terms.yearly)]),create('td',money(s.paid)));
   body.append(tr);
  }
@@ -51,7 +51,7 @@ async function load(){
 }
 function resetForm(){
  form.reset();requestId=crypto.randomUUID();const today=day(),chosen=year===current()?today:year.slice(5)+'-03-31';form.elements.paymentDate.value=chosen;
- form.elements.paymentDate.min=year.slice(0,4)+'-04-01';form.elements.paymentDate.max=year.slice(5)+'-03-31';
+ form.elements.paymentDate.min=year.slice(0,4)+'-04-01';form.elements.paymentDate.max=[today,year.slice(5)+'-03-31'].sort()[0];
  form.elements.paymentTime.value=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());
  for(const [id,field,show] of [['extraSizeLabel','uniformSize',type==='uniform'],['extraQtyLabel','quantity',type!=='exam'],['extraMaterialCategoryLabel','materialCategory',type==='material'],['extraMaterialItemLabel','materialItem',type==='material'],['extraTermLabel','examTerm',type==='exam']]){
   $(id).classList.toggle('hidden',!show);form.elements[field].disabled=!show;form.elements[field].required=show;
@@ -59,10 +59,11 @@ function resetForm(){
  if(type==='material'){renderCatalog();$('extraMaterialCategory').value=$('materialCategory').value||'Books';$('extraMaterialCategory').disabled=!!$('materialCategory').value;syncMaterialItems();}
 }
 function renderStudent(){
- $('extraFeeStudent').textContent=selected.name;$('extraFeeStudentMeta').textContent='Class: '+(selected.class||'—')+' · '+year+' · Collected '+money(selected.paid);
- $('extraExamAmounts').classList.toggle('hidden',type!=='exam'||selected.former&&year===current());
+ $('extraFeeStudent').textContent=selected.name;$('extraFeeStudentMeta').textContent='Class: '+(selected.class||'—')+' · '+year+' · Collected '+money(selected.paid)+(selected.archived?' · Archived receipts (mode correction only)':'');
+ $('extraExamAmounts').classList.toggle('hidden',type!=='exam'||selected.archived||selected.former&&year===current());
  $('extraHalfAmount').value=selected.terms['half-yearly'].amount??'';$('extraYearAmount').value=selected.terms.yearly.amount??'';
- form.classList.toggle('hidden',selected.former&&year===current());
+ form.classList.toggle('hidden',selected.archived||selected.former&&year===current());
+ $('extraFeeFormTitle').classList.toggle('hidden',selected.archived||selected.former&&year===current());
  $('extraFeeFormTitle').textContent=type==='uniform'?'Record uniform purchase and payment':type==='material'?'Record material purchase and payment':'Record examination payment';
 }
 function openStudent(s){
@@ -83,7 +84,7 @@ function print(p){
 async function loadHistory(){
  if(!selected)return;const v=++histSeq,path=selectedPath(),box=$('extraFeeHistory');box.textContent='Loading payment history…';
  try{
-  const result=await api(path);if(v!==histSeq)return;
+  const result=await api(path);if(v!==histSeq)return;if(result.archived&&!selected.archived){selected.archived=true;renderStudent();}
   const payments=result.payments.filter(p=>p.academic_year===year&&(type!=='material'||!$('materialCategory').value||p.material_category===$('materialCategory').value));box.replaceChildren();
   const groups=new Map();for(const p of payments){const m=String(p.payment_date).slice(0,7);if(!groups.has(m))groups.set(m,[]);groups.get(m).push(p);}
   if(!groups.size)box.append(create('p','No payments in this session.'));
@@ -93,7 +94,7 @@ async function loadHistory(){
     const actions=create('div','','extra-history-actions'),mode=create('select');mode.setAttribute('aria-label','Receipt payment mode');for(const m of modes)mode.add(new Option(m,m));mode.value=p.payment_mode;
     mode.onchange=async()=>{mode.disabled=true;try{await api(path+'/payments/'+p.id,'PUT',{paymentMode:mode.value});window.dispatchEvent(new Event('resultForge:activity-updated'));await loadHistory();}catch(e){status(e.message,true);mode.value=p.payment_mode;}finally{mode.disabled=false;}};
     const receipt=create('button','Receipt','btn-secondary');receipt.type='button';receipt.onclick=()=>print(p);
-    const remove=create('button','Delete','btn-danger');remove.type='button';remove.disabled=selected.former&&year===current();remove.onclick=async()=>{if(!confirm('Delete this receipt and update all linked totals?'))return;remove.disabled=true;try{await api(path+'/payments/'+p.id,'DELETE');window.dispatchEvent(new Event('resultForge:activity-updated'));await load();await loadHistory();}catch(e){status(e.message,true);remove.disabled=false;}};
+    const remove=create('button','Delete','btn-danger');remove.type='button';remove.disabled=selected.archived||selected.former&&year===current();remove.onclick=async()=>{if(!confirm('Delete this receipt and update all linked totals?'))return;remove.disabled=true;try{await api(path+'/payments/'+p.id,'DELETE');window.dispatchEvent(new Event('resultForge:activity-updated'));await load();await loadHistory();}catch(e){status(e.message,true);remove.disabled=false;}};
     actions.append(mode,receipt,remove);
     if(p.hasVoucher){const vp=create('button','Voucher','btn-secondary');vp.type='button';vp.onclick=async()=>{try{const r=await api(path+'/payments/'+p.id+'/voucher'),blob=await (await fetch(r.voucher)).blob(),url=URL.createObjectURL(blob);window.open(url,'_blank');setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){status(e.message,true);}};actions.append(vp);}
     item.append(text,actions);details.append(item);

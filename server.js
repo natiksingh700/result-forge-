@@ -1083,6 +1083,8 @@ function studentContact(body){
     return out;
 }
 
+const studentValidation=require('./student-validation');
+
 app.patch('/api/students/:id', requireAuth, async (req, res) => {
     const user_email = req.user.email;
     const studentId = req.params.id;
@@ -1090,9 +1092,12 @@ app.patch('/api/students/:id', requireAuth, async (req, res) => {
     if(usesTransport!==undefined&&typeof usesTransport!=='boolean')return res.status(400).json({error:'Choose Yes or No for transport.'});
     let contact;try{contact=studentContact(req.body||{});}catch(err){return res.status(400).json({error:err.message});}
     const {address:contactAddress,...contactMeta}=contact;
+    if(Object.hasOwn(req.body||{},'admitCardNo')){
+        try{contactMeta.admitCardNo=studentValidation.admissionNumber(req.body.admitCardNo);}catch(err){return res.status(400).json({error:err.message});}
+    }
 
     if(!school.dobOK(dob)) return res.status(400).json({error:'Enter a valid date of birth.'});
-    if (!studentName || !classSection) {
+    if (typeof studentName!=='string'||!studentName.trim()||typeof classSection!=='string'||!classSection.trim()) {
         return res.status(400).json({ error: "Student name and class are required." });
     }
     if (user_email === 'demo@school.com') {
@@ -1106,6 +1111,13 @@ app.patch('/api/students/:id', requireAuth, async (req, res) => {
             const profile=(await c.query('SELECT start_year,admission_year,completed FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[user_email,studentId])).rows[0];
             if(!profile)return {rowCount:0,rows:[]};
             if(req.body.academicYearStart!=null&&Number(req.body.academicYearStart)!==profile.start_year)return {stale:true};
+            const previous=new Map((await c.query('SELECT id,"studentName","classSection","fatherName","motherName","resultData" FROM students WHERE user_email=$1',[user_email])).rows.map(row=>[String(row.id),row]));
+            const old=previous.get(String(studentId));
+            if(!old)return {rowCount:0,rows:[]};
+            const proposed={...old,studentName,classSection,fatherName:fatherName||'',motherName:motherName||'',
+                resultData:JSON.stringify({...JSON.parse(old.resultData||'{}'),...contactMeta})};
+            try{studentValidation.validateRoster([...previous.values()].map(row=>row.id===studentId?proposed:row),previous,{strictId:String(studentId)});}
+            catch(err){throw Object.assign(err,{studentValidation:true});}
             const updated=await c.query(
             `UPDATE students
              SET "studentName" = $1,
@@ -1131,6 +1143,7 @@ app.patch('/api/students/:id', requireAuth, async (req, res) => {
         }
         return res.json({ message: "Student details updated successfully.", id: result.rows[0].id,...result.profile });
     } catch (err) {
+        if(err.studentValidation)return res.status(400).json({error:err.message});
         console.error("Student update error:", err);
         return res.status(500).json({ error: "Unable to update student details right now. Please try again." });
     }
@@ -1174,7 +1187,7 @@ app.post('/api/students', requireAuth, async (req, res) => {
     const { students } = req.body;
     if(!user_email || !students) return res.status(400).json({ error: "Email and students data required" });
     
-    if (!Array.isArray(students) || students.some(s=>!s || typeof s!=='object'||(s.usesTransport!==undefined&&typeof s.usesTransport!=='boolean'))) return res.status(400).json({error:'Check student dates of birth.'});
+    if (!Array.isArray(students) || students.some(s=>!s || typeof s!=='object'||Array.isArray(s)||(s.usesTransport!==undefined&&typeof s.usesTransport!=='boolean'))) return res.status(400).json({error:'Enter valid student records.'});
     // Validate demo account limits
     if (user_email === 'demo@school.com') {
         // Check current count in DB
@@ -1214,7 +1227,8 @@ app.post('/api/students', requireAuth, async (req, res) => {
         })){
             await client.query('ROLLBACK');return res.status(409).json({error:'Academic session changed. Refresh your roster before saving.'});
         }
-        if(new Set(students.map(row=>String(row.id)).filter(id=>id!=='undefined')).size!==students.filter(row=>row.id!=null).length){
+        const providedIds=students.filter(row=>row.id!=null).map(row=>String(row.id));
+        if(providedIds.some(id=>!id.trim()||id.includes('\0'))||new Set(providedIds).size!==providedIds.length){
             await client.query('ROLLBACK');
             return res.status(400).json({error:'Duplicate student ID in this file.'});
         }
@@ -1254,9 +1268,9 @@ app.post('/api/students', requireAuth, async (req, res) => {
                 fatherName, motherName, address, dob, subjects, resultData: ignoredRaw, academicYearStart, admissionYearStart, academicCompleted, newAdmission, ...resultData
             } = s;
             const prior=oldStudents.get(String(id)),priorResult=JSON.parse(prior?.resultData||'{}');
-            for(const k of ['usesTransport','mobileNumber','category'])if(resultData[k]===undefined&&priorResult[k]!==undefined)resultData[k]=priorResult[k];
+            for(const k of ['usesTransport','mobileNumber','category','admitCardNo'])if(resultData[k]===undefined&&priorResult[k]!==undefined)resultData[k]=priorResult[k];
             return {
-                id: String(id || crypto.randomUUID()),
+                id: String(id ?? crypto.randomUUID()),
                 newAdmission: newAdmission!==false,
                 studentName: studentName || '',
                 classSection: classSection || '',
@@ -1268,6 +1282,9 @@ app.post('/api/students', requireAuth, async (req, res) => {
                 resultData: JSON.stringify(resultData)
             };
         });
+
+        try{studentValidation.validateRoster(rows,oldStudents);}
+        catch(err){await client.query('ROLLBACK');return res.status(400).json({error:err.message});}
 
         if (rows.length) {
             const upserted=await client.query(
@@ -1355,6 +1372,7 @@ app.post('/api/migrate', requireAuth, async (req, res) => {
     if(!Array.isArray(students))return res.status(400).json({error:'Students must be a list.'});
     try{
         for(const student of students){
+            if(!student||typeof student!=='object'||Array.isArray(student))throw Error('Every student must be a valid record.');
             if(!school.dobOK(student.dob))throw Error('Enter a valid date of birth.');
             for(const record of [student,...Object.values(student.savedResults||{})])if(record.subjectsData)require('./results')(record.subjectsData,record.passingPolicy);
         }
@@ -1365,26 +1383,43 @@ app.post('/api/migrate', requireAuth, async (req, res) => {
     }
     
     try {
-        let migrated = 0;
-        for (const s of students) {
-            const { id, user_email: ue, studentName, classSection, fatherName, motherName, address, dob, subjects, resultData: ignoredRaw, academicYearStart, admissionYearStart, academicCompleted,newAdmission, ...resultData } = s;
-            const inserted = await pool.query(
-                `INSERT INTO students (id, user_email, "studentName", "classSection", "fatherName", "motherName", address, dob, subjects, "resultData") 
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-                 ON CONFLICT (id) DO NOTHING RETURNING id`,
-                [s.id, email, s.studentName, s.classSection, s.fatherName, s.motherName, s.address, s.dob, JSON.stringify(s.subjects || []), JSON.stringify(resultData)]
-            );
-            if(inserted.rowCount)await academic.enroll(pool,email,s.id,false);
-            migrated += inserted.rowCount;
-        }
-        await writeAuditEvent(req, {
-            category:'import', action:'imported', entityType:'student_migration',
-            entityId:email, summary:'Migrated '+migrated+' student record(s)',
-            afterData:{recordsReceived:students.length,recordsCreated:migrated}
+        const migrated=await school.transaction(pool,async client=>{
+            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);
+            const previous=new Map((await client.query('SELECT id,"studentName","classSection","fatherName","motherName","resultData" FROM students WHERE user_email=$1',[email])).rows.map(row=>[String(row.id),row]));
+            const seen=new Set(), incoming=[];
+            for(const s of students){
+                const id=String(s.id??crypto.randomUUID());
+                if(!id.trim()||id.includes('\0')||seen.has(id))throw Object.assign(Error('Duplicate or invalid student ID in this file.'),{studentValidation:true});
+                seen.add(id);
+                if(previous.has(id))continue; // migration is replay-safe
+                incoming.push({...s,id});
+            }
+            try{studentValidation.validateRoster([...previous.values(),...incoming],previous);}
+            catch(err){throw Object.assign(err,{studentValidation:true});}
+            let count=0;
+            for (const s of incoming) {
+                const { id, user_email: ue, studentName, classSection, fatherName, motherName, address, dob, subjects, resultData: ignoredRaw, academicYearStart, admissionYearStart, academicCompleted,newAdmission, ...resultData } = s;
+                const inserted = await client.query(
+                    `INSERT INTO students (id, user_email, "studentName", "classSection", "fatherName", "motherName", address, dob, subjects, "resultData")
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                     ON CONFLICT (id) DO NOTHING RETURNING id`,
+                    [id,email,studentName,classSection,fatherName,motherName,address,dob,JSON.stringify(subjects||[]),JSON.stringify(resultData)]
+                );
+                if(!inserted.rowCount)throw Object.assign(Error('Student ID already in use. Review the imported file.'),{studentValidation:true});
+                await academic.enroll(client,email,id,false);
+                count++;
+            }
+            await writeAuditEvent(req, {
+                category:'import', action:'imported', entityType:'student_migration',
+                entityId:email, summary:'Migrated '+count+' student record(s)',
+                afterData:{recordsReceived:students.length,recordsCreated:count}
+            },client);
+            return count;
         });
-        res.json({ message: "Migration completed", migrated });
+        res.json({message:'Migration completed',migrated});
     } catch(err) {
-        res.status(500).json({ error: err.message });
+        if(err.studentValidation)return res.status(400).json({error:err.message});
+        res.status(500).json({error:err.message});
     }
 });
 
@@ -1416,8 +1451,32 @@ app.get('/api/fee-ledger/class-summary', requireAuth, async (req, res) => {
             WHERE s.user_email=$1
             AND ($3::integer IS NULL OR ($3=p.start_year AND NOT p.completed) OR h.start_year IS NOT NULL)
         `, [email,year===null?null:String(year),year]);
-        const history=(await pool.query('SELECT DISTINCT start_year FROM student_session_history WHERE user_email=$1 ORDER BY start_year DESC',[email])).rows.map(x=>x.start_year);
-        res.json({students:result.rows,currentYear:current,years:[current,...history.filter(y=>y!==current)]});
+        // Financial history survives removal from the live roster. Only the
+        // student's own school can discover these archived ledger IDs.
+        const archived=(await pool.query(`
+          WITH ids AS (
+            SELECT student_id FROM fee_ledger_years WHERE user_email=$1 AND ($2::text IS NULL OR left(academic_year,4)=$2)
+            UNION SELECT student_id FROM fee_ledger_payments WHERE user_email=$1 AND ($2::text IS NULL OR left(academic_year,4)=$2)
+            UNION SELECT student_id FROM fee_ledger_month_discounts WHERE user_email=$1 AND ($2::text IS NULL OR left(academic_year,4)=$2)
+          )
+          SELECT ids.student_id, COALESCE(r.student_snapshot->>'name','Deleted student · '||ids.student_id) AS name,
+             COALESCE(h.class_section,r.student_snapshot->>'class','') AS class,
+             COALESCE(r.student_snapshot->>'admission','') AS admission,
+             (SELECT COALESCE(SUM(p.amount),0) FROM fee_ledger_payments p WHERE p.user_email=$1 AND p.student_id=ids.student_id
+                 AND ($2::text IS NULL OR left(p.academic_year,4)=$2)) AS payments_total
+          FROM ids
+          LEFT JOIN LATERAL (SELECT student_snapshot FROM fee_ledger_payments p WHERE p.user_email=$1 AND p.student_id=ids.student_id
+              AND p.student_snapshot IS NOT NULL ORDER BY (left(p.academic_year,4)=$2) DESC NULLS LAST,p.payment_date DESC,p.id DESC LIMIT 1) r ON TRUE
+          LEFT JOIN student_session_history h ON h.user_email=$1 AND h.student_id=ids.student_id AND h.start_year=$3
+          WHERE NOT EXISTS(SELECT 1 FROM students s WHERE s.user_email=$1 AND s.id=ids.student_id)
+          ORDER BY name,ids.student_id
+        `,[email,year===null?null:String(year),year])).rows;
+        const history=(await pool.query(`SELECT start_year FROM student_session_history WHERE user_email=$1
+          UNION SELECT left(academic_year,4)::integer FROM fee_ledger_years WHERE user_email=$1
+          UNION SELECT left(academic_year,4)::integer FROM fee_ledger_payments WHERE user_email=$1
+          UNION SELECT left(academic_year,4)::integer FROM fee_ledger_month_discounts WHERE user_email=$1
+          ORDER BY 1 DESC`,[email])).rows.map(x=>x.start_year);
+        res.json({students:result.rows,archived,currentYear:current,years:[current,...history.filter(y=>y>=1000&&y<current)]});
     }catch(err){console.error('Fee ledger class summary error:',err);res.status(500).json({error:'Unable to refresh class fee totals.'});}
 });
 
@@ -1436,12 +1495,13 @@ app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
     const studentId = String(req.params.studentId || '');
     try {
         const owned = await pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
-        if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
         const [years, payments, discounts] = await Promise.all([
             pool.query('SELECT academic_year, opening_balance, created_at FROM fee_ledger_years WHERE user_email = $1 AND student_id = $2 ORDER BY created_at DESC', [email, studentId]),
             pool.query('SELECT id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, voucher_data, receipt_no, student_snapshot, created_at FROM fee_ledger_payments WHERE user_email = $1 AND student_id = $2 ORDER BY payment_date DESC, payment_time DESC, id DESC', [email, studentId]),
             pool.query('SELECT academic_year, month, amount, updated_at FROM fee_ledger_month_discounts WHERE user_email = $1 AND student_id = $2 ORDER BY academic_year DESC, month', [email, studentId])
         ]);
+        const archived=!owned.rows.length;
+        if(archived&&!years.rowCount&&!payments.rowCount&&!discounts.rowCount)return res.status(404).json({error:'Student fee history not found in this account.'});
         const current=school.currentAcademicYear();
         const profile=(await pool.query('SELECT p.*,s."classSection",s."resultData" FROM student_session_profiles p JOIN students s ON s.user_email=p.user_email AND s.id=p.student_id WHERE p.user_email=$1 AND p.student_id=$2',[email,studentId])).rows[0];
         const histories=(await pool.query('SELECT * FROM student_session_history WHERE user_email=$1 AND student_id=$2 ORDER BY start_year DESC',[email,studentId])).rows;
@@ -1449,6 +1509,13 @@ app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
             let y=years.rows.find(r=>Number(r.academic_year.slice(0,4))===h.start_year);
             if(!y){y={academic_year:academic.yearLabel(h.start_year),opening_balance:0,automatic:true};years.rows.push(y);}
             Object.assign(y,{class_section:h.class_section,base_fee:h.base_fee,admission_fee:h.admission_fee,new_admission:h.new_admission});
+        }
+        // Older records may have a receipt or discount without a persisted
+        // year. Reconstruct its read-only calendar from existing records.
+        if(archived)for(const p of [...payments.rows,...discounts.rows]){
+            let y=years.rows.find(r=>r.academic_year===p.academic_year);
+            if(!y){y={academic_year:p.academic_year,opening_balance:0,automatic:true};years.rows.push(y);}
+            if(!y.class_section&&p.student_snapshot?.class)y.class_section=p.student_snapshot.class;
         }
         // Show the current calendar automatically for every student. Persist it on first use,
         // so viewing a student does not create financial history or block a later backup restore.
@@ -1459,7 +1526,7 @@ app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
             const isNew=profile.admission_year===profile.start_year,f=academic.feeFor(profile.classSection,JSON.parse(profile.resultData||'{}'),settings,isNew);
             Object.assign(y,{class_section:profile.classSection,base_fee:f.base,admission_fee:f.admission,new_admission:isNew});
         }
-        res.json({ years: years.rows, payments: payments.rows, discounts: discounts.rows });
+        res.json({ years: years.rows, payments: payments.rows, discounts: discounts.rows,archived });
     } catch (err) {
         console.error('Fee ledger fetch error:', err);
         res.status(500).json({ error: 'Unable to load fee history right now.' });
@@ -1557,8 +1624,8 @@ app.put('/api/fee-ledger/:studentId/payments/:paymentId/mode', requireAuth, asyn
         return res.status(400).json({ error: 'Select a valid payment mode.' });
     }
     try {
-        const owned = await pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
-        if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
+        // The exact receipt's school, student and payment identifiers are the
+        // authorization boundary, even after the roster entry is deleted.
         const updated = await pool.query(
             'UPDATE fee_ledger_payments SET payment_mode = $1 WHERE id = $2 AND student_id = $3 AND user_email = $4 RETURNING id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, voucher_data, receipt_no, created_at',
             [paymentMode, paymentId, studentId, email]

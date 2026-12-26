@@ -67,7 +67,7 @@ function setup(t) {
     return {db, call, audit};
 }
 const entry = () => ({id: randomUUID(), direction:'out', name:'Book store', purpose:'Books',
-    date:'2026-12-31', time:'15:20', amount:'21.75', mode:'UPI'});
+    date:'2026-12-26', time:'15:20', amount:'21.75', mode:'UPI'});
 
 test('inclusive dates, account boundaries and same-day receipts stay in sync', async t => {
     const {db, call} = setup(t);
