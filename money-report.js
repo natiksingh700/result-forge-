@@ -243,8 +243,16 @@
         for (const id of filters) $(id).value = '';
         if (row) setPeriod('all');
         load();
+        // Opening or leaving a folder always brings its location heading back into view.
+        $('reportLocation').scrollIntoView({block:'start',behavior:'instant'});
+        $('reportFolderTitle').focus({preventScroll:true});
     }
     $('allFolders').onclick = () => openFolder(null);
+    window.backMoneyReportFolder = () => {
+        if(!folder) return false;
+        openFolder(null);
+        return true;
+    };
     const setup = $('salaryForm');
     $('salarySetup').onclick = () => {
         if(folder&&!isStaff(folder)) return;
@@ -348,11 +356,23 @@
             breakdown.set(label,(breakdown.get(label)||0)+Math.round(Number(e.amount)*100));
         }
         $('cashBreakdown').replaceChildren(...[...breakdown].map(([k,v])=>element('span',k+' '+rupees(v/100))));
+        const kind=!folder?'overview':isModeFolder()?'mode':isExpenseFolder()?'expense':isStaff(folder)?'staff':'person';
+        const folderName=folder?caption(folder):'All folders';
+        const kindLabel={overview:'School overview',mode:'Payment mode folder',expense:'Expense folder',staff:'Staff folder',person:'Person / item folder'}[kind];
+        view.dataset.folderView=kind;
+        $('reportLocationKind').textContent=kindLabel;
+        $('reportLocationTrail').textContent=folder?'View Report / '+(kind==='mode'?'Payment modes':kind==='expense'?'Expense categories':'People & items')+' / '+folderName:'View Report / All folders';
+        $('reportFolderTitle').textContent=folderName;
+        $('reportLocationDescription').textContent=folder?'You are inside this folder. Only its related transactions are shown below.':'Choose a payment mode, expense category or person to open its ledger.';
+        $('reportEntriesHeading').textContent=folder?'Transactions in '+folderName:'All school transactions';
+        $('reportFolderActionsTitle').textContent=folder?'Folder actions':'Manage folders';
+        $('reportBack').setAttribute('aria-label',folder?'Back to all report folders':'Back to previous workspace');
+        $('reportBack').title=folder?'Back to folders':'Back';
+        $('reportAdd').setAttribute('aria-label',folder?'Add entry to '+folderName:'Add Entry');
         $('allFolders').hidden=!folder;
         $('reportDeleteFolder').hidden=!canDeleteFolder();
         $('reportArchivedFoldersBtn').hidden=!!folder||!archivedFolders.length;
         $('reportArchivedFoldersBtn').textContent='Archived folders ('+archivedFolders.length+')';
-        $('reportFolderTitle').textContent=folder?caption(folder):'Folders';
         $('expenseFolderSection').hidden=!!folder;
         $('personFolderSection').hidden=!!folder;
         $('paymentModeSection').hidden=!!folder;
@@ -372,8 +392,21 @@
             catBox.append(root);
             for(const mode of paymentModes){
                 const t=totals(filtered.filter(e=>modeOf(e)===mode),false);
-                const btn=btnFor(mode,'Got '+rupees(t.received)+' · Gave '+rupees(t.paid)+' · Net '+rupees(t.net),()=>openFolder(modeFolder(mode)));
+                const btn=element('button','');
+                btn.type='button';
+                const header=element('span','','mr-mode-card-head');
+                const icon=element('span',{'Cash':'₹','UPI':'UPI','Bank Transfer':'BANK','Cheque':'CHQ','Card':'CARD','Other':'•••'}[mode],'mr-mode-icon');
+                icon.setAttribute('aria-hidden','true');
+                header.append(icon,element('strong',mode),element('span','›','mr-mode-chevron'));
+                const amounts=element('span','','mr-mode-amounts');
+                for(const [label,amount,css] of [['Got',t.received,'mr-in'],['Gave',t.paid,'mr-out'],['Net',t.net,t.net<0?'mr-out':'mr-in']]){
+                    const line=element('span','','mr-mode-amount');
+                    line.append(element('small',label),element('b',rupees(amount),css));
+                    amounts.append(line);
+                }
+                btn.append(header,amounts);
                 btn.dataset.paymentMode=mode;
+                btn.onclick=()=>openFolder(modeFolder(mode));
                 modeBox.append(btn);
             }
             for(const [id,name] of [...categories].sort(([a],[b])=>a.localeCompare(b))){
@@ -390,6 +423,7 @@
                 if(words.length&&!items.length&&!words.every(w=>caption(row).toLowerCase().includes(w)))continue;
                 const t=totals(items,true);
                 const btn=btnFor(caption(row),(isStaff(row)?'Staff · ':'')+'Got '+rupees(t.received)+' · Gave '+rupees(t.paid)+' · Net '+rupees(t.net),()=>openFolder(row));
+                btn.dataset.personKind=isStaff(row)?'staff':'other';
                 box.append(btn);
             }
         }

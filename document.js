@@ -466,7 +466,9 @@ document.addEventListener('DOMContentLoaded', () => {
             window.openMoneyReport(apiFetch, normalizeClassValue);
             window.scrollTo(0, 0);
         });
-        document.getElementById('reportBack')?.addEventListener('click', () => previousTab.click());
+        document.getElementById('reportBack')?.addEventListener('click', () => {
+            if (!window.backMoneyReportFolder?.()) previousTab.click();
+        });
 
         function showSavedResultsView() {
             resetTabs();
