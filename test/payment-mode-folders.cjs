@@ -47,6 +47,7 @@ async function run(){
         assert.notEqual(modeColor,expenseColor);
         for(const [i,label] of ['Cash','UPI','Bank Transfer','Cheque','Card','Other'].entries()){
             await click(mode(label));await wait('#reportFolderTitle',label);assert(!(await p.isVisible('#reportDeleteFolder')));
+            assert(await p.isVisible('#salarySetup'));await click('#salarySetup');assert.equal(await p.locator('#salaryForm [name=name]').inputValue(),'');await click('#salaryClose');
             assert.equal(await p.locator('#moneyReportView').getAttribute('data-folder-view'),'mode');
             assert((await p.locator('#reportLocationTrail').textContent()).includes('Payment modes / '+label));
             assert(await p.isVisible('#allFolders'));assert(!(await p.isVisible('#paymentModeSection')));

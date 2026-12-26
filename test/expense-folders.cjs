@@ -60,7 +60,8 @@ async function run(){
     const click=(s)=>page.click(s), fill=(s,x)=>page.fill(s,String(x));
     const wait=async(s,t)=>page.waitForFunction(([s,t])=>document.querySelector(s)?.textContent.includes(t),[s,t]);
     await click('[data-expense-folder=all]');
-    assert(!(await page.isVisible('#salarySetup')));assert(!(await page.isVisible('#salaryPanel')));
+    assert(await page.isVisible('#salarySetup'));assert(!(await page.isVisible('#salaryPanel')));
+    await click('#salarySetup');assert.equal(await page.locator('#salaryForm [name=name]').inputValue(),'');await click('#salaryClose');
     await click('#reportAdd'); assert.equal(await page.locator('#reportForm [name=name]').inputValue(),'');
     assert.equal(await page.locator('#reportForm [name=expenseCategory]').inputValue(),'Expenses');
     assert(!(await page.isVisible('#reportPayKindLabel')));
@@ -71,13 +72,15 @@ async function run(){
     assert((await page.locator('[data-expense-folder=all]').innerText()).includes('2,000'));
     assert((await page.locator('#ledgerFolders button').first().innerText()).includes('2,000'));
     await page.locator('#ledgerFolders button').filter({hasText:'Neha'}).click();await wait('#reportIn','2,000');
-    assert(!(await page.isVisible('#salarySetup')));
+    assert(await page.isVisible('#salarySetup'));
+    await click('#salarySetup');assert.equal(await page.locator('#salaryForm [name=name]').inputValue(),'Neha');await click('#salaryClose');
     await click('#reportAdd');await page.check('#reportForm [name=direction][value=in]');await fill('#reportForm [name=expenseCategory]','Stationery');await fill('#reportForm [name=purpose]','Pens');await fill('#reportForm [name=amount]',300);
     await click('#reportForm button[type=submit]');await page.waitForSelector('#reportDialog',{state:'hidden'});await wait('#reportIn','2,300');
     await click('#allFolders');await wait('#reportOut','2,300');
     assert((await page.locator('[data-expense-folder=stationery]').innerText()).includes('300'));
     await click('[data-expense-folder=stationery]');await wait('#reportOut','300');
-    assert(!(await page.isVisible('#salaryPanel')));assert(!(await page.isVisible('#salarySetup')));
+    assert(!(await page.isVisible('#salaryPanel')));assert(await page.isVisible('#salarySetup'));
+    await click('#salarySetup');assert.equal(await page.locator('#salaryForm [name=name]').inputValue(),'');await click('#salaryClose');
     await page.locator('#reportRows button').first().click();await click('#reportEdit');await fill('#reportForm [name=amount]',400);
     await click('#reportForm button[type=submit]');await page.waitForSelector('#reportDialog',{state:'hidden'});await wait('#reportOut','400');
     await click('#allFolders');await wait('#reportOut','2,400');
@@ -85,7 +88,7 @@ async function run(){
     await click('[data-expense-folder=stationery]');await wait('#reportOut','400');await page.locator('#reportRows button').first().click();await click('#reportDelete');await click('#reportRemove');await page.waitForSelector('#reportDialog',{state:'hidden'});
     await click('#allFolders');await wait('#reportOut','2,000');
     assert.equal(await page.locator('[data-expense-folder=stationery]').count(),0);
-    await click('#salarySetup');await fill('#salaryForm [name=name]','Neha');await fill('#salaryForm [name=period]','2026-12');await fill('#salaryForm [name=amount]',16000);await click('#salaryForm button.mr-primary');await page.waitForSelector('#salaryDialog',{state:'hidden'});
+    await page.locator('#ledgerFolders button').filter({hasText:'Neha'}).click();await click('#salarySetup');assert.equal(await page.locator('#salaryForm [name=name]').inputValue(),'Neha');await fill('#salaryForm [name=period]','2026-12');await fill('#salaryForm [name=amount]',16000);await click('#salaryForm button.mr-primary');await page.waitForSelector('#salaryDialog',{state:'hidden'});
     await wait('#salaryStats','16,000');
     await click('#reportAdd');await page.selectOption('#reportForm [name=payKind]','advance');await fill('#reportForm [name=amount]',1000);await click('#reportForm button[type=submit]');await page.waitForSelector('#reportDialog',{state:'hidden'});await wait('#salaryStats','15,000');await wait('#reportIn','3,000');
     await click('#allFolders');await wait('#reportOut','3,000');assert((await page.locator('[data-expense-folder=all]').innerText()).includes('3,000'));

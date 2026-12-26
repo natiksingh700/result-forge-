@@ -377,7 +377,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
         );
         return saved.rows[0];
     });
-    // Folders are views over financial transactions. Delete hides the view, never deletes money.
+    // Retain visibility/restore for historical archived folders; permanent deletion is a separate operation.
     route('put','report-folders/visibility',async(c,email,body,req)=>{
         const kind=body.kind,name=tidy(body.name),ref=kind==='person'?tidy(body.staffRef):'';
         if(!['person','expense'].includes(kind)||typeof body.archived!=='boolean'||!name||name.length>160||ref.length>60||name.includes('\0')||ref.includes('\0'))
@@ -404,6 +404,37 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
             afterData:{kind,name,staffRef:ref,archived:body.archived}
         },c);
         return {success:true,archived:body.archived};
+    });
+    // Permanent deletion is explicit, account-scoped and independent of the active date filter.
+    // A preview fingerprint prevents a confirmation from removing newly added or edited records.
+    route('post','report-folders/delete',async(c,email,body,req)=>{
+        const kind=body.kind,name=tidy(body.name),ref=kind==='person'?tidy(body.staffRef):'';
+        if(!['person','expense'].includes(kind)||!name||name.length>160||ref.length>60||[name,ref].some(x=>x.includes('\0'))||
+            (kind==='expense'&&name.toLowerCase()==='expenses'))throw bad('Choose a custom folder. The main cash book and payment modes cannot be deleted.');
+        const folderKey=reportFolderKey(kind,name,ref);
+        const entryMeta=(await c.query('SELECT id,name,staff_ref,expense_category,direction,pay_kind,amount,version FROM report_entries WHERE user_email=$1 ORDER BY id',[email])).rows;
+        const rows=entryMeta.filter(r=>kind==='person'?reportFolderKey(kind,r.name,r.staff_ref)===folderKey:
+            (r.direction==='out'||r.pay_kind)&&r.expense_category&&reportFolderKey(kind,r.expense_category)===folderKey);
+        const settings=kind==='person'?(await c.query('SELECT * FROM school_salaries WHERE user_email=$1 AND party=$2 ORDER BY period',[email,JSON.stringify([name.toLowerCase(),ref.toLowerCase()])])).rows:[];
+        const archive=(await c.query('SELECT folder_key FROM report_folder_archives WHERE user_email=$1 AND folder_key=$2',[email,folderKey])).rows[0];
+        if(!rows.length&&!settings.length&&!archive)throw Object.assign(bad('Folder not found in this school.'),{status:404});
+        const sums=rows.reduce((acc,r)=>{acc[r.direction]+=Math.round(Number(r.amount)*100);return acc;},{in:0,out:0});
+        const preview={entries:rows.length,salaries:settings.length,received:sums.in/100,paid:sums.out/100,
+            confirmation:hash([email,folderKey,rows,settings,!!archive])};
+        if(body.preview===true)return preview;
+        if(typeof body.confirmation!=='string'||body.confirmation!==preview.confirmation)
+            throw Object.assign(bad('Folder contents changed or deletion was not confirmed. Open the folder and try again.'),{status:409});
+        const removed=(await c.query('DELETE FROM report_entries WHERE user_email=$1 AND id=ANY($2::uuid[]) RETURNING *',[email,rows.map(r=>r.id)])).rows;
+        if(removed.length!==rows.length)throw Object.assign(bad('Folder contents changed. Try again.'),{status:409});
+        if(settings.length)await c.query('DELETE FROM school_salaries WHERE user_email=$1 AND party=$2',[email,settings[0].party]);
+        await c.query('DELETE FROM report_folder_archives WHERE user_email=$1 AND folder_key=$2',[email,folderKey]);
+        for(const row of removed)await writeAuditEvent(req,{category:'report',action:'deleted',entityType:'report_entry',entityId:row.id,classSection:row.class_name,
+            summary:'Entry deleted with folder · ₹'+row.amount+' '+(row.direction==='out'?'paid to ':'received from ')+row.name+' · '+row.purpose,beforeData:row},c);
+        for(const row of settings)await writeAuditEvent(req,{category:'report',action:'deleted',entityType:'salary',entityId:row.party+' / '+row.period,summary:'Salary setting deleted with folder · '+row.name+' · '+row.period,beforeData:row},c);
+        await writeAuditEvent(req,{category:'report',action:'deleted',entityType:'report_folder',entityId:folderKey,
+            summary:'Folder deleted · '+name+' · '+rows.length+' entries and '+settings.length+' salary settings removed',
+            beforeData:{kind,name,staffRef:ref,entries:rows.length,salaries:settings.length,received:preview.received,paid:preview.paid}},c);
+        return {success:true,deletedEntries:removed.length,deletedSalaries:settings.length};
     });
     // Rename a custom folder across every linked transaction and salary period.
     // Do not merge two existing ledgers or change monetary data.
