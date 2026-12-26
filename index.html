@@ -747,11 +747,19 @@
             <div id="ledgerPanel">
                 <div id="cashBreakdown"></div>
                 <div class="ledger-toolbar">
-                    <strong>People &amp; items</strong>
+                    <strong id="reportFolderTitle">Folders</strong>
                     <button type="button" id="allFolders" hidden>All folders</button>
                     <button type="button" id="salarySetup">Set salary</button>
                 </div>
-                <div id="ledgerFolders"></div>
+                <div id="expenseFolderSection">
+                    <h3 class="mr-section-heading">Expense categories</h3>
+                    <p class="mr-hint">Every expense appears in its category and recipient folder, but counts only once.</p>
+                    <div id="expenseFolders"></div>
+                </div>
+                <div id="personFolderSection">
+                    <h3 id="personFolderHeading" class="mr-section-heading">People &amp; items</h3>
+                    <div id="ledgerFolders"></div>
+                </div>
                 <section id="salaryPanel" hidden>
                     <label>Salary period <input type="month" id="salaryPeriod"></label>
                     <div id="salaryStats"></div>
@@ -808,6 +816,8 @@
                     <label id="reportStaffRefLabel">Staff or item ID (optional, separates namesakes)<input name="staffRef" maxlength="60"></label>
                     <label id="reportPayKindLabel">Entry type<select name="payKind"><option value="">General</option><option value="advance">Advance</option><option value="salary">Salary payment</option><option value="advance-refund">Advance refund</option><option value="refund">Salary refund</option></select></label>
                     <label id="payPeriodLabel" hidden>Salary period<input type="month" name="period"></label>
+                    <label id="reportExpenseCategoryLabel" hidden>Expense category<input name="expenseCategory" list="expenseCategoryOptions" maxlength="160" placeholder="Expenses, Electricity, Stationery…"><small class="mr-hint">Use an existing category or type a new one. This does not create a second payment.</small></label>
+                    <datalist id="expenseCategoryOptions"></datalist>
                     <label id="reportPurposeLabel">Purpose<input name="purpose" required maxlength="160" placeholder="What was this payment for?"></label>
                     <div class="mr-pair">
                         <label>Amount (₹)<input name="amount" inputmode="decimal" required maxlength="13" pattern="[0-9]{1,10}([.][0-9]{1,2})?" placeholder="0.00"></label>
