@@ -2,7 +2,7 @@
 
 // Only manual transactions live here. Fee receipts are read directly so an
 // import, mode correction or deletion never needs a second write to the report.
-const { tidy } = require('./school-data');
+const { tidy, reportFolderKey } = require('./school-data');
 const schema = `
     CREATE TABLE IF NOT EXISTS report_entries (
         user_email TEXT NOT NULL,
@@ -147,7 +147,9 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                 `SELECT DISTINCT name,staff_ref AS "staffRef",party_type AS "partyType",pay_kind AS "payKind",direction,expense_category AS "expenseCategory"
                  FROM report_entries WHERE user_email=$1`,[req.user.email]
             );
+            const archives=await pool.query('SELECT folder_key AS key,kind,name,staff_ref AS "staffRef" FROM report_folder_archives WHERE user_email=$1 ORDER BY archived_at DESC',[req.user.email]);
             res.set('Cache-Control', 'no-store').json({
+                archivedFolders:archives.rows,
                 directory:directory.rows,
                 entries: result.rows,
                 salaries: salaries.rows,
@@ -241,6 +243,18 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                         .json({
                             error: 'This entry was already saved. Close this window and refresh the report.',
                         });
+                }
+            }
+            if(after){
+                const person=reportFolderKey('person',after.name,after.staffRef);
+                const oldPerson=before&&reportFolderKey('person',before.name,before.staffRef);
+                if(adding||person!==oldPerson)
+                    await client.query('DELETE FROM report_folder_archives WHERE user_email=$1 AND folder_key=$2',[email,person]);
+                if(after.direction==='out'&&!after.payKind&&after.expenseCategory){
+                    const category=reportFolderKey('expense',after.expenseCategory);
+                    const oldCategory=before&&reportFolderKey('expense',before.expenseCategory);
+                    if(adding||category!==oldCategory)
+                        await client.query('DELETE FROM report_folder_archives WHERE user_email=$1 AND folder_key=$2',[email,category]);
                 }
             }
             const row = after || before;

@@ -749,6 +749,8 @@
                 <div class="ledger-toolbar">
                     <strong id="reportFolderTitle">Folders</strong>
                     <button type="button" id="allFolders" hidden>All folders</button>
+                    <button type="button" id="reportDeleteFolder" hidden>Delete Folder</button>
+                    <button type="button" id="reportArchivedFoldersBtn" hidden>Archived folders</button>
                     <button type="button" id="salarySetup">Set salary</button>
                 </div>
                 <div id="expenseFolderSection">
@@ -767,6 +769,11 @@
                     <div id="salaryRows"></div>
                 </section>
             </div>
+            <dialog id="reportArchiveDialog" aria-labelledby="reportArchiveTitle">
+                <div class="mr-dialog-title"><strong id="reportArchiveTitle">Archived folders</strong><button type="button" id="reportArchiveClose">Close</button></div>
+                <p class="mr-hint">Hidden folders keep every original transaction, receipt and balance. Restore any folder here.</p>
+                <div id="reportArchiveRows"></div>
+            </dialog>
             <dialog id="salaryDialog">
                 <form id="salaryForm">
                     <strong>Monthly salary</strong>

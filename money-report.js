@@ -9,7 +9,7 @@
     const filters = ['reportSource', 'reportClass', 'reportFlow', 'reportSearch'];
     const pageSize = 75;
     let request, normalizeClass, controller, selected;
-    let studentRoster = [], pickerVersion = 0, directory=[], activeAccount=null;
+    let studentRoster = [], pickerVersion = 0, directory=[], activeAccount=null, archivedFolders=[];
     let entries = [],
         filtered = [],
         visible = pageSize,
@@ -120,10 +120,11 @@
             if (!response.ok || !Array.isArray(data.entries)) throw Error();
             if (
                 !loaded ||
-                JSON.stringify([entries, salaries, payroll,directory]) !==
-                    JSON.stringify([data.entries, data.salaries, data.payroll,data.directory||[]])
+                JSON.stringify([entries, salaries, payroll,directory,archivedFolders]) !==
+                    JSON.stringify([data.entries, data.salaries, data.payroll,data.directory||[],data.archivedFolders||[]])
             ) {
                 directory=data.directory||[];
+                archivedFolders=data.archivedFolders||[];
                 salaries = data.salaries || [];
                 payroll = data.payroll || [];
                 entries = data.entries;
@@ -166,6 +167,41 @@
             salaries.some(x=>key(x)===key(row))||payroll.some(x=>key(x)===key(row)));
     }
     const isExpenseFolder=()=>folder?.kind==='expense';
+    const archiveKey=(kind,name,ref='')=>JSON.stringify([kind,clean(name).toLowerCase(),kind==='person'?clean(ref).toLowerCase():'']);
+    const isArchived=(kind,name,ref='')=>archivedFolders.some(x=>x.key===archiveKey(kind,name,ref));
+    const canDeleteFolder=()=>!!folder&&(!isExpenseFolder()||!!folder.category);
+    let archiveSaving=false;
+    async function changeFolderVisibility(row,archive){
+        if(archiveSaving)return;
+        const kind=row.kind==='expense'?'expense':'person',name=kind==='expense'?row.category||row.name:row.name;
+        const ref=kind==='person'?row.staffRef||'':'';
+        if(archive&&!confirm('Delete folder "'+name+'" from the folder list? All payments, totals and audit history will be kept. You can restore the folder from Archived folders.'))return;
+        archiveSaving=true;
+        const button=$('reportDeleteFolder');button.disabled=true;
+        for(const b of $('reportArchiveRows').querySelectorAll('button'))b.disabled=true;
+        try{
+            const res=await request('/api/report-folders/visibility',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,name,staffRef:ref,archived:archive})});
+            const data=await res.json();if(!res.ok||!data.success)throw Error(data.error||'Unable to change folder visibility.');
+            if(archive)folder=null;
+            window.dispatchEvent(new Event('resultForge:activity-updated'));
+            await load();
+            if($('reportArchiveDialog').open)renderArchived();
+        }catch(err){alert(err.message||'Unable to change folder visibility.');}
+        finally{archiveSaving=false;button.disabled=false;for(const b of $('reportArchiveRows').querySelectorAll('button'))b.disabled=false;}
+    }
+    function renderArchived(){
+        const box=$('reportArchiveRows');box.replaceChildren();
+        if(!archivedFolders.length){box.append(element('p','No archived folders.'));return;}
+        for(const row of archivedFolders){
+            const line=element('div',''),label=element('span',(row.kind==='expense'?'Expense · ':'Person · ')+caption(row)),button=element('button','Restore');
+            button.onclick=()=>changeFolderVisibility(row,false);
+            line.append(label,button);box.append(line);
+        }
+    }
+    $('reportDeleteFolder').onclick=()=>{if(canDeleteFolder())changeFolderVisibility(folder,true);};
+    $('reportArchivedFoldersBtn').onclick=()=>{renderArchived();$('reportArchiveDialog').showModal();};
+    $('reportArchiveClose').onclick=()=>$('reportArchiveDialog').close();
+
     const payLabels = {
         advance: 'Advance',
         salary: 'Salary payment',
@@ -289,6 +325,9 @@
         }
         $('cashBreakdown').replaceChildren(...[...breakdown].map(([k,v])=>element('span',k+' '+rupees(v/100))));
         $('allFolders').hidden=!folder;
+        $('reportDeleteFolder').hidden=!canDeleteFolder();
+        $('reportArchivedFoldersBtn').hidden=!!folder||!archivedFolders.length;
+        $('reportArchivedFoldersBtn').textContent='Archived folders ('+archivedFolders.length+')';
         $('reportFolderTitle').textContent=folder?caption(folder):'Folders';
         $('expenseFolderSection').hidden=!!folder;
         $('personFolderSection').hidden=!!folder;
@@ -307,7 +346,7 @@
             root.dataset.expenseFolder='all';
             catBox.append(root);
             for(const [id,name] of [...categories].sort(([a],[b])=>a.localeCompare(b))){
-                if(id==='expenses')continue;
+                if(id==='expenses'||isArchived('expense',name))continue;
                 const rows=filtered.filter(e=>byCategory(e,name));
                 const btn=btnFor(name,'Category · '+rupees(totals(rows).paid),()=>openFolder({kind:'expense',name,category:name}));
                 btn.dataset.expenseFolder=id;
@@ -315,6 +354,7 @@
             }
             const groupList=[...groups.values()].sort((a,b)=>caption(a.row).localeCompare(caption(b.row),'en',{sensitivity:'base'}));
             for(const {row,items} of groupList){
+                if(isArchived('person',row.name,row.staffRef))continue;
                 // Search is applied to transactions as well as names; a date filter never removes a folder.
                 if(words.length&&!items.length&&!words.every(w=>caption(row).toLowerCase().includes(w)))continue;
                 const t=totals(items);
@@ -322,7 +362,7 @@
                 box.append(btn);
             }
         }
-        $('expenseCategoryOptions').replaceChildren(...['Expenses',...[...categories].filter(([k])=>k!=='expenses').map(([,name])=>name)].map(x=>new Option(x,x)));
+        $('expenseCategoryOptions').replaceChildren(...['Expenses',...[...categories].filter(([k,name])=>k!=='expenses'&&!isArchived('expense',name)).map(([,name])=>name)].map(x=>new Option(x,x)));
         renderSalary();
     }
     function render() {
@@ -735,7 +775,7 @@
 
     window.openMoneyReport = (apiFetch, normalize) => {
         const account=sessionStorage.getItem('currentUser');
-        if(account!==activeAccount){activeAccount=account;folder=null;directory=[];salaries=[];payroll=[];entries=[];loaded=false;setPeriod('month');}
+        if(account!==activeAccount){activeAccount=account;folder=null;directory=[];archivedFolders=[];salaries=[];payroll=[];entries=[];loaded=false;setPeriod('month');}
 
         if (!request) {
             request = apiFetch;
