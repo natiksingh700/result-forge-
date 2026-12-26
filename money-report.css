@@ -390,3 +390,46 @@ body:has(#reportDialog[open]) { overflow: hidden; }
     .mr-mode-card-head strong {font-size:12px}
     .mr-mode-amount {flex-wrap:wrap;gap:0 5px}
 }
+
+/* Folder-first workspace: compact controls, clear folder boundary, no sticky export overlay. */
+#moneyReportView .mr-header {padding-bottom:14px}
+#moneyReportView .mr-title {margin-bottom:10px}
+#moneyReportView #reportBack {display:flex;align-items:center;gap:3px;white-space:nowrap}
+#reportBackLabel {font-size:11px}
+#moneyReportView .mr-location {padding:10px 12px;margin:0 0 10px;gap:8px}
+#moneyReportView .mr-location-copy {display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+#moneyReportView .mr-location-trail {width:100%;margin:0;font-size:10px}
+#moneyReportView .mr-location-kind {font-size:9px;padding:3px 7px}
+#moneyReportView #reportFolderTitle {margin:0!important;font-size:20px!important}
+#moneyReportView #reportLocationDescription {font-size:11px;margin:0;flex-basis:100%}
+#moneyReportView #allFolders {min-height:36px;padding:6px 10px;font-size:12px!important}
+#moneyReportView .mr-quick-filters {display:grid;grid-template-columns:minmax(0,1fr) minmax(122px,auto) auto;gap:8px;align-items:center}
+#moneyReportView .mr-quick-filters :is(input,select) {height:38px;font-size:13px;padding-block:7px}
+#moneyReportView #reportFilterToggle {background:#e7f2ff;color:#104980;min-height:38px;padding:7px 12px;white-space:nowrap}
+#moneyReportView #reportDateFields {grid-template-columns:repeat(2,minmax(0,1fr));margin-top:8px}
+#moneyReportView #reportAdvancedFilters {grid-template-columns:repeat(3,minmax(0,1fr));margin-top:8px}
+#moneyReportView .cash-cards {grid-template-columns:repeat(3,minmax(0,1fr));padding:10px var(--pad);gap:7px}
+#moneyReportView .cash-cards div {padding:10px 8px;border-radius:10px;font-size:11px}
+#moneyReportView .cash-cards strong {font-size:clamp(14px,3.8cqw,21px);margin-top:3px;overflow-wrap:anywhere}
+#moneyReportView .cash-cards div:last-child {grid-column:auto}
+#reportFolderShortcuts {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:0 var(--pad) 8px}
+#moneyReportView #reportFolderShortcuts button {font-size:12px!important;padding:7px 5px;min-height:36px;border:1px solid var(--line);background:var(--paper);color:var(--ink)}
+#moneyReportView #reportFolderShortcuts .mr-mode-shortcut {color:var(--mode-ink);background:var(--mode-panel);border-color:var(--mode-border)}
+#moneyReportView #paymentModeSection {margin-top:2px;scroll-margin-top:12px}
+#moneyReportView #expenseFolderSection,#moneyReportView #personFolderSection {scroll-margin-top:12px}
+#moneyReportView #personFolderSection {border:1px solid var(--line);padding:12px;border-radius:14px;margin-bottom:10px}
+#moneyReportView .mr-breakdown {margin:4px var(--pad) 12px;border:1px solid var(--line);border-radius:9px;padding:7px 10px;color:var(--muted);font-size:12px}
+#moneyReportView .mr-breakdown summary {cursor:pointer;font-weight:700}
+#moneyReportView .mr-footer {position:static}
+#moneyReportView #reportPerspective {padding:0 var(--pad) 8px}
+@container money-report (max-width:560px) {
+    #moneyReportView .mr-quick-filters {grid-template-columns:minmax(0,1fr) auto}
+    #moneyReportView .mr-quick-filters .mr-search {grid-column:1/-1}
+    #moneyReportView .mr-quick-filters #reportPeriod {grid-column:auto}
+    #moneyReportView #allFolders {width:auto}
+    #moneyReportView[data-folder-view]:not([data-folder-view="overview"]) .mr-location {flex-wrap:nowrap}
+    #moneyReportView #reportLocationDescription {display:none}
+    #moneyReportView #reportBack {padding-inline:5px}
+    #moneyReportView #reportBackLabel {display:none}
+    #moneyReportView #reportFolderShortcuts button {font-size:11px!important}
+}

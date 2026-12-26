@@ -48,6 +48,15 @@
         if (style) node.className = style;
         return node;
     };
+    let advancedFiltersOpen=false;
+    function syncFilterVisibility(){
+        $('reportDateFields').hidden=!advancedFiltersOpen&&$('reportPeriod').value!=='custom';
+        $('reportAdvancedFilters').hidden=!advancedFiltersOpen;
+        const active=['reportSource','reportClass','reportFlow'].filter(id=>$(id).value).length;
+        $('reportFilterToggle').textContent=advancedFiltersOpen?'Less filters':'More filters'+(active?' ('+active+')':'');
+        $('reportFilterToggle').setAttribute('aria-expanded',String(advancedFiltersOpen));
+    }
+    $('reportFilterToggle').onclick=()=>{advancedFiltersOpen=!advancedFiltersOpen;syncFilterVisibility();};
     function setPeriod(period) {
         const now = new Date();
         const y = now.getFullYear(),
@@ -61,6 +70,7 @@
             session: [new Date(academic, 3, 1), new Date(academic + 1, 3, 0)],
         };
         $('reportPeriod').value = period;
+        syncFilterVisibility();
         if (period === 'custom') {
             $('reportFrom').focus();
             return;
@@ -91,6 +101,7 @@
     // A late response for another date range must never replace the current totals.
     async function load(silent = false) {
         if (view.classList.contains('hidden') || (silent && (controller || saving || dialog.open))) return;
+        syncFilterVisibility();
         controller?.abort();
         controller = null;
         const from = $('reportFrom').value,
@@ -239,12 +250,13 @@
     function openFolder(row, month) {
         if(row && row.kind!=='expense' && row.kind!=='mode' && !isPersonFolder()) period.value=month||selectedReportMonth();
         folder = row;
+        advancedFiltersOpen=false;
         visible = pageSize;
         for (const id of filters) $(id).value = '';
         if (row) setPeriod('all');
         load();
         // Opening or leaving a folder always brings its location heading back into view.
-        $('reportLocation').scrollIntoView({block:'start',behavior:'instant'});
+        view.scrollIntoView({block:'start',behavior:'instant'});
         $('reportFolderTitle').focus({preventScroll:true});
     }
     $('allFolders').onclick = () => openFolder(null);
@@ -253,6 +265,17 @@
         openFolder(null);
         return true;
     };
+    // Handle the actual header arrow at the report boundary BEFORE any workspace listener,
+    // including a previously loaded document.js. It may never escape a nested folder.
+    $('reportBack').addEventListener('click',event=>{
+        if(!folder)return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        window.backMoneyReportFolder();
+    },true);
+    for(const button of $('reportFolderShortcuts').querySelectorAll('[data-report-jump]')){
+        button.onclick=()=>$(button.dataset.reportJump).scrollIntoView({block:'start',behavior:'smooth'});
+    }
     const setup = $('salaryForm');
     $('salarySetup').onclick = () => {
         if(folder&&!isStaff(folder)) return;
@@ -363,7 +386,11 @@
         $('reportLocationKind').textContent=kindLabel;
         $('reportLocationTrail').textContent=folder?'View Report / '+(kind==='mode'?'Payment modes':kind==='expense'?'Expense categories':'People & items')+' / '+folderName:'View Report / All folders';
         $('reportFolderTitle').textContent=folderName;
-        $('reportLocationDescription').textContent=folder?'You are inside this folder. Only its related transactions are shown below.':'Choose a payment mode, expense category or person to open its ledger.';
+        $('reportLocationDescription').textContent=folder?'Folder open':'Choose a folder below.';
+        $('reportBackLabel').hidden=!folder;
+        $('reportFolderShortcuts').hidden=!!folder;
+        $('reportPerspective').hidden=!folder;
+        syncFilterVisibility();
         $('reportEntriesHeading').textContent=folder?'Transactions in '+folderName:'All school transactions';
         $('reportFolderActionsTitle').textContent=folder?'Folder actions':'Manage folders';
         $('reportBack').setAttribute('aria-label',folder?'Back to all report folders':'Back to previous workspace');
@@ -890,7 +917,7 @@
 
     window.openMoneyReport = (apiFetch, normalize) => {
         const account=sessionStorage.getItem('currentUser');
-        if(account!==activeAccount){activeAccount=account;folder=null;directory=[];archivedFolders=[];salaries=[];payroll=[];entries=[];loaded=false;setPeriod('month');}
+        if(account!==activeAccount){activeAccount=account;advancedFiltersOpen=false;folder=null;directory=[];archivedFolders=[];salaries=[];payroll=[];entries=[];loaded=false;setPeriod('month');}
 
         if (!request) {
             request = apiFetch;

@@ -32,11 +32,16 @@ async function run(){
         async function home(){await click('#allFolders');await p.waitForSelector('#paymentModeFolders button');await p.waitForFunction(()=>reportOut.textContent!=='—');}
         await p.goto(base);await fill('#loginEmail',email);await fill('#loginPassword',pass);await click('#loginForm [type=submit]');await p.waitForSelector('#newStudent');
         // Desktop for forms, then verify phone folder layout below.
-        await p.setViewportSize({width:1200,height:900});await click('#navShowReportBtn');await select('#reportPeriod','all');await p.waitForFunction(()=>reportOut.textContent!=='—');
+        await p.setViewportSize({width:1200,height:900});await click('#navShowFeeManagerBtn');await click('#navShowReportBtn');await select('#reportPeriod','all');await p.waitForFunction(()=>reportOut.textContent!=='—');
         assert.equal(await p.locator('#paymentModeFolders button').count(),6);
         assert.equal(await p.locator('#moneyReportView').getAttribute('data-folder-view'),'overview');
         assert.equal(await p.locator('#reportFolderTitle').textContent(),'All folders');
         assert(!(await p.isVisible('#allFolders')));
+        assert(await p.isVisible('#reportFolderShortcuts'));
+        assert(!(await p.isVisible('#reportAdvancedFilters')));
+        assert(!(await p.isVisible('#reportDateFields')));
+        await click('#reportFilterToggle');assert(await p.isVisible('#reportAdvancedFilters'));assert(await p.isVisible('#reportDateFields'));await click('#reportFilterToggle');
+        await select('#reportPeriod','custom');assert(await p.isVisible('#reportDateFields'));await select('#reportPeriod','all');assert(!(await p.isVisible('#reportDateFields')));
         const modeColor=await p.locator('#paymentModeSection').evaluate(el=>getComputedStyle(el).backgroundColor);
         const expenseColor=await p.locator('#expenseFolderSection').evaluate(el=>getComputedStyle(el).backgroundColor);
         assert.notEqual(modeColor,expenseColor);
@@ -74,9 +79,17 @@ async function run(){
         await p.setViewportSize({width:390,height:844});
         await click(mode('UPI'));await wait('#reportFolderTitle','UPI');assert(await p.isVisible('#allFolders'));
         await click('#reportBack');await wait('#reportFolderTitle','All folders');assert(await p.isVisible('#paymentModeSection'));assert(!(await p.isVisible('#allFolders')));
+        assert(await p.isVisible('#moneyReportView'));assert(await p.isVisible('#reportFolderShortcuts'));
+        // The arrow itself, not the secondary Back button, must traverse each nested type.
+        await click('[data-expense-folder=all]');await wait('#reportFolderTitle','Expenses');await click('#reportBack');await wait('#reportFolderTitle','All folders');assert(await p.isVisible('#moneyReportView'));
+        await p.locator('#ledgerFolders button').filter({hasText:'Staff Mode QA'}).click();await wait('#reportFolderTitle','Staff Mode QA');await click('#reportBack');await wait('#reportFolderTitle','All folders');assert(await p.isVisible('#moneyReportView'));
+        // Second back from the overview exits to the actual previous Fee Management workspace.
+        await click('#reportBack');assert(!(await p.isVisible('#moneyReportView')));
+        assert(await p.locator('#navShowFeeManagerBtn').evaluate(el=>el.classList.contains('active-nav')));
+        await p.setViewportSize({width:1200,height:900});await click('#navShowReportBtn');await wait('#reportFolderTitle','All folders');
         await click('[data-expense-folder=all]');await wait('#reportFolderTitle','Expenses');assert.equal(await p.locator('#moneyReportView').getAttribute('data-folder-view'),'expense');await home();
         await p.locator('#ledgerFolders button').filter({hasText:'Staff Mode QA'}).click();await wait('#reportFolderTitle','Staff Mode QA');assert.equal(await p.locator('#moneyReportView').getAttribute('data-folder-view'),'staff');await home();
-        await p.waitForFunction(()=>document.querySelector('#paymentModeFolders').scrollWidth<=document.querySelector('#paymentModeFolders').clientWidth+1);
+        await p.setViewportSize({width:390,height:844});await p.waitForFunction(()=>document.querySelector('#paymentModeFolders').scrollWidth<=document.querySelector('#paymentModeFolders').clientWidth+1);
         assert.deepEqual(errors,[]);
         console.log('PASS all 6 modes, mode forms, school cash book, student fee, staff salary, recipient sync, incoming cash, edit mode relocation, fee correction, deletion, mobile layout, distinct folder types, both navigation buttons and no duplication');
     }finally{await browser.close();}
