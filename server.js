@@ -15,7 +15,7 @@ const app = express();
 require('pg').types.setTypeParser(1082, value => value);
 const PORT = process.env.PORT || 8080;
 
-app.use(cors());
+app.use(cors({exposedHeaders:['X-Roster-Version']}));
 app.use(express.json({ limit: '50mb' }));
 // Only publish browser assets. Keep tests and server modules private.
 app.use((req,res,next)=>{
@@ -154,6 +154,25 @@ async function initDb() {
         await migration.query(school.migration);
         await migration.query(require('./transport-data').schema);
         await migration.query(require('./extra-fee-data').schema);
+        // A receipt's class belongs to its allocated session, not the date cash
+        // arrived or the pupil's current class. Existing snapshots stay immutable.
+        await migration.query(`
+          CREATE OR REPLACE FUNCTION rf_fee_class(owner TEXT, pupil TEXT, session TEXT, snapshot_class TEXT)
+          RETURNS TEXT LANGUAGE sql STABLE AS $$
+            SELECT COALESCE(NULLIF(btrim(snapshot_class),''),
+              (SELECT NULLIF(btrim(h.class_section),'') FROM student_session_history h
+                WHERE h.user_email=owner AND h.student_id=pupil AND h.start_year::text=left(session,4)),
+              (SELECT NULLIF(btrim(s."classSection"),'') FROM students s JOIN student_session_profiles p
+                ON p.user_email=s.user_email AND p.student_id=s.id
+                WHERE s.user_email=owner AND s.id=pupil AND p.start_year::text=left(session,4)),
+              (SELECT CASE WHEN COUNT(DISTINCT cls)=1 THEN MIN(cls) END FROM (
+                SELECT NULLIF(btrim(student_snapshot->>'class'),'') AS cls FROM fee_ledger_payments WHERE user_email=owner AND student_id=pupil AND academic_year=session
+                UNION ALL SELECT NULLIF(btrim(student_snapshot->>'class'),'') FROM transport_ledger_payments WHERE user_email=owner AND student_id=pupil AND academic_year=session
+                UNION ALL SELECT NULLIF(btrim(student_snapshot->>'class'),'') FROM extra_fee_payments WHERE user_email=owner AND student_id=pupil AND academic_year=session
+              ) known))
+          $$;
+        `);
+
         await migration.query(`ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS archive_key UUID DEFAULT gen_random_uuid();
             CREATE UNIQUE INDEX IF NOT EXISTS audit_archive_id ON audit_events(user_email,archive_key)`);
         await migration.query(`CREATE INDEX IF NOT EXISTS idx_audit_events_account_created ON audit_events (user_email, created_at DESC)`);
@@ -202,7 +221,7 @@ async function initDb() {
               IF sid IS NOT NULL THEN
                 SELECT "studentName","classSection" INTO sname,sclass FROM students WHERE id=sid AND user_email=owner_email LIMIT 1;
                 sname := COALESCE(sname,r->'student_snapshot'->>'name');
-                sclass := COALESCE(sclass,r->'student_snapshot'->>'class');
+                sclass := rf_fee_class(owner_email,sid,r->>'academic_year',r->'student_snapshot'->>'class');
               END IF;
             END IF;
             act := CASE TG_OP WHEN 'INSERT' THEN 'added' WHEN 'UPDATE' THEN 'edited' ELSE 'deleted' END;
@@ -697,20 +716,23 @@ app.get('/api/audit-events', requireAuth, async (req, res) => {
     const classSection = String(req.query.classSection || '').trim();
     const studentId = String(req.query.studentId || '').trim();
     try {
+        const resolvedClass=`CASE WHEN category='fee' AND COALESCE(after_data->>'academic_year',before_data->>'academic_year') IS NOT NULL
+              THEN rf_fee_class(user_email,student_id,COALESCE(after_data->>'academic_year',before_data->>'academic_year'),COALESCE(after_data->'student_snapshot'->>'class',before_data->'student_snapshot'->>'class'))
+              ELSE class_section END`;
         const [result, count] = await Promise.all([
             pool.query(
                 `SELECT id, category, action, entity_type, entity_id, student_id, student_name,
-                        class_section, summary, before_data, after_data, actor_email, created_at
+                        (${resolvedClass}) AS class_section, summary, before_data, after_data, actor_email, created_at
                  FROM audit_events
                  WHERE user_email = $1 AND ($2 = '' OR category = $2)
-                   AND ($3 = '' OR class_section = $3) AND ($4 = '' OR student_id = $4)
+                   AND ($3 = '' OR COALESCE((${resolvedClass}),'Unknown historical class') = $3) AND ($4 = '' OR student_id = $4)
                  ORDER BY created_at DESC, id DESC LIMIT $5 OFFSET $6`,
                 [req.user.email, category, classSection, studentId, limit, offset]
             ),
             pool.query(
                 `SELECT COUNT(*)::int AS total FROM audit_events
                  WHERE user_email = $1 AND ($2 = '' OR category = $2)
-                   AND ($3 = '' OR class_section = $3) AND ($4 = '' OR student_id = $4)`,
+                   AND ($3 = '' OR COALESCE((${resolvedClass}),'Unknown historical class') = $3) AND ($4 = '' OR student_id = $4)`,
                 [req.user.email, category, classSection, studentId]
             )
         ]);
@@ -1042,29 +1064,28 @@ app.post('/api/settings', requireAuth, async (req, res) => {
 // ---------------- STUDENTS ENDPOINTS ---------------- //
 
 
+const rosterSQL=`SELECT s.*,p.start_year AS "academicYearStart",p.admission_year AS "admissionYearStart",p.admission_date::text AS "admissionDate",p.completed AS "academicCompleted" FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 ORDER BY s.id`;
+const rosterVersion=rows=>crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex');
+const rosterView=rows=>rows.map(r=>({
+    ...r,resultData:undefined,subjects:JSON.parse(r.subjects||'[]'),...JSON.parse(r.resultData||'{}'),
+    academicYearStart:r.academicYearStart,admissionYearStart:r.admissionYearStart,admissionDate:r.admissionDate,academicCompleted:r.academicCompleted
+}));
+async function rosterSnapshot(c,email){
+    const rows=(await c.query(rosterSQL,[email])).rows;
+    return {rosterVersion:rosterVersion(rows),students:rosterView(rows)};
+}
+const staleRoster=()=>Object.assign(Error('Student records changed in another browser. Refresh the roster and retry; your changes were not saved.'),{status:409,rosterConflict:true});
+function checkRosterVersion(req,rows){
+    const supplied=req.get('X-Roster-Version')??req.body?.rosterVersion;
+    // Old API callers remain compatible; updated browser always sends the loaded token.
+    if(supplied!==undefined&&supplied!==rosterVersion(rows))throw staleRoster();
+}
 app.get('/api/students', requireAuth, async (req, res) => {
-    const user_email = req.user.email;
-    if(!user_email) return res.status(400).json({ error: "Email required" });
-    
-    try {
-
-        const result = await pool.query(
-            `SELECT s.*,p.start_year AS "academicYearStart",p.admission_year AS "admissionYearStart",p.admission_date::text AS "admissionDate",p.completed AS "academicCompleted" FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email = $1`,
-            [user_email]
-        );
-        
-        const students = result.rows.map(r => {
-            const parsedResultData = r.resultData ? JSON.parse(r.resultData) : {};
-            return {
-                ...r, resultData: undefined,
-                subjects: JSON.parse(r.subjects || '[]'),
-                ...parsedResultData,academicYearStart:r.academicYearStart,admissionYearStart:r.admissionYearStart,admissionDate:r.admissionDate,academicCompleted:r.academicCompleted
-            };
-        });
-        res.json(students);
-    } catch(err) {
-        res.status(500).json({ error: err.message });
-    }
+    const email=req.user.email;
+    try{
+        const snapshot=await rosterSnapshot(pool,email);
+        res.set('X-Roster-Version',snapshot.rosterVersion).set('Cache-Control','no-store').json(snapshot.students);
+    }catch(err){res.status(500).json({error:err.message});}
 });
 
 // Optional student details. Keep phone values as strings so leading zeroes and
@@ -1108,6 +1129,7 @@ app.patch('/api/students/:id', requireAuth, async (req, res) => {
         const result = await school.transaction(pool,async c=>{
             await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[user_email]);
             await academic.ensure(c,user_email);
+            checkRosterVersion(req,(await c.query(rosterSQL,[user_email])).rows);
             const profile=(await c.query('SELECT start_year,admission_year,admission_date::text,completed FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[user_email,studentId])).rows[0];
             if(!profile)return {rowCount:0,rows:[]};
             if(req.body.academicYearStart!=null&&Number(req.body.academicYearStart)!==profile.start_year)return {stale:true};
@@ -1137,6 +1159,7 @@ app.patch('/api/students/:id', requireAuth, async (req, res) => {
             }
             updated.profile=(await c.query('SELECT start_year AS "academicYearStart",admission_year AS "admissionYearStart",admission_date::text AS "admissionDate",completed AS "academicCompleted" FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[user_email,studentId])).rows[0];
             if(updated.profile?.admissionYearStart!==profile.admission_year||updated.profile?.admissionDate!==profile.admission_date)await writeAuditEvent(req,{category:'fee',action:'edited',entityType:'admission_status',entityId:studentId,studentId,studentName,classSection,summary:'Admission status changed · '+studentName,beforeData:{admissionYear:profile.admission_year,admissionDate:profile.admission_date},afterData:{admissionYear:updated.profile.admissionYearStart,admissionDate:updated.profile.admissionDate}},c);
+            updated.snapshot=await rosterSnapshot(c,user_email);
             return updated;
         });
         if(result.stale)return res.status(409).json({error:'Academic session changed. Refresh the roster before saving.'});
@@ -1144,8 +1167,9 @@ app.patch('/api/students/:id', requireAuth, async (req, res) => {
         if (result.rowCount === 0) {
             return res.status(404).json({ error: "Student not found in this account." });
         }
-        return res.json({ message: "Student details updated successfully.", id: result.rows[0].id,...result.profile });
+        return res.json({ message: "Student details updated successfully.", id: result.rows[0].id,...result.profile,...result.snapshot });
     } catch (err) {
+        if(err.rosterConflict)return res.status(409).json({error:err.message,rosterConflict:true});
         if(err.studentValidation)return res.status(400).json({error:err.message});
         if(err.transportBillingConflict)return res.status(409).json({error:err.message});
         console.error("Student update error:", err);
@@ -1170,17 +1194,22 @@ app.delete('/api/students/:id', requireAuth, async (req, res) => {
     }
 
     try {
-        const result = await pool.query(
-            'DELETE FROM students WHERE id = $1 AND user_email = $2 RETURNING id',
-            [studentId, user_email]
-        );
+        const result = await school.transaction(pool,async c=>{
+            await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[user_email]);
+            await academic.ensure(c,user_email);
+            checkRosterVersion(req,(await c.query(rosterSQL,[user_email])).rows);
+            const deleted=await c.query('DELETE FROM students WHERE id=$1 AND user_email=$2 RETURNING id',[studentId,user_email]);
+            deleted.snapshot=await rosterSnapshot(c,user_email);
+            return deleted;
+        });
 
         if (result.rowCount === 0) {
             return res.status(404).json({ error: "Student not found in this account. Please refresh the database and try again." });
         }
 
-        return res.json({ message: "Student deleted successfully.", id: result.rows[0].id });
+        return res.json({ message: "Student deleted successfully.", id: result.rows[0].id,...result.snapshot });
     } catch (err) {
+        if(err.rosterConflict)return res.status(409).json({error:err.message,rosterConflict:true});
         console.error("Student deletion error:", err);
         return res.status(500).json({ error: "Unable to delete student right now. Please try again." });
     }
@@ -1192,28 +1221,8 @@ app.post('/api/students', requireAuth, async (req, res) => {
     if(!user_email || !students) return res.status(400).json({ error: "Email and students data required" });
     
     if (!Array.isArray(students) || students.some(s=>!s || typeof s!=='object'||Array.isArray(s)||(s.usesTransport!==undefined&&typeof s.usesTransport!=='boolean'))) return res.status(400).json({error:'Enter valid student records.'});
-    // Validate demo account limits
-    if (user_email === 'demo@school.com') {
-        // Check current count in DB
-        const existing = await pool.query(`SELECT COUNT(*) FROM students WHERE user_email = $1`, [user_email]);
-        const currentCount = parseInt(existing.rows[0].count);
-        
-        // Block delete: if incoming list is smaller than current count = someone is trying to delete
-        if (students.length < currentCount) {
-            return res.status(400).json({ error: "🚫 Deleting students is not allowed in the Demo account. Please Sign Up to create your own account with full control!" });
-        }
-        
-        // Block add if already at 10
-        if (currentCount >= 10) {
-            return res.status(400).json({ error: "🚫 Demo account has reached the 10 student limit! Please Sign Up for unlimited students." });
-        }
-        
-        // Block adding more than 10
-        if (students.length > 10) {
-            return res.status(400).json({ error: "🚫 Demo account allows a maximum of 10 students only. Please Sign Up for unlimited students." });
-        }
-    }
-    
+    const appendOnly=req.body.appendOnly===true;
+    if(appendOnly&&req.body.replaceRoster===true)return res.status(400).json({error:'Cannot append and replace the roster together.'});
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
@@ -1221,8 +1230,18 @@ app.post('/api/students', requireAuth, async (req, res) => {
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[user_email]);
         // Do not suppress the rollover's audit trail; the bulk-save audit is handled below.
         await academic.ensure(client,user_email);
-        const oldRowsResult = await client.query('SELECT s.*,p.start_year AS "academicYearStart",p.admission_year AS "admissionYearStart",p.admission_date::text AS "admissionDate",p.completed AS "academicCompleted" FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email = $1 FOR UPDATE OF s,p', [user_email]);
+        const oldRowsResult=await client.query(rosterSQL+" FOR UPDATE OF s,p",[user_email]);
         const oldStudents = new Map(oldRowsResult.rows.map(r => [String(r.id), r]));
+        if(!appendOnly)checkRosterVersion(req,oldRowsResult.rows);
+        else if(students.some(row=>row.id==null||oldStudents.has(String(row.id))))throw staleRoster();
+        if(user_email==='demo@school.com'){
+            const count=appendOnly?oldStudents.size+students.length:students.length;
+            if(count<oldStudents.size||count>10||(!appendOnly&&oldStudents.size>=10)){
+                await client.query('ROLLBACK');
+                return res.status(400).json({error:'Demo account allows up to 10 students and cannot delete pupils. Please sign up to manage your roster.'});
+            }
+        }
+
         const promotedIds=new Set((await client.query('SELECT DISTINCT student_id FROM student_session_history WHERE user_email=$1',[user_email])).rows.map(r=>String(r.student_id)));
         if(students.some(row=>{
             const old=oldStudents.get(String(row.id));
@@ -1239,7 +1258,7 @@ app.post('/api/students', requireAuth, async (req, res) => {
         
         // Preserve unchanged student rows. Only explicit removal may shrink a roster.
         const incomingIds=new Set(students.map(row=>String(row.id)));
-        if([...oldStudents.keys()].some(id=>!incomingIds.has(id))){
+        if(!appendOnly&&[...oldStudents.keys()].some(id=>!incomingIds.has(id))){
             if(req.body.replaceRoster!==true||user_email==='demo@school.com'){
                 await client.query('ROLLBACK');
                 return res.status(409).json({error:'Roster changed. Refresh before saving.'});
@@ -1288,7 +1307,7 @@ app.post('/api/students', requireAuth, async (req, res) => {
             };
         });
 
-        try{studentValidation.validateRoster(rows,oldStudents);}
+        try{studentValidation.validateRoster(appendOnly?[...oldStudents.values(),...rows]:rows,oldStudents);}
         catch(err){await client.query('ROLLBACK');return res.status(400).json({error:err.message});}
 
         if (rows.length) {
@@ -1360,13 +1379,15 @@ app.post('/api/students', requireAuth, async (req, res) => {
             if (admitChanged) await auditInsert({category:'admit',action:'edited',entityType:'admit_card',studentId:row.id,studentName:row.studentName,classSection:row.classSection,summary:'Admit card details changed for '+(row.studentName||row.id),beforeData:admitBefore,afterData:admitAfter});
         }
         for (const [id, old] of oldStudents) {
-            if (!newIds.has(id)) await auditInsert({category:'student',action:'deleted',entityType:'student',studentId:id,studentName:old.studentName,classSection:old.classSection,summary:'Student record removed: '+(old.studentName||id),beforeData:old});
+            if (!appendOnly&&!newIds.has(id)) await auditInsert({category:'student',action:'deleted',entityType:'student',studentId:id,studentName:old.studentName,classSection:old.classSection,summary:'Student record removed: '+(old.studentName||id),beforeData:old});
         }
         const profiles=(await client.query('SELECT p.student_id AS id,p.start_year AS "academicYearStart",p.admission_year AS "admissionYearStart",p.admission_date::text AS "admissionDate",p.completed AS "academicCompleted" FROM student_session_profiles p JOIN students s ON s.user_email=p.user_email AND s.id=p.student_id WHERE p.user_email=$1',[user_email])).rows;
+        const snapshot=await rosterSnapshot(client,user_email);
         await client.query('COMMIT');
-        res.json({ message: "Database saved successfully",sessions:profiles });
+        res.json({ message: "Database saved successfully",sessions:profiles,...snapshot });
     } catch(err) {
         await client.query('ROLLBACK');
+        if(err.rosterConflict)return res.status(409).json({error:err.message,rosterConflict:true});
         if(err.transportBillingConflict)return res.status(409).json({error:err.message});
         res.status(err.studentValidation?400:500).json({ error: err.message });
     } finally {
@@ -1458,7 +1479,7 @@ app.get('/api/fee-ledger/class-summary', requireAuth, async (req, res) => {
                 (EXISTS(SELECT 1 FROM fee_ledger_years y WHERE y.user_email=s.user_email AND y.student_id=s.id AND ($2::text IS NULL OR left(y.academic_year,4)=$2))
                   OR EXISTS(SELECT 1 FROM fee_ledger_payments y WHERE y.user_email=s.user_email AND y.student_id=s.id AND ($2::text IS NULL OR left(y.academic_year,4)=$2))
                   OR EXISTS(SELECT 1 FROM fee_ledger_month_discounts y WHERE y.user_email=s.user_email AND y.student_id=s.id AND ($2::text IS NULL OR left(y.academic_year,4)=$2))) AS has_ledger,
-                COALESCE(NULLIF(h.class_section,''),receipt.class) AS historical_class,
+                rf_fee_class(s.user_email,s.id,$3::text||'-'||($3::integer+1)::text,NULLIF(h.class_section,'')) AS historical_class,
                 h.start_year IS NOT NULL AS historical_fee_known,h.base_fee,h.admission_fee,h.new_admission,h.legacy_discount
             FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id
             LEFT JOIN student_session_history h ON h.user_email=s.user_email AND h.student_id=s.id AND h.start_year=$3
@@ -1480,7 +1501,7 @@ app.get('/api/fee-ledger/class-summary', requireAuth, async (req, res) => {
             UNION SELECT student_id FROM fee_ledger_month_discounts WHERE user_email=$1 AND ($2::text IS NULL OR left(academic_year,4)=$2)
           )
           SELECT ids.student_id, COALESCE(r.student_snapshot->>'name','Deleted student · '||ids.student_id) AS name,
-             COALESCE(NULLIF(h.class_section,''),CASE WHEN $2::text IS NULL OR left(r.academic_year,4)=$2 THEN r.student_snapshot->>'class' END,'') AS class,
+             COALESCE(rf_fee_class($1,ids.student_id,CASE WHEN $3::integer IS NULL THEN r.academic_year ELSE $3::text||'-'||($3::integer+1)::text END,COALESCE(NULLIF(h.class_section,''),CASE WHEN $2::text IS NULL OR left(r.academic_year,4)=$2 THEN r.student_snapshot->>'class' END)),'') AS class,
              COALESCE(r.student_snapshot->>'admission','') AS admission,
              (SELECT COALESCE(SUM(p.amount),0) FROM fee_ledger_payments p WHERE p.user_email=$1 AND p.student_id=ids.student_id
                  AND ($2::text IS NULL OR left(p.academic_year,4)=$2)) AS payments_total
@@ -1524,7 +1545,7 @@ app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
         const owned = await pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
         const [years, payments, discounts] = await Promise.all([
             pool.query('SELECT academic_year, opening_balance, created_at FROM fee_ledger_years WHERE user_email = $1 AND student_id = $2 ORDER BY created_at DESC', [email, studentId]),
-            pool.query('SELECT id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, voucher_data, receipt_no, student_snapshot, created_at FROM fee_ledger_payments WHERE user_email = $1 AND student_id = $2 ORDER BY payment_date DESC, payment_time DESC, id DESC', [email, studentId]),
+            pool.query(`SELECT id, student_id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, voucher_data, receipt_no, student_snapshot, created_at,rf_fee_class(user_email,student_id,academic_year,student_snapshot->>'class') AS resolved_class FROM fee_ledger_payments WHERE user_email = $1 AND student_id = $2 ORDER BY payment_date DESC, payment_time DESC, id DESC`, [email, studentId]),
             pool.query('SELECT academic_year, month, amount, updated_at FROM fee_ledger_month_discounts WHERE user_email = $1 AND student_id = $2 ORDER BY academic_year DESC, month', [email, studentId])
         ]);
         const archived=!owned.rows.length;
@@ -1542,7 +1563,7 @@ app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
         for(const p of [...payments.rows,...discounts.rows]){
             let y=years.rows.find(r=>r.academic_year===p.academic_year);
             if(!y){y={academic_year:p.academic_year,opening_balance:0,automatic:true};years.rows.push(y);}
-            if(!y.class_section&&p.student_snapshot?.class)y.class_section=p.student_snapshot.class;
+            if(!y.class_section&&p.resolved_class)y.class_section=p.resolved_class;
         }
         // Show the current calendar automatically for every student. Persist it on first use,
         // so viewing a student does not create financial history or block a later backup restore.
@@ -1574,6 +1595,7 @@ app.post('/api/fee-ledger/:studentId/years', requireAuth, async (req, res) => {
         if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
         const result=await school.transaction(pool,async c=>{
             await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);
+            await academic.ensure(c,email);
             if(!(await c.query('SELECT id FROM students WHERE id=$1 AND user_email=$2 FOR KEY SHARE',[studentId,email])).rowCount) return {rows:[]};
             if((await c.query('SELECT 1 FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=$3',[email,studentId,academicYear.slice(0,4)])).rowCount) return {rows:[]};
             await school.validateFeeAllocation(c,email,studentId,academicYear);
@@ -1600,6 +1622,7 @@ app.patch('/api/fee-ledger/:studentId/years/:academicYear', requireAuth, async (
 
         const updated=await school.transaction(pool,async c=>{
             await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);
+            await academic.ensure(c,email);
             const owned=await c.query('SELECT id FROM students WHERE id=$1 AND user_email=$2 FOR KEY SHARE',[studentId,email]);
             if(!owned.rowCount) return {rows:[]};
             const existing=await c.query('SELECT academic_year,opening_balance FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=$3',[email,studentId,academicYear.slice(0,4)]);
@@ -1632,6 +1655,7 @@ app.put('/api/fee-ledger/:studentId/discounts/:academicYear/:month', requireAuth
         if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
         const saved=await school.transaction(pool,async c=>{
             await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);
+            await academic.ensure(c,email);
             if(!(await c.query('SELECT id FROM students WHERE id=$1 AND user_email=$2 FOR KEY SHARE',[studentId,email])).rowCount) return {rows:[]};
             const existing=await c.query('SELECT academic_year FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=$3',[email,studentId,academicYear.slice(0,4)]);
             const prior=existing.rowCount?(await c.query('SELECT amount FROM fee_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 AND academic_year=$3 AND month=$4',[email,studentId,existing.rows[0].academic_year,month])).rows[0]:null;

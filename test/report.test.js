@@ -13,6 +13,8 @@ function setup(t) {
     const db = new DatabaseSync(':memory:');
     t.after(() => db.close());
     db.function('to_char', (value, format) => value);
+    // Real historical-class resolution is covered by disposable PostgreSQL tests.
+    db.function('rf_fee_class', (owner, pupil, session, snapshot) => snapshot || null);
     // SQLite cannot test PostgreSQL advisory locks; the disposable PG integration tests do.
     db.function('hashtext', value => value);
     db.function('pg_advisory_xact_lock', value => null);

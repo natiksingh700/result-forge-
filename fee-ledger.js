@@ -185,8 +185,8 @@
         );
     }
     async function createYear() {
-        const now = new Date(),
-            start = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1,
+        const today = receiptToday(),
+            start = Number(today.slice(0,4)) -(today.slice(5,7)<'04'?1:0),
             def = start + '-' + String(start + 1).slice(-2);
         const y = prompt('Academic year (example: 2026-27):', def);
         if (!y) return;
@@ -600,7 +600,7 @@
             '</span></div><div class="row"><b>Student</b><span>' +
             esc(p.student_snapshot?.name||student.studentName) +
             '</span></div><div class="row"><b>Class</b><span>' +
-            esc(p.student_snapshot?.class||data.years.find(y=>y.academic_year===p.academic_year)?.class_section||'Not recorded') +
+            esc(p.student_snapshot?.class||p.resolved_class||data.years.find(y=>y.academic_year===p.academic_year)?.class_section||'Not recorded') +
             '</span></div>'+ (ledgerType==='transport'?'<div class="row"><b>Route</b><span>'+esc(p.student_snapshot?.route||'Not recorded')+'</span></div>':'')+'<div class="row"><b>Father</b><span>' +
             esc(student.fatherName || '—') +
             '</span></div><div class="row"><b>Academic Year</b><span>' +

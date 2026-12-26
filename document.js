@@ -105,7 +105,34 @@ document.addEventListener('DOMContentLoaded', () => {
     // function getAuthDb() ...
     // function saveAuthDb() ...
 
-    let currentDbState = [];
+    let currentDbState = [],currentRosterVersion=null,rosterWritePending=false,editingRosterVersion=null;
+    function acceptRoster(students,version){
+        if(!Array.isArray(students)||typeof version!=='string')throw Error('Student roster could not be synchronized. Refresh the page.');
+        const previous=new Map(currentDbState.map(s=>[String(s.id),s]));
+        currentDbState=students.map(row=>{
+            // Keep references used by result/fee screens, but remove fields no longer on the server.
+            const local=previous.get(String(row.id));if(!local)return row;
+            for(const k of Object.keys(local))if(!Object.hasOwn(row,k))delete local[k];
+            return Object.assign(local,row);
+        });
+        currentRosterVersion=version;
+        return currentDbState;
+    }
+    async function fetchRoster(){
+        const before=currentRosterVersion;
+        if(rosterWritePending)throw Error('A student save is running. Try refreshing after it finishes.');
+        const r=await apiFetch('/api/students');
+        if(!r.ok)throw Error('Could not load student records.');
+        const students=await r.json();
+        // A delayed reader must not replace the snapshot of a newer local write.
+        if(rosterWritePending||before!==currentRosterVersion)return currentDbState;
+        return acceptRoster(students,r.headers.get('X-Roster-Version'));
+    }
+    function requireRosterVersion(version=currentRosterVersion){
+        if(!version)throw Error('Student records are still loading. Refresh the page and try again.');
+        return {'X-Roster-Version':version};
+    }
+
 
     // Treat Roman numeral class labels in older imports as the matching app class.
     function normalizeClassValue(value) {
@@ -222,10 +249,8 @@ document.addEventListener('DOMContentLoaded', () => {
             refreshAdmitClassOptions();
         }).catch(err=>alert('Could not load school records. '+err.message));
         // Fetch students from backend
-        apiFetch('/api/students')
-            .then(res => res.json())
+        fetchRoster()
             .then(data => {
-                currentDbState = Array.isArray(data) ? data : [];
                 if (typeof ensureAllStudentsAdmitCardNumbers === 'function') {
                     ensureAllStudentsAdmitCardNumbers(currentDbState, currentUser !== 'demo@school.com');
                 }
@@ -1398,7 +1423,12 @@ document.addEventListener('DOMContentLoaded', () => {
         return currentDbState;
     }
     
-    async function saveDb(data,replaceRoster=false) {
+    async function saveDb(data,replaceRoster=false,appendStudents=null,expectedVersion=currentRosterVersion) {
+        if(expectedVersion!==currentRosterVersion){alert('Student records changed while this edit was pending. Refresh the roster and retry; your changes were not saved.');return false;}
+        if(rosterWritePending){alert('A student save is already running. Wait for it to finish and retry.');return false;}
+        if(!currentRosterVersion){alert('Student records are still loading. Refresh the page and try again.');return false;}
+        const version=currentRosterVersion;
+        rosterWritePending=true;
         if (typeof ensureAllStudentsAdmitCardNumbers === 'function') {
             ensureAllStudentsAdmitCardNumbers(data, false);
         }
@@ -1408,14 +1438,14 @@ document.addEventListener('DOMContentLoaded', () => {
         const previousState = currentDbState; // Save previous state for rollback
         currentDbState = data; // Optimistic update
         const currentUser = sessionStorage.getItem('currentUser');
-        if(!currentUser) return;
+        if(!currentUser){rosterWritePending=false;return;}
         
         // Sync to backend
         try {
             const res = await apiFetch('/api/students', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ user_email: currentUser, students: data,replaceRoster })
+                headers: { 'Content-Type': 'application/json',...requireRosterVersion(version) },
+                body: JSON.stringify({ user_email: currentUser, students: appendStudents||data,replaceRoster,appendOnly:!!appendStudents })
             });
             if (!res.ok) {
                 const errData = await res.json();
@@ -1425,16 +1455,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
             const saved=await res.json();
-            for(const profile of saved.sessions||[]){
-                const student=data.find(x=>String(x.id)===String(profile.id));
-                if(student){const {id,...meta}=profile;Object.assign(student,meta);delete student.newAdmission;}
-            }
+            data=acceptRoster(saved.students,saved.rosterVersion);
         } catch(err) {
-            currentDbState = previousState; // Rollback on network error
+            currentDbState = previousState;
             console.error("Failed to save backend data:", err);
-            if (studentDialog.open) alert('Could not save student details. Check your connection and try again.');
-            return;
-        }
+            alert('Could not save student details. Refresh the page and try again.');
+            return false;
+        } finally {rosterWritePending=false;}
         // Dynamically update the current class list if one is selected
         const selectClassToGen = document.getElementById('selectClassToGenerate');
         if (selectClassToGen && selectClassToGen.value) {
@@ -1599,22 +1626,23 @@ document.addEventListener('DOMContentLoaded', () => {
                         admissionDate:admissionDateInput.value||null,
                         newAdmission:document.getElementById('dbAdmissionStatus').value==='new'
                     };
+                    if(rosterWritePending){alert('A student save is already running. Retry when it finishes.');return;}
+                    rosterWritePending=true;
                     try {
                         const response = await apiFetch('/api/students/' + encodeURIComponent(editingId), {
                             method: 'PATCH',
-                            headers: { 'Content-Type': 'application/json' },
+                            headers: { 'Content-Type': 'application/json',...requireRosterVersion(editingRosterVersion) },
                             body: JSON.stringify(updatedDetails)
                         });
                         const result = await response.json().catch(() => ({}));
                         if (!response.ok) throw new Error(result.error || 'Student details could not be updated.');
-                        const localStudent = currentDbState.find(item => String(item.id) === String(editingId));
-                        if (localStudent) {Object.assign(localStudent, updatedDetails,{academicYearStart:result.academicYearStart,admissionYearStart:result.admissionYearStart,admissionDate:result.admissionDate,academicCompleted:result.academicCompleted});delete localStudent.newAdmission;}
+                        acceptRoster(result.students,result.rosterVersion);
                         studentDialog.close();
                         renderDbTable();
                         alert('Student details updated successfully.');
                     } catch (error) {
                         alert(error.message || 'Could not update student details. Please try again.');
-                    }
+                    } finally {rosterWritePending=false;}
                     return;
                 }
 
@@ -1641,9 +1669,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     panId: (document.getElementById('dbPanId').value || '').trim().toUpperCase(),
                     studentPen: (document.getElementById('dbPanId').value || '').trim()
                 };
-                if(!await saveDb([...getDb(), student]))return;
+                if(!await saveDb([...getDb(), student],false,[student]))return;
                 renderDbTable();
-                if (currentDbState.includes(student)) {
+                if (currentDbState.some(row=>String(row.id)===String(student.id))) {
                     studentDialog.close();
                     alert('✅ Student added to the database successfully!');
                 }
@@ -1708,6 +1736,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 admission.value=student.admissionYearStart!=null&&student.admissionYearStart===student.academicYearStart?'new':'continuing';
                 admission.disabled=!!student.academicCompleted||(student.admissionYearStart!=null&&student.admissionYearStart<student.academicYearStart);
                 editingStudentId.value = String(student.id);
+                editingRosterVersion=currentRosterVersion;
                 updateAdmissionDateRequired();
                 if (addStudentSubmit) addStudentSubmit.innerHTML = '<i class="ph ph-floppy-disk"></i> Update Student';
                 studentTitle.textContent = 'Edit Student';
@@ -1725,10 +1754,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     alert('🚫 Deleting students is not allowed in the Demo account.\n\nPlease Sign Up to create your own account with full control!');
                     return;
                 }
+                const deleteVersion=currentRosterVersion;
                 if(confirm("Are you sure you want to delete this student? This cannot be undone.")) {
+                    if(rosterWritePending){alert('A student save is already running. Retry when it finishes.');return;}
+                    rosterWritePending=true;
                     try {
                         const response = await apiFetch(`/api/students/${encodeURIComponent(id)}`, {
-                            method: 'DELETE'
+                            method: 'DELETE',headers:requireRosterVersion(deleteVersion)
                         });
                         const result = await response.json().catch(() => ({}));
                         if (!response.ok) {
@@ -1736,7 +1768,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             return;
                         }
 
-                        currentDbState = currentDbState.filter(student => String(student.id) !== String(id));
+                        acceptRoster(result.students,result.rosterVersion);
                         renderDbTable();
 
                         const classSelect = document.getElementById('selectClassToGenerate');
@@ -1747,7 +1779,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     } catch (error) {
                         console.error('Student delete failed:', error);
                         alert('⚠️ Could not connect to the server. Student was not deleted. Please try again.');
-                    }
+                    } finally {rosterWritePending=false;}
                 }
             }
         });
@@ -1974,24 +2006,14 @@ document.addEventListener('DOMContentLoaded', () => {
         let str = "ID,Class/Section,Student Name,Father's Name,Mother's Name,PAN / PEN ID,DOB,Exam Name,Session,Term,Min Marks,Subjects & Marks,Total Obtained,Max Marks,Percentage,Grade,CGPA,Result Status,Remarks,School Reopen,CoScholastic,Address,Mobile Number,Category,Admission Date,Admission Year Start\r\n";
         for (let i = 0; i < objArray.length; i++) {
             const s = objArray[i];
-            const exam = s.examName || '';
-            const sess = s.sessionYear || '';
-            const term = s.termName || '';
-            const minM = s.minMarksVal || '';
-            const subMarks = s.subjectsData || '';
-            const total = s.grandTotal || '';
-            const maxM = s.maxTotalMarks || '';
-            const perc = s.percentage || '';
-            const grd = s.overallGrade || '';
-            const cgpa = s.cgpa || '';
-            const status = s.resultStatus || '';
-            const rem = (s.autoRemark || '').replace(/"/g, '""'); // escape quotes for CSV
-            const reopen = s.reopenDate || '';
-            const coSchol = (s.coScholasticData || '').replace(/"/g, '""');
-
-            const panId = (s.panId || '').replace(/"/g, '""');
-            const csvDetail=v=>String(v??'').replace(/"/g,'""');
-            str += `"${s.id}","${s.classSection}","${s.studentName}","${s.fatherName}","${s.motherName}","${panId}","${s.dob}","${exam}","${sess}","${term}","${minM}","${subMarks}","${total}","${maxM}","${perc}","${grd}","${cgpa}","${status}","${rem}","${reopen}","${coSchol}","${csvDetail(s.address)}","${csvDetail(s.mobileNumber)}","${csvDetail(s.category)}","${csvDetail(s.admissionDate)}","${csvDetail(s.admissionYearStart)}"\r\n`;
+            // RFC-compatible CSV: escape every field, preserve numeric zero,
+            // and retain all columns even when optional values are blank.
+            const csvCell = value => '"' + String(value ?? '').replace(/"/g, '""') + '"';
+            const fields = [s.id,s.classSection,s.studentName,s.fatherName,s.motherName,s.panId,
+                s.dob,s.examName,s.sessionYear,s.termName,s.minMarksVal,s.subjectsData,s.grandTotal,
+                s.maxTotalMarks,s.percentage,s.overallGrade,s.cgpa,s.resultStatus,s.autoRemark,
+                s.reopenDate,s.coScholasticData,s.address,s.mobileNumber,s.category,s.admissionDate,s.admissionYearStart];
+            str += fields.map(csvCell).join(',') + '\r\n';
         }
         return str;
     }
@@ -2848,12 +2870,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Debounce result persistence: live preview fires on every input/change event.
     // This prevents overlapping full-database writes while keeping the latest edits.
-    let resultSaveTimer = null;
+    let resultSaveTimer = null,resultSaveVersion=null,resultSaveData=null;
     function scheduleResultSave(data) {
         if (resultSaveTimer) clearTimeout(resultSaveTimer);
+        resultSaveVersion=currentRosterVersion;
+        resultSaveData=data;
         resultSaveTimer = setTimeout(() => {
             resultSaveTimer = null;
-            saveDb(data);
+            saveDb(resultSaveData,false,null,resultSaveVersion);
         }, 450);
     }
 
@@ -4288,7 +4312,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // ---------------- FEE MANAGEMENT (CLASS FOLDERS & PER-STUDENT LEDGER) ---------------- //
     let activeFeeClassKey = null;
-    let feeSaveTimer = null;
+    let feeSaveTimer = null,feeSaveVersion=null;
     function schoolYearStart(){const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'numeric'}).formatToParts(new Date());return Number(parts.find(x=>x.type==='year').value)-(Number(parts.find(x=>x.type==='month').value)<4?1:0);}
     let currentFeeYear=schoolYearStart(),selectedFeeYear=currentFeeYear;
     let feeLedgerPaidTotals = new Map(),feeHistoryRows=[],archivedFeeRows=[];
@@ -4473,13 +4497,15 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (feeSaveTimer) clearTimeout(feeSaveTimer);
         setFeeSaveStatus('Saving...');
+        feeSaveVersion=currentRosterVersion;
         feeSaveTimer = setTimeout(async () => {
             feeSaveTimer = null;
-            if(!await saveDb(getDb()))return setFeeSaveStatus('Could not save fees.',true);
+            if(!await saveDb(getDb(),false,null,feeSaveVersion))return setFeeSaveStatus('Could not save fees. Refresh and retry.',true);
             setFeeSaveStatus('✓ Saved automatically');
         }, 650);
     }
     async function flushFeeSave() {
+        const expectedVersion=feeSaveTimer?feeSaveVersion:currentRosterVersion;
         if (feeSaveTimer) {
             clearTimeout(feeSaveTimer);
             feeSaveTimer = null;
@@ -4489,7 +4515,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
         setFeeSaveStatus('Saving...');
-        if(!await saveDb(getDb()))return setFeeSaveStatus('Could not save fees.',true);
+        if(!await saveDb(getDb(),false,null,expectedVersion))return setFeeSaveStatus('Could not save fees. Refresh and retry.',true);
         setFeeSaveStatus('✓ All fee records saved to database!');
     }
     async function updateStudentFeeDiscount(studentId, discountAmount) {
@@ -4857,7 +4883,7 @@ document.addEventListener('DOMContentLoaded', () => {
         activeFeeClassKey = null;
         if(!transport&&!extra&&(schoolYearStart()!==currentFeeYear||getDb().some(x=>x.academicYearStart!=null&&x.academicYearStart!==schoolYearStart()))){
             currentFeeYear=selectedFeeYear=schoolYearStart();feeLedgerPaidTotals.clear();
-            apiFetch('/api/students').then(r=>r.json()).then(data=>{if(Array.isArray(data)){currentDbState=data;renderFeeClassFolders();}}).catch(()=>{});
+            fetchRoster().then(data=>{if(Array.isArray(data))renderFeeClassFolders();}).catch(()=>{});
         }
         setActiveSidebarNav(({transport:'navShowTransportBtn',uniform:'navShowUniformBtn',exam:'navShowExamBtn',material:'navShowMaterialBtn'})[type]||'navShowFeeManagerBtn');
         document.getElementById('extraFeeView').classList.add('hidden');
@@ -4995,13 +5021,13 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     window.rfStudents={getDb,saveDb,renderDbTable,refreshSavedAdmitCards,
         async flush(){
-            if(resultSaveTimer){clearTimeout(resultSaveTimer);resultSaveTimer=null;if(!await saveDb(getDb()))throw Error('Result could not be saved.');}
+            if(resultSaveTimer){clearTimeout(resultSaveTimer);resultSaveTimer=null;if(!await saveDb(resultSaveData,false,null,resultSaveVersion))throw Error('Result could not be saved.');}
             if(feeSaveTimer)await flushFeeSave();
             await schoolState.flush();
         },
         async reload(){
         await schoolState.init();
-        currentDbState=await schoolState.request('students');
+        await fetchRoster();
         await loadSettingsFromServer(sessionStorage.currentUser);
         applySavedSettingsToUI(sessionStorage.currentUser);
         renderDbTable();

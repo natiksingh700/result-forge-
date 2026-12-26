@@ -54,14 +54,30 @@ const folderArchiveSchema=`CREATE TABLE IF NOT EXISTS report_folder_archives (
     name TEXT NOT NULL, staff_ref TEXT NOT NULL DEFAULT '', archived_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY(user_email,folder_key))`;
 const bad = (message) => Object.assign(new Error(message), { status: 400 });
+// A completed student's last actual enrollment comes from immutable session
+// history, not profile.start_year (which advances each April even after graduation).
+async function feeAdmissionProfile(c,email,sid) {
+    return (await c.query(`SELECT p.admission_year,p.admission_date::text,p.completed,
+        CASE WHEN p.completed THEN (SELECT MAX(h.start_year) FROM student_session_history h
+        WHERE h.user_email=p.user_email AND h.student_id=p.student_id) END AS last_enrolled_year
+        FROM student_session_profiles p WHERE p.user_email=$1 AND p.student_id=$2`,[email,sid])).rows[0];
+}
+function assertEnrolledSession(profile,year) {
+    if(!profile?.completed)return;
+    const last=profile.last_enrolled_year;
+    const start=Number(year.slice(0,4));
+    // An old imported profile may lack former-year history. Do not guess its last
+    // session, but completed pupils cannot newly owe fees in today's session.
+    if(last!=null?start>Number(last):start>=Number(currentAcademicYear().slice(0,4)))
+        throw bad('Student has completed school. Choose a session when this student was enrolled.');
+}
+
 // Enforce at the insertion boundary, not when reading/comparing saved receipts.
 // That preserves pre-existing records, identical import replay and signed backups.
 async function validateStudentReceipt(c, email, sid, date, year) {
     if (!dateOK(date) || date > todayInIndia()) throw bad('Actual payment date cannot be in the future.');
-    const profile = (await c.query(
-        'SELECT admission_year,admission_date::text FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',
-        [email, sid]
-    )).rows[0];
+    const profile = await feeAdmissionProfile(c,email,sid);
+    assertEnrolledSession(profile,year);
     if(profile?.admission_date && (date<profile.admission_date || Number(year.slice(0,4))<Number(academicYearForDate(profile.admission_date).slice(0,4))))
         throw bad('Payment cannot be recorded before this student’s admission date.');
     if (profile?.admission_year != null && Number(year.slice(0, 4)) < Number(profile.admission_year))
@@ -73,9 +89,8 @@ async function validateStudentReceipt(c, email, sid, date, year) {
 async function validateFeeAllocation(c,email,sid,year,month=null) {
     if(!yearOK(year)||month!==null&&!/^(0[1-9]|1[012])$/.test(month))throw bad('Choose a valid academic year and month.');
     const start=Number(year.slice(0,4));
-    const profile=(await c.query(
-        'SELECT admission_year,admission_date::text FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[email,sid]
-    )).rows[0];
+    const profile=await feeAdmissionProfile(c,email,sid);
+    assertEnrolledSession(profile,year);
     if(profile?.admission_year!=null&&start<Number(profile.admission_year)||
        profile?.admission_date&&start<Number(academicYearForDate(profile.admission_date).slice(0,4)))
         throw bad('Fees and discounts cannot be configured for a session before this student was admitted.');
@@ -108,11 +123,11 @@ BEGIN
  IF TG_OP='INSERT' THEN
   IF NEW.student_snapshot IS NULL THEN
    SELECT * INTO st FROM students WHERE id=NEW.student_id AND user_email=NEW.user_email;
-   NEW.student_snapshot:=jsonb_build_object('name',st."studentName",'class',COALESCE((SELECT class_section FROM student_session_history WHERE user_email=NEW.user_email AND student_id=NEW.student_id AND start_year=left(NEW.academic_year,4)::integer),(SELECT st."classSection" FROM student_session_profiles WHERE user_email=NEW.user_email AND student_id=NEW.student_id AND start_year=left(NEW.academic_year,4)::integer)),'admission',st."resultData"::jsonb->>'admitCardNo');
+   NEW.student_snapshot:=jsonb_build_object('name',st."studentName",'class',rf_fee_class(NEW.user_email,NEW.student_id,NEW.academic_year,NULL),'admission',st."resultData"::jsonb->>'admitCardNo');
   END IF;
   RETURN NEW;
  END IF;
- UPDATE fee_ledger_payments SET student_snapshot=jsonb_build_object('name',OLD."studentName",'class',COALESCE((SELECT class_section FROM student_session_history WHERE user_email=OLD.user_email AND student_id=OLD.id AND start_year=left(fee_ledger_payments.academic_year,4)::integer),(SELECT OLD."classSection" FROM student_session_profiles WHERE user_email=OLD.user_email AND student_id=OLD.id AND start_year=left(fee_ledger_payments.academic_year,4)::integer)),'admission',OLD."resultData"::jsonb->>'admitCardNo')
+ UPDATE fee_ledger_payments SET student_snapshot=jsonb_build_object('name',OLD."studentName",'class',rf_fee_class(OLD.user_email,OLD.id,fee_ledger_payments.academic_year,NULL),'admission',OLD."resultData"::jsonb->>'admitCardNo')
  WHERE user_email=OLD.user_email AND student_id=OLD.id AND student_snapshot IS NULL;
  RETURN OLD;
 END; $$ LANGUAGE plpgsql;
@@ -164,6 +179,21 @@ function normalize(row) {
     return [year, date, time, Number(amount), mode, ref, remarks, voucher];
 }
 
+// Import an original receipt snapshot only from the matching student ledger.
+function importedStudentSnapshot(row,sid){
+    const snap=row.student_snapshot??row.studentSnapshot;
+    const source=row.student_id??row.studentId;
+    if(source!=null&&String(source)!==String(sid))throw bad('Choose the matching student ledger.');
+    if(snap==null)return null;
+    if(source==null||String(source)!==String(sid))throw bad('A saved receipt snapshot requires its matching student ID.');
+    if(typeof snap!=='object'||Array.isArray(snap)||typeof snap.name!=='string'||!snap.name.trim()||
+       !['string','number'].includes(typeof snap.admission)&&snap.admission!=null||
+       snap.class!=null&&typeof snap.class!=='string'||
+       [snap.name,snap.class,snap.admission].some(v=>String(v??'').length>1000||String(v??'').includes('\0')))
+        throw bad('Invalid receipt student snapshot.');
+    return {name:snap.name,class:snap.class??null,admission:snap.admission??null};
+}
+
 async function addPayment(c, email, sid, row, importing, occurrences) {
     receiptIdentity.assertFeeType(row,'school');
     // A payment entered directly from View Report need not have a pre-created year.
@@ -173,6 +203,7 @@ async function addPayment(c, email, sid, row, importing, occurrences) {
         row = {...row, academicYear:await ensureAcademicYear(c,email,sid,year)};
     }
     const values = normalize(row);
+    const snapshot=importing?importedStudentSnapshot(row,sid):null;
     let receipt = importing ? receiptIdentity.importedReceiptNumber(row,'school') : '';
     let key = null;
     if (importing && !receipt) {
@@ -204,9 +235,9 @@ async function addPayment(c, email, sid, row, importing, occurrences) {
     const payment = (
         await c.query(
             `INSERT INTO fee_ledger_payments
-        (user_email,student_id,academic_year,payment_date,payment_time,amount,payment_mode,transaction_id,remarks,voucher_data,receipt_no,request_key)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
-            [email, sid, ...values, receipt, key],
+        (user_email,student_id,academic_year,payment_date,payment_time,amount,payment_mode,transaction_id,remarks,voucher_data,receipt_no,request_key,student_snapshot)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+            [email, sid, ...values, receipt, key,snapshot],
         )
     ).rows[0];
     return { payment };
@@ -298,6 +329,8 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
                 const email = req.user.email;
                 const out = await transaction(pool, async (c) => {
                     await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [email]);
+                    if(method!=='get'&&(path.startsWith('fee-ledger/')||path.startsWith('transport-ledger/')))
+                        await require('./academic-session').ensure(c,email);
                     return fn(c, email, req.body || {}, req);
                 });
                 res.set('Cache-Control', 'no-store')
@@ -568,4 +601,4 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
     require('./extra-fee-data').install(route,writeAuditEvent);
     require('./school-backup')(route, secret, writeAuditEvent);
 }
-module.exports = { migration, install, normalizeFeePayment:normalize, money, dateOK, dobOK, yearOK, tidy, transaction, ensureAcademicYear, currentAcademicYear, academicYearForDate, todayInIndia, validateStudentReceipt, validateFeeAllocation, reportFolderKey, folderArchiveSchema, cashbookNameSchema };
+module.exports = { importedStudentSnapshot,migration, install, normalizeFeePayment:normalize, money, dateOK, dobOK, yearOK, tidy, transaction, ensureAcademicYear, currentAcademicYear, academicYearForDate, todayInIndia, validateStudentReceipt, validateFeeAllocation, reportFolderKey, folderArchiveSchema, cashbookNameSchema };

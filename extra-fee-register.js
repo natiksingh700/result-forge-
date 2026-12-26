@@ -32,7 +32,7 @@ function render(){
  for(const s of visible){
   const tr=create('tr');tr.dataset.extraStudent=s.id;
   const name=create('td'),btn=create('button','Payment History','btn-secondary');btn.type='button';btn.style.cssText='margin-top:6px;padding:6px 10px;font-size:12px';btn.onclick=()=>openStudent(s);
-  name.append(create('strong',s.name),create('div','Class: '+(s.class||'—')+(s.archived?' · Deleted student · Archived receipts':s.former?' · Former student':'')),btn);
+  name.append(create('strong',s.name),create('div','Class: '+(s.class||'Unknown historical class')+(s.archived?' · Deleted student · Archived receipts':s.former?' · Former student':'')),btn);
   tr.append(create('td',s.admission||'—'),name,...(type!=='exam'?[create('td',String(s.count)),create('td',String(s.quantity))]:[termCell(s.terms['half-yearly']),termCell(s.terms.yearly)]),create('td',money(s.paid)));
   body.append(tr);
  }
@@ -62,7 +62,7 @@ function resetForm(){
  if(type==='material'){renderCatalog();$('extraMaterialCategory').value=$('materialCategory').value||'Books';$('extraMaterialCategory').disabled=!!$('materialCategory').value;syncMaterialItems();}
 }
 function renderStudent(){
- $('extraFeeStudent').textContent=selected.name;$('extraFeeStudentMeta').textContent='Class: '+(selected.class||'—')+' · '+year+' · Collected '+money(selected.paid)+(selected.archived?' · Archived receipts (mode correction only)':'');
+ $('extraFeeStudent').textContent=selected.name;$('extraFeeStudentMeta').textContent='Class: '+(selected.class||'Unknown historical class')+' · '+year+' · Collected '+money(selected.paid)+(selected.archived?' · Archived receipts (mode correction only)':'');
  $('extraExamAmounts').classList.toggle('hidden',type!=='exam'||selected.archived||selected.former&&year===current());
  $('extraHalfAmount').value=selected.terms['half-yearly'].amount??'';$('extraYearAmount').value=selected.terms.yearly.amount??'';
  form.classList.toggle('hidden',selected.archived||selected.former&&year===current());
@@ -81,7 +81,7 @@ function print(p){
  const doc=w.document;doc.title=title()+' Receipt';
  const add=(tag,text)=>{const e=doc.createElement(tag);e.textContent=text;doc.body.append(e);};
  add('h1',title()+' Payment Receipt');add('p',p.receipt_no);add('h2',money(p.amount));
- for(const item of ['Student: '+p.student_snapshot.name,'Class: '+p.student_snapshot.class,'Admission: '+p.student_snapshot.admission,'Academic session: '+p.academic_year,'Date: '+String(p.payment_date).slice(0,10)+' '+p.payment_time,'Mode: '+p.payment_mode,labelFor(p),p.transaction_id?'Reference: '+p.transaction_id:'',p.remarks?'Notes: '+p.remarks:''])if(item)add('p',item);
+ for(const item of ['Student: '+p.student_snapshot.name,'Class: '+(p.student_snapshot.class||p.resolved_class||'Not recorded'),'Admission: '+p.student_snapshot.admission,'Academic session: '+p.academic_year,'Date: '+String(p.payment_date).slice(0,10)+' '+p.payment_time,'Mode: '+p.payment_mode,labelFor(p),p.transaction_id?'Reference: '+p.transaction_id:'',p.remarks?'Notes: '+p.remarks:''])if(item)add('p',item);
  const btn=doc.createElement('button');btn.textContent='Print / Save PDF';btn.onclick=()=>w.print();doc.body.append(btn);
 }
 async function loadHistory(){

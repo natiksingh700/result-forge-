@@ -1,5 +1,6 @@
 'use strict';
 const { createHmac } = require('node:crypto');
+const {collectBackupReceiptConflicts,reconcileBackupReceipt,isReceiptTable}=require('./backup-receipts');
 // Explicit allowlist. Never back up passwords, sessions, or reset tokens.
 const tables = {
     students: ['id'],
@@ -27,10 +28,26 @@ const tables = {
 const owner = (t) => (t === 'user_settings' ? 'email' : 'user_email');
 const invalid = (msg) => Object.assign(new Error(msg), { status: 400 });
 module.exports = (route, secret, audit) => {
-    const sign = (data) =>
-        createHmac('sha256', secret)
-            .update('ResultForge backup v2\n' + JSON.stringify(data))
-            .digest('hex');
+    // Match the original v2 JSON.stringify signature byte-for-byte, but
+    // serialize large table arrays one row at a time instead of duplicating the
+    // entire archive just to calculate its HMAC.
+    const sign = data => {
+        const mac=createHmac('sha256',secret).update('ResultForge backup v2\n');
+        const emit=(v,depth=0)=>{
+            if(depth<3&&Array.isArray(v)){
+                mac.update('[');v.forEach((item,i)=>{if(i)mac.update(',');emit(item===undefined?null:item,depth+1);});mac.update(']');
+            }else if(depth<2&&v!==null&&typeof v==='object'){
+                mac.update('{');let first=true;
+                for(const k of Object.keys(v)){
+                    if(v[k]===undefined)continue;
+                    if(!first)mac.update(',');first=false;
+                    mac.update(JSON.stringify(k)).update(':');emit(v[k],depth+1);
+                }
+                mac.update('}');
+            }else mac.update(JSON.stringify(v)??'null');
+        };
+        emit(data);return mac.digest('hex');
+    };
     route('get', 'school-backup', async (c, email) => {
         const data = {};
         // One statement so all sections observe the same committed snapshot.
@@ -47,10 +64,11 @@ module.exports = (route, secret, audit) => {
         };
         return { archive, signature: sign(archive) };
     });
-    route('post', 'school-restore', async (c, email, { archive, signature }, req) => {
+    const restore = async (c, email, { archive, signature } = {}, req) => {
         if (archive?.version !== 2 || archive.email !== email || sign(archive) !== signature)
             throw invalid('Use an unmodified backup from this school.');
         await c.query("SET LOCAL app.audit_suppress = 'on'");
+        const archiveReceiptConflicts=collectBackupReceiptConflicts(archive.data);
         let added = 0,
             skipped = 0;
         const conflicts = [];
@@ -71,6 +89,12 @@ module.exports = (route, secret, audit) => {
             for (const savedRow of rows) {
                 const row=t==='report_entries'?{...savedRow,salary_excluded:savedRow.salary_excluded??false}:t==='extra_fee_payments'?{...savedRow,material_category:savedRow.material_category??null,material_item:savedRow.material_item??null}:t==='transport_ledger_years'?{...savedRow,billing_months:savedRow.billing_months??null}:savedRow;
                 if (row[owner(t)] !== email) throw invalid('School mismatch.');
+                const receiptMatch=await reconcileBackupReceipt(c,email,t,row,archiveReceiptConflicts);
+                if(receiptMatch){
+                    if(receiptMatch.conflict)conflicts.push(receiptMatch.conflict);
+                    skipped++;
+                    continue;
+                }
                 const keys = t === 'fee_ledger_payments' && !row.receipt_no ? ['archive_id'] : identity;
                 const where = [owner(t), ...keys]
                     .map((k, i) => '"' + k + '" IS NOT DISTINCT FROM $' + (i + 1))
@@ -142,7 +166,16 @@ module.exports = (route, secret, audit) => {
                     `INSERT INTO ${t} (${names}) SELECT ${names} FROM jsonb_populate_record(NULL::${t},$1::jsonb) ON CONFLICT DO NOTHING`,
                     [row],
                 );
-                if (!inserted.rowCount) throw invalid('Conflicting record in ' + t + '. Restore cancelled.');
+                if (!inserted.rowCount) {
+                    if(isReceiptTable(t)){
+                        // A stable row UUID, archive ID or request key can already
+                        // exist even if the receipt number was changed historically.
+                        conflicts.push(t+' '+(row.receipt_no||row.archive_id||row.id)+' (existing receipt record has another identifier; review manually)');
+                        skipped++;
+                        continue;
+                    }
+                    throw invalid('Conflicting record in ' + t + '. Restore cancelled.');
+                }
                 added++;
             }
         }
@@ -158,5 +191,7 @@ module.exports = (route, secret, audit) => {
                 c,
             );
         return { added, skipped, conflicts };
-    });
+    };
+    route('post','school-restore',restore);
+    require('./backup-upload').install(route,restore);
 };

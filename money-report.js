@@ -320,7 +320,7 @@
         payroll = [], automaticSalaryPayments=[];
     const period = $('salaryPeriod'), workPeriod=$('salaryWorkPeriod');
     let selectedWorkPeriod='', salaryViewMode='', periodModeManual=false;
-    period.value = day(new Date()).slice(0, 7);
+    period.value = receiptToday().slice(0, 7);
     function openFolder(row, month) {
         if(!row||!folder||key(row)!==key(folder)||row.kind!==folder.kind) {selectedWorkPeriod='';salaryViewMode='';}
         if(row && row.kind!=='expense' && row.kind!=='mode' && row.kind!=='fee' && !isPersonFolder()) period.value=month||selectedReportMonth();
@@ -358,7 +358,7 @@
     setup.elements.amount.addEventListener('input',()=>{salaryAmountDirty=true;});
     function setSalaryDateRange() {
         const date=setup.elements.date;
-        if(!date.value)date.value=selectedWorkPeriod||day(new Date());
+        if(!date.value)date.value=selectedWorkPeriod||receiptToday();
         setup.elements.period.value=date.value.slice(0,7);
     }
     function syncSalaryType(prefill=false) {
@@ -387,7 +387,7 @@
         setup.elements.period.value=workDate?workDate.slice(0,7):person?period.value:selectedReportMonth();
         const schedule=person?salarySchedule(person,setup.elements.period.value):{type:'monthly'};
         setup.elements.salaryType.value=workDate||(person&&salaryViewMode==='date')?'datewise':schedule.type;
-        setup.elements.date.value=workDate||(person&&selectedWorkPeriod)||day(new Date());
+        setup.elements.date.value=workDate||(person&&selectedWorkPeriod)||receiptToday();
         syncSalaryType(true);
         $('salaryDialog').showModal();
     }
@@ -473,10 +473,10 @@
         ])].sort();
     }
     function preferredWorkDate(person) {
-        const dates=staffDates(person),today=day(new Date());
+        const dates=staffDates(person),today=receiptToday();
         return dates.includes(today)?today:dates.filter(d=>d<=today).at(-1)||dates[0]||today;
     }
-    function datewiseDueRows(today=day(new Date())) {
+    function datewiseDueRows(today=receiptToday()) {
         const paid=new Map();
         for(const r of salaryPayments()){
             if(r.period.length!==10||r.date>today)continue;
@@ -529,7 +529,7 @@
         $('salaryPeriodKind').value=salaryViewMode;
         $('salaryMonthPeriodLabel').hidden=isDate;
         $('salaryWorkPeriodLabel').hidden=!isDate;
-        workPeriod.value=selectedWorkPeriod||day(new Date());
+        workPeriod.value=selectedWorkPeriod||receiptToday();
         const scope=isDate?selectedWorkPeriod:period.value;
         const {labels,values,rows,setting,unallocated,unallocatedNet}=salarySummary(folder,scope);
         const due=dueRows.find(x=>key(x)===key(folder)&&x.period===scope);
@@ -556,7 +556,7 @@
             return button;
         }));
         $('salaryDateEmpty').hidden=dailyRows.length>0;
-        $('salaryAddWorkDate').onclick=()=>openSalarySetup(day(new Date()));
+        $('salaryAddWorkDate').onclick=()=>openSalarySetup(receiptToday());
         $('salaryStats').replaceChildren(...labels.map((text,i)=>{
             const block=element('div',text);
             block.append(element('strong',values[i]));
@@ -1415,14 +1415,14 @@
         XLSX.utils.book_append_sheet(book, sheet, 'Entries');
         XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(ledgers), 'Ledgers');
         XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(salary), 'Salary');
-        XLSX.writeFile(book, 'Money-report-' + day(new Date()) + '.xlsx');
+        XLSX.writeFile(book, 'Money-report-' + receiptToday() + '.xlsx');
     };
     $('reportPDF').onclick = () => {
         const { school, subtitle, summary, ledgers, salary } = exportData();
         const print = window.open('', '_blank');
         if (!print) return message('Allow pop-ups to print or save the report as PDF.');
         const doc = print.document;
-        doc.title = 'Money report ' + day(new Date());
+        doc.title = 'Money report ' + receiptToday();
         doc.head.append(
             element(
                 'style',
