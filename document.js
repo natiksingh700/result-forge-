@@ -409,7 +409,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function setActiveSidebarNav(activeId) {
         if (activeId !== 'navShowActivityHistoryBtn') document.getElementById('activityHistoryView')?.classList.add('hidden');
-        if (['navShowFeeManagerBtn','navShowTransportBtn','navShowUniformBtn','navShowExamBtn'].includes(activeId)) document.getElementById('feeLedgerView')?.classList.add('hidden');
+        if (['navShowFeeManagerBtn','navShowTransportBtn','navShowUniformBtn','navShowExamBtn','navShowMaterialBtn'].includes(activeId)) document.getElementById('feeLedgerView')?.classList.add('hidden');
         document.getElementById('moneyReportView')?.classList.toggle('hidden', activeId !== 'navShowReportBtn');
         document.getElementById('profitLossView')?.classList.toggle('hidden', activeId !== 'navShowProfitLossBtn');
         const accountActive = ['navShowReportBtn','navShowProfitLossBtn'].includes(activeId);
@@ -418,13 +418,13 @@ document.addEventListener('DOMContentLoaded', () => {
             document.getElementById('accountSubnav').hidden=false;
             document.getElementById('navAccountSectionBtn').setAttribute('aria-expanded','true');
         }
-        const feeActive = ['navShowFeeManagerBtn','navShowTransportBtn','navShowUniformBtn','navShowExamBtn'].includes(activeId);
+        const feeActive = ['navShowFeeManagerBtn','navShowTransportBtn','navShowUniformBtn','navShowExamBtn','navShowMaterialBtn'].includes(activeId);
         document.getElementById('navFeeSectionBtn')?.classList.toggle('account-active', feeActive);
         if(feeActive) {
             document.getElementById('feeSubnav').hidden=false;
             document.getElementById('navFeeSectionBtn').setAttribute('aria-expanded','true');
         }
-        ['tabManageBtn', 'tabGenerateBtn', 'navShowAdmitCardBtn', 'navShowFeeManagerBtn', 'navShowTransportBtn', 'navShowUniformBtn', 'navShowExamBtn', 'navShowReportBtn', 'navShowProfitLossBtn', 'navShowSavedResultsBtn', 'navShowSavedAdmitsBtn', 'navShowActivityHistoryBtn'].forEach(id => {
+        ['tabManageBtn', 'tabGenerateBtn', 'navShowAdmitCardBtn', 'navShowFeeManagerBtn', 'navShowTransportBtn', 'navShowUniformBtn', 'navShowExamBtn', 'navShowMaterialBtn', 'navShowReportBtn', 'navShowProfitLossBtn', 'navShowSavedResultsBtn', 'navShowSavedAdmitsBtn', 'navShowActivityHistoryBtn'].forEach(id => {
             const el = document.getElementById(id);
             if (!el) return;
             const isActive = id === activeId;
@@ -4551,7 +4551,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     function renderFeeClassFolders(skipLedgerRefresh = false) {
         // A background school-fee refresh must never reveal the school register over transport.
-        if(['navShowTransportBtn','navShowUniformBtn','navShowExamBtn'].some(id=>document.getElementById(id)?.getAttribute('aria-current')==='page'))return;
+        if(['navShowTransportBtn','navShowUniformBtn','navShowExamBtn','navShowMaterialBtn'].some(id=>document.getElementById(id)?.getAttribute('aria-current')==='page'))return;
         const foldersView = document.getElementById('feeFoldersView');
         const detailView = document.getElementById('feeDetailView');
         const grid = document.getElementById('feeClassFolderGrid');
@@ -4782,7 +4782,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function openFeeWorkspace(type) {
-        const transport=type==='transport',extra=type==='uniform'||type==='exam';
+        const transport=type==='transport',extra=['uniform','exam','material'].includes(type);
         if(feeSaveTimer)void flushFeeSave();
         document.getElementById('generateView')?.classList.add('hidden');
         document.getElementById('manageView')?.classList.add('hidden');
@@ -4802,7 +4802,7 @@ document.addEventListener('DOMContentLoaded', () => {
             currentFeeYear=selectedFeeYear=schoolYearStart();feeLedgerPaidTotals.clear();
             apiFetch('/api/students').then(r=>r.json()).then(data=>{if(Array.isArray(data)){currentDbState=data;renderFeeClassFolders();}}).catch(()=>{});
         }
-        setActiveSidebarNav(({transport:'navShowTransportBtn',uniform:'navShowUniformBtn',exam:'navShowExamBtn'})[type]||'navShowFeeManagerBtn');
+        setActiveSidebarNav(({transport:'navShowTransportBtn',uniform:'navShowUniformBtn',exam:'navShowExamBtn',material:'navShowMaterialBtn'})[type]||'navShowFeeManagerBtn');
         document.getElementById('extraFeeView').classList.add('hidden');
         if(extra){
             for(const id of ['feeFoldersView','feeDetailView','transportRegisterView'])document.getElementById(id).classList.add('hidden');
@@ -4822,6 +4822,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('navShowTransportBtn')?.addEventListener('click',()=>openFeeWorkspace('transport'));
     document.getElementById('navShowUniformBtn')?.addEventListener('click',()=>openFeeWorkspace('uniform'));
     document.getElementById('navShowExamBtn')?.addEventListener('click',()=>openFeeWorkspace('exam'));
+    document.getElementById('navShowMaterialBtn')?.addEventListener('click',()=>openFeeWorkspace('material'));
     document.getElementById('navShowActivityHistoryBtn')?.addEventListener('click', async () => {
         ['generateView','manageView','savedView','admitCardView','savedAdmitView','feeManagerView'].forEach(id => document.getElementById(id)?.classList.add('hidden'));
         document.getElementById('activityHistoryView')?.classList.remove('hidden');

@@ -44,7 +44,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
  await p.fill('#extraHalfAmount','1250');await p.click('#extraSaveAmounts');await p.waitForFunction(()=>extraFeeDetailStatus.textContent==='Term fees saved.');
  await p.selectOption('#extraFeeForm [name=examTerm]','half-yearly');await p.fill('#extraFeeForm [name=amount]','500');await p.fill('#extraFeeForm [name=paymentDate]',date);await p.click('#extraFeeForm button[type=submit]');await p.waitForFunction(()=>extraFeeDetailStatus.textContent.includes('Payment saved'));
  await p.click('#navAccountSectionBtn');await p.click('#navShowReportBtn');await p.selectOption('#reportPeriod','all');await p.waitForSelector('[data-fee-type="uniform"]');
- assert.equal(await p.locator('#feeTypeFolders button').count(),3);
+ assert.equal(await p.locator('#feeTypeFolders button').count(),4);
  await p.click('[data-fee-type="uniform"]');await p.waitForFunction(()=>reportFolderTitle.textContent==='Uniform Fee'&&reportIn.textContent==='₹2,100');
  await p.click('#reportAdd');await p.waitForFunction(()=>reportStudent.options.length>1);assert.equal(await p.locator('#reportFeeType').inputValue(),'uniform');
  await p.selectOption('#reportStudent',sid);await p.fill('#reportForm [name=uniformSize]','34');await p.fill('#reportForm [name=quantity]','1');await p.fill('#reportForm [name=amount]','300');await p.fill('#reportForm [name=date]',date);await p.click('#reportForm button[type=submit]');await p.waitForFunction(()=>reportIn.textContent==='₹2,400');

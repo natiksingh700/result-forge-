@@ -14,6 +14,7 @@ const tables = {
     transport_ledger_years: ['student_id','academic_year'],
     transport_ledger_month_discounts: ['student_id','academic_year','month'],
     transport_ledger_payments: ['receipt_no'],
+    material_fee_catalog: ['category_key','item_key'],
     extra_fee_payments: ['receipt_no'],
     exam_fee_amounts: ['student_id','academic_year','exam_term'],
     report_entries: ['id'],
@@ -60,14 +61,14 @@ module.exports = (route, secret, audit) => {
                 'transport_ledger_payments',
                 'audit_events',
             ].includes(t);
-            const rows = ['report_folder_archives','report_cashbook_names','student_session_profiles','student_session_history','transport_route_rates','transport_ledger_years','transport_ledger_month_discounts','transport_ledger_payments','extra_fee_payments','exam_fee_amounts'].includes(t) && !Object.hasOwn(archive.data,t) ? [] : archive.data[t];
+            const rows = ['report_folder_archives','report_cashbook_names','student_session_profiles','student_session_history','transport_route_rates','transport_ledger_years','transport_ledger_month_discounts','transport_ledger_payments','extra_fee_payments','exam_fee_amounts','material_fee_catalog'].includes(t) && !Object.hasOwn(archive.data,t) ? [] : archive.data[t];
             if (!Array.isArray(rows)) throw invalid('Incomplete backup.');
             const cols = (await c.query('SELECT * FROM ' + t + ' LIMIT 0')).fields
                 .map((x) => x.name)
                 .filter((x) => !generated || x !== 'id');
             const names = cols.map((k) => '"' + k + '"').join(',');
             for (const savedRow of rows) {
-                const row=t==='report_entries'?{...savedRow,salary_excluded:savedRow.salary_excluded??false}:savedRow;
+                const row=t==='report_entries'?{...savedRow,salary_excluded:savedRow.salary_excluded??false}:t==='extra_fee_payments'?{...savedRow,material_category:savedRow.material_category??null,material_item:savedRow.material_item??null}:savedRow;
                 if (row[owner(t)] !== email) throw invalid('School mismatch.');
                 const keys = t === 'fee_ledger_payments' && !row.receipt_no ? ['archive_id'] : identity;
                 const where = [owner(t), ...keys]

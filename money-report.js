@@ -19,8 +19,8 @@
     classes.delete('');
     const classLabel = (row) => classes.get(normalizeClass(row.className)) || row.className;
     const party = (direction) => (direction === 'in' ? 'Received from' : 'Paid to');
-    const feeTypes={school:'School Fee',transport:'Transportation Fee',uniform:'Uniform Fee',exam:'Examination Fee'};
-    const feeTypeOf=e=>e.source==='fee'?({'Transportation fee':'transport','Uniform fee':'uniform','Examination fee':'exam'})[e.purpose]||'school':'';
+    const feeTypes={school:'School Fee',transport:'Transportation Fee',uniform:'Uniform Fee',exam:'Examination Fee',material:'Material Fee'};
+    const feeTypeOf=e=>e.source==='fee'?({'Transportation fee':'transport','Uniform fee':'uniform','Examination fee':'exam','Material fee':'material'})[e.purpose]||'school':'';
     const sourceLabel=e=>e.source==='fee'?feeTypes[feeTypeOf(e)]+' receipt':'Manual entry';
     const join = (parts) => parts.filter(Boolean).join(' · ');
     const day = (date) =>
@@ -651,11 +651,11 @@
                 btn.onclick=()=>openFolder(modeFolder(mode));
                 modeBox.append(btn);
             }
-            for(const type of ['transport','uniform','exam']){
+            for(const type of ['transport','uniform','exam','material']){
                 const rows=filtered.filter(e=>feeTypeOf(e)===type),t=totals(rows,false);
                 const btn=element('button','');btn.type='button';btn.dataset.feeType=type;
                 const header=element('span','','mr-mode-card-head');
-                header.append(element('span',{transport:'BUS',uniform:'SIZE',exam:'EXAM'}[type],'mr-mode-icon'),element('strong',feeTypes[type]),element('span','›','mr-mode-chevron'));
+                header.append(element('span',{transport:'BUS',uniform:'SIZE',exam:'EXAM',material:'MAT'}[type],'mr-mode-icon'),element('strong',feeTypes[type]),element('span','›','mr-mode-chevron'));
                 const amounts=element('span','','mr-mode-amounts');
                 for(const [label,value] of [['Collected',rupees(t.received)],['Receipts',String(rows.length)]]){const line=element('span','','mr-mode-amount');line.append(element('small',label),element('b',value,'mr-in'));amounts.append(line);}
                 btn.append(header,amounts);btn.onclick=()=>openFolder({kind:'fee',name:feeTypes[type],feeType:type});feeBox.append(btn);
@@ -871,6 +871,7 @@
         form.elements.partyType.value = isFeeFolder()&&!row?'student':(selected.partyType==='staff'||selected.payKind||isStaff(folder)) ? 'staff':'other';
         form.elements.feeType.value=isFeeFolder()?folder.feeType:'school';
         form.elements.partyType.disabled=isFeeFolder()&&!row;
+        $('reportMaterialCategory').replaceChildren(new Option('Books','Books'));materialOptions=[{name:'Books',items:[]}];materialVersion++;
         form.elements.partyType.querySelector('option[value="student"]').disabled = (isPersonFolder()||(isExpenseFolder()&&!!folder.category))||!!(row && (row.direction !== 'in' || row.payKind));
         $('reportStudentClass').value = '';
         $('reportStudent').replaceChildren(new Option('Select student',''));
@@ -880,7 +881,7 @@
         syncType();
         if(!row&&form.elements.payKind.value)syncDateToPeriod();
         showDialog(row ? 'Edit Entry' : (isModeFolder()||isFeeFolder())?'Add '+folder.name+' Entry':'Add Entry', true);
-        if(form.elements.partyType.value==='student')loadStudents();
+        if(form.elements.partyType.value==='student'){loadStudents();if(form.elements.feeType.value==='material')loadMaterialOptions();}
         form.elements.namedItem('name').focus();
     }
     function showError(text) {
@@ -918,7 +919,27 @@
         }
     }
     $('reportStudentClass').onchange=fillStudents;
-    form.elements.feeType.onchange=()=>{syncType();fillStudents();};
+    let materialOptions=[{name:'Books',items:[]}],materialVersion=0;
+    function syncReportMaterials(){
+        const selected=$('reportMaterialCategory').value,custom=selected==='__custom__',material=form.elements.partyType.value==='student'&&form.elements.feeType.value==='material';
+        $('reportMaterialCustomLabel').hidden=!material||!custom;
+        form.elements.materialCustomCategory.disabled=!material||!custom;
+        form.elements.materialCustomCategory.required=material&&custom;
+        $('reportMaterialItems').replaceChildren(...(materialOptions.find(g=>g.name===selected)?.items||[]).map(x=>new Option(x,x)));
+    }
+    async function loadMaterialOptions(){
+        const v=++materialVersion;
+        try{
+            const response=await request('/api/extra-fees/material/catalog',{cache:'no-store'}),data=await response.json();
+            if(v!==materialVersion||form.elements.feeType.value!=='material')return;
+            if(!response.ok)throw Error(data.error||'Could not load material categories.');
+            materialOptions=data.categories;const el=$('reportMaterialCategory'),prev=el.value;
+            el.replaceChildren(...materialOptions.map(g=>new Option(g.name,g.name)),new Option('+ New custom category','__custom__'));
+            el.value=[...el.options].some(o=>o.value===prev)?prev:'Books';syncReportMaterials();
+        }catch(e){if(v===materialVersion)showError(e.message);}
+    }
+    $('reportMaterialCategory').onchange=()=>{form.elements.materialItem.value='';syncReportMaterials();};
+    form.elements.feeType.onchange=()=>{syncType();fillStudents();if(form.elements.feeType.value==='material')loadMaterialOptions();};
     form.elements.partyType.onchange=()=>{
         if(form.elements.partyType.value==='staff'&&!form.elements.payKind.value&&viewDirection(form.elements.direction.value)==='out') {
             form.elements.payKind.value='salary';
@@ -943,7 +964,7 @@
         const path=type==='school'?'fee-ledger':type==='transport'?'transport-ledger':'extra-fees/'+type;
         const url='/api/'+path+'/'+encodeURIComponent(values.studentId)+(converting?'/convert-report':'/payments');
         const payload=converting?{reportEntryId:selected.id,version:selected.version}:{
-            requestId:selected.id,paymentDate:values.date,paymentTime:values.time,amount:values.amount,paymentMode:values.mode,transactionId:values.reference,remarks:values.notes,uniformSize:values.uniformSize,quantity:values.quantity,examTerm:values.examTerm
+            requestId:selected.id,paymentDate:values.date,paymentTime:values.time,amount:values.amount,paymentMode:values.mode,transactionId:values.reference,remarks:values.notes,uniformSize:values.uniformSize,quantity:values.quantity,examTerm:values.examTerm,materialCategory:$('reportMaterialCategory').value==='__custom__'?values.materialCustomCategory:$('reportMaterialCategory').value,materialItem:values.materialItem
         };
         return (async()=>{
             try {
@@ -1036,7 +1057,7 @@
                     $('reportFrom').value = $('reportTo').value = values.date;
                 }
                 // Keep the saved entry visible if a previous filter excluded it.
-                if (['fee','school-fee','transport-fee','uniform-fee','exam-fee'].includes($('reportSource').value)) $('reportSource').value = '';
+                if (['fee','school-fee','transport-fee','uniform-fee','exam-fee','material-fee'].includes($('reportSource').value)) $('reportSource').value = '';
                 if ($('reportClass').value !== classLabel(values)) $('reportClass').value = '';
                 if ($('reportFlow').value !== viewDirection(values.direction)) $('reportFlow').value = '';
                 $('reportSearch').value = '';
@@ -1073,10 +1094,13 @@
         $('reportStudentPicker').hidden=!student;
         if(converting)form.elements.feeType.value='school';
         form.elements.feeType.disabled=!student||converting||isFeeFolder();
-        const uniform=student&&!converting&&form.elements.feeType.value==='uniform',exam=student&&!converting&&form.elements.feeType.value==='exam';
-        for(const [id,field,show] of [['reportUniformSizeLabel','uniformSize',uniform],['reportUniformQtyLabel','quantity',uniform],['reportExamTermLabel','examTerm',exam]]){
+        const uniform=student&&!converting&&form.elements.feeType.value==='uniform',exam=student&&!converting&&form.elements.feeType.value==='exam',material=student&&!converting&&form.elements.feeType.value==='material';
+        for(const [id,field,show] of [['reportUniformSizeLabel','uniformSize',uniform],['reportUniformQtyLabel','quantity',uniform||material],['reportMaterialItemLabel','materialItem',material],['reportExamTermLabel','examTerm',exam]]){
             $(id).hidden=!show;form.elements[field].disabled=!show;form.elements[field].required=show;
         }
+        $('reportMaterialCategoryLabel').hidden=!material;
+        $('reportMaterialCategory').disabled=!material;
+        syncReportMaterials();
         for(const id of ['reportDirectionFields','reportManualHint','reportNameLabel','reportStaffRefLabel','reportPayKindLabel','reportPurposeLabel','reportClassLabel']) $(id).hidden=student;
         for(const field of ['name','purpose','staffRef','payKind','className']) form.elements[field].disabled=student;
         $('reportDirectionFields').hidden=student||categoryFolder;
