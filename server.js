@@ -40,6 +40,7 @@ async function initDb() {
     const migration = await pool.connect();
     try {
         await migration.query('BEGIN');
+        await migration.query("SET LOCAL lock_timeout = '5s'");
         await migration.query("SELECT pg_advisory_xact_lock(hashtext('rf-schema'))");
         await migration.query(`
             CREATE TABLE IF NOT EXISTS users (
@@ -543,7 +544,7 @@ async function initDb() {
     }
 }
 
-const dbReady = initDb();
+const dbReady = require('./db-retry')(initDb);
 let dbInitError = null;
 dbReady.catch((err) => {
     dbInitError = err;
