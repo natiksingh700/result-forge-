@@ -130,6 +130,7 @@
                     <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowTransportBtn"><i class="ph ph-bus"></i><span>Transportation Fee</span></button>
                     <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowUniformBtn"><i class="ph ph-t-shirt"></i><span>Uniform Fee</span></button>
                     <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowExamBtn"><i class="ph ph-exam"></i><span>Examination Fee</span></button>
+                    <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowMaterialBtn"><i class="ph ph-books"></i><span>Material Fee</span></button>
                 </div>
                 <button type="button" class="btn-secondary tab-btn sidebar-item" id="navAccountSectionBtn" aria-expanded="false" aria-controls="accountSubnav"><i class="ph ph-book-open"></i><span>Account Section</span><span class="account-chevron" aria-hidden="true">▾</span></button>
                 <div id="accountSubnav" hidden>
@@ -824,6 +825,7 @@
                         <option value="transport-fee">Transportation fee receipts</option>
                         <option value="uniform-fee">Uniform fee receipts</option>
                         <option value="exam-fee">Examination fee receipts</option>
+                        <option value="material-fee">Material fee receipts</option>
                     </select>
                     <select id="reportClass" aria-label="Class"><option value="">All classes</option></select>
                     <select id="reportFlow" aria-label="Direction">
@@ -853,7 +855,7 @@
                 </div>
                 <div id="feeTypeSection">
                     <div class="mr-mode-section-title"><h3 class="mr-section-heading">Additional fees</h3><span>Separate by fee type</span></div>
-                    <p class="mr-hint">Transportation, uniform and examination collections. Receipts are shared with Fee Management, not counted twice.</p>
+                    <p class="mr-hint">Transportation, uniform, examination and material collections. Receipts are shared with Fee Management, not counted twice.</p>
                     <div id="feeTypeFolders"></div>
                 </div>
                 <div id="expenseFolderSection">
@@ -949,8 +951,11 @@
                     <label>Entry for<select name="partyType" id="reportPartyType"><option value="other">Other person / item</option><option value="staff">Staff</option><option value="student">Student fee</option></select></label>
                     <div id="reportStudentPicker" hidden>
                         <p class="mr-hint">Student fees are saved in Fee Management and appear here as income. No separate student folder is created.</p>
-                        <label>Fee type<select name="feeType" id="reportFeeType"><option value="school">School Fee</option><option value="transport">Transportation Fee</option><option value="uniform">Uniform Fee</option><option value="exam">Examination Fee</option></select></label>
+                        <label>Fee type<select name="feeType" id="reportFeeType"><option value="school">School Fee</option><option value="transport">Transportation Fee</option><option value="uniform">Uniform Fee</option><option value="exam">Examination Fee</option><option value="material">Material Fee</option></select></label>
                         <label id="reportUniformSizeLabel" hidden>Clothing size (numeric)<input name="uniformSize" type="number" min=".01" max="9999.99" step=".01" placeholder="28, 30, 32…"></label>
+                        <label id="reportMaterialCategoryLabel" hidden>Material category<select id="reportMaterialCategory"><option>Books</option></select></label>
+                        <label id="reportMaterialCustomLabel" hidden>New material category<input name="materialCustomCategory" maxlength="120" placeholder="e.g. Stationery"></label>
+                        <label id="reportMaterialItemLabel" hidden>Book / material name<input name="materialItem" maxlength="120" list="reportMaterialItems" placeholder="Type or choose saved item"><datalist id="reportMaterialItems"></datalist></label>
                         <label id="reportUniformQtyLabel" hidden>Quantity<input name="quantity" type="number" min="1" max="999" value="1"></label>
                         <label id="reportExamTermLabel" hidden>Exam term<select name="examTerm"><option value="half-yearly">Half Yearly</option><option value="yearly">Yearly</option></select></label>
                         <label>Class<select id="reportStudentClass"><option value="">All classes</option></select></label>
@@ -1008,6 +1013,20 @@
         <div id="feeManagerView" class="hidden no-print" style="width:100%;margin:0;padding:0;">
             <section id="extraFeeView" class="hidden">
                 <header class="page-title"><h2 id="extraFeeTitle">Uniform Fee</h2><p id="extraFeeHint"></p></header>
+                <section id="materialCatalogPanel" class="option-card hidden" style="padding:16px;margin:12px 0;border-left:4px solid #3973be;">
+                    <h3>Materials &amp; Books</h3><p class="mr-hint">Choose Books or create your own reusable categories. Save multiple book titles or material names within each category.</p>
+                    <div class="extra-controls">
+                        <label>Material category<select id="materialCategory"><option value="">All materials</option><option>Books</option></select></label>
+                        <label>New custom category<input id="materialNewCategory" maxlength="120" placeholder="e.g. Stationery, Bags"></label>
+                        <button type="button" id="materialSaveCategory" class="btn-primary">Save Category</button>
+                    </div>
+                    <div class="extra-controls">
+                        <label>Category for item<select id="materialItemCategory"><option>Books</option></select></label>
+                        <label>Saved items<select id="materialSavedItems"><option value="">No item selected</option></select></label>
+                        <label>New book / material name<input id="materialNewItem" maxlength="120" placeholder="e.g. English Reader"></label>
+                        <button type="button" id="materialSaveItem" class="btn-secondary">Save Item</button>
+                    </div><p id="materialCatalogStatus" role="status"></p>
+                </section>
                 <div class="extra-controls"><label>Academic session<select id="extraFeeYear"></select></label><label>Class filter<select id="extraFeeClass"><option value="">All classes</option></select></label><label>Search student<input id="extraFeeSearch" type="search" placeholder="Name, class or ID"></label></div>
                 <div class="stats-grid" style="margin:12px 0;"><div class="stat-card"><div class="stat-details"><span class="stat-label">Students shown</span><strong class="stat-value" id="extraStudentCount">0</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Collected</span><strong class="stat-value" id="extraFeeCollected">₹0</strong></div></div></div>
                 <p id="extraFeeStatus" role="status"></p>
@@ -1018,6 +1037,8 @@
                     <h4 id="extraFeeFormTitle">Record payment</h4>
                     <form id="extraFeeForm"><div class="extra-controls">
                         <label id="extraSizeLabel">Clothing size (numeric)<input name="uniformSize" type="number" min="0.01" max="9999.99" step=".01" placeholder="28, 30, 32…"></label>
+                        <label id="extraMaterialCategoryLabel" class="hidden">Material category<select name="materialCategory" id="extraMaterialCategory"><option>Books</option></select></label>
+                        <label id="extraMaterialItemLabel" class="hidden">Book / material name<input name="materialItem" id="extraMaterialItem" maxlength="120" list="extraMaterialItems" placeholder="Type or choose saved item"><datalist id="extraMaterialItems"></datalist></label>
                         <label id="extraQtyLabel">Quantity<input name="quantity" type="number" min="1" max="999" value="1"></label>
                         <label id="extraTermLabel" class="hidden">Exam term<select name="examTerm"><option value="half-yearly">Half Yearly</option><option value="yearly">Yearly</option></select></label>
                         <label>Total received (₹)<input name="amount" inputmode="decimal" required pattern="[0-9]{1,10}([.][0-9]{1,2})?" placeholder="0.00"></label>
@@ -1319,13 +1340,13 @@
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
     <script src="school-state.js?v=2"></script><script src="results.js"></script>
-    <script src="document.js?v=2.46"></script>
+    <script src="document.js?v=2.47"></script>
     <script src="fee-ledger.js?v=1.3"></script>
     <script src="transport-register.js?v=2"></script>
-    <script src="extra-fee-register.js?v=1"></script>
+    <script src="extra-fee-register.js?v=2"></script>
     <script src="activity-history.js?v=1.1"></script>
-    <script src="money-report.js?v=14"></script>
-    <script src="profit-loss.js?v=3"></script>
+    <script src="money-report.js?v=15"></script>
+    <script src="profit-loss.js?v=4"></script>
     <script src="transfer-tools.js?v=1.3"></script>
     <script src="school.js?v=3"></script>
 </body>

@@ -127,7 +127,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                 FROM transport_ledger_payments WHERE user_email=$1 AND payment_date BETWEEN $2 AND $3 GROUP BY payment_date,payment_mode
                 UNION ALL
                 SELECT fee_type,to_char(payment_date,'YYYY-MM-DD'),'in',payment_mode,'',NULL,
-                    CASE WHEN fee_type='uniform' THEN 'Uniform fees' ELSE 'Examination fees' END,SUM(amount),COUNT(*)
+                    CASE fee_type WHEN 'uniform' THEN 'Uniform fees' WHEN 'material' THEN 'Material fees' ELSE 'Examination fees' END,SUM(amount),COUNT(*)
                 FROM extra_fee_payments WHERE user_email=$1 AND payment_date BETWEEN $2 AND $3 GROUP BY fee_type,payment_date,payment_mode
                 ORDER BY date
             `,[req.user.email,from,to]);
@@ -172,9 +172,9 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                 UNION ALL
                 SELECT 'fee',p.fee_type || ':' || CAST(p.id AS TEXT),'in',
                     COALESCE(NULLIF(p.student_snapshot->>'name',''),'Student '||p.student_id),
-                    CASE WHEN p.fee_type='uniform' THEN 'Uniform fee' ELSE 'Examination fee' END,p.amount,to_char(p.payment_date,'YYYY-MM-DD'),p.payment_time,
+                    CASE p.fee_type WHEN 'uniform' THEN 'Uniform fee' WHEN 'material' THEN 'Material fee' ELSE 'Examination fee' END,p.amount,to_char(p.payment_date,'YYYY-MM-DD'),p.payment_time,
                     p.payment_mode,COALESCE(p.student_snapshot->>'class',''),COALESCE(p.transaction_id,''),
-                    concat_ws(' · ',CASE WHEN p.fee_type='uniform' THEN 'Size '||p.uniform_size||' × '||p.quantity ELSE CASE WHEN p.exam_term='half-yearly' THEN 'Half Yearly' ELSE 'Yearly' END END,NULLIF(p.remarks,'')),
+                    concat_ws(' · ',CASE WHEN p.fee_type='uniform' THEN 'Size '||p.uniform_size||' × '||p.quantity WHEN p.fee_type='material' THEN p.material_category||' · '||p.material_item||' × '||p.quantity ELSE CASE WHEN p.exam_term='half-yearly' THEN 'Half Yearly' ELSE 'Yearly' END END,NULLIF(p.remarks,'')),
                     '','','',NULL,NULL,NULL,FALSE,p.receipt_no,p.academic_year,p.student_id,COALESCE(p.student_snapshot->>'admission',''),p.created_at
                 FROM extra_fee_payments p WHERE p.user_email=$1 AND p.payment_date BETWEEN $2 AND $3
                 ORDER BY date DESC, time DESC, created_at DESC, id DESC

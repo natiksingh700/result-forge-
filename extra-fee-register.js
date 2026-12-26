@@ -15,7 +15,9 @@ const api=async(path,method='GET',body)=>{
  const response=await fetch('/api/extra-fees/'+path,{method,cache:'no-store',headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken'),'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
  const result=await response.json();if(!response.ok)throw Error(result.error||'Unable to save fee.');return result;
 };
-const title=()=>type==='uniform'?'Uniform Fee':'Examination Fee';
+const title=()=>({uniform:'Uniform Fee',exam:'Examination Fee',material:'Material Fee'})[type];
+let materialCatalog=[{name:'Books',items:[]}],catalogSeq=0;
+const labelFor=p=>type==='uniform'?'Size '+p.uniform_size+' × '+p.quantity:type==='material'?p.material_category+' · '+p.material_item+' × '+p.quantity:termName(p.exam_term);
 const selectedPath=()=>type+'/'+encodeURIComponent(selected.id);
 const rows=()=>data.students.filter(s=>(!$('extraFeeClass').value||s.class===$('extraFeeClass').value)&&[s.name,s.class,s.admission,s.father].join(' ').toLowerCase().includes($('extraFeeSearch').value.trim().toLowerCase()));
 function termCell(info){
@@ -25,13 +27,13 @@ function termCell(info){
 }
 function render(){
  const visible=rows(),head=create('tr');
- for(const name of type==='uniform'?['Admission no.','Student','Purchases','Quantity','Total collected']:['Admission no.','Student','Half Yearly','Yearly','Total collected'])head.append(create('th',name));
+ for(const name of type!=='exam'?['Admission no.','Student','Purchases','Quantity','Total collected']:['Admission no.','Student','Half Yearly','Yearly','Total collected'])head.append(create('th',name));
  $('extraFeeHead').replaceChildren(head);const body=$('extraFeeRows');body.replaceChildren();
  for(const s of visible){
   const tr=create('tr');tr.dataset.extraStudent=s.id;
   const name=create('td'),btn=create('button','Payment History','btn-secondary');btn.type='button';btn.style.cssText='margin-top:6px;padding:6px 10px;font-size:12px';btn.onclick=()=>openStudent(s);
   name.append(create('strong',s.name),create('div','Class: '+(s.class||'—')+(s.former?' · Former student':'')),btn);
-  tr.append(create('td',s.admission||'—'),name,...(type==='uniform'?[create('td',String(s.count)),create('td',String(s.quantity))]:[termCell(s.terms['half-yearly']),termCell(s.terms.yearly)]),create('td',money(s.paid)));
+  tr.append(create('td',s.admission||'—'),name,...(type!=='exam'?[create('td',String(s.count)),create('td',String(s.quantity))]:[termCell(s.terms['half-yearly']),termCell(s.terms.yearly)]),create('td',money(s.paid)));
   body.append(tr);
  }
  if(!visible.length){const tr=create('tr'),td=create('td','No matching students.');td.colSpan=5;tr.append(td);body.append(tr);}
@@ -40,7 +42,8 @@ function render(){
 async function load(){
  const v=++seq;status('Loading students…');
  try{
-  const result=await api(type+'/register?year='+year.slice(0,4));if(v!==seq)return;data=result;year=result.year;
+  const category=type==='material'?$('materialCategory').value:'';
+  const result=await api(type+'/register?year='+year.slice(0,4)+(category?'&category='+encodeURIComponent(category):''));if(v!==seq)return;data=result;year=result.year;
   $('extraFeeYear').replaceChildren(...result.years.map(y=>new Option(y+(y===current()?' (current)':''),y)));$('extraFeeYear').value=year;
   const cls=$('extraFeeClass'),old=cls.value;cls.replaceChildren(new Option('All classes',''),...[...new Set(result.students.map(s=>s.class).filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).map(c=>new Option(c,c)));cls.value=[...cls.options].some(o=>o.value===old)?old:'';
   render();status('');if(selected){selected=data.students.find(s=>s.id===selected.id)||selected;renderStudent();}
@@ -50,16 +53,17 @@ function resetForm(){
  form.reset();requestId=crypto.randomUUID();const today=day(),chosen=year===current()?today:year.slice(5)+'-03-31';form.elements.paymentDate.value=chosen;
  form.elements.paymentDate.min=year.slice(0,4)+'-04-01';form.elements.paymentDate.max=year.slice(5)+'-03-31';
  form.elements.paymentTime.value=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());
- for(const [id,field,show] of [['extraSizeLabel','uniformSize',type==='uniform'],['extraQtyLabel','quantity',type==='uniform'],['extraTermLabel','examTerm',type==='exam']]){
+ for(const [id,field,show] of [['extraSizeLabel','uniformSize',type==='uniform'],['extraQtyLabel','quantity',type!=='exam'],['extraMaterialCategoryLabel','materialCategory',type==='material'],['extraMaterialItemLabel','materialItem',type==='material'],['extraTermLabel','examTerm',type==='exam']]){
   $(id).classList.toggle('hidden',!show);form.elements[field].disabled=!show;form.elements[field].required=show;
  }
+ if(type==='material'){renderCatalog();$('extraMaterialCategory').value=$('materialCategory').value||'Books';$('extraMaterialCategory').disabled=!!$('materialCategory').value;syncMaterialItems();}
 }
 function renderStudent(){
  $('extraFeeStudent').textContent=selected.name;$('extraFeeStudentMeta').textContent='Class: '+(selected.class||'—')+' · '+year+' · Collected '+money(selected.paid);
  $('extraExamAmounts').classList.toggle('hidden',type!=='exam'||selected.former&&year===current());
  $('extraHalfAmount').value=selected.terms['half-yearly'].amount??'';$('extraYearAmount').value=selected.terms.yearly.amount??'';
  form.classList.toggle('hidden',selected.former&&year===current());
- $('extraFeeFormTitle').textContent=type==='uniform'?'Record uniform purchase and payment':'Record examination payment';
+ $('extraFeeFormTitle').textContent=type==='uniform'?'Record uniform purchase and payment':type==='material'?'Record material purchase and payment':'Record examination payment';
 }
 function openStudent(s){
  selected=s;$('extraFeeDetail').classList.remove('hidden');$('extraFeeTableBox').classList.add('hidden');renderStudent();resetForm();status('',true);loadHistory();
@@ -73,19 +77,19 @@ function print(p){
  const doc=w.document;doc.title=title()+' Receipt';
  const add=(tag,text)=>{const e=doc.createElement(tag);e.textContent=text;doc.body.append(e);};
  add('h1',title()+' Payment Receipt');add('p',p.receipt_no);add('h2',money(p.amount));
- for(const item of ['Student: '+p.student_snapshot.name,'Class: '+p.student_snapshot.class,'Admission: '+p.student_snapshot.admission,'Academic session: '+p.academic_year,'Date: '+String(p.payment_date).slice(0,10)+' '+p.payment_time,'Mode: '+p.payment_mode,type==='uniform'?'Size: '+p.uniform_size+' · Quantity: '+p.quantity:'Term: '+termName(p.exam_term),p.transaction_id?'Reference: '+p.transaction_id:'',p.remarks?'Notes: '+p.remarks:''])if(item)add('p',item);
+ for(const item of ['Student: '+p.student_snapshot.name,'Class: '+p.student_snapshot.class,'Admission: '+p.student_snapshot.admission,'Academic session: '+p.academic_year,'Date: '+String(p.payment_date).slice(0,10)+' '+p.payment_time,'Mode: '+p.payment_mode,labelFor(p),p.transaction_id?'Reference: '+p.transaction_id:'',p.remarks?'Notes: '+p.remarks:''])if(item)add('p',item);
  const btn=doc.createElement('button');btn.textContent='Print / Save PDF';btn.onclick=()=>w.print();doc.body.append(btn);
 }
 async function loadHistory(){
  if(!selected)return;const v=++histSeq,path=selectedPath(),box=$('extraFeeHistory');box.textContent='Loading payment history…';
  try{
   const result=await api(path);if(v!==histSeq)return;
-  const payments=result.payments.filter(p=>p.academic_year===year);box.replaceChildren();
+  const payments=result.payments.filter(p=>p.academic_year===year&&(type!=='material'||!$('materialCategory').value||p.material_category===$('materialCategory').value));box.replaceChildren();
   const groups=new Map();for(const p of payments){const m=String(p.payment_date).slice(0,7);if(!groups.has(m))groups.set(m,[]);groups.get(m).push(p);}
   if(!groups.size)box.append(create('p','No payments in this session.'));
   for(const [month,list] of groups){const details=create('details');details.open=true;details.append(create('summary',new Date(month+'-01T12:00:00').toLocaleDateString('en-IN',{month:'long',year:'numeric'})+' · '+money(list.reduce((n,p)=>n+Number(p.amount),0))));
    for(const p of list){const item=create('div','','extra-history-row');item.dataset.extraReceipt=p.id;
-    const text=create('div');text.append(create('strong',money(p.amount)+' · '+(type==='uniform'?'Size '+p.uniform_size+' × '+p.quantity:termName(p.exam_term))),create('div',String(p.payment_date).slice(0,10)+' '+p.payment_time+' · '+p.receipt_no),create('small',p.remarks||''));
+    const text=create('div');text.append(create('strong',money(p.amount)+' · '+labelFor(p)),create('div',String(p.payment_date).slice(0,10)+' '+p.payment_time+' · '+p.receipt_no),create('small',p.remarks||''));
     const actions=create('div','','extra-history-actions'),mode=create('select');mode.setAttribute('aria-label','Receipt payment mode');for(const m of modes)mode.add(new Option(m,m));mode.value=p.payment_mode;
     mode.onchange=async()=>{mode.disabled=true;try{await api(path+'/payments/'+p.id,'PUT',{paymentMode:mode.value});window.dispatchEvent(new Event('resultForge:activity-updated'));await loadHistory();}catch(e){status(e.message,true);mode.value=p.payment_mode;}finally{mode.disabled=false;}};
     const receipt=create('button','Receipt','btn-secondary');receipt.type='button';receipt.onclick=()=>print(p);
@@ -97,6 +101,38 @@ async function loadHistory(){
   }
  }catch(e){if(v===histSeq)box.textContent=e.message;}
 }
+function syncCatalogItems(){
+ const group=materialCatalog.find(g=>g.name===$('materialItemCategory').value);
+ $('materialSavedItems').replaceChildren(new Option('Saved items',''),...(group?.items||[]).map(x=>new Option(x,x)));
+}
+function syncMaterialItems(){
+ const group=materialCatalog.find(g=>g.name===$('extraMaterialCategory').value);
+ $('extraMaterialItems').replaceChildren(...(group?.items||[]).map(x=>new Option(x,x)));
+}
+function renderCatalog(){
+ for(const [id,all] of [['materialCategory',true],['materialItemCategory',false],['extraMaterialCategory',false]]){
+  const el=$(id),prev=el.value;
+  el.replaceChildren(...(all?[new Option('All materials','')]:[]),...materialCatalog.map(g=>new Option(g.name,g.name)));
+  el.value=[...el.options].some(o=>o.value===prev)?prev:all?'':'Books';
+ }
+ syncCatalogItems();syncMaterialItems();
+}
+async function loadCatalog(){
+ const v=++catalogSeq;try{const result=await api('material/catalog');if(v!==catalogSeq||type!=='material')return;materialCatalog=result.categories;renderCatalog();}catch(e){if(v===catalogSeq)$('materialCatalogStatus').textContent=e.message;}
+}
+async function saveCatalog(item){
+ if(type!=='material'||saving)return;const category=item?$('materialItemCategory').value:$('materialNewCategory').value.trim(),name=item?$('materialNewItem').value.trim():'';
+ if(!category||item&&!name){$('materialCatalogStatus').textContent='Enter a name first.';return;}
+ const btn=$(item?'materialSaveItem':'materialSaveCategory');saving=true;btn.disabled=true;
+ try{const result=await api('material/catalog','POST',{category,item:name});materialCatalog=result.categories;renderCatalog();const label=materialCatalog.find(g=>g.name.toLowerCase()===category.toLowerCase())?.name||category;
+  if(item){$('materialItemCategory').value=label;syncCatalogItems();$('materialNewItem').value='';}
+  else{$('materialNewCategory').value='';$('materialCategory').value=label;$('materialItemCategory').value=label;syncCatalogItems();closeStudent();await load();}
+  $('materialCatalogStatus').textContent=item?'Item saved. It is now available in the payment dropdown.':'Category saved.';
+ }catch(e){$('materialCatalogStatus').textContent=e.message;}finally{saving=false;btn.disabled=false;}
+}
+$('materialSaveCategory').onclick=()=>saveCatalog(false);$('materialSaveItem').onclick=()=>saveCatalog(true);
+$('materialItemCategory').onchange=syncCatalogItems;$('extraMaterialCategory').onchange=()=>{$('extraMaterialItem').value='';syncMaterialItems();};
+$('materialCategory').onchange=()=>{closeStudent();load();};
 $('extraFeeClose').onclick=closeStudent;
 $('extraFeeClass').onchange=()=>{closeStudent();render();};$('extraFeeSearch').oninput=()=>{closeStudent();render();};
 $('extraFeeYear').onchange=()=>{year=$('extraFeeYear').value;closeStudent();load();};
@@ -107,17 +143,17 @@ $('extraSaveAmounts').onclick=async()=>{
  saving=true;$('extraSaveAmounts').disabled=true;try{for(const [examTerm,amount] of items)await api(selectedPath()+'/amount','PUT',{academicYear:year,examTerm,amount});window.dispatchEvent(new Event('resultForge:activity-updated'));await load();status('Term fees saved.',true);}catch(e){status(e.message,true);}finally{saving=false;$('extraSaveAmounts').disabled=false;}
 };
 form.onsubmit=async e=>{
- e.preventDefault();if(!selected||saving||!form.reportValidity())return;const path=selectedPath(),payload=Object.fromEntries(new FormData(form));delete payload[''];payload.requestId=requestId;
+ e.preventDefault();if(!selected||saving||!form.reportValidity())return;const path=selectedPath(),payload=Object.fromEntries(new FormData(form));if(type==='material')payload.materialCategory=$('extraMaterialCategory').value;delete payload[''];payload.requestId=requestId;
  if(!(Number(payload.amount)>0))return status('Enter a payment greater than zero.',true);
  saving=true;const button=form.querySelector('button[type=submit]');button.disabled=true;status('Saving…',true);
  try{
   const file=$('extraVoucher').files[0];if(file){if(file.size>8*1024*1024)throw Error('Voucher must be under 8 MB.');payload.voucherData=await new Promise((resolve,reject)=>{const f=new FileReader();f.onload=()=>resolve(f.result);f.onerror=reject;f.readAsDataURL(file);});}
-  const r=await api(path+'/payments','POST',payload);window.dispatchEvent(new Event('resultForge:activity-updated'));await load();await loadHistory();resetForm();status('Payment saved · '+r.payment.receipt_no,true);
+  const r=await api(path+'/payments','POST',payload);if(type==='material')await loadCatalog();window.dispatchEvent(new Event('resultForge:activity-updated'));await load();await loadHistory();resetForm();status('Payment saved · '+r.payment.receipt_no,true);
  }catch(e){status(e.message||'Payment could not be confirmed. Retry the same entry.',true);}finally{button.disabled=false;saving=false;}
 };
 window.openExtraFeeRegister=t=>{
- const user=sessionStorage.getItem('currentUser');if(account!==user||type!==t){account=user;year=current();data={students:[]};}
- type=t;closeStudent();view.classList.remove('hidden');$('extraFeeTitle').textContent=title();$('extraFeeHint').textContent=type==='uniform'?'All students in one list. Enter the numerical size, quantity and actual amount for each purchase. No fixed fee.':'All students in one list. Half Yearly and Yearly examination fees are tracked separately for each academic session.';
+ const user=sessionStorage.getItem('currentUser');if(account!==user||type!==t){account=user;year=current();data={students:[]};materialCatalog=[{name:'Books',items:[]}];$('materialCategory').value='';}
+ type=t;catalogSeq++;closeStudent();view.classList.remove('hidden');$('materialCatalogPanel').classList.toggle('hidden',type!=='material');if(type==='material'){renderCatalog();loadCatalog();}$('extraFeeTitle').textContent=title();$('extraFeeHint').textContent=type==='uniform'?'All students in one list. Enter the numerical size, quantity and actual amount for each purchase. No fixed fee.':type==='material'?'Choose a material category or Books, then record purchases by student. Each purchase has its own amount, quantity and receipt.':'All students in one list. Half Yearly and Yearly examination fees are tracked separately for each academic session.';
  $('extraFeeSearch').value='';$('extraFeeClass').value='';render();load();
 };
 window.addEventListener('focus',()=>{if(active()&&!saving){load();if(selected)loadHistory();}});

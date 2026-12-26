@@ -139,7 +139,7 @@ async function addPayment(c, email, sid, row, importing, occurrences) {
     const values = normalize(row);
     let receipt = importing ? String(row.receiptNo || row.receipt_no || '').trim() : '';
     if (receipt.length > 160 || receipt.includes('\0')) throw bad('Receipt number is too long.');
-    if(importing&&/^(TF|UF|EF)-/.test(receipt))throw bad('Import these receipts in the matching fee section.');
+    if(importing&&/^(TF|UF|EF|MF)-/.test(receipt))throw bad('Import these receipts in the matching fee section.');
     let key = null;
     if (importing && !receipt) {
         // Occurrence count preserves two identical rows in the same legacy file.
