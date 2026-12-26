@@ -19,7 +19,9 @@
     classes.delete('');
     const classLabel = (row) => classes.get(normalizeClass(row.className)) || row.className;
     const party = (direction) => (direction === 'in' ? 'Received from' : 'Paid to');
-    const sourceLabel = (e) => (e.source === 'fee' ? (e.purpose==='Transportation fee'?'Transport fee receipt':'Fee receipt') : 'Manual entry');
+    const feeTypes={school:'School Fee',transport:'Transportation Fee',uniform:'Uniform Fee',exam:'Examination Fee'};
+    const feeTypeOf=e=>e.source==='fee'?({'Transportation fee':'transport','Uniform fee':'uniform','Examination fee':'exam'})[e.purpose]||'school':'';
+    const sourceLabel=e=>e.source==='fee'?feeTypes[feeTypeOf(e)]+' receipt':'Manual entry';
     const join = (parts) => parts.filter(Boolean).join(' · ');
     const day = (date) =>
         [date.getFullYear(), date.getMonth() + 1, date.getDate()]
@@ -176,7 +178,8 @@
     const normalExpense = (row) => row.direction==='out'&&!row.payKind&&row.source!=='fee';
     // The stored direction always belongs to the school. A recipient sees the inverse.
     const isModeFolder = () => folder?.kind==='mode';
-    const isPersonFolder = () => !!folder && folder.kind!=='expense' && !isModeFolder();
+    const isFeeFolder = () => folder?.kind==='fee';
+    const isPersonFolder = () => !!folder && folder.kind!=='expense' && !isModeFolder()&&!isFeeFolder();
     const paymentModes = ['Cash','UPI','Bank Transfer','Cheque','Card','Other'];
     const modeOf = row => paymentModes.find(mode=>mode.toLowerCase()===clean(row.mode).toLowerCase()) || 'Other';
     const modeFolder = mode => ({kind:'mode',name:mode,mode});
@@ -208,15 +211,15 @@
         return month+'-'+String(d).padStart(2,'0');
     }
     function isStaff(row) {
-        return !!row&&row.kind!=='expense'&&row.kind!=='mode'&&(row.partyType==='staff'||!!row.payKind||
+        return !!row&&row.kind!=='expense'&&row.kind!=='mode'&&row.kind!=='fee'&&(row.partyType==='staff'||!!row.payKind||
             directory.some(x=>key(x)===key(row)&&(x.partyType==='staff'||x.payKind))||
             salaries.some(x=>key(x)===key(row))||payroll.some(x=>key(x)===key(row)));
     }
     const isExpenseFolder=()=>folder?.kind==='expense';
     const archiveKey=(kind,name,ref='')=>JSON.stringify([kind,clean(name).toLowerCase(),kind==='person'?clean(ref).toLowerCase():'']);
     const isArchived=(kind,name,ref='')=>archivedFolders.some(x=>x.key===archiveKey(kind,name,ref));
-    const canDeleteFolder=()=>!!folder&&!isModeFolder()&&(!isExpenseFolder()||!!folder.category);
-    const canRenameFolder=()=>!!folder&&!isModeFolder();
+    const canDeleteFolder=()=>!!folder&&!isModeFolder()&&!isFeeFolder()&&(!isExpenseFolder()||!!folder.category);
+    const canRenameFolder=()=>!!folder&&!isModeFolder()&&!isFeeFolder();
     let archiveSaving=false;
     async function changeFolderVisibility(row,archive){
         if(archiveSaving)return;
@@ -316,7 +319,7 @@
     period.value = day(new Date()).slice(0, 7);
     function openFolder(row, month) {
         if(!row||!folder||key(row)!==key(folder)||row.kind!==folder.kind) {selectedWorkPeriod='';salaryViewMode='';}
-        if(row && row.kind!=='expense' && row.kind!=='mode' && !isPersonFolder()) period.value=month||selectedReportMonth();
+        if(row && row.kind!=='expense' && row.kind!=='mode' && row.kind!=='fee' && !isPersonFolder()) period.value=month||selectedReportMonth();
         folder = row;
         advancedFiltersOpen=false;
         visible = pageSize;
@@ -502,7 +505,7 @@
     }
     function renderSalary(dueRows=datewiseDueRows()) {
         const staff=isStaff(folder);
-        $('salarySetup').hidden=false;
+        $('salarySetup').hidden=isFeeFolder();
         $('salaryPanel').hidden = !staff;
         if (!staff) return;
         const personSalaries=salaries.filter(x=>key(x)===key(folder));
@@ -584,17 +587,17 @@
         for(const r of salaries) group({...r,partyType:'staff'});
         for(const e of filtered){
             if(e.source==='manual'){group(e).items.push(e);rememberCategory(e);}
-            const category=e.source==='fee'?(e.purpose==='Transportation fee'?'Transportation fees':'Student fees'):payLabels[e.payKind]||(normalExpense(e)?expenseName(e):clean(e.purpose));
+            const category=e.source==='fee'?(feeTypes[feeTypeOf(e)]+' receipts'):payLabels[e.payKind]||(normalExpense(e)?expenseName(e):clean(e.purpose));
             const label=(viewDirection(e.direction)==='out'?'Paid · ':'Received · ')+category;
             breakdown.set(label,(breakdown.get(label)||0)+Math.round(Number(e.amount)*100));
         }
         $('cashBreakdown').replaceChildren(...[...breakdown].map(([k,v])=>element('span',k+' '+rupees(v/100))));
-        const kind=!folder?'overview':isModeFolder()?'mode':isExpenseFolder()?'expense':isStaff(folder)?'staff':'person';
+        const kind=!folder?'overview':isModeFolder()?'mode':isFeeFolder()?'fee':isExpenseFolder()?'expense':isStaff(folder)?'staff':'person';
         const folderName=folder?caption(folder):'All folders';
-        const kindLabel={overview:'School overview',mode:'Payment mode folder',expense:'Expense folder',staff:'Staff folder',person:'Person / item folder'}[kind];
+        const kindLabel={overview:'School overview',mode:'Payment mode folder',fee:'Fee type folder',expense:'Expense folder',staff:'Staff folder',person:'Person / item folder'}[kind];
         view.dataset.folderView=kind;
         $('reportLocationKind').textContent=kindLabel;
-        $('reportLocationTrail').textContent=folder?'View Report / '+(kind==='mode'?'Payment modes':kind==='expense'?'Expense categories':'People & items')+' / '+folderName:'View Report / All folders';
+        $('reportLocationTrail').textContent=folder?'View Report / '+(kind==='mode'?'Payment modes':kind==='fee'?'Additional fees':kind==='expense'?'Expense categories':'People & items')+' / '+folderName:'View Report / All folders';
         $('reportFolderTitle').textContent=folderName;
         $('reportLocationDescription').textContent=folder?'Folder open':'Choose a folder below.';
         $('reportBackLabel').hidden=!folder;
@@ -614,8 +617,9 @@
         $('expenseFolderSection').hidden=!!folder;
         $('personFolderSection').hidden=!!folder;
         $('paymentModeSection').hidden=!!folder;
-        const box=$('ledgerFolders'), catBox=$('expenseFolders'), modeBox=$('paymentModeFolders');
-        box.replaceChildren();catBox.replaceChildren();modeBox.replaceChildren();
+        $('feeTypeSection').hidden=!!folder;
+        const box=$('ledgerFolders'), catBox=$('expenseFolders'), modeBox=$('paymentModeFolders'),feeBox=$('feeTypeFolders');
+        box.replaceChildren();catBox.replaceChildren();modeBox.replaceChildren();feeBox.replaceChildren();
         // Every card is a view of the same underlying rows; never duplicate transactions.
         const btnFor=(label,subtitle,callback)=>{
             const btn=element('button','');
@@ -647,6 +651,15 @@
                 btn.onclick=()=>openFolder(modeFolder(mode));
                 modeBox.append(btn);
             }
+            for(const type of ['transport','uniform','exam']){
+                const rows=filtered.filter(e=>feeTypeOf(e)===type),t=totals(rows,false);
+                const btn=element('button','');btn.type='button';btn.dataset.feeType=type;
+                const header=element('span','','mr-mode-card-head');
+                header.append(element('span',{transport:'BUS',uniform:'SIZE',exam:'EXAM'}[type],'mr-mode-icon'),element('strong',feeTypes[type]),element('span','›','mr-mode-chevron'));
+                const amounts=element('span','','mr-mode-amounts');
+                for(const [label,value] of [['Collected',rupees(t.received)],['Receipts',String(rows.length)]]){const line=element('span','','mr-mode-amount');line.append(element('small',label),element('b',value,'mr-in'));amounts.append(line);}
+                btn.append(header,amounts);btn.onclick=()=>openFolder({kind:'fee',name:feeTypes[type],feeType:type});feeBox.append(btn);
+            }
             for(const [id,name] of [...categories].sort(([a],[b])=>a.localeCompare(b))){
                 if(id==='expenses'||isArchived('expense',name))continue;
                 const rows=filtered.filter(e=>byCategory(e,name));
@@ -676,10 +689,11 @@
         const words = search.toLowerCase().split(/\s+/).filter(Boolean);
         filtered = entries.filter((e) => {
             if (isModeFolder() && modeOf(e)!==folder.mode) return false;
+            if (isFeeFolder() && feeTypeOf(e)!==folder.feeType) return false;
             if (isExpenseFolder() && !byCategory(e,folder.category)) return false;
             if (isPersonFolder() && (e.source!=='manual'||key(e)!==key(folder))) return false;
             if (
-                (source && (source==='transport-fee'?!(e.source==='fee'&&e.purpose==='Transportation fee'):source==='school-fee'?!(e.source==='fee'&&e.purpose!=='Transportation fee'):e.source!==source)) ||
+                (source && (source.endsWith('-fee')?feeTypeOf(e)!==source.slice(0,-4):e.source!==source)) ||
                 (cls && classLabel(e) !== cls) ||
                 (direction && viewDirection(e.direction) !== direction)
             )
@@ -807,7 +821,7 @@
         }
         if (row.source === 'fee') {
             box.append(
-                element('p', row.purpose==='Transportation fee'?'This receipt updates automatically. Manage it in Fee Management → Transportation Fee.':'This receipt updates automatically. Manage it in Fee Management.', 'mr-hint'),
+                element('p', 'This receipt updates automatically. Manage it in Fee Management → '+feeTypes[feeTypeOf(row)]+'.', 'mr-hint'),
             );
         }
         showDialog(viewDirection(row.direction) === 'in' ? 'You Got' : 'You Gave', false);
@@ -854,7 +868,9 @@
             periodModeManual=true;
         }
         // A salary folder or an existing payroll entry defaults to Staff. Student fees always use a roster ID.
-        form.elements.partyType.value = (selected.partyType==='staff'||selected.payKind||isStaff(folder)) ? 'staff':'other';
+        form.elements.partyType.value = isFeeFolder()&&!row?'student':(selected.partyType==='staff'||selected.payKind||isStaff(folder)) ? 'staff':'other';
+        form.elements.feeType.value=isFeeFolder()?folder.feeType:'school';
+        form.elements.partyType.disabled=isFeeFolder()&&!row;
         form.elements.partyType.querySelector('option[value="student"]').disabled = (isPersonFolder()||(isExpenseFolder()&&!!folder.category))||!!(row && (row.direction !== 'in' || row.payKind));
         $('reportStudentClass').value = '';
         $('reportStudent').replaceChildren(new Option('Select student',''));
@@ -863,7 +879,8 @@
         if(!row&&isStaff(folder)){form.elements.payKind.value='salary';syncDateToPeriod();}
         syncType();
         if(!row&&form.elements.payKind.value)syncDateToPeriod();
-        showDialog(row ? 'Edit Entry' : isModeFolder()?'Add '+folder.mode+' Entry':'Add Entry', true);
+        showDialog(row ? 'Edit Entry' : (isModeFolder()||isFeeFolder())?'Add '+folder.name+' Entry':'Add Entry', true);
+        if(form.elements.partyType.value==='student')loadStudents();
         form.elements.namedItem('name').focus();
     }
     function showError(text) {
@@ -874,7 +891,7 @@
     function fillStudents() {
         const cls=$('reportStudentClass').value, select=$('reportStudent'), previous=select.value;
         select.replaceChildren(new Option('Select student',''));
-        for(const student of studentRoster.filter(s=>!cls||s.class===cls)){
+        for(const student of studentRoster.filter(s=>(!cls||s.class===cls)&&(form.elements.feeType.value!=='transport'||s.usesTransport===true))){
             const details=[student.name, student.class, student.admission?'ID '+student.admission:'', student.father?'Father: '+student.father:''].filter(Boolean).join(' · ');
             select.add(new Option(details,String(student.id)));
         }
@@ -895,12 +912,13 @@
             cls.replaceChildren(new Option('All classes',''),...[...new Set(studentRoster.map(s=>s.class))].map(x=>new Option(x,x)));
             fillStudents();
             $('reportStudent').disabled=false;
-            $('reportStudentHint').textContent=studentRoster.length?'Select the exact student to credit their fee ledger.':'No students yet. Add a student in Student Database first.';
+            $('reportStudentHint').textContent=$('reportStudent').options.length>1?'Select the exact student to credit their fee ledger.':'No eligible students. Check Student Database and the Transport setting.';
         } catch(err){
             if(version===pickerVersion) $('reportStudentHint').textContent=err.message || 'Unable to load students. Reopen this entry to retry.';
         }
     }
     $('reportStudentClass').onchange=fillStudents;
+    form.elements.feeType.onchange=()=>{syncType();fillStudents();};
     form.elements.partyType.onchange=()=>{
         if(form.elements.partyType.value==='staff'&&!form.elements.payKind.value&&viewDirection(form.elements.direction.value)==='out') {
             form.elements.payKind.value='salary';
@@ -920,9 +938,12 @@
         const buttons=dialog.querySelectorAll('button');
         buttons.forEach(b=>b.disabled=true);
         const timeout=new AbortController(), timer=setTimeout(()=>timeout.abort(),20000);
-        const url='/api/fee-ledger/'+encodeURIComponent(values.studentId)+(converting?'/convert-report':'/payments');
+        const type=values.feeType||'school';
+        if(type==='transport'&&!student.usesTransport){saving=false;buttons.forEach(b=>b.disabled=false);clearTimeout(timer);return showError('Select a student who uses transportation.');}
+        const path=type==='school'?'fee-ledger':type==='transport'?'transport-ledger':'extra-fees/'+type;
+        const url='/api/'+path+'/'+encodeURIComponent(values.studentId)+(converting?'/convert-report':'/payments');
         const payload=converting?{reportEntryId:selected.id,version:selected.version}:{
-            requestId:selected.id,paymentDate:values.date,paymentTime:values.time,amount:values.amount,paymentMode:values.mode,transactionId:values.reference,remarks:values.notes
+            requestId:selected.id,paymentDate:values.date,paymentTime:values.time,amount:values.amount,paymentMode:values.mode,transactionId:values.reference,remarks:values.notes,uniformSize:values.uniformSize,quantity:values.quantity,examTerm:values.examTerm
         };
         return (async()=>{
             try {
@@ -931,14 +952,14 @@
                 if(!res.ok||!result.payment) return showError(result.error||'Could not save the student fee.');
                 dialog.close();
                 if(isModeFolder())folder=modeFolder(modeOf({mode:result.payment.payment_mode||values.mode||selected.mode}));
-                else if(!isExpenseFolder())folder=null;
+                else if(!isExpenseFolder()&&!isFeeFolder())folder=null;
                 const recorded=String(result.payment.payment_date).slice(0,10);
                 if($('reportPeriod').value!=='all' && (recorded<$('reportFrom').value||recorded>$('reportTo').value||!$('reportFrom').value)){
                     $('reportPeriod').value='custom';$('reportFrom').value=$('reportTo').value=recorded;
                 }
                 for(const id of filters) $(id).value='';
                 window.dispatchEvent(new Event('resultForge:activity-updated'));
-                window.refreshFeeRegisterLedgerTotals?.(true);
+                if(type==='school')window.refreshFeeRegisterLedgerTotals?.(true);
                 await load();
                 alert('Student fee saved. Receipt '+result.payment.receipt_no+' is available in Fee Management.');
             } catch(err){showError('Could not confirm the fee receipt. Refresh the report before retrying.');}
@@ -948,7 +969,7 @@
     async function save(remove) {
         if (saving || selected.source === 'fee') return;
         const values = remove ? {} : Object.fromEntries(new FormData(form));
-        if(!remove&&values.partyType==='student') return saveStudentFee(values);
+        if(!remove&&form.elements.partyType.value==='student') return saveStudentFee({...values,partyType:'student',feeType:form.elements.feeType.value});
         if(!remove) {
             values.payKind ||= '';
             values.salaryExcluded=!values.payKind&&form.elements.salaryExcluded.checked&&!form.elements.salaryExcluded.disabled;
@@ -1015,7 +1036,7 @@
                     $('reportFrom').value = $('reportTo').value = values.date;
                 }
                 // Keep the saved entry visible if a previous filter excluded it.
-                if (['fee','school-fee','transport-fee'].includes($('reportSource').value)) $('reportSource').value = '';
+                if (['fee','school-fee','transport-fee','uniform-fee','exam-fee'].includes($('reportSource').value)) $('reportSource').value = '';
                 if ($('reportClass').value !== classLabel(values)) $('reportClass').value = '';
                 if ($('reportFlow').value !== viewDirection(values.direction)) $('reportFlow').value = '';
                 $('reportSearch').value = '';
@@ -1050,6 +1071,12 @@
         const categoryFolder=expenseFolder&&!!folder.category;
         const converting=student&&selected?.source==='manual';
         $('reportStudentPicker').hidden=!student;
+        if(converting)form.elements.feeType.value='school';
+        form.elements.feeType.disabled=!student||converting||isFeeFolder();
+        const uniform=student&&!converting&&form.elements.feeType.value==='uniform',exam=student&&!converting&&form.elements.feeType.value==='exam';
+        for(const [id,field,show] of [['reportUniformSizeLabel','uniformSize',uniform],['reportUniformQtyLabel','quantity',uniform],['reportExamTermLabel','examTerm',exam]]){
+            $(id).hidden=!show;form.elements[field].disabled=!show;form.elements[field].required=show;
+        }
         for(const id of ['reportDirectionFields','reportManualHint','reportNameLabel','reportStaffRefLabel','reportPayKindLabel','reportPurposeLabel','reportClassLabel']) $(id).hidden=student;
         for(const field of ['name','purpose','staffRef','payKind','className']) form.elements[field].disabled=student;
         $('reportDirectionFields').hidden=student||categoryFolder;
