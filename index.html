@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ResultForge | School Portal</title>
     <link rel="stylesheet" href="jk.caa.css?v=13">
-    <link rel="stylesheet" href="money-report.css?v=7">
+    <link rel="stylesheet" href="money-report.css?v=8">
     <link rel="icon" href="school-mark.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="school.css?v=4">
+    <link rel="stylesheet" href="school.css?v=5">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
@@ -124,7 +124,11 @@
             <div class="sidebar-nav-section">
                 <span class="sidebar-section-label">Finance</span>
                 <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowFeeManagerBtn"><i class="ph ph-wallet"></i><span>Fee Management</span></button>
-                <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowReportBtn"><i class="ph ph-book-open"></i><span>View Report</span></button>
+                <button type="button" class="btn-secondary tab-btn sidebar-item" id="navAccountSectionBtn" aria-expanded="false" aria-controls="accountSubnav"><i class="ph ph-book-open"></i><span>Account Section</span><span class="account-chevron" aria-hidden="true">▾</span></button>
+                <div id="accountSubnav" hidden>
+                    <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowReportBtn"><i class="ph ph-list-dashes"></i><span>View Report</span></button>
+                    <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowProfitLossBtn"><i class="ph ph-chart-line"></i><span>Loss &amp; Profit</span></button>
+                </div>
             </div>
 
             <div class="sidebar-nav-section">
@@ -693,6 +697,10 @@
                 <div id="savedAdmitPrintContainer" class="hidden"></div>
             </div>
         </div>
+        <section id="profitLossView" class="hidden no-print" aria-labelledby="profitLossTitle">
+            <header class="page-title"><h2 id="profitLossTitle">Loss &amp; Profit</h2></header>
+            <p>Coming soon.</p>
+        </section>
         <!-- Standalone workspace. Fee Management keeps ownership of school receipts. -->
         <section id="moneyReportView" class="hidden no-print" aria-labelledby="reportTitle">
             <header class="mr-header">
@@ -779,6 +787,7 @@
                 </div>
                 <div class="ledger-toolbar">
                     <strong id="reportFolderActionsTitle">Manage folders</strong>
+                    <button type="button" id="reportRenameFolder" hidden>Rename Folder</button>
                     <button type="button" id="reportDeleteFolder" hidden>Delete Folder</button>
                     <button type="button" id="reportArchivedFoldersBtn" hidden>Archived folders</button>
                     <button type="button" id="salarySetup">Set salary</button>
@@ -801,6 +810,15 @@
                     <div id="salaryRows"></div>
                 </section>
             </div>
+            <dialog id="reportRenameDialog" aria-labelledby="reportRenameTitle">
+                <form id="reportRenameForm">
+                    <h3 id="reportRenameTitle">Rename folder</h3>
+                    <label>New folder name<input name="newName" required maxlength="160" autocomplete="off"></label>
+                    <p class="mr-hint">All linked entries and salary records stay together. Amounts and payment history are preserved.</p>
+                    <p id="reportRenameError" role="alert" hidden></p>
+                    <div class="ledger-toolbar"><button type="button" id="reportRenameCancel">Cancel</button><button type="submit">Save name</button></div>
+                </form>
+            </dialog>
             <dialog id="reportArchiveDialog" aria-labelledby="reportArchiveTitle">
                 <div class="mr-dialog-title"><strong id="reportArchiveTitle">Archived folders</strong><button type="button" id="reportArchiveClose">Close</button></div>
                 <p class="mr-hint">Hidden folders keep every original transaction, receipt and balance. Restore any folder here.</p>
@@ -1152,11 +1170,11 @@
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
     <script src="school-state.js"></script><script src="results.js"></script>
-    <script src="document.js?v=2.39"></script>
+    <script src="document.js?v=2.40"></script>
     <script src="fee-ledger.js?v=1.0"></script>
     <script src="activity-history.js?v=1.1"></script>
-    <script src="money-report.js?v=8"></script>
+    <script src="money-report.js?v=9"></script>
     <script src="transfer-tools.js?v=1.1"></script>
-    <script src="school.js?v=1"></script>
+    <script src="school.js?v=2"></script>
 </body>
 </html>

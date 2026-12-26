@@ -36,7 +36,7 @@ document.addEventListener('DOMContentLoaded', () => {
     smallScreen.addEventListener('change', () => setDrawer(false, false));
 
     nav.addEventListener('click', event => {
-        if (!event.target.closest('.sidebar-item')) return;
+        if (!event.target.closest('.sidebar-item') || event.target.closest('#navAccountSectionBtn')) return;
         if (app.classList.contains('drawer-open')) setDrawer(false);
         window.scrollTo(0, 0);
     });

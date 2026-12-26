@@ -13,6 +13,9 @@ function setup(t) {
     const db = new DatabaseSync(':memory:');
     t.after(() => db.close());
     db.function('to_char', (value, format) => value);
+    // SQLite cannot test PostgreSQL advisory locks; the disposable PG integration tests do.
+    db.function('hashtext', value => value);
+    db.function('pg_advisory_xact_lock', value => null);
     db.exec(`
         CREATE TABLE students(id TEXT, user_email TEXT, "studentName" TEXT, "classSection" TEXT);
         CREATE TABLE fee_ledger_payments(id INTEGER, user_email TEXT, student_id TEXT,

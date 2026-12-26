@@ -411,7 +411,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (activeId !== 'navShowActivityHistoryBtn') document.getElementById('activityHistoryView')?.classList.add('hidden');
         if (activeId === 'navShowFeeManagerBtn') document.getElementById('feeLedgerView')?.classList.add('hidden');
         document.getElementById('moneyReportView')?.classList.toggle('hidden', activeId !== 'navShowReportBtn');
-        ['tabManageBtn', 'tabGenerateBtn', 'navShowAdmitCardBtn', 'navShowFeeManagerBtn', 'navShowReportBtn', 'navShowSavedResultsBtn', 'navShowSavedAdmitsBtn', 'navShowActivityHistoryBtn'].forEach(id => {
+        document.getElementById('profitLossView')?.classList.toggle('hidden', activeId !== 'navShowProfitLossBtn');
+        const accountActive = ['navShowReportBtn','navShowProfitLossBtn'].includes(activeId);
+        document.getElementById('navAccountSectionBtn')?.classList.toggle('account-active', accountActive);
+        if(accountActive) {
+            document.getElementById('accountSubnav').hidden=false;
+            document.getElementById('navAccountSectionBtn').setAttribute('aria-expanded','true');
+        }
+        ['tabManageBtn', 'tabGenerateBtn', 'navShowAdmitCardBtn', 'navShowFeeManagerBtn', 'navShowReportBtn', 'navShowProfitLossBtn', 'navShowSavedResultsBtn', 'navShowSavedAdmitsBtn', 'navShowActivityHistoryBtn'].forEach(id => {
             const el = document.getElementById(id);
             if (!el) return;
             const isActive = id === activeId;
@@ -464,6 +471,17 @@ document.addEventListener('DOMContentLoaded', () => {
             resetTabs();
             setActiveSidebarNav(reportBtn.id);
             window.openMoneyReport(apiFetch, normalizeClassValue);
+            window.scrollTo(0, 0);
+        });
+        const accountButton = document.getElementById('navAccountSectionBtn');
+        accountButton?.addEventListener('click', () => {
+            const subnav = document.getElementById('accountSubnav');
+            subnav.hidden = !subnav.hidden;
+            accountButton.setAttribute('aria-expanded', String(!subnav.hidden));
+        });
+        document.getElementById('navShowProfitLossBtn')?.addEventListener('click', () => {
+            resetTabs();
+            setActiveSidebarNav('navShowProfitLossBtn');
             window.scrollTo(0, 0);
         });
         document.getElementById('reportBack')?.addEventListener('click', () => {

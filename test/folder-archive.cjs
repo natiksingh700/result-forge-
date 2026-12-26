@@ -47,7 +47,7 @@ async function run(){
         await ctx.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
         const p=await ctx.newPage();p.setDefaultTimeout(8000);p.on('dialog',d=>d.accept());
         await p.goto(base);await p.fill('#loginEmail',ui.email);await p.fill('#loginPassword',ui.pass);await p.click('#loginForm button[type=submit]');await p.waitForSelector('#newStudent');
-        await p.click('#navShowReportBtn');await p.selectOption('#reportPeriod','all');await p.waitForSelector('[data-expense-folder=travel]');
+        if(!await p.isVisible('#navShowReportBtn'))await p.click('#navAccountSectionBtn');await p.click('#navShowReportBtn');await p.selectOption('#reportPeriod','all');await p.waitForSelector('[data-expense-folder=travel]');
         assert.equal(await p.locator('#ledgerFolders button').count(),1);
         await p.click('[data-expense-folder=travel]');
         await p.waitForSelector('#reportDeleteFolder');await p.click('#reportDeleteFolder');

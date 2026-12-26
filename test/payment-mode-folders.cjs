@@ -32,7 +32,7 @@ async function run(){
         async function home(){await click('#allFolders');await p.waitForSelector('#paymentModeFolders button');await p.waitForFunction(()=>reportOut.textContent!=='—');}
         await p.goto(base);await fill('#loginEmail',email);await fill('#loginPassword',pass);await click('#loginForm [type=submit]');await p.waitForSelector('#newStudent');
         // Desktop for forms, then verify phone folder layout below.
-        await p.setViewportSize({width:1200,height:900});await click('#navShowFeeManagerBtn');await click('#navShowReportBtn');await select('#reportPeriod','all');await p.waitForFunction(()=>reportOut.textContent!=='—');
+        await p.setViewportSize({width:1200,height:900});await click('#navShowFeeManagerBtn');if(!await p.isVisible('#navShowReportBtn'))await click('#navAccountSectionBtn');await click('#navShowReportBtn');await select('#reportPeriod','all');await p.waitForFunction(()=>reportOut.textContent!=='—');
         assert.equal(await p.locator('#paymentModeFolders button').count(),6);
         assert.equal(await p.locator('#moneyReportView').getAttribute('data-folder-view'),'overview');
         assert.equal(await p.locator('#reportFolderTitle').textContent(),'All folders');
@@ -86,7 +86,7 @@ async function run(){
         // Second back from the overview exits to the actual previous Fee Management workspace.
         await click('#reportBack');assert(!(await p.isVisible('#moneyReportView')));
         assert(await p.locator('#navShowFeeManagerBtn').evaluate(el=>el.classList.contains('active-nav')));
-        await p.setViewportSize({width:1200,height:900});await click('#navShowReportBtn');await wait('#reportFolderTitle','All folders');
+        await p.setViewportSize({width:1200,height:900});if(!await p.isVisible('#navShowReportBtn'))await click('#navAccountSectionBtn');await click('#navShowReportBtn');await wait('#reportFolderTitle','All folders');
         await click('[data-expense-folder=all]');await wait('#reportFolderTitle','Expenses');assert.equal(await p.locator('#moneyReportView').getAttribute('data-folder-view'),'expense');await home();
         await p.locator('#ledgerFolders button').filter({hasText:'Staff Mode QA'}).click();await wait('#reportFolderTitle','Staff Mode QA');assert.equal(await p.locator('#moneyReportView').getAttribute('data-folder-view'),'staff');await home();
         await p.setViewportSize({width:390,height:844});await p.waitForFunction(()=>document.querySelector('#paymentModeFolders').scrollWidth<=document.querySelector('#paymentModeFolders').clientWidth+1);

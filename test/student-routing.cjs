@@ -69,7 +69,7 @@ async function run(){
     await page.goto(base);
     await page.fill('#loginEmail',a.email); await page.fill('#loginPassword',a.pass); await page.click('#loginForm button[type=submit]');
     await page.waitForSelector('#newStudent');
-    await page.click('#navShowReportBtn'); await page.selectOption('#reportPeriod','all');
+    if(!await page.isVisible('#navShowReportBtn'))await page.click('#navAccountSectionBtn');await page.click('#navShowReportBtn'); await page.selectOption('#reportPeriod','all');
     await page.click('#reportAdd'); await page.selectOption('#reportPartyType','student');
     await page.waitForFunction(()=>reportStudent.options.length===3);
     await page.selectOption('#reportStudentClass','5TH'); await page.selectOption('#reportStudent',id);
@@ -84,7 +84,7 @@ async function run(){
     await page.waitForSelector('[data-year]'); await page.click('[data-year]');
     assert.equal(await page.locator('[data-month]').count(),12);
     console.log('PASS browser Student selection, fee receipt, no folder, live fee register sync and automatic 12 months');
-    await page.click('#navShowReportBtn');
+    if(!await page.isVisible('#navShowReportBtn'))await page.click('#navAccountSectionBtn');await page.click('#navShowReportBtn');
     await page.click('#reportAdd'); await page.selectOption('#reportPartyType','other');
     await page.fill('#reportForm [name=name]','Legacy Student'); await page.fill('#reportForm [name=purpose]','School fee'); await page.fill('#reportForm [name=amount]','100');
     await page.click('#reportForm button[type=submit]'); await page.waitForSelector('#reportDialog',{state:'hidden'});
