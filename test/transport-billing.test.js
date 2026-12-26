@@ -31,3 +31,17 @@ test('receipt route follows physical change time, not next billing month',()=>{
  assert.equal(receiptRoute([e],'2026-12-27','08:30','South'),'South');
  assert.equal(receiptRoute([e],'2026-12-28','09:00','South'),'South');
 });
+test('disabled service preserves old charged months, including address change while off and return in same month',()=>{
+ const off={enabled:false,name:'',key:'',rate:null};
+ const disabled=change(north,off,'2026-12-27T08:00:00+05:30','a');
+ const reenabled=change(off,south,'2026-12-28T09:00:00+05:30','b');
+ let p=billingPlan(2026,[disabled],off);
+ assert.equal(p.total,7200);assert.equal(p.months[8].amount,800);assert.equal(p.months[9].amount,0);assert.equal(p.months[9].serviceDisabled,true);
+ p=billingPlan(2026,[disabled,reenabled],south);
+ assert.equal(p.total,9900);assert.equal(p.months[8].route,'North');assert.equal(p.months[9].route,'South');
+ const later=change(off,south,'2027-02-01T09:00:00+05:30','c');
+ p=billingPlan(2026,[disabled,later],south);
+ assert.equal(p.total,9000);assert.equal(p.months[9].amount,0);assert.equal(p.months[10].amount,900);
+ assert.equal(receiptRoute([disabled,reenabled],'2026-12-27','07:00','South'),'North');
+ assert.equal(receiptRoute([disabled,reenabled],'2026-12-27','12:00','South'),'');
+});

@@ -62,7 +62,9 @@
     }
     $('reportFilterToggle').onclick=()=>{advancedFiltersOpen=!advancedFiltersOpen;syncFilterVisibility();};
     function setPeriod(period) {
-        const now = new Date();
+        // Date filters use the school's India calendar, even for a browser abroad.
+        const [year, month, date] = receiptToday().split('-').map(Number);
+        const now = new Date(year, month - 1, date);
         const y = now.getFullYear(),
             m = now.getMonth();
         const academic = m < 3 ? y - 1 : y;
@@ -203,7 +205,7 @@
     }
     const selectedReportMonth = () => {
         const from=$('reportFrom').value,to=$('reportTo').value;
-        return from&&to&&from.slice(0,7)===to.slice(0,7)?from.slice(0,7):day(new Date()).slice(0,7);
+        return from&&to&&from.slice(0,7)===to.slice(0,7)?from.slice(0,7):receiptToday().slice(0,7);
     };
     function dateInMonth(date,month) {
         if(!/^\d{4}-\d{2}$/.test(month))return date;
@@ -326,7 +328,9 @@
         advancedFiltersOpen=false;
         visible = pageSize;
         for (const id of filters) $(id).value = '';
-        if (row) setPeriod('all');
+        // A folder is another view of the same selected date range, not a
+        // different report period. Preserve preset and custom bounds on entry
+        // and exit; only the folder-specific search and other filters reset.
         load();
         // Opening or leaving a folder always brings its location heading back into view.
         view.scrollIntoView({block:'start',behavior:'instant'});
@@ -831,7 +835,6 @@
     function edit(row) {
         form.reset();
         periodModeManual=!!row;
-        const now = new Date();
         selected = row || {
             name: isPersonFolder()?folder.name:'',
             staffRef: isPersonFolder()?folder.staffRef:'',
@@ -840,7 +843,7 @@
             id: crypto.randomUUID(),
             direction: isExpenseFolder()?'out':'in',
             date: actualDate(dateInMonth(receiptToday(),isStaff(folder)?period.value:selectedReportMonth())),
-            time: now.toTimeString().slice(0, 5),
+            time: window.rfReceiptClock().time,
             mode: isModeFolder()?folder.mode:'Cash',
         };
         for (const key of [
@@ -861,7 +864,7 @@
         ]) {
             form.elements.namedItem(key).value = key==='direction'&&row ? viewDirection(row.direction) : key==='period'?String(selected.period||'').slice(0,7):selected[key] ?? '';
         }
-        form.elements.date.max=receiptToday();
+        form.elements.date.max=row&&row.date>receiptToday()?row.date:receiptToday();
         form.elements.salaryExcluded.checked=!!selected.salaryExcluded;
         form.elements.payPeriodMode.value=selected.period?.length===10?'date':'month';
         form.elements.payWorkDate.value=selected.period?.length===10?selected.period:'';
@@ -873,6 +876,7 @@
         // A salary folder or an existing payroll entry defaults to Staff. Student fees always use a roster ID.
         form.elements.partyType.value = isFeeFolder()&&!row?'student':(selected.partyType==='staff'||selected.payKind||isStaff(folder)) ? 'staff':'other';
         form.elements.feeType.value=isFeeFolder()?folder.feeType:'school';
+        form.elements.feeAllocationStart.value='';
         form.elements.partyType.disabled=isFeeFolder()&&!row;
         $('reportMaterialCategory').replaceChildren(new Option('Books','Books'));materialOptions=[{name:'Books',items:[]}];materialVersion++;
         form.elements.partyType.querySelector('option[value="student"]').disabled = (isPersonFolder()||(isExpenseFolder()&&!!folder.category))||!!(row && (row.direction !== 'in' || row.payKind));
@@ -883,6 +887,7 @@
         if(!row&&isStaff(folder)){form.elements.payKind.value='salary';syncDateToPeriod();}
         syncType();
         if(!row&&form.elements.payKind.value)syncDateToPeriod();
+        syncReceiptTime();
         showDialog(row ? 'Edit Entry' : (isModeFolder()||isFeeFolder())?'Add '+folder.name+' Entry':'Add Entry', true);
         if(form.elements.partyType.value==='student'){loadStudents();if(form.elements.feeType.value==='material')loadMaterialOptions();}
         form.elements.namedItem('name').focus();
@@ -966,8 +971,10 @@
         if(type==='transport'&&!student.usesTransport){saving=false;buttons.forEach(b=>b.disabled=false);clearTimeout(timer);return showError('Select a student who uses transportation.');}
         const path=type==='school'?'fee-ledger':type==='transport'?'transport-ledger':'extra-fees/'+type;
         const url='/api/'+path+'/'+encodeURIComponent(values.studentId)+(converting?'/convert-report':'/payments');
-        const payload=converting?{reportEntryId:selected.id,version:selected.version}:{
-            requestId:selected.id,paymentDate:values.date,paymentTime:values.time,amount:values.amount,paymentMode:values.mode,transactionId:values.reference,remarks:values.notes,uniformSize:values.uniformSize,quantity:values.quantity,examTerm:values.examTerm,materialCategory:$('reportMaterialCategory').value==='__custom__'?values.materialCustomCategory:$('reportMaterialCategory').value,materialItem:values.materialItem
+        const payYear=values.feeAllocationStart?Number(values.feeAllocationStart):null;
+        const academicYear=payYear?payYear+'-'+(payYear+1):undefined;
+        const payload=converting?{reportEntryId:selected.id,version:selected.version,academicYear}:{
+            requestId:selected.id,academicYear,paymentDate:values.date,paymentTime:values.time,amount:values.amount,paymentMode:values.mode,transactionId:values.reference,remarks:values.notes,uniformSize:values.uniformSize,quantity:values.quantity,examTerm:values.examTerm,materialCategory:$('reportMaterialCategory').value==='__custom__'?values.materialCustomCategory:$('reportMaterialCategory').value,materialItem:values.materialItem
         };
         return (async()=>{
             try {
@@ -1106,6 +1113,9 @@
         for(const [id,field,show] of [['reportUniformSizeLabel','uniformSize',uniform],['reportUniformQtyLabel','quantity',uniform||material],['reportMaterialItemLabel','materialItem',material],['reportExamTermLabel','examTerm',exam]]){
             $(id).hidden=!show;form.elements[field].disabled=!show;form.elements[field].required=show;
         }
+        const allocation=student&&!uniform&&!material;
+        $('reportFeeAllocationLabel').hidden=!allocation;
+        form.elements.feeAllocationStart.disabled=!allocation;
         $('reportMaterialCategoryLabel').hidden=!material;
         $('reportMaterialCategory').disabled=!material;
         syncReportMaterials();
@@ -1133,7 +1143,9 @@
             form.elements.period.required=false;
             const date=converting?selected.date:form.elements.date.value;
             const start=Number(date.slice(0,4))-(date.slice(5,7)<'04'?1:0);
-            $('reportStudentYear').textContent=date?'Academic year: '+start+'-'+(start+1)+' (automatic)':'Choose a payment date';
+            form.elements.feeAllocationStart.max=String(start);
+            const chosen=allocation&&form.elements.feeAllocationStart.value?Number(form.elements.feeAllocationStart.value):start;
+            $('reportStudentYear').textContent=date?'Fee allocation: '+chosen+'-'+(chosen+1)+(chosen<start?' (late receipt; cash report uses actual payment date)':' (receipt session)'):'Choose a payment date';
             if(converting) $('reportStudentYear').textContent+=' · Convert original entry without changing its amount or date.';
             return;
         }
@@ -1195,6 +1207,9 @@
             workDate.value=isPersonFolder()&&selectedWorkPeriod?selectedWorkPeriod:preferredWorkDate(person);
         if(daily&&workDate.value)form.elements.period.value=workDate.value.slice(0,7);
     }
+    const syncReceiptTime=()=>window.rfReceiptTimeLimit(form.elements.date,form.elements.time,selected?.source?selected:null);
+    form.elements.date.addEventListener('change',syncReceiptTime);
+    for(const event of ['focus','input','change'])form.elements.time.addEventListener(event,syncReceiptTime);
     function syncDateToPeriod(){
         // New transactions default to the chosen work date. Editing the allocation
         // of a saved payment must not change its actual transaction date.
@@ -1202,6 +1217,7 @@
         if(form.elements.payPeriodMode.value==='date'&&form.elements.payWorkDate.value)
             form.elements.date.value=actualDate(form.elements.payWorkDate.value);
         else form.elements.date.value=actualDate(dateInMonth(form.elements.date.value,form.elements.period.value));
+        syncReceiptTime();
     }
     form.elements.period.addEventListener('change',()=>{syncPayPeriod(!!form.elements.payKind.value);syncDateToPeriod();});
     form.elements.payPeriodMode.addEventListener('change',()=>{periodModeManual=true;syncPayPeriod(!!form.elements.payKind.value);syncDateToPeriod();});

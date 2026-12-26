@@ -112,6 +112,7 @@ module.exports = async ({ school, base, pass, randomUUID }) => {
             Dob: '2016-03-02',
         }))
             await fill('#db' + id, v);
+        await fill('#dbAdmissionDate', require('../school-data').todayInIndia());
         await click('#addStudentForm [type=submit]');
         await wait('#statTotalClasses', '1');
         console.log('PASS browser student + empty class creation/removal');
@@ -342,6 +343,10 @@ module.exports = async ({ school, base, pass, randomUUID }) => {
         await click('#ledgerFolders button');
         await wait('#salaryStats', '3,000');
         await click('#allFolders');
+        assert.equal(await p.locator('#reportPeriod').inputValue(), 'custom');
+        assert.equal(await p.locator('#reportFrom').inputValue(), '2026-12-12');
+        assert.equal(await p.locator('#reportTo').inputValue(), '2026-12-12');
+        await p.selectOption('#reportPeriod', 'all');
         await wait('#reportIn', '5,000.25');
         await click('#tabManageBtn');
         await click('.edit-student-btn');

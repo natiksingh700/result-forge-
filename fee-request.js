@@ -2,6 +2,15 @@
  * A fee receipt uses the SAME request ID and body for every attempt. */
 (() => {
 'use strict';
+// Use the same India-local clock as the backend for cash receipts, not the
+// workstation timezone. Update today's time limit whenever the picker is used.
+window.rfReceiptClock=(now=new Date())=>({date:now.toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'}),time:new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now)});
+window.rfReceiptTimeLimit=(date,time,legacy=null)=>{
+ const clock=window.rfReceiptClock();
+ const unchanged=legacy&&legacy.date===date.value&&legacy.time===time.value;
+ if(date.value===clock.date&&!unchanged)time.max=clock.time;
+ else time.removeAttribute('max');
+};
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const transient=new Set([408,425,429,500,502,503,504]);
 window.rfFeeRequest=async function(url,options={},config={}){

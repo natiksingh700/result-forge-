@@ -37,10 +37,10 @@ async function ensureAcademicYear(c, email, sid, year) {
     await c.query('INSERT INTO fee_ledger_years(user_email,student_id,academic_year,opening_balance) VALUES($1,$2,$3,0) ON CONFLICT DO NOTHING',[email,sid,year]);
     return year;
 }
-const inYear = (date, year) =>
+const onOrAfterSessionStart = (date, year) =>
     dateOK(date) &&
     yearOK(year) &&
-    Number(date.slice(0, 4)) === Number(year.slice(0, 4)) + (date.slice(5, 7) < '04' ? 1 : 0);
+    date >= year.slice(0, 4) + '-04-01'; // Late receipts may settle an earlier session.
 const money = (x) => /^\d{1,10}(\.\d{1,2})?$/.test(String(x));
 const tidy = (s) =>
     String(s || '')
@@ -58,9 +58,11 @@ const bad = (message) => Object.assign(new Error(message), { status: 400 });
 async function validateStudentReceipt(c, email, sid, date, year) {
     if (!dateOK(date) || date > todayInIndia()) throw bad('Actual payment date cannot be in the future.');
     const profile = (await c.query(
-        'SELECT admission_year FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',
+        'SELECT admission_year,admission_date::text FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',
         [email, sid]
     )).rows[0];
+    if(profile?.admission_date && (date<profile.admission_date || Number(year.slice(0,4))<Number(academicYearForDate(profile.admission_date).slice(0,4))))
+        throw bad('Payment cannot be recorded before this student’s admission date.');
     if (profile?.admission_year != null && Number(year.slice(0, 4)) < Number(profile.admission_year))
         throw bad('Payment cannot be recorded for a session before this student was admitted.');
 }
@@ -129,7 +131,7 @@ function normalize(row) {
     const ref = row.transactionId || row.transaction_id || null;
     const remarks = row.remarks || null;
     if (
-        !inYear(date, year) ||
+        !onOrAfterSessionStart(date, year) ||
         !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) ||
         !money(amount) ||
         Number(amount) <= 0 ||
@@ -180,6 +182,7 @@ async function addPayment(c, email, sid, row, importing, occurrences) {
         return { payment: p, skipped: true };
     }
     await validateStudentReceipt(c, email, sid, values[1], values[0]);
+    require('./payment-datetime').assertActualPaymentTime(values[1],values[2]);
     if (!receipt) receipt = 'RF-' + values[1].slice(0, 4) + '-' + crypto.randomUUID().toUpperCase();
     if (importing)
         await c.query(
@@ -321,7 +324,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
         const requestId='report-conversion:'+id;
         const prior=(await c.query('SELECT * FROM fee_ledger_payments WHERE user_email=$1 AND request_key=$2',[email,requestId])).rows[0];
         if(prior) {
-            if(prior.student_id!==sid) throw Object.assign(bad('This entry was already converted for a different student.'),{status:409});
+            if(prior.student_id!==sid || (body.academicYear && prior.academic_year.slice(0,4)!==String(body.academicYear).slice(0,4))) throw Object.assign(bad('This entry was already converted for a different student or academic year.'),{status:409});
             return {success:true,payment:prior,skipped:true};
         }
         const old=(await c.query('SELECT * FROM report_entries WHERE user_email=$1 AND id=$2 FOR UPDATE',[email,id])).rows[0];
@@ -329,7 +332,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
         if(old.direction!=='in'||old.pay_kind) throw bad('Only general received entries can be converted into student fees.');
         const remarks=[old.purpose,old.notes].filter(Boolean).join(' · ');
         if(remarks.length>500) throw bad('The original purpose and notes exceed the fee remarks limit. Shorten them before converting.');
-        const payment=await addPayment(c,email,sid,{requestId, paymentDate:String(old.entry_date).slice(0,10),paymentTime:old.entry_time,amount:old.amount,paymentMode:old.mode,transactionId:old.reference,remarks},false);
+        const payment=await addPayment(c,email,sid,{requestId, academicYear:body.academicYear, paymentDate:String(old.entry_date).slice(0,10),paymentTime:old.entry_time,amount:old.amount,paymentMode:old.mode,transactionId:old.reference,remarks},false);
         await c.query('DELETE FROM report_entries WHERE user_email=$1 AND id=$2',[email,id]);
         await writeAuditEvent(req,{category:'report',action:'deleted',entityType:'report_entry',entityId:id, studentId:sid,studentName:student.studentName,classSection:student.classSection,summary:'Manual income converted to fee receipt '+payment.payment.receipt_no,beforeData:old,afterData:{receipt_no:payment.payment.receipt_no,student_id:sid}},c);
         return {success:true,...payment};

@@ -15,7 +15,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
  const path='transport-ledger/'+id,reg=()=>a.api('transport-ledger/register');
  const oldMonths=billing.sessionMonths(year).filter(m=>m<month).length,newMonths=12-oldMonths,expected=oldMonths*800+newMonths*900;
  const before=(await reg()).students.find(s=>s.id===id);assert.equal(before.feeAmount,9600);
- const pay=amount=>({paymentDate:date,paymentTime:'12:00',amount,paymentMode:'Cash',requestId:randomUUID()});
+ const pay=amount=>({paymentDate:date,paymentTime:'00:00',amount,paymentMode:'Cash',requestId:randomUUID()});
  const first=(await a.api(path+'/payments','POST',pay(800))).payment;assert.equal(first.student_snapshot.route,'North Route');
  await a.api('students/'+id,'PATCH',{...student,address:'South Route'});
  let ledger=await a.api(path);let y=ledger.years.find(r=>r.academic_year===year+'-'+(year+1));assert.equal(y.annual_fee,expected);assert.equal(y.route_changes.length,1);assert.equal(y.route_changes[0].effective_month,month);

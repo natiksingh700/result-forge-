@@ -229,9 +229,6 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
         const deleting = req.method === 'DELETE';
         const id = adding ? body.id : req.params.id;
         const entry = deleting ? null : parseEntry(body);
-        if (!deleting && validDate(body.date) && body.date > require('./school-data').todayInIndia()) {
-            return res.status(400).json({ error: 'Actual payment date cannot be in the future.' });
-        }
         if (
             typeof id !== 'string' ||
             !uuid.test(id) ||
@@ -264,6 +261,10 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                         });
                 }
             }
+            // Legacy future-dated records remain editable for non-date corrections;
+            // newly created or changed timestamps must represent cash already moved.
+            if(entry && (!before || entry.date!==before.date || entry.time!==before.time))
+                require('./payment-datetime').assertActualPaymentTime(entry.date,entry.time);
             const refundState = await readRefundState(client,email,entry?.payKind?.endsWith('refund'));
             let after = null;
             if (deleting) {

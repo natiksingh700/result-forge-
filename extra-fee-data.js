@@ -1,5 +1,5 @@
 'use strict';
-const {randomUUID}=require('node:crypto');
+const {randomUUID,createHash}=require('node:crypto');
 const school=require('./school-data'),academic=require('./academic-session');
 const schema=`
 CREATE TABLE IF NOT EXISTS extra_fee_payments (
@@ -74,6 +74,122 @@ function install(route,audit){
  }
  route('get','extra-fees/material/catalog',async(c,email)=>({categories:await catalog(c,email)}));
  route('post','extra-fees/material/catalog',async(c,email,b)=>{await remember(c,email,b.category,b.item);return {categories:await catalog(c,email)};});
+ // The transfer picker includes archived receipt owners but never grants write access to them.
+ route('get','extra-fees/:type/transfer-students',async(c,email,b,req)=>{
+  const type=validType(req.params.type);await academic.ensure(c,email);
+  const result=await c.query(`WITH receipt_owners AS (
+    SELECT DISTINCT ON(student_id) student_id,student_snapshot AS snapshot
+    FROM extra_fee_payments WHERE user_email=$1 AND fee_type=$2
+    ORDER BY student_id,payment_date DESC,payment_time DESC,created_at DESC
+   ), ids AS (
+    SELECT id AS student_id FROM students WHERE user_email=$1
+    UNION SELECT student_id FROM receipt_owners
+    UNION SELECT student_id FROM exam_fee_amounts WHERE user_email=$1 AND $2='exam'
+   )
+   SELECT ids.student_id AS id,COALESCE(s."studentName",r.snapshot->>'name','Deleted student · '||ids.student_id) AS name,
+    COALESCE(s."classSection",r.snapshot->>'class','') AS class,
+    COALESCE(s."resultData"::jsonb->>'admitCardNo',r.snapshot->>'admission','') AS admission,
+    (s.id IS NULL) AS archived FROM ids
+   LEFT JOIN students s ON s.user_email=$1 AND s.id=ids.student_id
+   LEFT JOIN receipt_owners r ON r.student_id=ids.student_id
+   ORDER BY name,class,id`,[email,type]);
+  return {students:result.rows};
+ });
+ route('get','extra-fees/:type/:studentId/export',async(c,email,b,req)=>{
+  const type=validType(req.params.type),id=req.params.studentId;
+  const student=(await c.query(`SELECT id,"studentName" AS name,"classSection" AS class,"resultData"::jsonb->>'admitCardNo' AS admission FROM students WHERE user_email=$1 AND id=$2`,[email,id])).rows[0];
+  const rows=(await c.query('SELECT * FROM extra_fee_payments WHERE user_email=$1 AND student_id=$2 AND fee_type=$3 ORDER BY payment_date,payment_time,created_at,id',[email,id,type])).rows;
+  const amounts=type==='exam'?(await c.query('SELECT academic_year,exam_term,amount FROM exam_fee_amounts WHERE user_email=$1 AND student_id=$2 ORDER BY academic_year,exam_term',[email,id])).rows:[];
+  if(!student&&!rows.length&&!amounts.length)throw bad('Student fee history not found in this school.',404);
+  const snapshot=rows.at(-1)?.student_snapshot;
+  return {type:'result-forge-extra-fee-ledger',version:1,feeType:type,
+   student:{id,name:student?.name||snapshot?.name||'Deleted student · '+id,class:student?.class||snapshot?.class||'',admission:student?.admission||snapshot?.admission||'',archived:!student},
+   payments:rows.map(({user_email,...row})=>row),amounts,catalog:type==='material'?await catalog(c,email):[]};
+ });
+ const prefix=t=>({uniform:'UF-',exam:'EF-',material:'MF-'})[t];
+ function verifyIdentity(row,type,sid){
+  if(!row||typeof row!=='object'||Array.isArray(row))throw bad('Invalid row.');
+  const sourceId=row.studentId??row.student_id,sourceType=row.feeType??row.fee_type;
+  if(sourceId!=null&&String(sourceId)!==String(sid))throw bad('Select the matching student for this fee ledger.');
+  if(sourceType!=null&&sourceType!==type)throw bad('Choose the matching fee type.');
+ }
+ function importedSnapshot(row,s,historical){
+  const snapshot=row.student_snapshot??row.studentSnapshot;
+  if(snapshot==null)return {name:s.studentName,class:historical?.class_section||s.classSection||'',admission:JSON.parse(s.resultData||'{}').admitCardNo||''};
+  if(typeof snapshot!=='object'||Array.isArray(snapshot))throw bad('Invalid receipt student snapshot.');
+  for(const k of ['name','class','admission'])if((typeof snapshot[k]!=='string'&&!(k==='admission'&&typeof snapshot[k]==='number'))||String(snapshot[k]).length>1000||String(snapshot[k]).includes('\0'))throw bad('Invalid receipt student snapshot.');
+  if(!snapshot.name.trim())throw bad('Invalid receipt student name.');
+  return {name:snapshot.name,class:snapshot.class,admission:snapshot.admission};
+ }
+ route('post','extra-fees/:type/:studentId/import',async(c,email,b,req)=>{
+  const type=validType(req.params.type);await academic.ensure(c,email);
+  const s=await owned(c,email,req.params.studentId),sid=s.id;
+  if(b.feeType!=null&&b.feeType!==type||b.student?.id!=null&&String(b.student.id)!==String(sid))throw bad('Choose the matching fee type and student.');
+  const {payments=[],amounts=[],catalog:catalogRows=[]}=b;
+  if(![payments,amounts,catalogRows].every(Array.isArray)||payments.length>5000||amounts.length>200||catalogRows.length>3000||!(payments.length+amounts.length+catalogRows.length)||type!=='exam'&&amounts.length||type!=='material'&&catalogRows.length)
+   throw bad('Choose a valid extra-fee export.');
+  const out={added:0,skipped:0,rejected:0,amounts:0,catalog:0,errors:[]},occurrences=new Map();
+  for(const [kind,list] of Object.entries({catalog:catalogRows,amounts,payments})){
+   for(const [i,row] of list.entries()){
+    await c.query('SAVEPOINT extra_fee_import_row');
+    try{
+     verifyIdentity(row,type,sid);
+     if(kind==='catalog'){
+      const items=row.items??[row.item??''];
+      if(!Array.isArray(items)||items.length>3000)throw bad('Invalid catalog items.');
+      const name=normalizeMaterial(row.name??row.category);
+      await remember(c,email,name,'');for(const item of items)await remember(c,email,name,item);
+      out.catalog++;
+     }else if(kind==='amounts'){
+      const year=validateYear(row.academicYear??row.academic_year),term=validTerm(row.examTerm??row.exam_term),amount=row.amount;
+      if(!school.money(amount))throw bad('Enter a valid non-negative examination fee.');
+      if(s.completed&&year===yearLabel(now()))throw bad('This student has completed school. Choose a previous academic year.');
+      const args=[email,sid,year,term];
+      const old=(await c.query('SELECT * FROM exam_fee_amounts WHERE user_email=$1 AND student_id=$2 AND academic_year=$3 AND exam_term=$4',args)).rows[0];
+      if(old){if(Number(old.amount)!==Number(amount))throw bad('Existing examination fee differs. Review manually.');out.skipped++;}
+      else{
+       const saved=(await c.query('INSERT INTO exam_fee_amounts(user_email,student_id,academic_year,exam_term,amount) VALUES($1,$2,$3,$4,$5) RETURNING *',[...args,amount])).rows[0];
+       await log(req,c,s,type,'added',sid,'Imported fee · '+term+' · '+year,null,saved);out.amounts++;
+      }
+     }else{
+      const year=validateYear(row.academicYear??row.academic_year??school.academicYearForDate(row.paymentDate??row.payment_date));
+      if(s.completed&&year===yearLabel(now()))throw bad('This student has completed school. Choose a previous academic year.');
+      const v=school.normalizeFeePayment({...row,academicYear:year});
+      if(type!=='exam'&&school.academicYearForDate(v[1])!==year)throw bad('Purchase session must match the actual payment date.');
+      const rawSize=row.uniformSize??row.uniform_size;
+      const size=type==='uniform'?Number(rawSize):null,qty=type!=='exam'?Number(row.quantity??1):null,term=type==='exam'?validTerm(row.examTerm??row.exam_term):null;
+      if(type==='uniform'&&(!/^\d{1,4}(\.\d{1,2})?$/.test(String(rawSize))||!(size>0)))throw bad('Enter a positive numerical clothing size.');
+      if(type!=='exam'&&(!Number.isInteger(qty)||qty<1||qty>999))throw bad('Enter a valid quantity.');
+      const mat=type==='material'?await remember(c,email,normalizeMaterial(row.materialCategory??row.material_category),normalizeMaterial(row.materialItem??row.material_item)):{category:null,item:null};
+      const fields=[...v,size,qty,term,mat.category,mat.item];
+      let receipt=String(row.receiptNo??row.receipt_no??'').trim();
+      if(receipt.length>160||receipt.includes('\0')||/^(RF|TF|UF|EF|MF)-/i.test(receipt)&&!receipt.toUpperCase().startsWith(prefix(type)))throw bad('Invalid receipt or wrong fee type.');
+      if(!receipt){const hash=createHash('sha256').update(JSON.stringify([type,sid,...fields])).digest('hex'),n=(occurrences.get(hash)||0)+1;occurrences.set(hash,n);receipt=prefix(type)+'LEG-'+hash+'-'+n;}
+      const old=(await c.query('SELECT * FROM extra_fee_payments WHERE user_email=$1 AND receipt_no=$2',[email,receipt])).rows[0];
+      if(old){
+       const prior=[...school.normalizeFeePayment(old),old.uniform_size==null?null:Number(old.uniform_size),old.quantity,old.exam_term,old.material_category,old.material_item];
+       if(old.student_id!==sid||old.fee_type!==type||JSON.stringify(prior)!==JSON.stringify(fields))throw bad('That receipt already exists with different details.');
+       out.skipped++;
+      }else{
+       await school.validateStudentReceipt(c,email,sid,v[1],v[0]);
+       require('./payment-datetime').assertActualPaymentTime(v[1],v[2]);
+       const historical=(await c.query('SELECT class_section FROM student_session_history WHERE user_email=$1 AND student_id=$2 AND start_year=$3',[email,sid,Number(year.slice(0,4))])).rows[0];
+       const snapshot=importedSnapshot(row,s,historical),id=randomUUID();
+       const p=(await c.query(`INSERT INTO extra_fee_payments(id,user_email,student_id,fee_type,academic_year,payment_date,payment_time,amount,payment_mode,transaction_id,remarks,voucher_data,uniform_size,quantity,exam_term,receipt_no,request_key,student_snapshot,material_category,material_item)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,NULL,$17,$18,$19) RETURNING *`,[id,email,sid,type,...v,size,qty,term,receipt,snapshot,mat.category,mat.item])).rows[0];
+       await log(req,c,s,type,'added',id,'Imported receipt '+receipt+' · ₹'+p.amount,null,safe(p));out.added++;
+      }
+     }
+     await c.query('RELEASE SAVEPOINT extra_fee_import_row');
+    }catch(e){
+     await c.query('ROLLBACK TO SAVEPOINT extra_fee_import_row');await c.query('RELEASE SAVEPOINT extra_fee_import_row');
+     if(e.status!==400&&e.status!==409)throw e;
+     out.rejected++;out.errors.push(kind+' row '+(i+1)+': '+e.message);
+    }
+   }
+  }
+  return out;
+ });
  route('get','extra-fees/:type/register',async(c,email,b,req)=>{
   const type=validType(req.params.type);await academic.ensure(c,email);
   const year=validateYear(yearLabel(req.query.year===undefined?now():Number(req.query.year)));
@@ -126,8 +242,8 @@ function install(route,audit){
  });
  route('post','extra-fees/:type/:studentId/payments',async(c,email,b,req)=>{
   const type=validType(req.params.type);await academic.ensure(c,email);const s=await owned(c,email,req.params.studentId);
-  const year=validateYear(school.academicYearForDate(b.paymentDate));
-  if(s.completed&&year===yearLabel(now()))throw bad('This student has completed school. Choose a previous payment date.');
+  const year=validateYear(type==='exam'&&b.academicYear?b.academicYear:school.academicYearForDate(b.paymentDate));
+  if(s.completed&&year===yearLabel(now()))throw bad('This student has completed school. Choose a previous academic session.');
   const v=school.normalizeFeePayment({...b,academicYear:year}),size=type==='uniform'?Number(b.uniformSize):null,qty=type==='uniform'||type==='material'?Number(b.quantity??1):null,term=type==='exam'?validTerm(b.examTerm):null;
   if(type==='uniform'&&(!/^\d{1,4}(\.\d{1,2})?$/.test(String(b.uniformSize))||!(size>0)||!Number.isInteger(qty)||qty<1||qty>999))throw bad('Enter a positive numerical clothing size and quantity.');
   if(type==='material'&&(!Number.isInteger(qty)||qty<1||qty>999))throw bad('Enter a valid material quantity.');
@@ -141,6 +257,7 @@ function install(route,audit){
    }
   }
   await school.validateStudentReceipt(c,email,s.id,v[1],v[0]);
+  require('./payment-datetime').assertActualPaymentTime(v[1],v[2]);
   const historical=(await c.query('SELECT class_section FROM student_session_history WHERE user_email=$1 AND student_id=$2 AND start_year=$3',[email,s.id,Number(year.slice(0,4))])).rows[0];
   const snapshot={name:s.studentName,class:historical?.class_section||s.classSection||'',admission:JSON.parse(s.resultData||'{}').admitCardNo||''};
   const id=randomUUID(),receipt=({uniform:'UF-',exam:'EF-',material:'MF-'})[type]+v[1].slice(0,4)+'-'+id.toUpperCase();

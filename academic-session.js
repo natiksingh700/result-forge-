@@ -5,7 +5,7 @@ const order=['PG','LKG','UKG','1ST','2ND','3RD','4TH','5TH','6TH','7TH','8TH','9
 const schema=`
 CREATE TABLE IF NOT EXISTS student_session_profiles (
  user_email TEXT NOT NULL,student_id TEXT NOT NULL,start_year INTEGER NOT NULL,
- admission_year INTEGER,completed BOOLEAN NOT NULL DEFAULT FALSE,
+ admission_year INTEGER,admission_date DATE,completed BOOLEAN NOT NULL DEFAULT FALSE,
  PRIMARY KEY(user_email,student_id)
 );
 CREATE TABLE IF NOT EXISTS student_session_history (
@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS student_session_history (
  new_admission BOOLEAN NOT NULL DEFAULT FALSE,legacy_discount NUMERIC(12,2) NOT NULL DEFAULT 0,
  PRIMARY KEY(user_email,student_id,start_year)
 );
+ALTER TABLE student_session_profiles ADD COLUMN IF NOT EXISTS admission_date DATE;
 INSERT INTO student_session_profiles(user_email,student_id,start_year)
  SELECT user_email,id,EXTRACT(YEAR FROM (NOW() AT TIME ZONE 'Asia/Kolkata' - INTERVAL '3 months'))::integer FROM students
  ON CONFLICT DO NOTHING;
@@ -101,12 +102,32 @@ async function ensure(c,email,target=yearForDate()){
  }
  return promoted;
 }
-async function enroll(c,email,id,newAdmission,target=yearForDate()){
- await c.query(`INSERT INTO student_session_profiles(user_email,student_id,start_year,admission_year) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`,[email,id,target,newAdmission?target:null]);
+// A missing date means unknown, never today's date or the date the row was created.
+function admissionDate(value, knownYear=null){
+ if(value===undefined||value===null||value==='')return null;
+ const school=require('./school-data');
+ if(!school.dateOK(value)||value>school.todayInIndia())throw schoolError('Enter a valid admission date, not a future date.');
+ if(knownYear!=null&&Number(school.academicYearForDate(value).slice(0,4))!==Number(knownYear))
+  throw schoolError('Admission date must be within the admission academic session.');
+ return value;
 }
-async function setAdmission(c,email,id,isNew){
- if(typeof isNew!=='boolean')return;
- await c.query(`UPDATE student_session_profiles SET admission_year=CASE WHEN $3 THEN start_year ELSE NULL END
-  WHERE user_email=$1 AND student_id=$2 AND completed=FALSE AND (admission_year IS NULL OR admission_year=start_year) AND (NOT $3 OR NOT EXISTS (SELECT 1 FROM student_session_history h WHERE h.user_email=student_session_profiles.user_email AND h.student_id=student_session_profiles.student_id))`,[email,id,isNew]);
+const schoolError=message=>Object.assign(Error(message),{status:400,studentValidation:true});
+async function enroll(c,email,id,newAdmission,target=yearForDate(),date=undefined,importedYear=null){
+ const knownYear=importedYear==null?(newAdmission?target:null):Number(importedYear);
+ if(knownYear!==null&&(!Number.isInteger(knownYear)||knownYear<1000||knownYear>target||newAdmission&&knownYear!==target))
+  throw schoolError('Choose a valid admission academic session.');
+ if(newAdmission&&date!==undefined&&(date===null||date===''))throw schoolError('Actual admission date is required for a new admission.');
+ date=admissionDate(date,knownYear);
+ await c.query(`INSERT INTO student_session_profiles(user_email,student_id,start_year,admission_year,admission_date) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,[email,id,target,knownYear,date]);
 }
-module.exports={schema,yearForDate,yearLabel,normalizeClass,nextClass,feeFor,rolloverResult,ensure,enroll,setAdmission};
+async function setAdmission(c,email,id,isNew,date){
+ if(typeof isNew==='boolean'){
+  await c.query(`UPDATE student_session_profiles SET admission_year=CASE WHEN $3 THEN start_year ELSE NULL END
+   WHERE user_email=$1 AND student_id=$2 AND completed=FALSE AND (admission_year IS NULL OR admission_year=start_year) AND (NOT $3 OR NOT EXISTS (SELECT 1 FROM student_session_history h WHERE h.user_email=student_session_profiles.user_email AND h.student_id=student_session_profiles.student_id))`,[email,id,isNew]);
+ }
+ const profile=(await c.query('SELECT admission_year,admission_date::text FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[email,id])).rows[0];
+ if(!profile)return;
+ const value=admissionDate(date===undefined?profile.admission_date:date,profile.admission_year);
+ if(date!==undefined)await c.query('UPDATE student_session_profiles SET admission_date=$3 WHERE user_email=$1 AND student_id=$2',[email,id,value]);
+}
+module.exports={schema,yearForDate,yearLabel,normalizeClass,nextClass,feeFor,rolloverResult,ensure,enroll,setAdmission,admissionDate};
