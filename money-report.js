@@ -274,7 +274,30 @@
         }catch(err){error.textContent=err.message;error.hidden=false;}
         finally{renameSaving=false;for(const b of renameForm.querySelectorAll('button,input'))b.disabled=false;}
     };
-    $('reportDeleteFolder').onclick=()=>{if(canDeleteFolder())changeFolderVisibility(folder,true);};
+    let deleteSaving=false;
+    $('reportDeleteFolder').onclick=async()=>{
+        if(!canDeleteFolder()||deleteSaving)return;
+        const target={...folder},kind=target.kind==='expense'?'expense':'person',name=kind==='expense'?target.category:target.name;
+        const body={kind,name,staffRef:target.staffRef||''};
+        const button=$('reportDeleteFolder');deleteSaving=true;button.disabled=true;
+        const send=async extra=>{
+            const res=await request('/api/report-folders/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,...extra})});
+            const data=await res.json();if(!res.ok)throw Error(data.error||'Unable to delete folder.');return data;
+        };
+        try{
+            const preview=await send({preview:true});
+            const warning='Permanently delete "'+caption(target)+'" and ALL its entries, across every date?\n\n'+
+                preview.entries+' transaction(s) · School received '+rupees(preview.received)+' · School paid '+rupees(preview.paid)+
+                (preview.salaries?'\n'+preview.salaries+' salary setting(s) will also be removed.':'')+
+                '\n\nThese payments will disappear from every linked folder and school totals will change. Student fee receipts and audit history will be kept. This cannot be undone.';
+            if(!confirm(warning))return;
+            const data=await send({confirmation:preview.confirmation});
+            if(!data.success)throw Error('Unable to delete folder.');
+            window.dispatchEvent(new Event('resultForge:activity-updated'));
+            openFolder(null);
+        }catch(err){alert(err.message||'Unable to delete folder.');}
+        finally{deleteSaving=false;button.disabled=false;}
+    };
     $('reportArchivedFoldersBtn').onclick=()=>{renderArchived();$('reportArchiveDialog').showModal();};
     $('reportArchiveClose').onclick=()=>$('reportArchiveDialog').close();
 
@@ -346,15 +369,15 @@
         }
     }
     function openSalarySetup(workDate) {
-        if(folder&&!isStaff(folder))return;
+        const person=isPersonFolder()?folder:null;
         setup.reset();
         salaryAmountDirty=false;
-        setup.elements.name.value=folder?.name||'';
-        setup.elements.staffRef.value=folder?.staffRef||'';
-        setup.elements.period.value=workDate?workDate.slice(0,7):period.value;
-        const schedule=folder?salarySchedule(folder,setup.elements.period.value):{type:'monthly'};
-        setup.elements.salaryType.value=workDate||salaryViewMode==='date'?'datewise':schedule.type;
-        setup.elements.date.value=workDate||selectedWorkPeriod||day(new Date());
+        setup.elements.name.value=person?.name||'';
+        setup.elements.staffRef.value=person?.staffRef||'';
+        setup.elements.period.value=workDate?workDate.slice(0,7):person?period.value:selectedReportMonth();
+        const schedule=person?salarySchedule(person,setup.elements.period.value):{type:'monthly'};
+        setup.elements.salaryType.value=workDate||(person&&salaryViewMode==='date')?'datewise':schedule.type;
+        setup.elements.date.value=workDate||(person&&selectedWorkPeriod)||day(new Date());
         syncSalaryType(true);
         $('salaryDialog').showModal();
     }
@@ -475,7 +498,7 @@
     }
     function renderSalary(dueRows=datewiseDueRows()) {
         const staff=isStaff(folder);
-        $('salarySetup').hidden=!!folder&&!staff;
+        $('salarySetup').hidden=false;
         $('salaryPanel').hidden = !staff;
         if (!staff) return;
         const personSalaries=salaries.filter(x=>key(x)===key(folder));
