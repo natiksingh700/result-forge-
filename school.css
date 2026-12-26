@@ -874,8 +874,7 @@
         display: block;
         width: clamp(120px, 11vw, 174px);
         height: auto;
-        border-radius: 10px;
-        box-shadow: 0 4px 12px #1129551c;
+        filter: drop-shadow(0 1px 1px #16396b) drop-shadow(0 0 0.6px #12345b);
     }
 }
 @media screen and (min-width: 761px) and (max-width: 920px) {
@@ -886,5 +885,5 @@
     .welcome-panel:has(.welcome-brands) { height: 142px; justify-content: flex-start; padding: 16px 5% 0; }
     .welcome-panel:has(.welcome-brands)::after { height: 86px; }
     .welcome-brands { margin-right: 0; }
-    .hrn-logo { width: clamp(102px, 29vw, 132px); border-radius: 7px; }
+    .hrn-logo { width: clamp(102px, 29vw, 132px); }
 }
