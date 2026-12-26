@@ -99,7 +99,12 @@ module.exports = (route, secret, audit) => {
                     }
                     if (
                         !old.rows.some(({ item }) =>
-                            cols.every((k) => JSON.stringify(item[k]) === JSON.stringify(row[k])),
+                            cols.every((k) => {
+                                // Old signed archives predate optional expense metadata. Treat absence as null.
+                                if(t==='report_entries' && ['party_type','expense_category'].includes(k))
+                                    return (item[k]??null)===(row[k]??null);
+                                return JSON.stringify(item[k]) === JSON.stringify(row[k]);
+                            }),
                         )
                     )
                         conflicts.push(t + ' ' + keys.map((k) => row[k]).join(' / '));

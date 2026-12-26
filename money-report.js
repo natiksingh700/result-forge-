@@ -9,7 +9,7 @@
     const filters = ['reportSource', 'reportClass', 'reportFlow', 'reportSearch'];
     const pageSize = 75;
     let request, normalizeClass, controller, selected;
-    let studentRoster = [], pickerVersion = 0;
+    let studentRoster = [], pickerVersion = 0, directory=[], activeAccount=null;
     let entries = [],
         filtered = [],
         visible = pageSize,
@@ -120,9 +120,10 @@
             if (!response.ok || !Array.isArray(data.entries)) throw Error();
             if (
                 !loaded ||
-                JSON.stringify([entries, salaries, payroll]) !==
-                    JSON.stringify([data.entries, data.salaries, data.payroll])
+                JSON.stringify([entries, salaries, payroll,directory]) !==
+                    JSON.stringify([data.entries, data.salaries, data.payroll,data.directory||[]])
             ) {
+                directory=data.directory||[];
                 salaries = data.salaries || [];
                 payroll = data.payroll || [];
                 entries = data.entries;
@@ -155,6 +156,16 @@
             .replace(/\s+/gu, ' ');
     const key = (row) => JSON.stringify([row.name, row.staffRef].map((x) => clean(x).toLowerCase()));
     const caption = (row) => join([clean(row.name), clean(row.staffRef)]);
+    const expenseName = (row) => clean(row.expenseCategory)||'Expenses';
+    const categoryKey = (name) => clean(name).toLowerCase();
+    const normalExpense = (row) => row.direction==='out'&&!row.payKind&&row.source!=='fee';
+    const byCategory = (row,category) => normalExpense(row)&&(!category||categoryKey(expenseName(row))===categoryKey(category));
+    function isStaff(row) {
+        return !!row&&row.kind!=='expense'&&(row.partyType==='staff'||!!row.payKind||
+            directory.some(x=>key(x)===key(row)&&(x.partyType==='staff'||x.payKind))||
+            salaries.some(x=>key(x)===key(row))||payroll.some(x=>key(x)===key(row)));
+    }
+    const isExpenseFolder=()=>folder?.kind==='expense';
     const payLabels = {
         advance: 'Advance',
         salary: 'Salary payment',
@@ -176,6 +187,7 @@
     $('allFolders').onclick = () => openFolder(null);
     const setup = $('salaryForm');
     $('salarySetup').onclick = () => {
+        if(folder&&!isStaff(folder)) return;
         setup.reset();
         const match = salaries.find((x) => folder && key(x) === key(folder) && x.period === period.value);
         for (const field of ['name', 'staffRef', 'amount', 'period'])
@@ -200,7 +212,7 @@
             if (!response.ok) throw Error(result.error);
             $('salaryDialog').close();
             period.value = data.period;
-            openFolder(data);
+            openFolder({...data,partyType:'staff'});
             window.dispatchEvent(new Event('resultForge:activity-updated'));
         } catch (err) {
             alert(err.message);
@@ -231,9 +243,10 @@
         return { labels, values, rows };
     }
     function renderSalary() {
-        const isStaff=folder&&(salaries.some(x=>key(x)===key(folder))||payroll.some(x=>key(x)===key(folder)));
-        $('salaryPanel').hidden = !isStaff;
-        if (!isStaff) return;
+        const staff=isStaff(folder);
+        $('salarySetup').hidden=!!folder&&!staff;
+        $('salaryPanel').hidden = !staff;
+        if (!staff) return;
         const { labels, values, rows } = salarySummary(folder, period.value);
         $('salaryStats').replaceChildren(
             ...labels.map((text, i) => {
@@ -255,50 +268,68 @@
     }
     period.onchange = renderSalary;
     function ledgers(words) {
-        const groups = new Map();
-        const group = (row) => {
-            const id = key(row);
-            if (!groups.has(id)) groups.set(id, { row, items: [] });
+        const groups=new Map(), categories=new Map(), breakdown=new Map();
+        const group=(row)=>{
+            const id=key(row);
+            if(!groups.has(id)) groups.set(id,{row:{...row,kind:'person'},items:[]});
+            if(isStaff(row)) groups.get(id).row.partyType='staff';
             return groups.get(id);
         };
-        const breakdown = new Map();
-        for (const e of filtered) {
-            if (e.source === 'manual') group(e).items.push(e);
-            const category =
-                e.source === 'fee' ? 'Student fees' : payLabels[e.payKind] || clean(e.purpose).toLowerCase();
-            const label = (e.direction === 'out' ? 'Paid · ' : 'Received · ') + category;
-            breakdown.set(label, (breakdown.get(label) || 0) + Math.round(Number(e.amount) * 100));
+        const rememberCategory=(row)=>{
+            if(normalExpense(row)) categories.set(categoryKey(expenseName(row)),expenseName(row));
+        };
+        // Directory stays visible across range changes. Only matching transactions contribute to the totals.
+        for(const r of directory){group(r);rememberCategory(r);}
+        for(const r of salaries) group({...r,partyType:'staff'});
+        for(const e of filtered){
+            if(e.source==='manual'){group(e).items.push(e);rememberCategory(e);}
+            const category=e.source==='fee'?'Student fees':payLabels[e.payKind]||(normalExpense(e)?expenseName(e):clean(e.purpose));
+            const label=(e.direction==='out'?'Paid · ':'Received · ')+category;
+            breakdown.set(label,(breakdown.get(label)||0)+Math.round(Number(e.amount)*100));
         }
-        $('cashBreakdown').replaceChildren(
-            ...[...breakdown].map(([k, v]) => element('span', k + ' ' + rupees(v / 100))),
-        );
-        if (!$('reportFlow').value && !$('reportClass').value && $('reportSource').value !== 'fee')
-            for (const r of salaries) if (words.every((w) => caption(r).toLowerCase().includes(w))) group(r);
-        $('allFolders').hidden = !folder;
-        const box = $('ledgerFolders');
-        box.replaceChildren();
-        if (folder) box.append(element('strong', caption(folder)));
-        else
-            for (const { row, items } of groups.values()) {
-                const btn = element('button', '');
-                const t = totals(items);
-                btn.append(
-                    element('strong', '📁 ' + caption(row)),
-                    element(
-                        'small',
-                        'Got ' + rupees(t.received) + ' · Gave ' + rupees(t.paid) + ' · Net ' + rupees(t.net),
-                    ),
-                );
-                btn.onclick = () => openFolder(row);
+        $('cashBreakdown').replaceChildren(...[...breakdown].map(([k,v])=>element('span',k+' '+rupees(v/100))));
+        $('allFolders').hidden=!folder;
+        $('reportFolderTitle').textContent=folder?caption(folder):'Folders';
+        $('expenseFolderSection').hidden=!!folder;
+        $('personFolderSection').hidden=!!folder;
+        const box=$('ledgerFolders'), catBox=$('expenseFolders');
+        box.replaceChildren();catBox.replaceChildren();
+        // The main Expenses folder is a roll-up of all general expenses, including custom categories.
+        const btnFor=(label,subtitle,callback)=>{
+            const btn=element('button','');
+            btn.append(element('strong','📁 '+label),element('small',subtitle));
+            btn.onclick=callback;
+            return btn;
+        };
+        if(!folder){
+            const list=filtered.filter(normalExpense);
+            const root=btnFor('Expenses','All general expenses · '+rupees(totals(list).paid),()=>openFolder({kind:'expense',name:'Expenses',category:null}));
+            root.dataset.expenseFolder='all';
+            catBox.append(root);
+            for(const [id,name] of [...categories].sort(([a],[b])=>a.localeCompare(b))){
+                if(id==='expenses')continue;
+                const rows=filtered.filter(e=>byCategory(e,name));
+                const btn=btnFor(name,'Category · '+rupees(totals(rows).paid),()=>openFolder({kind:'expense',name,category:name}));
+                btn.dataset.expenseFolder=id;
+                catBox.append(btn);
+            }
+            const groupList=[...groups.values()].sort((a,b)=>caption(a.row).localeCompare(caption(b.row),'en',{sensitivity:'base'}));
+            for(const {row,items} of groupList){
+                // Search is applied to transactions as well as names; a date filter never removes a folder.
+                if(words.length&&!items.length&&!words.every(w=>caption(row).toLowerCase().includes(w)))continue;
+                const t=totals(items);
+                const btn=btnFor(caption(row),(isStaff(row)?'Staff · ':'')+'Got '+rupees(t.received)+' · Gave '+rupees(t.paid)+' · Net '+rupees(t.net),()=>openFolder(row));
                 box.append(btn);
             }
+        }
+        $('expenseCategoryOptions').replaceChildren(...['Expenses',...[...categories].filter(([k])=>k!=='expenses').map(([,name])=>name)].map(x=>new Option(x,x)));
         renderSalary();
     }
     function render() {
         const [source, cls, direction, search] = filters.map((id) => $(id).value.trim());
         const words = search.toLowerCase().split(/\s+/).filter(Boolean);
         filtered = entries.filter((e) => {
-            if (folder && (e.source !== 'manual' || key(e) !== key(folder))) return false;
+            if (folder && (isExpenseFolder()? !byCategory(e,folder.category) : e.source !== 'manual' || key(e) !== key(folder))) return false;
             if (
                 (source && e.source !== source) ||
                 (cls && classLabel(e) !== cls) ||
@@ -312,6 +343,7 @@
                 e.period,
                 payLabels[e.payKind],
                 e.purpose,
+                normalExpense(e)?expenseName(e):'',
                 e.className,
                 classLabel(e),
                 e.mode,
@@ -362,6 +394,7 @@
                     join([
                         payLabels[row.payKind] === row.purpose ? '' : payLabels[row.payKind],
                         row.period,
+                        normalExpense(row)?expenseName(row):'',
                         row.mode,
                         row.receipt || row.reference,
                         row.notes,
@@ -404,6 +437,7 @@
             ['Type', payLabels[row.payKind]],
             ['Salary month', row.period],
             ['Purpose', row.purpose],
+            ['Expense category',normalExpense(row)?expenseName(row):''],
             ['Class', classLabel(row)],
             ['Date & time', join([dateLabel(row.date), timeLabel(row.time)])],
             ['Mode', row.mode],
@@ -430,11 +464,12 @@
         form.reset();
         const now = new Date();
         selected = row || {
-            name: folder?.name,
-            staffRef: folder?.staffRef,
+            name: isExpenseFolder()?'':folder?.name,
+            staffRef: isExpenseFolder()?'':folder?.staffRef,
+            expenseCategory:isExpenseFolder()?(folder.category||'Expenses'):'',
             period: period.value,
             id: crypto.randomUUID(),
-            direction: 'in',
+            direction: isExpenseFolder()?'out':'in',
             date: day(now),
             time: now.toTimeString().slice(0, 5),
             mode: 'Cash',
@@ -445,6 +480,7 @@
             'payKind',
             'period',
             'purpose',
+            'expenseCategory',
             'direction',
             'date',
             'time',
@@ -457,8 +493,8 @@
             form.elements.namedItem(key).value = selected[key] ?? '';
         }
         // A salary folder or an existing payroll entry defaults to Staff. Student fees always use a roster ID.
-        form.elements.partyType.value = selected.payKind || (folder && (salaries.some(x=>key(x)===key(folder)) || payroll.some(x=>key(x)===key(folder)))) ? 'staff' : 'other';
-        form.elements.partyType.querySelector('option[value="student"]').disabled = !!(row && (row.direction !== 'in' || row.payKind));
+        form.elements.partyType.value = (selected.partyType==='staff'||selected.payKind||isStaff(folder)) ? 'staff':'other';
+        form.elements.partyType.querySelector('option[value="student"]').disabled = isExpenseFolder()||!!(row && (row.direction !== 'in' || row.payKind));
         $('reportStudentClass').value = '';
         $('reportStudent').replaceChildren(new Option('Select student',''));
         $('reportStudentHint').hidden=true;
@@ -545,6 +581,7 @@
         if (saving || selected.source === 'fee') return;
         const values = remove ? {} : Object.fromEntries(new FormData(form));
         if(!remove&&values.partyType==='student') return saveStudentFee(values);
+        if(!remove) values.payKind ||= '';
         if (!remove && (!values.name.trim() || !values.purpose.trim() || !(Number(values.amount) > 0))) {
             return showError('Enter a name, purpose and amount greater than zero.');
         }
@@ -583,7 +620,8 @@
             dialog.close();
             window.dispatchEvent(new Event('resultForge:activity-updated'));
             if (!remove) {
-                if (folder) folder = values;
+                if(folder&&!isExpenseFolder()) folder={...values,kind:'person'};
+                else if(isExpenseFolder()&&folder.category&&categoryKey(values.expenseCategory)!==categoryKey(folder.category)) folder={kind:'expense',name:values.expenseCategory||'Expenses',category:values.expenseCategory||null};
                 if (values.payKind) period.value = values.period;
                 if (
                     $('reportPeriod').value !== 'all' &&
@@ -626,10 +664,17 @@
     $('reportRemove').onclick = () => save(true);
     function syncType() {
         const student=form.elements.partyType.value==='student';
+        const expenseFolder=isExpenseFolder();
         const converting=student&&selected?.source==='manual';
         $('reportStudentPicker').hidden=!student;
         for(const id of ['reportDirectionFields','reportManualHint','reportNameLabel','reportStaffRefLabel','reportPayKindLabel','reportPurposeLabel','reportClassLabel']) $(id).hidden=student;
         for(const field of ['name','purpose','staffRef','payKind','className']) form.elements[field].disabled=student;
+        $('reportDirectionFields').hidden=student||expenseFolder;
+        $('reportPayKindLabel').hidden=student||expenseFolder;
+        if(expenseFolder){form.elements.direction.value='out';form.elements.payKind.value='';form.elements.payKind.disabled=true;}
+        if(converting) for(const field of ['amount','mode','date','time','notes','reference']) form.elements[field].value=selected[field]??'';
+        $('reportExpenseCategoryLabel').hidden=true;
+        form.elements.expenseCategory.disabled=true;
         for(const field of ['amount','mode','date','time','notes','reference']) form.elements[field].disabled=converting;
         $('reportStudent').required=student;
         $('reportStudent').disabled=!student||($('reportStudentHint').textContent==='Loading school students…');
@@ -655,6 +700,10 @@
             if (!form.elements.purpose.value || Object.values(payLabels).includes(form.elements.purpose.value))
                 form.elements.purpose.value = payLabels[kind];
         }
+        const showCategory=form.elements.direction.value==='out'&&!form.elements.payKind.value;
+        $('reportExpenseCategoryLabel').hidden=!showCategory;
+        form.elements.expenseCategory.disabled=!showCategory;
+        if(showCategory&&!form.elements.expenseCategory.value) form.elements.expenseCategory.value=expenseFolder?(folder.category||'Expenses'):'Expenses';
         $('reportParty').textContent = party(form.elements.direction.value);
     }
     form.onchange = syncType;
@@ -685,6 +734,9 @@
     };
 
     window.openMoneyReport = (apiFetch, normalize) => {
+        const account=sessionStorage.getItem('currentUser');
+        if(account!==activeAccount){activeAccount=account;folder=null;directory=[];salaries=[];payroll=[];entries=[];loaded=false;setPeriod('month');}
+
         if (!request) {
             request = apiFetch;
             normalizeClass = normalize;
@@ -732,6 +784,7 @@
             'Staff / item ID',
             'Payroll type',
             'Period',
+            'Expense category',
         ];
         const rows = filtered.map((e) => [
             e.date,
@@ -751,6 +804,7 @@
             e.staffRef,
             payLabels[e.payKind],
             e.period,
+            normalExpense(e)?expenseName(e):'',
         ]);
         const people = new Map();
         for (const e of filtered)
@@ -763,9 +817,17 @@
             const t = totals(list);
             ledgers.push([caption(list[0]), t.received, t.paid, t.net]);
         }
+        const categoryTotals=new Map();
+        for(const e of filtered.filter(normalExpense)){
+            const k=categoryKey(expenseName(e));
+            if(!categoryTotals.has(k))categoryTotals.set(k,{name:expenseName(e),rows:[]});
+            categoryTotals.get(k).rows.push(e);
+        }
+        ledgers.push([],['Expense categories (same transactions; do not sum with recipient totals)','Received','Paid','Net']);
+        for(const item of categoryTotals.values()){const t=totals(item.rows);ledgers.push([item.name,t.received,t.paid,t.net]);}
         const periods = new Map();
         for (const e of filtered) if (e.payKind) periods.set(key(e) + e.period, e);
-        if (folder) periods.set(key(folder) + period.value, { ...folder, period: period.value });
+        if (isStaff(folder)) periods.set(key(folder) + period.value, { ...folder, period: period.value });
         const salary = [['Staff', 'Month (full period)', 'Salary', 'Net advances', 'Net salary paid', 'Balance']];
         for (const e of periods.values()) {
             const t = salarySummary(e, e.period);
