@@ -233,7 +233,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         sessionStorage.removeItem('currentUser');sessionStorage.removeItem('authToken');
         fetch('/api/auth/logout',{method:'POST',cache:'no-store'}).catch(()=>{});
     }else if(!sessionStorage.getItem('authToken')){
-        try{await resumeAdmin();}catch(e){console.warn(e.message);}
+        try{const restored=await resumeAdmin();if(!restored&&localStorage.getItem('rfLastDeviceRole')==='admin')localStorage.removeItem('rfLastDeviceRole');}catch(e){console.warn(e.message);if(window.rfSessionStartup?.active){window.rfSessionStartup.fail('Could not connect to your saved school session. Try again.');return;}}
     }else{
         resumeAdmin().catch(()=>{});
     }
@@ -258,6 +258,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
             userProfileWidget.classList.remove('hidden');
         }
+        window.rfSessionStartup?.finish();
         
         // Load settings from server, then apply to UI
         loadSettingsFromServer(currentUser).then(() => {
@@ -285,6 +286,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             })
             .catch(err => console.error("Failed to load students:", err));
     }
+
+    if(!currentUser)window.rfSessionStartup?.finish();
 
     // Sign Up Logic
     if(signUpForm) {

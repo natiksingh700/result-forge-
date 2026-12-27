@@ -7,7 +7,7 @@ let feeData=null,feeOpen=false,feeLoading=false,feeCategory='regular',feeGenerat
 const inApp=document.documentElement.classList.contains('rf-android-app');
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const msg=t=>{$('rpMessage').textContent=t;$('rpAuthMessage').textContent=t;};
-function page(name){for(const k of ['Login','Change','Dashboard'])$('rp'+k).hidden=k!==name;const inDashboard=name==='Dashboard';$('authWrapper').hidden=inDashboard;$('rpTop').hidden=!inDashboard;$('rpMain').hidden=!inDashboard;$('rpLogout').hidden=!inDashboard;}
+function page(name){for(const k of ['Login','Change','Dashboard'])$('rp'+k).hidden=k!==name;const inDashboard=name==='Dashboard';$('authWrapper').hidden=inDashboard;$('rpTop').hidden=!inDashboard;$('rpMain').hidden=!inDashboard;$('rpLogout').hidden=!inDashboard;window.rfSessionStartup?.finish();}
 function signout(){if(localStorage.getItem('rfLastDeviceRole')===role)localStorage.removeItem('rfLastDeviceRole');sessionStorage.removeItem(key);token='';dash=null;appView='home';resetFeeDetails();subjectOptions=[];subjectClass='';subjectRequest++;$('rpLoginForm').reset();$('rpChangeForm').reset();for(const b of document.querySelectorAll('[data-password-toggle]')){$(b.dataset.passwordToggle).type='password';b.setAttribute('aria-label','Show password');b.setAttribute('aria-pressed','false');}$('rpMissingFields').replaceChildren();$('rpStaffProfile').replaceChildren();$('rpProfileMessage').textContent='';$('rpHomeworkRows').replaceChildren();$('rpDashboard').querySelectorAll('img').forEach(x=>{x.removeAttribute('src');x.hidden=true;});page('Login');}
 async function api(path,method='GET',body){const active=token,result=await fetch('/api/portal'+path,{method,cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await result.json();if(!result.ok){if(result.status===401&&token===active)signout();throw Object.assign(Error(data.error||'Portal request failed.'),{status:result.status});}return data;}
 $('rpTitle').textContent=role==='staff'?'Staff Login':'Student Login';
@@ -56,7 +56,7 @@ function render(r){
  $('rpHomeworkTitle').textContent=r.role==='staff'?'My published homework':'Class homework (all subjects)';const list=$('rpHomework');list.replaceChildren();if(!r.homework.length){const empty=el('div',undefined,'rp-empty');empty.append(el('span','✓','rp-empty-icon'),el('strong','All caught up'),el('p',r.role==='staff'?'Published homework will appear here.':'Your teachers’ homework will appear here as soon as it is published.'));list.append(empty);}for(const h of r.homework){const card=el('article',undefined,'rf-portal-entry');const head=el('div',undefined,'rp-homework-meta');head.append(el('strong',h.subject_name+(h.class_key?' · '+h.class_key:''),'rf-portal-chip'),el('small','Due '+h.due_date,'rp-due'));card.append(head,el('h3',h.title),el('p',h.details));if(h.teacher_name)card.append(el('small','Teacher: '+h.teacher_name));if(r.role==='staff'){const b=el('button','Remove homework');b.type='button';b.onclick=async()=>{if(!confirm('Remove this homework?'))return;try{await api('/homework/'+encodeURIComponent(h.id),'DELETE');await load();}catch(e){msg(e.message);}};card.append(b);}list.append(card);}
  renderAppNavigation(r);page('Dashboard');
 }
-async function load(){const active=token;if(!active)return;try{const r=await api('/dashboard');if(token!==active)return;if(r.role!==role){signout();return;}render(r);msg('');}catch(err){if(token!==active)return;if(err.status===403&&role==='staff'){page('Change');msg(err.message);}else msg(err.message);}}
+async function load(){const active=token;if(!active)return;try{const r=await api('/dashboard');if(token!==active)return;if(r.role!==role){signout();return;}render(r);msg('');}catch(err){if(token!==active)return;if(err.status===403&&role==='staff'){page('Change');msg(err.message);}else{msg(err.message);if(window.rfSessionStartup?.active)window.rfSessionStartup.fail('Could not open your saved workspace. Try again.');}}}
 const feeTypes=[['regular','Regular Fee'],['uniform','Uniform Fee'],['transport','Transport Fee'],['material','Material Fee'],['exam','Exam Fee']];
 const feeCurrency=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2});
 function feeDetailsVisible(){return role==='student'&&!!token&&!!dash&&!$('rpMain').hidden&&(inApp?appView==='feeDetails':feeOpen);}
@@ -225,9 +225,11 @@ async function resumeMember(){
 }
 (async()=>{
  if(localStorage.getItem(logoutKey)){signout();fetch('/api/portal/logout',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({role})}).catch(()=>{});return;}
- if(!token){page('Login');try{await resumeMember();}catch(e){msg(e.message);}}
- else resumeMember().catch(()=>{});
- if(token)await load();
+ if(!token){
+  try{const restored=await resumeMember();if(!restored){if(localStorage.getItem('rfLastDeviceRole')===role)localStorage.removeItem('rfLastDeviceRole');page('Login');return;}}
+  catch(e){msg(e.message);if(window.rfSessionStartup?.active)window.rfSessionStartup.fail('Could not connect to your saved session. Try again.');else page('Login');return;}
+ }else resumeMember().catch(()=>{});
+ if(token)await load();else page('Login');
 })();
 window.addEventListener('focus',()=>{if(token)resumeMember().catch(()=>{});if(role==='student'&&token&&dash&&!$('rpDashboard').hidden)load();if(feeDetailsVisible())loadFeeHistory();});setInterval(()=>{if(role==='student'&&token&&dash&&!document.hidden&&!$('rpDashboard').hidden)load();},30000);
 setInterval(()=>{if(!document.hidden&&feeDetailsVisible())loadFeeHistory();},15000);
