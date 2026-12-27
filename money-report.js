@@ -9,7 +9,7 @@
     const filters = ['reportSource', 'reportClass', 'reportFlow', 'reportSearch'];
     const pageSize = 75;
     let request, normalizeClass, controller, selected;
-    let studentRoster = [], pickerVersion = 0, directory=[], activeAccount=null, archivedFolders=[], cashbookName='Expenses';
+    let studentRoster = [], pickerVersion = 0, directory=[], registeredStaff=[], activeAccount=null, archivedFolders=[], cashbookName='Expenses';
     let entries = [],
         filtered = [],
         visible = pageSize,
@@ -137,10 +137,10 @@
             if (!response.ok || !Array.isArray(data.entries)) throw Error();
             if (
                 !loaded ||
-                JSON.stringify([entries, salaries, payroll,automaticSalaryPayments,directory,archivedFolders,cashbookName]) !==
-                    JSON.stringify([data.entries, data.salaries, data.payroll,data.automaticSalaryPayments||[],data.directory||[],data.archivedFolders||[],data.cashbookName||'Expenses'])
+                JSON.stringify([entries, salaries, payroll,automaticSalaryPayments,directory,archivedFolders,cashbookName,registeredStaff]) !==
+                    JSON.stringify([data.entries, data.salaries, data.payroll,data.automaticSalaryPayments||[],data.directory||[],data.archivedFolders||[],data.cashbookName||'Expenses',data.registeredStaff||[]])
             ) {
-                directory=data.directory||[];
+                directory=data.directory||[];registeredStaff=data.registeredStaff||[];
                 archivedFolders=data.archivedFolders||[];
                 cashbookName=data.cashbookName||'Expenses';
                 if(isExpenseFolder()&&!folder.category)folder.name=cashbookName;
@@ -150,7 +150,7 @@
                 entries = data.entries;
                 updateClasses();
                 loaded = true;
-                render();
+                render();if(dialog.open&&!form.hidden)syncReportStaff(false);if($('salaryDialog').open)syncSalaryStaff(false);
             }
         } catch (_) {
             if (controller !== active) return;
@@ -177,6 +177,15 @@
             .replace(/\s+/gu, ' ');
     const key = (row) => JSON.stringify([row.name, row.staffRef].map((x) => clean(x).toLowerCase()));
     const caption = (row) => join([clean(row.name), clean(row.staffRef)]);
+    const registeredPair=row=>row&&registeredStaff.find(p=>key(p)===key(row));
+    const activeNameMatches=name=>registeredStaff.filter(p=>!p.archived&&clean(p.name).toLowerCase()===clean(name).toLowerCase());
+    const activeRegisteredPair=row=>{const p=registeredPair(row);return p&&!p.archived?p:null;};
+    const legacyStaffFolder=()=>isPersonFolder()&&isStaff(folder)&&!registeredPair(folder);
+    function populateStaffPicker(sel){const previous=sel.value,active=registeredStaff.filter(p=>!p.archived),signature=JSON.stringify(active.map(p=>[p.id,p.name,p.staffRef]));if(sel.dataset.staffSignature!==signature){sel.replaceChildren(new Option('Select registered staff or enter legacy staff',''));for(const p of active)sel.add(new Option(caption(p),p.id));sel.dataset.staffSignature=signature;if(active.some(p=>p.id===previous))sel.value=previous;}}
+    function selectRegisteredStaff(target,sel,staff){if(staff){target.elements.name.value=staff.name;target.elements.staffRef.value=staff.staffRef;sel.value=staff.id;}else sel.value='';target.elements.name.readOnly=target.elements.staffRef.readOnly=!!staff;}
+    function syncRegisteredStaff(target,sel,visible,auto=false){populateStaffPicker(sel);sel.disabled=!visible;if(!visible){selectRegisteredStaff(target,sel,null);return null;}let person=activeRegisteredPair({name:target.elements.name.value,staffRef:target.elements.staffRef.value});if(!person&&auto&&!clean(target.elements.staffRef.value)){const matches=activeNameMatches(target.elements.name.value);if(matches.length===1)person=matches[0];}selectRegisteredStaff(target,sel,person||null);return person;}
+    function syncReportStaff(auto=false){const show=form.elements.partyType.value==='staff';$('reportStaffPickerLabel').hidden=!show;$('reportStaffHint').hidden=!show;$('reportStaffRefText').textContent=show?'Staff ID (auto-filled for registered staff)':'Staff or item ID (optional, separates namesakes)';const person=syncRegisteredStaff(form,$('reportStaffPicker'),show,auto);$('reportStaffHint').textContent=person?'Linked to Staff Database · '+person.staffRef:legacyStaffFolder()?'Legacy folder: use Link to Staff Database to update its complete finance history.':'Select a registered staff member to use the same Staff ID as Attendance. Legacy staff can still be entered manually.';}
+
     const expenseName = (row) => clean(row.expenseCategory)||'Expenses';
     const categoryKey = (name) => clean(name).toLowerCase();
     const normalExpense = (row) => row.direction==='out'&&!row.payKind&&row.source!=='fee';
@@ -216,14 +225,14 @@
     }
     function isStaff(row) {
         return !!row&&row.kind!=='expense'&&row.kind!=='mode'&&row.kind!=='fee'&&(row.partyType==='staff'||!!row.payKind||
-            directory.some(x=>key(x)===key(row)&&(x.partyType==='staff'||x.payKind))||
+            !!registeredPair(row)||directory.some(x=>key(x)===key(row)&&(x.partyType==='staff'||x.payKind))||
             salaries.some(x=>key(x)===key(row))||payroll.some(x=>key(x)===key(row)));
     }
     const isExpenseFolder=()=>folder?.kind==='expense';
     const archiveKey=(kind,name,ref='')=>JSON.stringify([kind,clean(name).toLowerCase(),kind==='person'?clean(ref).toLowerCase():'']);
     const isArchived=(kind,name,ref='')=>archivedFolders.some(x=>x.key===archiveKey(kind,name,ref));
     const canDeleteFolder=()=>!!folder&&!isModeFolder()&&!isFeeFolder()&&(!isExpenseFolder()||!!folder.category);
-    const canRenameFolder=()=>!!folder&&!isModeFolder()&&!isFeeFolder();
+    const canRenameFolder=()=>!!folder&&!isModeFolder()&&!isFeeFolder()&&!(isPersonFolder()&&registeredPair(folder));
     let archiveSaving=false;
     async function changeFolderVisibility(row,archive){
         if(archiveSaving)return;
@@ -282,6 +291,7 @@
         }catch(err){error.textContent=err.message;error.hidden=false;}
         finally{renameSaving=false;for(const b of renameForm.querySelectorAll('button,input'))b.disabled=false;}
     };
+    $('reportLinkStaff').onclick=async()=>{if(!legacyStaffFolder())return;const old={...folder},matches=activeNameMatches(old.name);if(!matches.length)return;let person=matches[0];if(matches.length>1){const id=prompt('More than one registered staff member has this name. Type the correct Staff ID: '+matches.map(p=>p.staffRef).join(', '));if(id===null)return;person=matches.find(p=>clean(p.staffRef).toLowerCase()===clean(id).toLowerCase());if(!person)return alert('Choose a valid Staff ID.');}if(!confirm('Link the entire historical folder '+caption(old)+' to registered staff '+caption(person)+'? All previous transactions and salary settings keep their amounts and dates. Existing separate finance folders will not be merged.'))return;const button=$('reportLinkStaff');button.disabled=true;try{const res=await request('/api/report-folders/link-staff',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:old.name,staffRef:old.staffRef||'',registeredStaffId:person.id,confirm:true})});const data=await res.json();if(!res.ok||!data.success)throw Error(data.error||'Unable to link staff folder.');folder={...old,name:data.name,staffRef:data.staffRef,partyType:'staff'};window.dispatchEvent(new Event('resultForge:activity-updated'));await load();alert('Staff folder linked to Staff ID '+data.staffRef+'.');}catch(e){alert(e.message);}finally{button.disabled=false;}};
     let deleteSaving=false;
     $('reportDeleteFolder').onclick=async()=>{
         if(!canDeleteFolder()||deleteSaving)return;
@@ -354,6 +364,8 @@
         button.onclick=()=>$(button.dataset.reportJump).scrollIntoView({block:'start',behavior:'smooth'});
     }
     const setup = $('salaryForm');
+    const syncSalaryStaff=(auto=false)=>{const p=syncRegisteredStaff(setup,$('salaryStaffPicker'),true,auto);$('salaryStaffHint').textContent=p?'Linked to Staff Database · '+p.staffRef:legacyStaffFolder()?'Legacy salary folder. Link its full history to Staff Database first if desired.':'Select registered staff to auto-fill the Staff ID used in Attendance.';};
+    $('salaryStaffPicker').onchange=()=>{const p=registeredStaff.find(x=>x.id===$('salaryStaffPicker').value&&!x.archived);if(!p){setup.elements.name.value='';setup.elements.staffRef.value='';}selectRegisteredStaff(setup,$('salaryStaffPicker'),p||null);salaryAmountDirty=false;syncSalaryType(true);syncSalaryStaff(false);};
     let salaryAmountDirty=false;
     setup.elements.amount.addEventListener('input',()=>{salaryAmountDirty=true;});
     function setSalaryDateRange() {
@@ -383,7 +395,7 @@
         setup.reset();
         salaryAmountDirty=false;
         setup.elements.name.value=person?.name||'';
-        setup.elements.staffRef.value=person?.staffRef||'';
+        setup.elements.staffRef.value=person?.staffRef||'';syncSalaryStaff(false);
         setup.elements.period.value=workDate?workDate.slice(0,7):person?period.value:selectedReportMonth();
         const schedule=person?salarySchedule(person,setup.elements.period.value):{type:'monthly'};
         setup.elements.salaryType.value=workDate||(person&&salaryViewMode==='date')?'datewise':schedule.type;
@@ -397,7 +409,7 @@
     setup.elements.date.onchange=()=>syncSalaryType(true);
     // Selecting a known staff member on the overview restores their latest setup.
     for(const field of ['name','staffRef'])setup.elements[field].addEventListener('change',()=>{
-        const schedule=salarySchedule({name:setup.elements.name.value,staffRef:setup.elements.staffRef.value},setup.elements.period.value);
+        syncSalaryStaff(!isPersonFolder());const schedule=salarySchedule({name:setup.elements.name.value,staffRef:setup.elements.staffRef.value},setup.elements.period.value);
         if(schedule.monthly||schedule.type==='datewise'){
             setup.elements.salaryType.value=schedule.type;
             syncSalaryType(true);
@@ -406,7 +418,7 @@
     $('salaryClose').onclick = () => $('salaryDialog').close();
     setup.onsubmit = async (e) => {
         e.preventDefault();
-        const data = Object.fromEntries(new FormData(setup));
+        const data = Object.fromEntries(new FormData(setup));data.legacyFolder=legacyStaffFolder()&&!data.registeredStaffId;
         if(data.salaryType==='datewise')data.period=data.date.slice(0,7);
         const current=salarySchedule(data,data.period);
         if(data.salaryType==='datewise'&&current.monthly&&current.monthly.period<data.period&&
@@ -423,7 +435,7 @@
             if (!response.ok) throw Error(result.error);
             $('salaryDialog').close();
             period.value = data.period;
-            openFolder({...data,partyType:'staff'},data.period);
+            openFolder({...data,name:result.name||data.name,staffRef:result.staff_ref??data.staffRef,partyType:'staff'},data.period);
             salaryViewMode=data.salaryType==='datewise'?'date':'month';
             selectedWorkPeriod=data.salaryType==='datewise'?data.date:'';
             render();
@@ -617,7 +629,7 @@
         $('reportAdd').setAttribute('aria-label',folder?'Add entry to '+folderName:'Add Entry');
         $('allFolders').hidden=!folder;
         $('reportDeleteFolder').hidden=!canDeleteFolder();
-        $('reportRenameFolder').hidden=!canRenameFolder();
+        $('reportRenameFolder').hidden=!canRenameFolder();$('reportLinkStaff').hidden=!(legacyStaffFolder()&&activeNameMatches(folder?.name).length);
         $('reportArchivedFoldersBtn').hidden=!!folder||!archivedFolders.length;
         $('reportArchivedFoldersBtn').textContent='Archived folders ('+archivedFolders.length+')';
         $('expenseFolderSection').hidden=!!folder;
@@ -833,7 +845,7 @@
         showDialog(viewDirection(row.direction) === 'in' ? 'You Got' : 'You Gave', false);
     }
     function edit(row) {
-        form.reset();
+        form.reset();form.elements.name.readOnly=form.elements.staffRef.readOnly=false;
         periodModeManual=!!row;
         selected = row || {
             name: isPersonFolder()?folder.name:'',
@@ -974,10 +986,11 @@
             form.elements.payKind.value='salary';
             if(!selected?.source) syncDateToPeriod();
         } else if(form.elements.partyType.value==='other') form.elements.payKind.value='';
-        syncType();
+        syncType();syncReportStaff(!selected?.source&&!isPersonFolder());
         if(form.elements.partyType.value==='student') loadStudents();
         else pickerVersion++;
     };
+    $('reportStaffPicker').onchange=()=>{const p=registeredStaff.find(x=>x.id===$('reportStaffPicker').value&&!x.archived);if(!p){form.elements.name.value='';form.elements.staffRef.value='';}selectRegisteredStaff(form,$('reportStaffPicker'),p||null);syncType();};
     function saveStudentFee(values){
         const student=studentRoster.find(x=>String(x.id)===values.studentId);
         if(!student||!values.studentId) return showError('Select a student from your school.');
@@ -1031,7 +1044,7 @@
     }
     async function save(remove) {
         if (saving || selected.source === 'fee') return;
-        const values = remove ? {} : Object.fromEntries(new FormData(form));
+        const values = remove ? {} : Object.fromEntries(new FormData(form));if(!remove)values.legacyFolder=legacyStaffFolder()&&!values.registeredStaffId;
         if(!remove&&form.elements.partyType.value==='student') return saveStudentFee({...values,partyType:'student',feeType:form.elements.feeType.value});
         if(!remove) {
             values.payKind ||= '';
@@ -1082,7 +1095,7 @@
             dialog.close();
             window.dispatchEvent(new Event('resultForge:activity-updated'));
             if (!remove) {
-                if(isPersonFolder()) folder={...values,kind:'person'};
+                if(isPersonFolder()) folder={...values,name:data.entry?.name||values.name,staffRef:data.entry?.staffRef??values.staffRef,kind:'person'};
                 else if(isModeFolder()) folder=modeFolder(values.mode);
                 else if(isExpenseFolder()&&folder.category&&categoryKey(values.expenseCategory)!==categoryKey(folder.category)) folder={kind:'expense',name:values.expenseCategory||'Expenses',category:values.expenseCategory||null};
                 if (values.payKind) {
@@ -1164,7 +1177,7 @@
         $('reportStudent').required=student;
         $('reportStudent').disabled=!student||($('reportStudentHint').textContent==='Loading school students…');
         if(student){
-            form.elements.direction.value='in';
+            syncReportStaff(false);form.elements.direction.value='in';
             form.elements.name.required=form.elements.purpose.required=false;
             syncPayPeriod(false);
             form.elements.period.required=false;
@@ -1195,7 +1208,7 @@
         $('reportExpenseCategoryLabel').hidden=!showCategory;
         form.elements.expenseCategory.disabled=!showCategory;
         if(showCategory&&!form.elements.expenseCategory.value) form.elements.expenseCategory.value=expenseFolder?(folder.category||'Expenses'):'Expenses';
-        $('reportParty').textContent = isPersonFolder()?'Person / item':party(form.elements.direction.value);
+        $('reportParty').textContent = isPersonFolder()?'Person / item':party(form.elements.direction.value);syncReportStaff(false);
     }
     function syncModeForm(){
         const descriptions={
@@ -1255,12 +1268,13 @@
     // Match known staff automatically, while keeping an explicit General entry available for reimbursements.
     form.elements.name.addEventListener('change',()=>{
         if(selected?.source||isPersonFolder()||form.elements.partyType.value==='student')return;
-        const current={name:form.elements.name.value,staffRef:form.elements.staffRef.value};
-        if(isStaff(current)&&form.elements.partyType.value!=='staff'){
+        const current={name:form.elements.name.value,staffRef:form.elements.staffRef.value};const matches=activeNameMatches(current.name);
+        if((isStaff(current)||matches.length===1)&&form.elements.partyType.value!=='staff'){
             form.elements.partyType.value='staff';
             if(viewDirection(form.elements.direction.value)==='out'){form.elements.payKind.value='salary';syncDateToPeriod();}
-        }
+        }syncReportStaff(true);
     });
+    form.elements.staffRef.addEventListener('change',()=>{if(form.elements.partyType.value==='staff'&&!selected?.source&&!isPersonFolder()){const p=registeredStaff.find(x=>!x.archived&&clean(x.staffRef).toLowerCase()===clean(form.elements.staffRef.value).toLowerCase());if(p&&(!clean(form.elements.name.value)||clean(form.elements.name.value).toLowerCase()===clean(p.name).toLowerCase()))selectRegisteredStaff(form,$('reportStaffPicker'),p);}});
     form.onchange = syncType;
     form.onsubmit = (event) => {
         event.preventDefault();
@@ -1290,7 +1304,7 @@
 
     window.openMoneyReport = (apiFetch, normalize) => {
         const account=sessionStorage.getItem('currentUser');
-        if(account!==activeAccount){activeAccount=account;advancedFiltersOpen=false;selectedWorkPeriod='';salaryViewMode='';folder=null;directory=[];archivedFolders=[];cashbookName='Expenses';salaries=[];payroll=[];automaticSalaryPayments=[];entries=[];loaded=false;setPeriod('month');}
+        if(account!==activeAccount){activeAccount=account;advancedFiltersOpen=false;selectedWorkPeriod='';salaryViewMode='';folder=null;directory=[];registeredStaff=[];archivedFolders=[];cashbookName='Expenses';salaries=[];payroll=[];automaticSalaryPayments=[];entries=[];loaded=false;setPeriod('month');}
 
         if (!request) {
             request = apiFetch;

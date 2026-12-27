@@ -92,7 +92,7 @@ module.exports = (route, secret, audit) => {
                 .filter((x) => !generated || x !== 'id');
             const names = cols.map((k) => '"' + k + '"').join(',');
             for (const savedRow of rows) {
-                const row=t==='report_entries'?{...savedRow,salary_excluded:savedRow.salary_excluded??false}:t==='extra_fee_payments'?{...savedRow,material_category:savedRow.material_category??null,material_item:savedRow.material_item??null}:t==='transport_ledger_years'?{...savedRow,billing_months:savedRow.billing_months??null}:savedRow;
+                const row=t==='report_entries'?{...savedRow,salary_excluded:savedRow.salary_excluded??false}:t==='extra_fee_payments'?{...savedRow,material_category:savedRow.material_category??null,material_item:savedRow.material_item??null}:t==='transport_ledger_years'?{...savedRow,billing_months:savedRow.billing_months??null}:t==='staff_attendance_workdays'?{...savedRow,automatic:savedRow.automatic??false}:savedRow;
                 if (row[owner(t)] !== email) throw invalid('School mismatch.');
                 const receiptMatch=await reconcileBackupReceipt(c,email,t,row,archiveReceiptConflicts);
                 if(receiptMatch){

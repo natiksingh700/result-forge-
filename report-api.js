@@ -4,6 +4,7 @@
 // import, mode correction or deletion never needs a second write to the report.
 const { tidy, reportFolderKey } = require('./school-data');
 const { readRefundState, checkEntryChange } = require('./salary-refunds');
+const staffFinance=require('./staff-finance');
 const schema = `
     CREATE TABLE IF NOT EXISTS report_entries (
         user_email TEXT NOT NULL,
@@ -205,12 +206,13 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                 `SELECT DISTINCT name,staff_ref AS "staffRef",party_type AS "partyType",pay_kind AS "payKind",direction,expense_category AS "expenseCategory"
                  FROM report_entries WHERE user_email=$1`,[req.user.email]
             );
-            const archives=await pool.query('SELECT folder_key AS key,kind,name,staff_ref AS "staffRef" FROM report_folder_archives WHERE user_email=$1 ORDER BY archived_at DESC',[req.user.email]);
-            const cashbook=(await pool.query('SELECT name FROM report_cashbook_names WHERE user_email=$1',[req.user.email])).rows[0];
+            const [archives,cashbookResult,registeredStaff]=await Promise.all([pool.query('SELECT folder_key AS key,kind,name,staff_ref AS "staffRef" FROM report_folder_archives WHERE user_email=$1 ORDER BY archived_at DESC',[req.user.email]),pool.query('SELECT name FROM report_cashbook_names WHERE user_email=$1',[req.user.email]),staffFinance.directory(pool,req.user.email)]);
+            const cashbook=cashbookResult.rows[0];
             res.set('Cache-Control', 'no-store').json({
                 cashbookName:cashbook?.name||'Expenses',
                 archivedFolders:archives.rows,
                 directory:directory.rows,
+                registeredStaff,
                 entries: result.rows,
                 salaries: salaries.rows,
                 payroll: payroll.rows,
@@ -261,6 +263,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                         });
                 }
             }
+            if(entry&&entry.partyType==='staff'){const person=await staffFinance.resolve(client,email,body,entry,{before,legacy:body.legacyFolder===true});entry.name=person.name;entry.staffRef=person.staffRef;}else if(entry&&body.registeredStaffId)throw staffFinance.error('Choose Staff as the entry type.');
             // Legacy future-dated records remain editable for non-date corrections;
             // newly created or changed timestamps must represent cash already moved.
             if(entry && (!before || entry.date!==before.date || entry.time!==before.time))
@@ -344,10 +347,10 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                 client,
             );
             await client.query('COMMIT');
-            res.status(adding ? 201 : 200).json({ success: true });
+            res.status(adding ? 201 : 200).json({ success: true,entry:after });
         } catch (err) {
             if (client) await client.query('ROLLBACK').catch(() => {});
-            if (err.status === 400) return res.status(400).json({error:err.message});
+            if ([400,403,404,409].includes(err.status)) return res.status(err.status).json({error:err.message});
             console.error('Report change failed', err.code);
             res.status(500).json({ error: 'Could not save the change. Refresh the report before trying again.' });
         } finally {
