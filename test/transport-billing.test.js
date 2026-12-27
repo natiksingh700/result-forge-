@@ -56,3 +56,12 @@ test('ordinary monthly plan and paid/due use real monthly charges without double
  assert.equal(v.months.reduce((sum,m)=>sum+m.paid,0)+v.unallocatedCredit,1700);
  const unknown=monthlyBalances(2026,null,payments,[]);assert.equal(unknown.months[8].due,null);assert.equal(unknown.months[8].received,500);
 });
+
+test('opening balance splits equally with exact cents and zero nonchargeable months',()=>{
+ const {splitOpeningBalance,sessionMonths}=require('../transport-billing');
+ const p=splitOpeningBalance(2026,9350,11);
+ assert.equal(p.length,12);assert(p.slice(0,11).every(m=>m.amount===850));assert.equal(p[11].amount,0);
+ const q=splitOpeningBalance(2026,100,3,sessionMonths(2026).slice(2));
+ assert.deepEqual(q.slice(0,5).map(m=>m.amount),[0,0,33.33,33.33,33.34]);
+ assert.throws(()=>splitOpeningBalance(2026,100,11,sessionMonths(2026).slice(2)));
+});

@@ -87,8 +87,9 @@ async function studentMonthlyBalances(c,email,sid){
   const key=year===current&&active?routeKey(s.address):h?.route_key;
   const rate=rates.rows.find(r=>r.route_key===key&&r.start_year<=year);
   const plan=year===current&&active?effectiveFee(year,events,s,rate).months:savedMonthlyPlan(year,h,rate,events);
-  const balances=billing.monthlyBalances(year,billing.applyMonthlyOverrides(year,plan,overrides.rows.filter(r=>byStart(r.academic_year)===year)),payments.rows.filter(r=>byStart(r.academic_year)===year),discounts.rows.filter(r=>byStart(r.academic_year)===year));
-  result.push({academic_year:yearLabel(year),configured:!!plan,...balances});
+  const resolved=billing.applyMonthlyOverrides(year,plan,overrides.rows.filter(r=>byStart(r.academic_year)===year));
+  const balances=billing.monthlyBalances(year,resolved,payments.rows.filter(r=>byStart(r.academic_year)===year),discounts.rows.filter(r=>byStart(r.academic_year)===year));
+  result.push({academic_year:yearLabel(year),configured:!!resolved,...balances});
  }
  return result;
 }
@@ -234,10 +235,11 @@ function install(route,writeAuditEvent){
    if(!active&&!h)continue;
    const key=active?routeKey(s.address):h.route_key,name=active?tidy(s.address):h.route_name,r=rateMap.get(key),d=disc.get(s.id),p=paid.get(s.id);
    const events=changes.get(s.id)||[],charge=active?effectiveFee(year,events,s,r):{amount:Number(h.annual_fee),configured:!!h.fee_configured,months:savedMonthlyPlan(year,h,r,events),partial:h.billing_months?.some(m=>!m.configured)&&h.billing_months?.some(m=>m.configured)};
+   const plan=billing.applyMonthlyOverrides(year,charge.months,overrideMap.get(s.id)||[]),total=billing.completePlanTotal(plan);
    rows.push({id:s.id,studentName:s.studentName,fatherName:s.fatherName,admitCardNo:JSON.parse(s.resultData||'{}').admitCardNo||'',classSection:active?s.classSection:h.resolved_class,
     routeKey:key,routeName:name,historyOnly:year===now&&!active,
-    feeAmount:charge.amount,configured:charge.configured,billingSplit:!!charge.months,feePartial:!!charge.partial,
-    paid:Number(p?.paid||0),latestPaymentId:p?.latest||null,discount:Number(d?.discount||0),discountMonths:d?.months||[],monthly:billing.monthlyBalances(year,billing.applyMonthlyOverrides(year,charge.months,overrideMap.get(s.id)||[]),paymentMonths.get(s.id)||[],d?.months||[])});
+    feeAmount:total??charge.amount,configured:total!==null||charge.configured,billingSplit:!!plan,feePartial:!!charge.partial,
+    paid:Number(p?.paid||0),latestPaymentId:p?.latest||null,discount:Number(d?.discount||0),discountMonths:d?.months||[],monthly:billing.monthlyBalances(year,plan,paymentMonths.get(s.id)||[],d?.months||[])});
   }
   // A removed roster entry never removes its original financial records.
   // Include archived students separately, without reconfiguring their rates.
@@ -254,10 +256,11 @@ function install(route,writeAuditEvent){
   `,[email,String(year)])).rows;
   for(const a of archived){
    const h=hist.get(a.student_id),p=paid.get(a.student_id),d=disc.get(a.student_id),snap=a.student_snapshot||{};
+   const plan=billing.applyMonthlyOverrides(year,savedMonthlyPlan(year,h,rateMap.get(h?.route_key),changes.get(a.student_id)||[]),overrideMap.get(a.student_id)||[]),total=billing.completePlanTotal(plan);
    rows.push({id:a.student_id,studentName:snap.name||'Deleted student · '+a.student_id,fatherName:'',admitCardNo:snap.admission||'',
     classSection:h?.resolved_class||a.resolved_class||'',routeKey:h?.route_key||routeKey(snap.route),routeName:h?.route_name||snap.route||'',
-    historyOnly:true,archived:true,feeAmount:Number(h?.annual_fee||0),configured:!!h?.fee_configured,billingSplit:!!h?.billing_months,feePartial:!!(h?.billing_months?.some(m=>!m.configured)&&h?.billing_months?.some(m=>m.configured)),paid:Number(p?.paid||0),latestPaymentId:p?.latest||null,
-    discount:Number(d?.discount||0),discountMonths:d?.months||[],monthly:billing.monthlyBalances(year,billing.applyMonthlyOverrides(year,savedMonthlyPlan(year,h,rateMap.get(h?.route_key),changes.get(a.student_id)||[]),overrideMap.get(a.student_id)||[]),paymentMonths.get(a.student_id)||[],d?.months||[])});
+    historyOnly:true,archived:true,feeAmount:total??Number(h?.annual_fee||0),configured:total!==null||!!h?.fee_configured,billingSplit:!!plan,feePartial:!!(h?.billing_months?.some(m=>!m.configured)&&h?.billing_months?.some(m=>m.configured)),paid:Number(p?.paid||0),latestPaymentId:p?.latest||null,
+    discount:Number(d?.discount||0),discountMonths:d?.months||[],monthly:billing.monthlyBalances(year,plan,paymentMonths.get(a.student_id)||[],d?.months||[])});
   }
   const prior=(await c.query(`SELECT left(academic_year,4)::integer AS y FROM transport_ledger_years WHERE user_email=$1
    UNION SELECT left(academic_year,4)::integer FROM transport_ledger_payments WHERE user_email=$1
@@ -318,16 +321,36 @@ function install(route,writeAuditEvent){
   const charges=(await c.query('SELECT academic_year,month,amount FROM transport_ledger_month_charges WHERE user_email=$1 AND student_id=$2',[email,s.id])).rows;
   for(const y of years){
    const start=Number(y.academic_year.slice(0,4));y.route_changes=allChanges.filter(r=>r.start_year===start);
-   if(!Array.isArray(y.billing_months))y.billing_months=savedMonthlyPlan(start,y,await rateFor(c,email,y.route_key,start),y.route_changes);
-   y.monthly_balances=billing.monthlyBalances(start,billing.applyMonthlyOverrides(start,y.billing_months,charges.filter(r=>Number(r.academic_year.slice(0,4))===start)),ps.rows.filter(p=>Number(p.academic_year.slice(0,4))===start),ds.rows.filter(d=>Number(d.academic_year.slice(0,4))===start));
+   const rate=await rateFor(c,email,y.route_key,start);
+   if(!Array.isArray(y.billing_months))y.billing_months=savedMonthlyPlan(start,y,rate,y.route_changes);
+   const entries=charges.filter(r=>Number(r.academic_year.slice(0,4))===start);
+   const plan=billing.applyMonthlyOverrides(start,y.billing_months,entries),total=billing.completePlanTotal(plan);
+   y.opening_month_count=(entries.length===12&&entries.filter(r=>Number(r.amount)>0).length)|| (rate?.basis==='monthly'?Number(rate.months):12);
+   if(total!==null){y.annual_fee=total;y.fee_configured=true;y.billing_months=plan;}
+   y.monthly_balances=billing.monthlyBalances(start,plan,ps.rows.filter(p=>Number(p.academic_year.slice(0,4))===start),ds.rows.filter(d=>Number(d.academic_year.slice(0,4))===start));
   }
   return {years,payments:ps.rows,discounts:ds.rows,charges,feeType:'transport',archived:!!s.archived};
  });
+ async function splitOpening(c,email,s,y,amount,requested){
+  if(requested===undefined)return; // legacy callers can retain carry-forward semantics
+  const start=yearStart(y.academic_year),count=Number(requested);
+  const profile=(await c.query('SELECT admission_date::text AS admission_date FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[email,s.id])).rows[0];
+  const plan=y.billing_months||[],available=billing.sessionMonths(start).filter(m=>
+   (!profile?.admission_date||m>=profile.admission_date.slice(0,7))&&!plan.some(p=>p.month===m&&p.serviceDisabled));
+  let split;try{split=billing.splitOpeningBalance(start,amount,count,available);}catch(e){throw bad(e.message);}
+  // Explicit opening-balance allocation replaces previously customized month
+  // charges for this session; all receipts, discounts and routes stay intact.
+  await c.query(`INSERT INTO transport_ledger_month_charges(user_email,student_id,academic_year,month,amount)
+   SELECT $1,$2,$3,x.month,x.amount FROM jsonb_to_recordset($4::jsonb) AS x(month text,amount numeric)
+   ON CONFLICT(user_email,student_id,academic_year,month) DO UPDATE SET amount=excluded.amount`,
+   [email,s.id,y.academic_year,JSON.stringify(split)]);
+ }
  route('post','transport-ledger/:studentId/years',async(c,email,body,req)=>{
   const s=await owned(c,email,req.params.studentId),start=yearStart(body.academicYear);
   if(await findYear(c,email,s.id,start))throw bad('This academic year folder already exists.',409);
   const amount=money(body.openingBalance||0);await school.validateFeeAllocation(c,email,s.id,body.academicYear);
   const y=await ensureYear(c,email,s,body.academicYear);
+  await splitOpening(c,email,s,y,amount,body.chargeableMonths);
   const saved=(await c.query('UPDATE transport_ledger_years SET opening_balance=$4 WHERE user_email=$1 AND student_id=$2 AND academic_year=$3 RETURNING *',[email,s.id,y.academic_year,amount])).rows[0];
   await audit(req,c,s,'created','transport_year',y.academic_year,'Academic year created',null,saved);return {year:saved};
  });
@@ -336,8 +359,9 @@ function install(route,writeAuditEvent){
   const before=await findYear(c,email,s.id,yearStart(label));
   if(!before||(amount!==0&&Number(before.opening_balance)!==amount))await school.validateFeeAllocation(c,email,s.id,label);
   const y=await ensureYear(c,email,s,label);
+  await splitOpening(c,email,s,y,amount,body.chargeableMonths);
   const saved=(await c.query('UPDATE transport_ledger_years SET opening_balance=$4 WHERE user_email=$1 AND student_id=$2 AND academic_year=$3 RETURNING *',[email,s.id,y.academic_year,amount])).rows[0];
-  if(Number(y.opening_balance)!==amount)await audit(req,c,s,'edited','transport_opening_balance',y.academic_year,'Opening balance updated',y,saved);return {year:saved};
+  if(Number(y.opening_balance)!==amount||body.chargeableMonths!==undefined)await audit(req,c,s,'edited','transport_opening_balance',y.academic_year,'Opening balance updated',y,saved);return {year:saved};
  });
  route('put','transport-ledger/:studentId/monthly-fee/:academicYear/:month',async(c,email,body,req)=>{
   const s=await owned(c,email,req.params.studentId),label=req.params.academicYear,month=req.params.month,start=yearStart(label),amount=money(body.amount);
@@ -435,7 +459,7 @@ function install(route,writeAuditEvent){
       const prior=old?(await c.query('SELECT amount FROM '+table+' WHERE user_email=$1 AND student_id=$2 AND academic_year=$3 AND month=$4',[email,s.id,old.academic_year,month])).rows[0]:null;
       if(prior&&Number(prior.amount)!==amount)throw bad('Existing monthly fee or discount differs. Review manually.');
       if(!prior){
-       await school.validateFeeAllocation(c,email,s.id,label,month);
+       await school.validateFeeAllocation(c,email,s.id,label,kind==='charges'&&amount===0?null:month);
        const y=await ensureYear(c,email,s,label),args=[email,s.id,y.academic_year,month];
        await c.query('INSERT INTO '+table+'(user_email,student_id,academic_year,month,amount) VALUES($1,$2,$3,$4,$5)',[...args,amount]);counts[kind]++;
       }
