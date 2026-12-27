@@ -280,13 +280,35 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   const [assignments,homework,schoolClasses]=await Promise.all([pool.query('SELECT id,class_key,subject_name FROM portal_assignments WHERE user_email=$1 AND staff_id=$2 AND session_year=$3 ORDER BY class_key,subject_name',[i.user_email,i.member_id,yr]),pool.query('SELECT id,class_key,subject_name,title,details,due_date,created_at FROM portal_homework WHERE user_email=$1 AND staff_id=$2 AND session_year=$3 ORDER BY created_at DESC LIMIT 500',[i.user_email,i.member_id,yr]),classes(i.user_email)]);
   return {role:i.role,profile,member,classes:schoolClasses,today:school.todayInIndia(),photo:await staffPhoto(i.user_email,i.member_id),year:academic.yearLabel(yr),assignments:assignments.rows,homework:homework.rows};
  });
+ async function regularFeeBalances(email,id,payments){
+  const params=[email,id],current=academic.yearForDate();
+  const [profile,history,settings,discounts,ledgerYears]=await Promise.all([
+   pool.query(`SELECT p.*,s."classSection",s."resultData" FROM student_session_profiles p JOIN students s
+     ON s.user_email=p.user_email AND s.id=p.student_id WHERE p.user_email=$1 AND p.student_id=$2`,params),
+   pool.query('SELECT start_year,base_fee,admission_fee,legacy_discount FROM student_session_history WHERE user_email=$1 AND student_id=$2',params),
+   pool.query("SELECT jsonb_build_object('fees',payload->'fees','admissionFees',payload->'admissionFees') AS payload FROM school_records WHERE user_email=$1",[email]),
+   pool.query('SELECT left(academic_year,4)::integer AS session,SUM(amount) AS amount FROM fee_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 GROUP BY left(academic_year,4)',params),
+   pool.query('SELECT DISTINCT left(academic_year,4)::integer AS session FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2',params)
+  ]);
+  const p=profile.rows[0],rows=payments.filter(r=>r.category==='regular'),start=r=>Number(r.academic_year.slice(0,4)),hist=new Map(history.rows.map(r=>[r.start_year,r]));
+  const dueYears=new Set([...hist.keys(),...discounts.rows.map(r=>r.session),...ledgerYears.rows.map(r=>r.session),...rows.map(start)]);if(p&&!p.completed)dueYears.add(current);
+  const cents=n=>Math.round(Number(n||0)*100),out=[];
+  for(const y of [...dueYears].sort((a,b)=>b-a)){
+   const h=hist.get(y),paid=rows.filter(r=>start(r)===y).reduce((n,r)=>n+cents(r.amount),0),d=discounts.rows.find(r=>r.session===y);
+   const info=y===current&&p&&!p.completed?academic.feeFor(p.classSection,JSON.parse(p.resultData||'{}'),settings.rows[0]?.payload||{},p.admission_year===p.start_year):h?{base:h.base_fee,admission:h.admission_fee,discount:h.legacy_discount}:null;
+   const hasLedger=rows.some(r=>start(r)===y)||!!d||ledgerYears.rows.some(r=>r.session===y),discount=hasLedger?cents(d?.amount):cents(info?.discount);
+   const total=info?cents(info.base)+cents(info.admission):null,configured=total!==null&&total>0,net=configured?Math.max(0,total-discount):null;
+   out.push({academic_year:academic.yearLabel(y),fee:configured?total/100:null,discount:discount/100,paid:paid/100,due:net==null?null:Math.max(0,net-paid)/100});
+  }
+  return out;
+ }
  // Read-only student payments; never accept another student's identifier.
  // The same live payment rows power the school's Fee Management registers.
  memberRoute('get','/fees',async(i,req)=>{
   if(i.role!=='student')throw fail('Student access required.',403);
   if(Object.keys(req.query||{}).length)throw fail('Payment history is available only for your own account.',400);
   const params=[i.user_email,i.member_id];
-  const [payments,transport,examFees]=await Promise.all([
+  const [payments,transport,examFees,transportMonths]=await Promise.all([
    pool.query(`SELECT 'regular' AS category,CAST(id AS text) AS id,academic_year,payment_date,payment_time,amount,payment_mode,receipt_no,
         NULL::text AS item,created_at FROM fee_ledger_payments WHERE user_email=$1 AND student_id=$2
      UNION ALL SELECT 'transport',CAST(id AS text),academic_year,payment_date,payment_time,amount,payment_mode,receipt_no,
@@ -304,9 +326,11 @@ function install(app,{pool,dbReady,requireAuth,secret}){
       FROM exam_fee_amounts f LEFT JOIN extra_fee_payments p ON p.user_email=f.user_email AND p.student_id=f.student_id
       AND p.fee_type='exam' AND p.academic_year=f.academic_year AND p.exam_term=f.exam_term
       WHERE f.user_email=$1 AND f.student_id=$2 GROUP BY f.academic_year,f.exam_term,f.amount
-      ORDER BY f.academic_year DESC,f.exam_term`,params)
+      ORDER BY f.academic_year DESC,f.exam_term`,params),
+   require('./transport-data').studentMonthlyBalances(pool,i.user_email,i.member_id)
   ]);
-  return {transportEnabled:!!transport.rows[0]?.enabled,payments:payments.rows.map(({created_at,...row})=>row),examFees:examFees.rows,asOf:new Date().toISOString()};
+  const regularFees=await regularFeeBalances(i.user_email,i.member_id,payments.rows);
+  return {transportEnabled:!!transport.rows[0]?.enabled,payments:payments.rows.map(({created_at,...row})=>row),examFees:examFees.rows,regularFees,transportMonths,asOf:new Date().toISOString()};
  });
  memberRoute('get','/subjects',async(i,req)=>{
   if(i.role!=='staff')throw fail('Staff access required.',403);
