@@ -162,6 +162,7 @@ async function validateAdmissionChange(c,email,id,previous,next){
    UNION ALL SELECT academic_year FROM transport_ledger_years WHERE user_email=$1 AND student_id=$2 AND (opening_balance>0 OR (fee_configured AND annual_fee>0))
    UNION ALL SELECT start_year::text||'-'||(start_year+1)::text FROM student_session_history WHERE user_email=$1 AND student_id=$2
    UNION ALL SELECT academic_year FROM exam_fee_amounts WHERE user_email=$1 AND student_id=$2 AND amount>0
+   UNION ALL SELECT academic_year FROM material_fee_balances WHERE user_email=$1 AND student_id=$2 AND amount>0
  )
  SELECT (SELECT MIN(payment_date)::text FROM receipts) AS first_payment,
  (SELECT MIN(left(academic_year,4)::int) FROM allocated WHERE academic_year~'^[0-9]{4}') AS first_year,

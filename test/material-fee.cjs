@@ -30,14 +30,14 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
  const ctx=await browser.newContext({viewport:{width:1366,height:900}});await ctx.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
  const p=await ctx.newPage();p.setDefaultTimeout(12000);p.on('dialog',d=>d.accept());const errors=[];p.on('pageerror',e=>{errors.push(e.message);console.log('PAGE ERROR',e.message);});
  await p.goto(base);await p.fill('#loginEmail',a.email);await p.fill('#loginPassword',a.pass);await p.click('#loginForm button[type=submit]');await p.waitForSelector('#newStudent');
- await p.click('#navFeeSectionBtn');await p.click('#navShowMaterialBtn');await p.waitForSelector('[data-extra-student="'+sid+'"]');
+ await p.click('#navFeeSectionBtn');await p.click('#navShowMaterialBtn');await p.waitForSelector('[data-material-class="5TH"]');
  await p.waitForFunction(()=>materialCategory.options.length===4);await p.fill('#materialNewCategory','Art Supplies');
  // Drop the acknowledgement AFTER the database commits, then let the same request retry.
  await p.route('**/api/extra-fees/material/catalog',async route=>{if(route.request().method()!=='POST')return route.fallback();const r=await route.fetch();assert.equal(r.status(),201);await route.abort('failed');},{times:1});
  await p.click('#materialSaveCategory');await p.waitForFunction(()=>materialCatalogStatus.textContent==='Category saved.');
  assert.equal(await p.locator('#materialCategory').inputValue(),'Art Supplies');await p.fill('#materialNewItem','Paint Set');await p.click('#materialSaveItem');await p.waitForFunction(()=>materialCatalogStatus.textContent.includes('Item saved'));
  await p.selectOption('#materialCategory','Books');await p.waitForFunction(()=>extraFeeStatus.textContent===''&&extraFeeCollected.textContent==='₹300');
- await p.locator('[data-extra-student="'+sid+'"] button').click();assert.equal(await p.locator('#extraMaterialCategory').inputValue(),'Books');
+ await p.click('[data-material-class="5TH"]');await p.locator('[data-extra-student="'+sid+'"] button').click();assert.equal(await p.locator('#extraMaterialCategory').inputValue(),'Books');
  await p.fill('#extraMaterialItem','Math Reader');await p.fill('#extraFeeForm [name=quantity]','2');await p.fill('#extraFeeForm [name=amount]','450');await p.fill('#extraFeeForm [name=paymentDate]',date);await p.route('**/api/extra-fees/material/'+sid+'/payments',async route=>{const r=await route.fetch();assert.equal(r.status(),201);await route.abort('failed');},{times:1});
  await p.click('#extraFeeForm button[type=submit]');await p.waitForFunction(()=>extraFeeDetailStatus.textContent.includes('Payment saved'));
  assert((await p.locator('#extraFeeHistory').innerText()).includes('Math Reader'));assert(!(await p.locator('#extraFeeHistory').innerText()).includes('Notebook'));

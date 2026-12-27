@@ -18,7 +18,7 @@ const base='http://127.0.0.1:'+(process.env.RF_TEST_PORT||5091)+'/',date=s.today
   const ctx=await browser.newContext({viewport:{width:1366,height:900}});await ctx.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());await ctx.addInitScript(()=>window.print=()=>{});
   const p=await ctx.newPage();p.setDefaultTimeout(12000);await p.goto(base);await p.fill('#loginEmail',email);await p.fill('#loginPassword',pass);await p.click('#loginForm [type=submit]');await p.waitForSelector('#newStudent');await p.click('#navFeeSectionBtn');
   for(const [type,nav,,lastKey,lastLabel] of cases){
-   await p.click('#navShow'+nav+'Btn');await p.locator('[data-extra-student="'+sid+'"] button').click();await p.click('#extraFeeStudentTransfer');await p.waitForFunction(id=>rfTransferStudent.value===id&&!rfTransferExport.disabled,sid);await p.selectOption('#rfTransferFormat','pdf');
+   await p.click('#navShow'+nav+'Btn');if(type==='material')await p.click('[data-material-class="5TH"]');await p.locator('[data-extra-student="'+sid+'"] button').click();await p.click('#extraFeeStudentTransfer');await p.waitForFunction(id=>rfTransferStudent.value===id&&!rfTransferExport.disabled,sid);await p.selectOption('#rfTransferFormat','pdf');
    const [pop]=await Promise.all([p.waitForEvent('popup'),p.click('#rfTransferExport')]);await pop.waitForSelector('table');
    try{
     assert.equal(await pop.locator('th').last().getAttribute('data-column'),lastKey);assert.equal(await pop.locator('th').last().innerText(),lastLabel);

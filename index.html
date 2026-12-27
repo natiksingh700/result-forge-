@@ -1150,10 +1150,13 @@
                 <div class="extra-controls"><label>Academic session<select id="extraFeeYear"></select></label><label id="extraExamEarlierSession" class="hidden">Other session (starting year)<div style="display:flex;gap:6px;"><input id="extraExamSessionInput" type="number" min="1000" step="1" placeholder="e.g. 2025"><button type="button" id="extraExamSessionGo" class="btn-secondary">Open</button></div></label><label>Class filter<select id="extraFeeClass"><option value="">All classes</option></select></label><label>Search student<input id="extraFeeSearch" type="search" placeholder="Name, class or ID"></label></div>
                 <div class="stats-grid" style="margin:12px 0;"><div class="stat-card"><div class="stat-details"><span class="stat-label">Students shown</span><strong class="stat-value" id="extraStudentCount">0</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Collected</span><strong class="stat-value" id="extraFeeCollected">₹0</strong></div></div><div id="extraExamDueCard" class="stat-card hidden"><div class="stat-details"><span class="stat-label">Examination Fee Due</span><strong class="stat-value" id="extraExamDueTotal">₹0</strong></div></div></div>
                 <p id="extraFeeStatus" role="status"></p>
+                <section id="materialClassFolders" class="hidden"><h3>Choose class</h3><div id="materialClassGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:14px;margin:12px 0;"></div></section>
+                <div id="materialClassBar" class="hidden" style="display:flex;gap:12px;align-items:center;margin:12px 0;"><button type="button" id="materialBackClasses" class="btn-secondary">← All Classes</button><strong id="materialClassTitle"></strong></div>
                 <div id="extraFeeTableBox" class="extra-table-wrap"><table class="fee-table extra-fee-table"><thead id="extraFeeHead"></thead><tbody id="extraFeeRows"></tbody></table></div>
                 <section id="extraFeeDetail" class="option-card hidden" style="padding:16px;margin:16px 0;">
                     <header class="extra-detail-head"><div><h3 id="extraFeeStudent"></h3><p id="extraFeeStudentMeta"></p></div><div><button type="button" class="btn-secondary" id="extraFeeStudentTransfer">Import / Export</button> <button type="button" class="btn-secondary" id="extraFeeClose">← All students</button></div></header>
                     <div id="extraExamAmounts" class="hidden"><h4>Examination fee for <span id="extraExamSessionLabel">this session</span></h4><div id="extraExamStudentDue" class="extra-exam-due-summary"></div><div class="extra-controls"><label>Half Yearly fee (₹)<input id="extraHalfAmount" type="text" inputmode="decimal" placeholder="Not set"></label><label>Yearly fee (₹)<input id="extraYearAmount" type="text" inputmode="decimal" placeholder="Not set"></label><button type="button" id="extraSaveAmounts" class="btn-secondary">Save Fees</button></div><p class="mr-hint">Set each term separately, if required. Payments and balances remain independent.</p></div>
+                    <section id="materialOpeningPanel" class="option-card hidden" style="padding:14px;margin:14px 0"><h4>Material Opening Balance</h4><p class="mr-hint">Set the total material fee owed for this session. Payments reduce this balance; changing it does not create a receipt.</p><div class="extra-controls"><label>Opening Balance (₹)<input type="text" id="materialOpeningAmount" inputmode="decimal" placeholder="Not set"></label><button type="button" id="materialSaveOpening" class="btn-primary">Save Opening Balance</button></div><div id="materialOpeningSummary" class="extra-exam-due-summary"></div></section>
                     <h4 id="extraFeeFormTitle">Record payment</h4>
                     <form id="extraFeeForm"><div class="extra-controls">
                         <label id="extraSizeLabel">Clothing size (numeric)<input name="uniformSize" type="number" min="0.01" max="9999.99" step=".01" placeholder="28, 30, 32…"></label>
@@ -1472,11 +1475,11 @@
     <script src="fee-request.js?v=2"></script>
     <script src="fee-ledger.js?v=1.15"></script>
     <script src="transport-register.js?v=8"></script>
-    <script src="extra-fee-register.js?v=8"></script>
+    <script src="extra-fee-register.js?v=9"></script>
     <script src="activity-history.js?v=1.1"></script>
     <script src="money-report.js?v=23"></script>
     <script src="profit-loss.js?v=4"></script>
-    <script src="transfer-tools.js?v=1.10"></script>
+    <script src="transfer-tools.js?v=1.20"></script>
     <script src="gate-pass.js?v=2"></script>
     <script src="staff-attendance.js?v=17"></script>
     <script src="transfer-certificate.js?v=4"></script>
