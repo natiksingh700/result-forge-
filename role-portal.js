@@ -289,7 +289,7 @@ async function loadClassAttendance(quiet=false){
   attendanceDate=result.date;attendanceLoadedClass=cls;
   attendanceRows=rows;attendanceOriginal.clear();attendanceDraft.clear();
   for(const student of attendanceRows){const status=student.status||null;attendanceOriginal.set(String(student.id),status);attendanceDraft.set(String(student.id),status);}
-  attendanceStatus.textContent=attendanceRows.length?(attendanceEditable()?'Choose Present, Absent or Not marked, then save.':'Past attendance is read-only. Enable Past Attendance Changes to edit.'):(requestedDate===attendanceToday?'No students are enrolled in this class.':'No attendance roster was saved for this date.');
+  attendanceStatus.textContent=attendanceRows.length?(attendanceEditable()?'Choose Present, Absent or Not marked, then save.':'Past attendance is read-only. Enable Past Attendance Changes to edit.'):(requestedDate===attendanceToday?'No students are enrolled in this class.':'No eligible students were enrolled in this class for this date.');
   if(retaining)renderClassAttendance();
  }catch(e){if(generation===attendanceRequest&&active===token&&!retaining)attendanceStatus.textContent=e.message;}
  finally{if(generation===attendanceRequest&&active===token){attendanceLoading=false;attendanceRefreshing=false;if(!retaining)renderClassAttendance();}}
