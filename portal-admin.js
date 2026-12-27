@@ -14,9 +14,9 @@ window.RFPortalCredential=async(role,id,action,name)=>{
  if(requesting)return;if(action==='reset'&&!confirm('Reset '+name+'’s password? Existing password and sessions will stop working.'))return;
  requesting=true;modal('Login credentials · '+name).append(element('p','Generating or retrieving temporary credentials…'));
  try{const result=await api('/credential','POST',{role,memberId:id,action});if(!dialog.open)return;body.replaceChildren();
-  if(result.rollNumber)body.append(element('p','Staff Roll Number: '+result.rollNumber));
-  body.append(element('p','Temporary password (copy now):'));const secret=element('input');secret.type='text';secret.readOnly=true;secret.value=result.password;secret.autocomplete='off';body.append(secret,button('Copy password',async()=>{try{await navigator.clipboard.writeText(secret.value);}catch{secret.select();}}));
-  body.append(element('p',role==='staff'?'Staff must change this password at first login. The new password is private. Use Reset if needed.':'Give this password privately to the parent. Student login uses student name, father name and this password.','rf-portal-muted'));
+  if(result.rollNumber)body.append(element('p',(role==='staff'?'Staff':'Student')+' Roll Number: '+result.rollNumber));
+  body.append(element('p',result.passwordIsRollNumber?'Password (student roll number):':'Temporary password (copy now):'));const secret=element('input');secret.type='text';secret.readOnly=true;secret.value=result.password;secret.autocomplete='off';body.append(secret,button('Copy password',async()=>{try{await navigator.clipboard.writeText(secret.value);}catch{secret.select();}}));
+  body.append(element('p',role==='staff'?'Staff must change this password at first login. The new password is private. Use Reset if needed.':result.passwordIsRollNumber?'Student login uses student name, father name and the 12-digit roll number as password. Share it privately with the parent.':'Give this password privately to the parent. Student login uses student name, father name and this password.','rf-portal-muted'));
   document.querySelectorAll('[data-portal-member]').forEach(b=>{if(b.dataset.portalMember===id&&b.dataset.portalRole===role){b.dataset.portalAction='reset';b.textContent='Reset password';}});
   const rowBtn=document.querySelectorAll('.rf-portal-row-button');for(const b of rowBtn)if(b.dataset.member===id){b.textContent='Reset password';b.dataset.action='reset';}
   refreshRows(role);

@@ -92,7 +92,11 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   const member=await getMember(c,email,role,id);if(email==='demo@school.com'||!member)throw fail('Active member not found.',404);if(role==='student'&&!clean(member.father))throw fail('Add the father name in Student Database before issuing a login.');
   const existing=(await c.query('SELECT password_hash FROM portal_credentials WHERE user_email=$1 AND role=$2 AND member_id=$3',[email,role,id])).rows[0];
   if(existing&&!reset)return;
-  const pass=randomPass(),hash=await bcrypt.hash(pass,10),finger=role==='student'?lookup(pass):null;
+  // The school admin explicitly issues or resets student access. Use the
+  // existing globally unique roll number; staff credentials remain random.
+  const roll=role==='student'?(await c.query("SELECT roll_number FROM portal_roll_numbers WHERE user_email=$1 AND role='student' AND member_id=$2",[email,id])).rows[0]?.roll_number:null;
+  if(role==='student'&&!/^\d{12}$/.test(roll||''))throw fail('Student roll number is unavailable. Refresh Student Database and try again.');
+  const pass=role==='student'?roll:randomPass(),hash=await bcrypt.hash(pass,10),finger=role==='student'?lookup(pass):null;
   await c.query(`INSERT INTO portal_credentials(user_email,role,member_id,password_hash,student_lookup,temporary_password,must_change)
    VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(user_email,role,member_id) ${reset?'DO UPDATE SET password_hash=excluded.password_hash,student_lookup=excluded.student_lookup,temporary_password=excluded.temporary_password,must_change=excluded.must_change,updated_at=now()':'DO NOTHING'}`,[email,role,id,hash,finger,seal(pass,email,role,id),role==='staff']);
   if(reset)await c.query('DELETE FROM portal_sessions WHERE user_email=$1 AND role=$2 AND member_id=$3',[email,role,id]);
@@ -145,7 +149,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
    const password=open(r.temporary_password,email,role,memberId);
    await c.query('UPDATE portal_credentials SET temporary_password=NULL WHERE user_email=$1 AND role=$2 AND member_id=$3',[email,role,memberId]);
    const roll=(await c.query('SELECT roll_number FROM portal_roll_numbers WHERE user_email=$1 AND role=$2 AND member_id=$3',[email,role,memberId])).rows[0];
-   return {password,rollNumber:role==='staff'?roll.roll_number:undefined};
+   return {password,rollNumber:roll.roll_number,passwordIsRollNumber:role==='student'&&password===roll.roll_number};
   });
  });
  admin('get','/staff-view/:id',async(email,req)=>{
