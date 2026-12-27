@@ -29,6 +29,17 @@ function billingPlan(year,events,current){
  });
  return {months,total:total/100,configured:known>0,partial:unknown>0&&known>0};
 }
+// An explicitly edited monthly charge replaces only that month's calculated
+// amount. Unknown legacy months stay unknown; receipts and route snapshots stay intact.
+function applyMonthlyOverrides(year,plan,overrides=[]){
+ if(!overrides.length)return plan;
+ const byMonth=new Map((plan||[]).map(r=>[r.month,r]));
+ for(const entry of overrides){
+  const month=sessionMonths(year).find(m=>m.slice(5)===String(entry.month).padStart(2,'0'));if(!month)continue;
+  byMonth.set(month,{...byMonth.get(month),month,amount:cents(entry.amount)/100,configured:true,manual:true});
+ }
+ return [...byMonth.values()].sort((a,b)=>a.month.localeCompare(b.month));
+}
 // Attribute payments to the month recorded first, then apply any surplus
 // (including late receipts allocated to this session) to the oldest unpaid
 // known month. Cash dates and original route attribution are never modified.
@@ -54,4 +65,4 @@ function receiptRoute(events,date,time,fallback){
  const ts=Date.parse(date+'T'+time+':59+05:30'),next=byTime(events).find(e=>new Date(e.changed_at).getTime()>ts);
  return next?next.from_state?.name||'':fallback;
 }
-module.exports={indiaDay,effectiveMonth,sessionMonths,billingPlan,monthlyBalances,receiptRoute};
+module.exports={indiaDay,effectiveMonth,sessionMonths,billingPlan,applyMonthlyOverrides,monthlyBalances,receiptRoute};
