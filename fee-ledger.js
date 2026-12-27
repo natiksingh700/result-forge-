@@ -315,15 +315,13 @@
                 const unread = !!signature && seenMonths[year + '_' + m[1]] !== signature;
                 monthSignatures[m[1]] = signature;
                 return (
-                    '<button type="button" class="option-card fee-folder-card' +
+                    '<button type="button" class="option-card fee-folder-card ledger-month-card' +
                     (unread ? ' fee-payment-unread' : '') +
                     '" data-month="' +
                     m[1] +
-                    '" style="text-align:left;cursor:pointer;"><div class="fee-folder-top"><span class="fee-folder-icon"><i class="ph ph-folder"></i></span><span class="fee-badge">' +
-                    'Receipts '+money(ps.reduce((s, p) => s + Number(p.amount || 0), 0)) +
-                    '</span></div><strong class="fee-folder-title">' +
+                    '" style="text-align:left;cursor:pointer;"><div class="fee-folder-top"><span class="fee-folder-icon"><i class="ph ph-folder"></i></span><strong class="fee-folder-title">' +
                     m[0] +
-                    '</strong>' +
+                    '</strong></div>' +
                     (unread ? '<span class="fee-payment-new-badge">NEW PAYMENT</span>' : '') +
                     '<span class="fee-folder-meta">' +
                     ps.length +
@@ -340,7 +338,7 @@
             money(y.opening_balance) +(ledgerType==='school'&&y.late_fee_rules?.length?' · Late fee: '+money(y.late_fee)+' · Total yearly charge: '+money(Number(y.base_fee||0)+Number(y.admission_fee||0)+Number(y.late_fee||0)):'')+
             ' · Payments: ' +
             money(total(year)) +
-            '</p></div>'+transportBillingHistory(y)+'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;">' +
+            '</p></div>'+transportBillingHistory(y)+'<div class="ledger-month-grid">' +
             cards +
             '</div>';
         root.querySelector('#ledgerBackYears').onclick = renderYears;

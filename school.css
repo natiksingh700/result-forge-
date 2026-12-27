@@ -1096,3 +1096,23 @@
 .ledger-balance-cell.paid{background:#eaf8f2;color:#17674f}
 .ledger-balance-cell.due{background:#fff2e4;color:#9d4915}
 .ledger-opening-banner{padding:12px 14px;border:1px solid var(--line,#d7e4ee);border-radius:10px;margin:10px 0;color:var(--text,#173654);background:var(--soft-blue,#edf5ff)}
+
+
+/* Compact month folders only; yearly folders and open-ledger details stay unchanged. */
+#mainAppWrapper #feeLedgerView .ledger-month-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(178px,100%),1fr));gap:10px;align-items:start}
+#mainAppWrapper #feeLedgerView button.ledger-month-card{padding:8px!important;gap:3px!important;margin:0!important;border-radius:12px!important;min-height:0!important;min-width:0}
+#mainAppWrapper #feeLedgerView .ledger-month-card .fee-folder-top{justify-content:flex-start;gap:8px}
+#mainAppWrapper #feeLedgerView .ledger-month-card .fee-folder-icon{width:26px;height:26px;flex:0 0 26px;border-radius:7px;font-size:16px}
+#mainAppWrapper #feeLedgerView .ledger-month-card .fee-folder-title{font-size:15px!important;line-height:1.3}
+#mainAppWrapper #feeLedgerView .ledger-month-card .fee-folder-meta{font-size:11px;line-height:1.25}
+#mainAppWrapper #feeLedgerView .ledger-month-card .ledger-balance-grid{gap:4px;margin:4px 0 0}
+#mainAppWrapper #feeLedgerView .ledger-month-card .ledger-balance-cell{padding:4px 5px;border-radius:7px;justify-content:space-between;gap:2px}
+#mainAppWrapper #feeLedgerView .ledger-month-card .ledger-balance-cell small{font-size:10px;line-height:1.2;font-weight:650}
+#mainAppWrapper #feeLedgerView .ledger-month-card .ledger-balance-cell strong{font-size:13px;line-height:1.25;font-weight:800;overflow-wrap:normal;word-break:normal;font-variant-numeric:tabular-nums}
+#mainAppWrapper #feeLedgerView .ledger-month-card .fee-payment-new-badge{font-size:9px;margin:0;padding:2px 6px;align-self:flex-start}
+@media(max-width:540px){
+ #mainAppWrapper #feeLedgerView .ledger-month-grid{grid-template-columns:repeat(auto-fit,minmax(min(162px,100%),1fr));gap:7px}
+ #mainAppWrapper #feeLedgerView button.ledger-month-card{padding:8px!important}
+ #mainAppWrapper #feeLedgerView .ledger-month-card .ledger-balance-cell{padding:4px}
+ #mainAppWrapper #feeLedgerView .ledger-month-card .ledger-balance-cell strong{font-size:12px}
+}
