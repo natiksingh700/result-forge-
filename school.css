@@ -1060,3 +1060,20 @@
     :where(i.ph-spinner)::before {content:"◌"}
     :where(i.ph-wrench)::before {content:"⚙"}
 }
+
+/* Direct Android installer, below the admin profile and on the sign-in screen. */
+.rf-apk-download {display:flex;align-items:center;gap:10px;padding:11px 12px;min-height:48px;border-radius:10px;text-decoration:none!important;font-weight:750;line-height:1.3;box-sizing:border-box}
+.rf-apk-download span {min-width:0;flex:1}
+.rf-apk-download small {display:block;font-size:11px;font-weight:600;margin-top:3px}
+.rf-apk-download i {font-size:22px;flex-shrink:0}
+.rf-login-download {margin-top:22px;color:#12447a;background:#e9f3ff;border:1px solid #a7caef}
+.rf-sidebar-download {color:#e9f5ff!important;background:#ffffff12;border:1px solid #ffffff32;font-size:13px}
+.rf-sidebar-download small {color:#b8d3ee}
+.rf-apk-download:focus-visible {outline:3px solid #ffbe4f;outline-offset:2px}
+.rf-android-app .rf-apk-download {display:none!important}
+@media screen and (max-width:760px) {
+    .rf-android-app .workspace-header button {min-width:44px;min-height:44px}
+    .rf-android-app #portalNav .sidebar-item {min-height:44px}
+    .rf-android-app input:not([type=checkbox]):not([type=radio]),.rf-android-app select,.rf-android-app textarea {font-size:16px}
+}
+@media (prefers-reduced-motion:reduce){.rf-android-app *{scroll-behavior:auto!important}}
