@@ -507,6 +507,7 @@
                             paymentTime: p.payment_time,
                             amount: Number(p.amount),
                             paymentMode: p.payment_mode,
+                            ...(scope==='transport'?{}:{paymentComponent:p.payment_component||'regular'}),
                             transactionId: p.transaction_id || '',
                             remarks: p.remarks || '',
                             receiptNo: p.receipt_no || '',
@@ -855,6 +856,7 @@
                     transactionId:
                         r.transactionId || r.transaction_id || r['Transaction ID'] || r.UTR || r['UTR ID'],
                     remarks: r.remarks || r.Remarks || r.description || '',
+                    ...(scope==='transport'?{}:{paymentComponent:r.paymentComponent||r.payment_component||'regular'}),
                     voucherData: r.voucherData || r.voucher_data || null,
                     ...(scope==='transport'?{routeAtPayment:r.routeAtPayment??r.student_snapshot?.route??''}:{}),
                 }));

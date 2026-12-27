@@ -4499,7 +4499,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 feeHistoryRows=Array.isArray(payload.students)?payload.students:[];
                 archivedFeeRows=Array.isArray(payload.archived)?payload.archived:[];
                 feeHistoryRows.forEach(item => {
-                    next.set(String(item.student_id), { hasLedger:item.has_ledger,openingBalance: parseNonNegNum(item.opening_balance_total), payments: parseNonNegNum(item.payments_total), discount: parseNonNegNum(item.discount_total), discountMonths: Array.isArray(item.discount_months) ? item.discount_months : [], lateFee:parseNonNegNum(item.late_fee),lateMonths:item.late_fee_months||[],lateRules:item.late_fee_rules||[], latestPaymentId: item.latest_payment_id || null });
+                    next.set(String(item.student_id), { hasLedger:item.has_ledger,openingBalance: parseNonNegNum(item.opening_balance_total), payments: parseNonNegNum(item.payments_total), discount: parseNonNegNum(item.discount_total), discountMonths: Array.isArray(item.discount_months) ? item.discount_months : [], lateFee:parseNonNegNum(item.late_fee),latePaid:parseNonNegNum(item.late_payment_total),lateDue:parseNonNegNum(item.late_fee_due),lateMonths:item.late_fee_months||[],lateRules:item.late_fee_rules||[], latestPaymentId: item.latest_payment_id || null });
                 });
                 updateFeeYearOptions(payload.years);
                 feeLedgerPaidTotals = next;
@@ -4582,8 +4582,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         // For ledger-backed students, actual Fee Paid is only the sum of recorded receipts.
         // Opening balances are kept separate and never counted as payments.
         const paid = ledgerTotals?.payments ?? 0;
-        const net = Math.max(0, fee - discount);
-        const remaining = Math.max(0, Math.round((net-paid)*100)/100);
+        const principalNet=Math.max(0,base+admission-discount);
+        const net = principalNet+late;
+        const remaining = Math.max(0, Math.round((principalNet-paid)*100)/100)+(ledgerTotals?.lateDue||0);
         return historicalFeeView()&&!student.historicalFeeKnown?{base:null,admission:null,fee:null,discount,paid,net:null,remaining:null,unknownFee:true}:{ base,admission,late,fee, discount, paid, net, remaining };
     };
     function setFeeSaveStatus(msg, isError = false) {
@@ -4827,10 +4828,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         const form=make('form');form.id='rfLateFeeForm';const latest=rules.at(-1),today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()).slice(0,7);
         const field=(label,id,type,value)=>{const l=make('label',label),i=make('input');i.id=id;i.type=type;i.required=true;i.value=value;l.append(i);form.append(l);return i;};
         const amount=field('Late fee per overdue month (₹)','rfLateFeeAmount','number',latest?.amount??0);amount.min='0';amount.max='1000000';amount.step='0.01';
-        const due=field('Monthly payment due day (1–31)','rfLateFeeDay','number',latest?.due_day??31);due.min='1';due.max='31';due.step='1';
         const starts=field('Apply from month','rfLateFeeStart','month',today);starts.min=selectedFeeYear+'-04';starts.max=(selectedFeeYear+1)+'-03';
-        form.append(make('p','Regular annual tuition is divided equally across enrolled months. One late charge is added after each due date if cumulative tuition is unpaid; advance payments and discounts count. Due day 31 means month end. Earlier months remain unchanged unless you deliberately choose a past month. Set ₹0 to stop new charges.'));
-        if(rules.length)form.append(make('p','Existing rules: '+rules.map(r=>r.effective_month+' · '+formatRupee(r.amount)+' · day '+r.due_day).join('; ')));
+        form.append(make('p','Regular annual tuition is divided equally across enrolled months. One late charge is added on the first day of the next month if cumulative tuition is unpaid; advance payments and discounts count. Late fees are paid separately before accepting regular fees. Earlier months remain unchanged unless you deliberately choose a past month. Set ₹0 to stop new charges.'));
+        if(rules.length)form.append(make('p','Existing rules: '+rules.map(r=>r.effective_month+' · '+formatRupee(r.amount)+' · month end').join('; ')));
         const status=make('p');status.setAttribute('role','status');const save=make('button','Save Late Fee Rule'),cancel=make('button','Cancel');save.type='submit';save.className='btn-primary';cancel.type='button';cancel.className='btn-secondary';form.append(status,save,cancel);dialog.append(form);document.body.append(dialog);
         let busy=false;cancel.onclick=()=>{if(!busy)dialog.close();};dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});dialog.addEventListener('close',()=>dialog.remove(),{once:true});
         form.onsubmit=async e=>{
@@ -4839,7 +4839,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             if(students.length>1&&!confirm('Apply this late fee rule to all '+students.length+' students in this class?'))return;
             busy=true;save.disabled=cancel.disabled=true;status.textContent='Saving…';
             try{
-                await window.rfFeeRequest('/api/fee-ledger/late-fee-rules',{method:'PUT',headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken'),'Content-Type':'application/json'},body:JSON.stringify({studentIds:students.map(s=>String(s.id)),year:selectedFeeYear,amount:amount.value,dueDay:Number(due.value),effectiveMonth:starts.value})},{idempotent:true});
+                await window.rfFeeRequest('/api/fee-ledger/late-fee-rules',{method:'PUT',headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken'),'Content-Type':'application/json'},body:JSON.stringify({studentIds:students.map(s=>String(s.id)),year:selectedFeeYear,amount:amount.value,dueDay:31,effectiveMonth:starts.value})},{idempotent:true});
                 busy=false;dialog.close();await refreshFeeRegisterLedgerTotals(true);setFeeSaveStatus('✓ Late fee rule saved');window.dispatchEvent(new Event('resultForge:activity-updated'));
             }catch(err){busy=false;save.disabled=cancel.disabled=false;status.textContent=err.message;}
         };dialog.showModal();amount.focus();amount.select();
@@ -4948,7 +4948,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     input.setAttribute('aria-label', 'Actual receipts paid; read-only');
                     const breakdown = document.createElement('small');
                     breakdown.style.cssText = 'display:block;margin-top:3px;font-size:10px;line-height:1.35;color:var(--text-muted);white-space:nowrap;';
-                    breakdown.textContent = 'Receipts recorded: ' + formatRupee(receiptPart);
+                    breakdown.textContent = 'Regular receipts: ' + formatRupee(receiptPart);
                     if(!feeLedgerPaidTotals.get(String(student.id))?.hasLedger&&!historicalFeeView()&&parseNonNegNum(student.feePaid)){
                         breakdown.textContent+=' · Previous manual value '+formatRupee(student.feePaid)+' (verify separately)';
                     }
@@ -4985,6 +4985,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 vals.unknownFee?Object.assign(document.createElement('td'),{textContent:'Not recorded'}):makeNumInput(vals.base, 'feeAmount'),
                 (()=>{const td=document.createElement('td');td.textContent=vals.unknownFee?'Not recorded':formatRupee(vals.admission);const note=document.createElement('small');note.style.cssText='display:block;color:var(--text-muted);font-size:11px;';note.textContent=vals.unknownFee?'No saved fee settings':isNewAdmission(student)?'New admission':'Continuing';td.append(note);return td;})(),
                 (()=>{const td=document.createElement('td'),val=document.createElement('strong');val.dataset.lateFee='1';val.textContent=formatRupee(vals.late||0);td.append(val);
+                    if(ledgerNotice?.latePaid||ledgerNotice?.lateDue){const line=document.createElement('small');line.style.display='block';line.textContent='Late paid: '+formatRupee(ledgerNotice.latePaid)+' · Late due: '+formatRupee(ledgerNotice.lateDue);if(ledgerNotice.lateDue)line.classList.add('rf-fee-due-pulse');td.append(line);}
                     const accrued=(ledgerNotice?.lateMonths||[]).filter(m=>m.late_fee>0);
                     if(accrued.length){const line=document.createElement('small');line.style.display='block';line.textContent=accrued.map(m=>m.month+' '+formatRupee(m.late_fee)).join(' · ');td.append(line);}
                     if(!historicalFeeView()){const b=document.createElement('button');b.type='button';b.className='btn-secondary';b.dataset.editLateFee=student.id;b.textContent='Set Late Fee';b.style.cssText='display:block;margin-top:6px;padding:5px 9px;font-size:12px';b.onclick=()=>editLateFee([student],ledgerNotice?.lateRules||[]);td.append(b);}

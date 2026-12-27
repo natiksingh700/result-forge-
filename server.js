@@ -253,7 +253,7 @@ async function initDb() {
                 cat := 'fee'; ent := 'payment';
                 o := CASE WHEN o IS NULL THEN NULL ELSE o-'voucher_data' END;
                 n := CASE WHEN n IS NULL THEN NULL ELSE n-'voucher_data' END;
-                summary_text := COALESCE(r->>'receipt_no','Receipt')||' · Fee payment ₹'||COALESCE(r->>'amount','0')||' ('||COALESCE(r->>'payment_mode','')||')';
+                summary_text := COALESCE(r->>'receipt_no','Receipt')||CASE WHEN r->>'payment_component'='late_fee' THEN ' · Late fee payment ₹' ELSE ' · Regular fee payment ₹' END||COALESCE(r->>'amount','0')||' ('||COALESCE(r->>'payment_mode','')||')';
               ELSIF TG_TABLE_NAME = 'fee_ledger_years' THEN
                 cat := 'fee'; ent := 'opening_balance';
                 summary_text := 'Opening balance ₹'||COALESCE(r->>'opening_balance','0')||' · '||COALESCE(r->>'academic_year','');
@@ -1575,7 +1575,8 @@ app.get('/api/fee-ledger/class-summary', requireAuth, async (req, res) => {
                 (SELECT COALESCE(SUM(y.opening_balance), 0) FROM fee_ledger_years y
                  WHERE y.user_email=s.user_email AND y.student_id=s.id AND ($2::text IS NULL OR left(y.academic_year,4)=$2)) AS opening_balance_total,
                 (SELECT COALESCE(SUM(pmt.amount), 0) FROM fee_ledger_payments pmt
-                 WHERE pmt.user_email=s.user_email AND pmt.student_id=s.id AND ($2::text IS NULL OR left(pmt.academic_year,4)=$2)) AS payments_total,
+                 WHERE pmt.user_email=s.user_email AND pmt.student_id=s.id AND ($2::text IS NULL OR left(pmt.academic_year,4)=$2) AND pmt.payment_component='regular') AS payments_total,
+                (SELECT COALESCE(SUM(pmt.amount), 0) FROM fee_ledger_payments pmt WHERE pmt.user_email=s.user_email AND pmt.student_id=s.id AND ($2::text IS NULL OR left(pmt.academic_year,4)=$2) AND pmt.payment_component='late_fee') AS late_payment_total,
                 (SELECT MAX(pmt.id) FROM fee_ledger_payments pmt WHERE pmt.user_email=s.user_email AND pmt.student_id=s.id AND ($2::text IS NULL OR left(pmt.academic_year,4)=$2)) AS latest_payment_id,
                 (SELECT COALESCE(SUM(md.amount),0) FROM fee_ledger_month_discounts md WHERE md.user_email=s.user_email AND md.student_id=s.id AND ($2::text IS NULL OR left(md.academic_year,4)=$2)) AS discount_total,
                 (SELECT COALESCE(json_agg(json_build_object('year',md.academic_year,'month',md.month,'amount',md.amount) ORDER BY
@@ -1667,7 +1668,7 @@ app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
         const [owned, years, payments, discounts, profileResult, historiesResult, settingsResult] = await Promise.all([
             pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]),
             pool.query('SELECT academic_year, opening_balance, created_at FROM fee_ledger_years WHERE user_email = $1 AND student_id = $2 ORDER BY created_at DESC', [email, studentId]),
-            pool.query(`SELECT id, student_id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, ${voucherField}, receipt_no, student_snapshot, created_at,rf_fee_class(user_email,student_id,academic_year,student_snapshot->>'class') AS resolved_class FROM fee_ledger_payments WHERE user_email = $1 AND student_id = $2 ORDER BY payment_date DESC, payment_time DESC, id DESC`, [email, studentId]),
+            pool.query(`SELECT id, student_id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, ${voucherField}, receipt_no, student_snapshot, created_at,payment_component,rf_fee_class(user_email,student_id,academic_year,student_snapshot->>'class') AS resolved_class FROM fee_ledger_payments WHERE user_email = $1 AND student_id = $2 ORDER BY payment_date DESC, payment_time DESC, id DESC`, [email, studentId]),
             pool.query('SELECT academic_year, month, amount, updated_at FROM fee_ledger_month_discounts WHERE user_email = $1 AND student_id = $2 ORDER BY academic_year DESC, month', [email, studentId]),
             pool.query(`SELECT p.*,s."classSection",jsonb_build_object('feeAmount',s."resultData"::jsonb->'feeAmount','feeDiscount',s."resultData"::jsonb->'feeDiscount')::text AS "resultData" FROM student_session_profiles p JOIN students s ON s.user_email=p.user_email AND s.id=p.student_id WHERE p.user_email=$1 AND p.student_id=$2`,[email,studentId]),
             pool.query('SELECT * FROM student_session_history WHERE user_email=$1 AND student_id=$2 ORDER BY start_year DESC',[email,studentId]),
@@ -1706,7 +1707,7 @@ app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
             if(!opts.length)continue;
             const admissionDate=profile?.admission_date?new Date(profile.admission_date).toISOString().slice(0,10):null;
             const calc=late.calculate({year:start,base:y.base_fee,admissionDate,rules:opts,payments:pays.map(p=>({...p,date:new Date(p.payment_date).toISOString().slice(0,10)})),discounts:d,legacyDiscount:!d.length&&!pays.length&&!y.created_at?(h?.legacy_discount??JSON.parse(profile?.resultData||'{}').feeDiscount):0});
-            y.late_fee=calc.total;y.late_fee_months=calc.months;y.late_fee_rules=calc.rules;
+            y.late_fee=calc.total;y.late_fee_paid=calc.paid;y.late_fee_due=calc.due;y.late_fee_months=calc.months;y.late_fee_rules=calc.rules;
         }
         res.json({ years: years.rows, payments: payments.rows, discounts: discounts.rows,archived });
     } catch (err) {
