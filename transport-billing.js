@@ -29,6 +29,17 @@ function billingPlan(year,events,current){
  });
  return {months,total:total/100,configured:known>0,partial:unknown>0&&known>0};
 }
+// Explicit opening balances are session charges, not receipts. Split in
+// integer paise, keeping the total exact even when division isn't exact.
+function splitOpeningBalance(year,amount,count,eligible=sessionMonths(year)){
+ const available=sessionMonths(year).filter(m=>eligible.includes(m));
+ if(!Number.isInteger(count)||count<1||count>available.length)throw new Error('Choose a valid number of chargeable months (maximum '+available.length+').');
+ const chosen=available.slice(0,count),total=cents(amount),each=Math.floor(total/count);
+ return sessionMonths(year).map(month=>({month:month.slice(5),amount:chosen.includes(month)?(each+(month===chosen[count-1]?total-each*count:0))/100:0}));
+}
+function completePlanTotal(plan){
+ return Array.isArray(plan)&&plan.length===12&&plan.every(m=>m.configured&&m.amount!=null)?plan.reduce((sum,m)=>sum+cents(m.amount),0)/100:null;
+}
 // An explicitly edited monthly charge replaces only that month's calculated
 // amount. Unknown legacy months stay unknown; receipts and route snapshots stay intact.
 function applyMonthlyOverrides(year,plan,overrides=[]){
@@ -65,4 +76,4 @@ function receiptRoute(events,date,time,fallback){
  const ts=Date.parse(date+'T'+time+':59+05:30'),next=byTime(events).find(e=>new Date(e.changed_at).getTime()>ts);
  return next?next.from_state?.name||'':fallback;
 }
-module.exports={indiaDay,effectiveMonth,sessionMonths,billingPlan,applyMonthlyOverrides,monthlyBalances,receiptRoute};
+module.exports={indiaDay,effectiveMonth,sessionMonths,billingPlan,splitOpeningBalance,completePlanTotal,applyMonthlyOverrides,monthlyBalances,receiptRoute};

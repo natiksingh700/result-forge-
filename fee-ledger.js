@@ -94,6 +94,13 @@
         data.discounts = Array.isArray(data.discounts) ? data.discounts : [];
         return true;
     }
+    // Transport aggregates are server-derived. Do not retain a stale paid/due
+    // card after a committed mutation even if the refresh itself fails.
+    async function refreshTransportBalances(){
+        if(ledgerType!=='transport')return;
+        try{if(await load())return;}catch(_){}
+        for(const y of data.years)delete y.monthly_balances;
+    }
     // Reconcile server totals without blocking the saved receipt or erasing a new draft.
     function reconcileMonth() {
         const version=openVersion, panel=root.querySelector('#ledgerPaymentForm');
@@ -168,19 +175,21 @@
             b.onclick=()=>{
                 const academicYear=b.dataset.editOpening, current=data.years.find(y=>y.academic_year===academicYear);
                 const version=openVersion,type=ledgerType,record=student;
-                window.rfEditOpeningBalance(record,type,academicYear,current?.opening_balance||0,saved=>{
+                window.rfEditOpeningBalance(record,type,academicYear,current?.opening_balance||0,async saved=>{
                     if(version===openVersion&&student?.id===record.id){
                         const existing=data.years.find(y=>y.academic_year.slice(0,4)===saved.academic_year.slice(0,4));
                         if(existing)Object.assign(existing,saved);else data.years.push(saved);
+                        if(type==='transport')await refreshTransportBalances();
+                        if(version!==openVersion)return;
                         renderYears();
                         const note=document.createElement('p');note.setAttribute('role','status');note.className='staffNotice';note.textContent='Opening balance saved for '+saved.academic_year+' · '+money(saved.opening_balance);root.prepend(note);
                     }
-                });
+                },current?.opening_month_count);
             };
         });
     }
     // Reusable, explicit save form, avoiding unreliable chained browser prompts.
-    window.rfEditOpeningBalance=(record,type,academicYear,balance,onSaved)=>{
+    window.rfEditOpeningBalance=(record,type,academicYear,balance,onSaved,defaultMonths)=>{
         if(!record?.id||record.archived)return;
         const prior=document.getElementById('rfOpeningBalanceDialog');
         if(prior?.open)return;
@@ -191,7 +200,16 @@
         const form=document.createElement('form');form.id='rfOpeningBalanceForm';
         const label=document.createElement('label');label.textContent='Opening balance (₹)';
         const input=document.createElement('input');input.id='rfOpeningBalanceInput';input.inputMode='decimal';input.required=true;input.autocomplete='off';input.value=String(Number(balance||0));label.append(input);form.append(label);
-        const note=document.createElement('p');note.textContent='Separate from Fee Paid. Saving does not add, delete or change any payment receipts.';form.append(note);
+        const count=document.createElement('select');count.id='rfOpeningBalanceMonths';
+        if(type==='transport'){
+            const monthsLabel=document.createElement('label');monthsLabel.textContent='Chargeable months';
+            for(let i=1;i<=12;i++)count.append(new Option(i+' month'+(i===1?'':'s'),String(i)));
+            count.value=String(Math.max(1,Math.min(12,Number(defaultMonths)||12)));
+            monthsLabel.append(count);form.append(monthsLabel);
+        }
+        const note=document.createElement('p');
+        const preview=()=>{note.textContent=type==='transport'?'Equal monthly fee: '+money(Math.floor(Number(input.value.replace(/,/g,''))*100/Number(count.value))/100)+' · Last month adjusts rounding. Saving replaces individual monthly charges for this session; receipts and discounts are unchanged.':'Separate from Fee Paid. Saving does not add, delete or change any payment receipts.';};
+        input.addEventListener('input',preview);count.addEventListener('change',preview);preview();form.append(note);
         const status=document.createElement('p');status.id='rfOpeningBalanceStatus';status.setAttribute('role','status');form.append(status);
         const actions=document.createElement('div');actions.style.cssText='display:flex;gap:10px;flex-wrap:wrap';
         const save=document.createElement('button');save.type='submit';save.className='btn-primary';save.textContent='Save Opening Balance';
@@ -205,8 +223,8 @@
             busy=true;save.disabled=cancel.disabled=input.disabled=true;status.textContent='Saving…';
             try{
                 const url=(type==='transport'?'/api/transport-ledger/':'/api/fee-ledger/')+encodeURIComponent(record.id)+'/years/'+encodeURIComponent(academicYear);
-                const result=await api(url,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({openingBalance:amount})});
-                busy=false;dialog.close();onSaved?.(result.year);notifyActivity();
+                const result=await api(url,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({openingBalance:amount,...(type==='transport'?{chargeableMonths:Number(count.value)}:{})})});
+                busy=false;dialog.close();await onSaved?.(result.year);notifyActivity();
                 Promise.resolve(refreshRegister(type)).catch(()=>{});
             }catch(error){status.textContent=error.message;busy=false;save.disabled=cancel.disabled=input.disabled=false;}
         };
@@ -231,11 +249,17 @@
             if (!Number.isFinite(opening) || opening < 0 || opening > 100000000)
                 return alert('Invalid opening balance.');
         }
+        let chargeableMonths;
+        if(ledgerType==='transport'&&opening>0){
+            const v=prompt('How many chargeable months should the opening balance be divided into? (1–12)','12');
+            if(v===null)return;chargeableMonths=Number(v);
+            if(!Number.isInteger(chargeableMonths)||chargeableMonths<1||chargeableMonths>12)return alert('Choose 1–12 chargeable months.');
+        }
         try {
             await api(ledgerPath() + encodeURIComponent(student.id) + '/years', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ academicYear: y.trim(), openingBalance: opening }),
+                body: JSON.stringify({ academicYear: y.trim(), openingBalance: opening,...(chargeableMonths?{chargeableMonths}:{}) }),
             });
             await load();
             renderYears();
@@ -465,7 +489,8 @@
                     if(existing)existing.academic_year=year;
                     data.discounts=data.discounts.filter(x=>!(x.academic_year===year&&x.month===result.discount.month));
                     data.discounts.push(result.discount);
-                    renderMonth({keepPayment:true});reconcileMonth();
+                    await refreshTransportBalances();
+                    if(version===openVersion)renderMonth({keepPayment:true});if(type!=='transport')reconcileMonth();
                 }
                 notifyActivity();
                 refreshRegister(type);
@@ -569,7 +594,8 @@
             );
             if(version===openVersion){
                 data.payments = data.payments.filter((p) => String(p.id) !== String(paymentId));
-                renderMonth({keepPayment:true,keepDiscount:true});
+                await refreshTransportBalances();
+                if(version===openVersion)renderMonth({keepPayment:true,keepDiscount:true});
             }
             notifyActivity();
             refreshRegister(type);
@@ -664,8 +690,9 @@
                 const {voucher_data,...record}=result.payment;
                 record.hasVoucher=!!(record.hasVoucher||voucher_data);
                 data.payments=data.payments.filter(p=>String(p.id)!==String(record.id));data.payments.push(record);
-                renderMonth({keepDiscount:!!root.querySelector('#ledgerDiscountForm[data-dirty]')});
-                reconcileMonth();
+                await refreshTransportBalances();
+                if(version===openVersion)renderMonth({keepDiscount:!!root.querySelector('#ledgerDiscountForm[data-dirty]')});
+                if(type!=='transport')reconcileMonth();
             }
             // Use the original student's details even if the sidebar changed.
             if(receiptWindow&&!receiptWindow.closed){
