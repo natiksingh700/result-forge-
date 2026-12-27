@@ -1,5 +1,6 @@
 'use strict';
 const access=require('./platform-access');
+const builder=require('./apk-builder');
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const schema=`
 CREATE TABLE IF NOT EXISTS rf_school_branding(
@@ -16,7 +17,7 @@ const slugOK=s=>typeof s==='string'&&/^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/.te
 const domainOK=s=>typeof s==='string'&&s.length<=253&&/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$/.test(s)&&!s.endsWith('.onrender.com')&&!s.endsWith('.localhost')&&!s.endsWith('.invalid')&&!s.endsWith('.test');
 const colorOK=s=>typeof s==='string'&&/^#[0-9a-f]{6}$/i.test(s);
 const escape=s=>String(s).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
-const select='SELECT user_email,enabled,slug,display_name,primary_color,accent_color,custom_domain,logo,apk_download_url,apk_version,(SELECT id FROM users WHERE lower(email)=rf_school_branding.user_email) AS school_id FROM rf_school_branding';
+const select='SELECT b.user_email,b.enabled,b.slug,b.display_name,b.primary_color,b.accent_color,b.custom_domain,b.logo,b.apk_download_url,b.apk_version,(SELECT id FROM users WHERE lower(email)=b.user_email) AS school_id,'+builder.metadataSQL('b')+' AS generated_apk FROM rf_school_branding b';
 const publicBrand=r=>r?{enabled:r.enabled,slug:r.slug,display_name:r.display_name,primary_color:r.primary_color,accent_color:r.accent_color,custom_domain:r.custom_domain,has_logo:!!r.logo,apk_download_url:r.apk_download_url,apk_version:r.apk_version}:null;
 async function settings(db,email){return publicBrand((await db.query(select+' WHERE user_email=$1',[email])).rows[0]);}
 function validLogo(value){
@@ -41,6 +42,7 @@ function hostedRelease(r){
  }catch{return null;}
 }
 function release(r){
+ const generated=r?.generated_apk;if(generated?.has_apk&&Number(generated.school_id)===Number(r.school_id)&&generated.version&&generated.sha256)return {kind:'generated',version:generated.version,sha256:generated.sha256};
  const hosted=hostedRelease(r);if(hosted)return {kind:'hosted',...hosted};
  if(r?.apk_download_url){try{return {kind:'external',url:apkURL(r.apk_download_url),version:r.apk_version||'0.0.0'};}catch{}}
  return null;
@@ -48,7 +50,7 @@ function release(r){
 function ownerSummary(s){
  if(!s.branding)return s;
  const r=release({...s.branding,school_id:s.id});
- s.branding={...s.branding,apk_ready:!!r,apk_hosted:r?.kind==='hosted',published_apk_version:r?.version||null};
+ s.branding={...s.branding,apk_ready:!!r,apk_hosted:!!r&&r.kind!=='external',apk_builder_ready:builder.ready(),published_apk_version:r?.version||null};
  return s;
 }
 function apkURL(raw){
@@ -123,12 +125,13 @@ function render(html,req){
 }
 function logo(req,res){const r=req.schoolBrand;if(!r)return res.sendStatus(404);if(!r.logo)return res.sendFile(require('path').join(__dirname,'school-mark.svg'));const [,mime,data]=r.logo.match(/^data:image\/(png|jpeg);base64,(.*)$/);res.set('X-Content-Type-Options','nosniff').type('image/'+mime).send(Buffer.from(data,'base64'));}
 function manifest(req,res){const r=req.schoolBrand;if(!r)return res.sendStatus(404);const prefix=req.brandPrefix||'';res.type('application/manifest+json').json({id:prefix+'/',name:r.display_name,short_name:r.display_name.slice(0,32),start_url:prefix+'/',scope:prefix+'/',display:'standalone',background_color:'#ffffff',theme_color:r.primary_color,icons:[{src:prefix+'/brand-logo',sizes:'any',type:r.logo?.startsWith('data:image/png')?'image/png':r.logo?'image/jpeg':'image/svg+xml',purpose:'any'}]});}
-function download(req,res){
+async function download(req,res,pool){
  const r=req.schoolBrand,app=r&&release(r);if(!app)return res.status(404).send('This school has not published its Android app yet.');
  res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'});
  if(app.kind==='external')return res.redirect(302,app.url);
- if(crypto.createHash('sha256').update(fs.readFileSync(app.file)).digest('hex')!==app.sha256)return res.status(503).send('School app release could not be verified.');
+ let bytes;try{if(app.kind==='generated'){const r0=(await pool.query('SELECT apk FROM rf_school_apk_builds WHERE user_email=$1 AND school_id=$2 AND sha256=$3',[r.user_email,r.school_id,app.sha256])).rows[0];bytes=r0?.apk;}else bytes=fs.readFileSync(app.file);}catch{return res.status(503).send('School app unavailable. Try again.');}
+ if(!bytes||crypto.createHash('sha256').update(bytes).digest('hex')!==app.sha256)return res.status(503).send('School app release could not be verified.');
  const filename=r.display_name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80)||r.slug;
- res.type('application/vnd.android.package-archive').download(app.file,filename+'.apk');
+ res.attachment(filename+'.apk').type('application/vnd.android.package-archive').send(bytes);
 }
-module.exports={schema,settings,save,middleware,assertSchool,render,logo,manifest,download,release,ownerSummary};
+module.exports={schema,settings,save,middleware,assertSchool,render,logo,manifest,download,release,ownerSummary,hostedRelease};

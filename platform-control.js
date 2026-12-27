@@ -1,6 +1,7 @@
 'use strict';
 const crypto=require('node:crypto'),bcrypt=require('bcrypt'),schoolDeletion=require('./school-deletion'),studentQuota=require('./student-quota'),staffQuota=require('./staff-quota'),platformAccess=require('./platform-access'),platformActivity=require('./platform-activity');
 const whiteLabel=require('./white-label');
+const apkBuilder=require('./apk-builder');
 const features=Object.freeze({
  academics:'Student database, results & gate pass',admit_cards:'Admit cards',transfer_certificates:'Transfer certificates',
  student_attendance:'Student attendance',staff_management:'Staff database & staff attendance',staff_reports:'Staff daily reports',
@@ -102,9 +103,10 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  rf_active_student_count(lower(u.email)) AS student_count,(SELECT student_limit FROM rf_school_student_limits WHERE user_email=lower(u.email)) AS student_limit,
  (SELECT staff_limit FROM rf_school_staff_limits WHERE user_email=lower(u.email)) AS staff_limit,
  ${platformActivity.sqlColumns},${platformAccess.schoolColumns},
- (SELECT jsonb_build_object('enabled',b.enabled,'slug',b.slug,'display_name',b.display_name,'primary_color',b.primary_color,'accent_color',b.accent_color,'custom_domain',b.custom_domain,'has_logo',b.logo IS NOT NULL,'apk_download_url',b.apk_download_url,'apk_version',b.apk_version) FROM rf_school_branding b WHERE b.user_email=lower(u.email)) AS branding,
+ (SELECT jsonb_build_object('enabled',b.enabled,'slug',b.slug,'display_name',b.display_name,'primary_color',b.primary_color,'accent_color',b.accent_color,'custom_domain',b.custom_domain,'has_logo',b.logo IS NOT NULL,'apk_download_url',b.apk_download_url,'apk_version',b.apk_version,'generated_apk',${apkBuilder.metadataSQL('b')}) FROM rf_school_branding b WHERE b.user_email=lower(u.email)) AS branding,
  coalesce((SELECT jsonb_agg(jsonb_build_object('feature',l.feature,'locked_at',l.locked_at) ORDER BY l.feature) FROM rf_school_feature_locks l WHERE l.user_email=lower(u.email)),'[]'::jsonb) AS locked
  FROM users u LEFT JOIN user_settings s ON lower(s.email)=lower(u.email) LEFT JOIN rf_school_access_policy p ON p.user_email=lower(u.email) WHERE lower(u.email)<>'demo@school.com' ORDER BY name,email`);res.json({features,schools:r.rows.map(whiteLabel.ownerSummary),plans:await platformAccess.plans(pool)});}));
+ app.post('/api/platform-control/build-apk',wrap(async(req,res)=>{await authorize(req);res.status(202).json(await apkBuilder.start(pool,req.body));}));
  app.put('/api/platform-control/branding',wrap(async(req,res)=>{await authorize(req);res.json(await whiteLabel.save(pool,req.body));}));
  app.put('/api/platform-control/lock',wrap(async(req,res)=>{await authorize(req);const {email,feature,locked}=req.body||{},school=normalize(email);
   if(!Object.hasOwn(features,feature)||typeof locked!=='boolean'||!school||school==='demo@school.com')throw fail('Select a valid school and feature.');

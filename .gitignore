@@ -3,3 +3,8 @@ node_modules/
 database.sqlite
 *.log
 test_*.png
+
+# Android build-time toolchain and private signing files
+android/.builder-sdk/
+*.p12
+*.jks
