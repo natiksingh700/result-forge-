@@ -1,0 +1,49 @@
+(() => {
+ 'use strict';
+ if(!document.documentElement.classList.contains('rf-android-app'))return;
+ const release=document.querySelector('meta[name="rf-app-release"]')?.content;
+ const installed=navigator.userAgent.match(/ResultForgeAndroid\/([\d.]+)/)?.[1]||'1.0';
+ const seenKey='rf-android-seen-release',snoozeKey='rf-android-update-snooze';
+ let checking=false,banner=null,shown='';
+ function greater(a,b){const x=String(a).split('.').map(Number),y=String(b).split('.').map(Number);for(let i=0;i<Math.max(x.length,y.length);i++){const d=(x[i]||0)-(y[i]||0);if(d)return d>0;}return false;}
+ function store(key,value){try{localStorage.setItem(key,value);}catch{}}
+ function read(key){try{return localStorage.getItem(key);}catch{return null;}}
+ function dismiss(){banner?.remove();banner=null;}
+ function show(kind,version,manual=false){
+  const key=kind+':'+version;if(banner&&shown===key&&!manual)return;
+  try{const idle=JSON.parse(read(snoozeKey)||'{}');if(!manual&&idle.key===key&&Date.now()<idle.until)return;}catch{}
+  if(document.querySelector('dialog[open]')&&!manual)return;
+  shown=key;dismiss();banner=document.createElement('aside');banner.className='rf-app-update no-print';banner.setAttribute('role','status');
+  const title=document.createElement('strong'),p=document.createElement('p'),actions=document.createElement('div');actions.className='rf-app-update-actions';
+  title.textContent=kind==='apk'?'New Android app available':kind==='web'?'ResultForge update available':kind==='welcome'?'Your new app layout is ready':'App is up to date';
+  p.textContent=kind==='apk'?'Version '+version+' is ready. Download and install it to update your app.':kind==='web'?'New improvements are ready. Save your current work before applying the update.':kind==='welcome'?'Use the bottom tabs for Students, Fees, Accounts and Staff. All your existing school data is unchanged.':'You already have the latest available update.';
+  const later=document.createElement('button');later.type='button';later.className='rf-app-update-secondary';later.textContent=kind==='web'||kind==='apk'?'Later':'Got it';
+  later.onclick=()=>{store(snoozeKey,JSON.stringify({key,until:Date.now()+3600000}));dismiss();};actions.append(later);
+  if(kind==='apk'){
+   const link=document.createElement('a');link.href='/download/resultforge.apk';link.download='ResultForge.apk';link.className='rf-app-update-primary';link.textContent='Download APK';actions.append(link);
+  }else if(kind==='web'){
+   const apply=document.createElement('button');apply.type='button';apply.className='rf-app-update-primary';apply.textContent='Update now';
+   apply.onclick=()=>{if(confirm('Apply the update now? Save any unfinished entries before continuing.'))location.reload();};actions.append(apply);
+  }
+  banner.append(title,p,actions);document.body.append(banner);
+ }
+ async function check(manual=false){
+  if(checking||document.hidden)return;checking=true;
+  try{
+   const response=await fetch('/api/app-version',{cache:'no-store'});if(!response.ok)throw Error('Update service unavailable.');
+   const value=await response.json();if(!value.revision||!value.apkVersion)throw Error('Update information unavailable.');
+   if(greater(value.apkVersion,installed))show('apk',value.apkVersion,manual);
+   else if(value.revision!==release)show('web',value.revision,manual);
+   else if(manual)show('current',value.revision,true);
+   else if(!document.getElementById('mainAppWrapper')?.classList.contains('hidden')){
+    const seen=read(seenKey);
+    if(seen!==release){store(seenKey,release);if(!seen)show('welcome',release);}
+   }
+  }catch(e){if(manual)alert(e.message||'Could not check for updates.');}finally{checking=false;}
+ }
+ window.RFCheckAppUpdate=()=>check(true);
+ function init(){check();setInterval(()=>check(),5*60*1000);window.addEventListener('focus',()=>check());window.addEventListener('online',()=>check());document.addEventListener('visibilitychange',()=>{if(!document.hidden)check();});
+  const app=document.getElementById('mainAppWrapper');if(app)new MutationObserver(()=>{if(!app.classList.contains('hidden'))check();}).observe(app,{attributes:true,attributeFilter:['class']});
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+})();

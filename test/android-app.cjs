@@ -20,28 +20,67 @@ const base='http://127.0.0.1:'+ (process.env.PORT||5091)+'/',apk=fs.readFileSync
   await p.waitForFunction(()=>nativeMessages.some(j=>j.type==='export-end'));const messages=await p.evaluate(()=>nativeMessages);assert.equal(messages[0].name,'fees.csv');assert.equal(messages[0].size,17);assert.equal(Buffer.from(messages.find(m=>m.type==='export-chunk').data,'base64').toString(),'test,amount\nfoo,1');
   await p.evaluate(()=>window.print());await p.waitForFunction(()=>nativeMessages.some(m=>m.type==='print'&&!m.popup));
   console.log('PASS app export bridge preserves bytes even after immediate URL revocation; native print message');
-  await p.click('#demoLoginBtn');await p.waitForSelector('#newStudent');
+  await p.click('#demoLoginBtn');await p.waitForSelector('#rfAppHub');
+  assert(await p.locator('#rfAppBottom').isVisible());assert(!await p.locator('#portalNav').isVisible());assert(!await p.locator('#manageView').isVisible());
+  await p.screenshot({path:'/tmp/rf-app-home.png',fullPage:false});
   const targets=[
-   ['tabManageBtn',null,'manageView'],['tabGenerateBtn',null,'generateView'],['navShowAdmitCardBtn',null,'admitCardView'],
-   ['navStaffDatabaseBtn','navStaffSectionBtn','staffDatabasePage'],['navStaffAttendanceBtn','navStaffSectionBtn','staffAttendancePage'],
-   ['navShowFeeManagerBtn','navFeeSectionBtn','feeFoldersView'],['navShowTransportBtn','navFeeSectionBtn','transportRegisterView'],
-   ['navShowUniformBtn','navFeeSectionBtn','extraFeeView'],['navShowExamBtn','navFeeSectionBtn','extraFeeView'],['navShowMaterialBtn','navFeeSectionBtn','extraFeeView'],
-   ['navShowReportBtn','navAccountSectionBtn','moneyReportView'],['navShowProfitLossBtn','navAccountSectionBtn','profitLossView'],
-   ['navShowSavedResultsBtn',null,'savedView'],['navShowSavedAdmitsBtn',null,'savedAdmitView'],['navShowActivityHistoryBtn',null,'activityHistoryView'],
-   ['tcOpen',null,'tcDesk','tcClose'],['gateOpen',null,'gateTitle','gpClose']
+   ['tabManageBtn','students','manageView'],['tabGenerateBtn','students','generateView'],['navShowAdmitCardBtn','students','admitCardView'],
+   ['navStaffDatabaseBtn','staff','staffDatabasePage'],['navStaffAttendanceBtn','staff','staffAttendancePage'],
+   ['navShowFeeManagerBtn','fees','feeFoldersView'],['navShowTransportBtn','fees','transportRegisterView'],
+   ['navShowUniformBtn','fees','extraFeeView'],['navShowExamBtn','fees','extraFeeView'],['navShowMaterialBtn','fees','extraFeeView'],
+   ['navShowReportBtn','accounts','moneyReportView'],['navShowProfitLossBtn','accounts','profitLossView'],
+   ['navShowSavedResultsBtn','students','savedView'],['navShowSavedAdmitsBtn','students','savedAdmitView'],['navShowActivityHistoryBtn','more','activityHistoryView'],
+   ['tcOpen','students','tcDesk','tcClose'],['gateOpen','students','gateTitle','gpClose']
   ];
+  await p.locator('.rf-app-update-secondary').click().catch(()=>{});
   for(const width of [390,320,430]){
    await p.setViewportSize({width,height:844});
-   for(const [nav,parent,view,close] of targets){
-    if(!await p.locator('#portalNav').isVisible())await p.click('#openNav');
-    if(parent&&!await p.locator('#'+nav).isVisible())await p.click('#'+parent);
-    await p.click('#'+nav);await p.waitForSelector('#'+view,{state:'visible'});
+   for(const [route,group,view,close] of targets){
+    if(group==='more')await p.getByRole('button',{name:'More tools',exact:true}).click();
+    else await p.locator('#rfAppBottom [data-group="'+group+'"]').click();
+    await p.locator('[data-rf-route="'+route+'"]').click();await p.waitForSelector('#'+view,{state:'visible'});
     await p.waitForTimeout(100);
     const size=await p.evaluate(()=>({w:innerWidth,doc:document.documentElement.scrollWidth}));
-    assert(size.doc<=size.w+2,nav+' '+width+' '+JSON.stringify(size));
+    assert(size.doc<=size.w+2,route+' '+width+' '+JSON.stringify(size));
+    if(width===390&&route==='navShowReportBtn')await p.screenshot({path:'/tmp/rf-app-report.png',fullPage:false});
+    if(width===390&&route==='navShowFeeManagerBtn')await p.screenshot({path:'/tmp/rf-app-fees.png',fullPage:false});
     if(close)await p.click('#'+close);
    }
   }
+  await p.setViewportSize({width:390,height:844});
+  await p.locator('#rfAppBottom [data-group="fees"]').click();
+  await p.locator('[data-rf-route="navShowFeeManagerBtn"]').click();
+  await p.locator('#feeClassFolderGrid .fee-folder-card').first().click();
+  await p.waitForSelector('#feeTableBody tr td[data-rf-label]');
+  const classSettings=p.locator('#feeClassSettings .rf-app-settings-toggle');
+  assert.equal(await classSettings.getAttribute('aria-expanded'),'false');assert(!(await p.locator('#feeClassDefaultInput').isVisible()));
+  await classSettings.click();assert(await p.locator('#feeClassDefaultInput').isVisible());await classSettings.click();
+
+  const cardStyle=await p.locator('#feeTableBody tr').first().evaluate(e=>({display:getComputedStyle(e).display,names:[...e.cells].map(c=>c.dataset.rfLabel),w:e.getBoundingClientRect().width}));
+  assert.equal(cardStyle.display,'grid');assert(cardStyle.names.some(x=>x.includes('Student Name')));assert(cardStyle.w<=390);
+  await p.screenshot({path:'/tmp/rf-app-fee-cards.png',fullPage:false});
+  await p.evaluate(()=>window.RFAndroidBack());await p.waitForSelector('#feeFoldersView',{state:'visible'});
+  await p.evaluate(()=>window.RFAndroidBack());await p.waitForSelector('[data-rf-route="navShowFeeManagerBtn"]',{state:'visible'});
+  await p.locator('#rfAppBottom [data-group="accounts"]').click();await p.locator('[data-rf-route="navShowReportBtn"]').click();
+  await p.waitForSelector('#paymentModeSection .rf-app-folder-toggle');assert.equal(await p.locator('#paymentModeSection .rf-app-folder-toggle').getAttribute('aria-expanded'),'false');
+  await p.locator('#paymentModeSection .rf-app-folder-toggle').click();await p.locator('#paymentModeFolders button').first().click();
+  await p.waitForFunction(()=>!document.getElementById('reportBackLabel').hidden);
+  await p.evaluate(()=>window.RFAndroidBack());await p.waitForFunction(()=>document.getElementById('reportBackLabel').hidden);
+  await p.evaluate(()=>window.RFAndroidBack());await p.waitForSelector('[data-rf-route="navShowReportBtn"]',{state:'visible'});
+  console.log('PASS labelled fee cards, collapsible report folders, Android back to folder then section');
+  await p.locator('#rfAppBottom [data-group="students"]').click();await p.locator('[data-rf-route="tabGenerateBtn"]').click();
+  assert(!(await p.locator('#instName').isVisible()));assert(await p.locator('#selectClassToGenerate').isVisible());
+  await p.locator('#rfInstitutionSettings .rf-app-settings-toggle').click();assert(await p.locator('#instName').isVisible());
+  await p.getByRole('button',{name:'More tools',exact:true}).click();await p.locator('[data-rf-route="instName"]').click();assert(await p.locator('#instName').isVisible());
+  console.log('PASS collapsed class configuration and institution settings accessible on demand');
+
+  // Update version and release popup, using simulated new deployment metadata only.
+  const current=await (await fetch(base+'api/app-version')).json();
+  await ctx.route('**/api/app-version',r=>r.fulfill({json:{...current,revision:'test-deployment'}}));
+  await p.evaluate(()=>window.RFCheckAppUpdate());await p.getByText('ResultForge update available',{exact:true}).waitFor();assert(await p.getByText('Update now',{exact:true}).isVisible());await p.getByText('Later',{exact:true}).click();
+  await ctx.route('**/api/app-version',r=>r.fulfill({json:{...current,apkVersion:'2.0.0'}}));
+  await p.evaluate(()=>window.RFCheckAppUpdate());await p.getByText('New Android app available',{exact:true}).waitFor();assert.equal(await p.getByText('Download APK',{exact:true}).getAttribute('href'),'/download/resultforge.apk');await p.getByText('Later',{exact:true}).click();
+  console.log('PASS update popup for both web and downloadable APK versions');
   assert.deepEqual(errors,[]);console.log('PASS all 17 app sections reachable at 320/390/430px with no page-level horizontal clipping');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
