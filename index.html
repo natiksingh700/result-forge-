@@ -14,7 +14,7 @@
     <link rel="stylesheet" href="profit-loss.css?v=1">
     <link rel="stylesheet" href="app-layout.css?v=1">
     <link rel="stylesheet" href="payment-settings.css?v=3">
-    <link rel="stylesheet" href="portal.css?v=7">
+    <link rel="stylesheet" href="portal.css?v=8">
     <link rel="stylesheet" href="premium.css?v=1">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
@@ -224,7 +224,7 @@
          <button type="button" role="tab" id="rfStaffAccountsTab" aria-selected="false" aria-controls="rfStaffAccountsPanel" tabindex="-1">Staff Login Accounts <span id="rfStaffAccountCount" class="rf-account-count">0</span></button>
         </div>
         <label class="rf-account-search">Search accounts<input type="search" id="rfPortalAccountSearch" placeholder="Search by student name, class or roll number" autocomplete="off"></label>
-        <section id="rfStudentAccountsPanel" role="tabpanel" aria-labelledby="rfStudentAccountsTab"><div id="rfPortalStudents"></div></section>
+        <section id="rfStudentAccountsPanel" role="tabpanel" aria-labelledby="rfStudentAccountsTab"><div class="rf-account-bulk"><div><strong>Student passwords</strong><small>Use each student’s existing 12-digit roll number.</small></div><button type="button" id="rfBulkStudentPasswords" class="btn-primary"><i class="ph ph-key"></i>Bulk Generate Passwords</button></div><div id="rfPortalStudents"></div></section>
         <section id="rfStaffAccountsPanel" role="tabpanel" aria-labelledby="rfStaffAccountsTab" hidden><div id="rfPortalStaff"></div></section>
        </section>
       </details>
@@ -551,7 +551,6 @@
                         <p>Find students, update details and track results.</p>
                         <div class="section-actions">
                             <button type="button" id="newStudent" class="btn-primary"><i class="ph ph-plus"></i>Add Student</button>
-                            <button type="button" id="rfBulkStudentPasswords" class="btn-secondary"><i class="ph ph-key"></i>Bulk Generate Passwords</button>
                         </div>
                     </div>
                 </header>
@@ -1481,7 +1480,7 @@
     <script src="transfer-certificate.js?v=4"></script>
     <script src="school.js?v=4"></script>
     <script src="payment-settings.js?v=3"></script>
-    <script defer src="portal-admin.js?v=4"></script>
+    <script defer src="portal-admin.js?v=5"></script>
     <script src="app-layout.js?v=5"></script>
     <script src="app-update.js?v=2"></script>
 <dialog id="rfPortalDialog" class="rf-portal-dialog"><header><h2 id="rfPortalDialogTitle"></h2><button type="button" id="rfPortalDialogClose" class="btn-secondary">Close</button></header><div id="rfPortalDialogBody"></div></dialog>
