@@ -96,6 +96,7 @@ async function setup(c){await c.query(`
     v_date:=(p_payload->>'date')::date;
     IF v_staff.archived AND NOT EXISTS(SELECT 1 FROM staff_attendance_days WHERE user_email=p_email AND staff_id=p_id AND attendance_date=v_date) THEN RETURN jsonb_build_object('error','Cannot add new attendance for archived staff.','status',400); END IF;
     INSERT INTO staff_attendance_days(user_email,staff_id,attendance_date,status,method,note) VALUES(p_email,p_id,v_date,p_payload->>'status','manual',p_payload->>'note') ON CONFLICT(user_email,staff_id,attendance_date) DO UPDATE SET status=excluded.status,method='manual',note=excluded.note,recorded_at=now() RETURNING * INTO v_day;
+    PERFORM rf_staff_reconcile_inferred_day(p_email,v_date,v_now);
     SELECT count(*)::int INTO v_count FROM staff_attendance_days WHERE user_email=p_email AND staff_id=p_id;
     v_result:=jsonb_build_object('ok',true,'record',to_jsonb(v_day)-'user_email','attendanceCount',v_count);v_action:='edited';v_summary:='Staff attendance manually recorded: '||v_staff.name||' · '||v_date||' · '||v_day.status;
    ELSE RETURN jsonb_build_object('error','Unsupported staff action.','status',400); END IF;

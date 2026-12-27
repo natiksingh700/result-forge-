@@ -1,4 +1,5 @@
 'use strict';
+const staffFinance=require('./staff-finance');
 const crypto = require('node:crypto');
 const receiptIdentity=require('./receipt-identity');
 const dateOK = (s) =>
@@ -570,6 +571,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
             await writeAuditEvent(req,{category:'report',action:'edited',entityType:'report_folder',entityId:'school-cashbook',summary:'School cash book renamed · '+current+' → '+newName,beforeData:{kind,name:current},afterData:{kind,name:newName}},c);
             return {success:true,name:newName};
         }
+        if(kind==='person'&&ref&&(await staffFinance.directory(c,email)).some(p=>staffFinance.same(p,{name,staffRef:ref})))throw bad('Registered staff name and ID come from Staff Database. This folder cannot be renamed independently.');
         const oldKey=reportFolderKey(kind,name,ref), newKey=reportFolderKey(kind,newName,ref);
         if(kind==='expense'&&[name,newName].some(x=>x.toLowerCase()==='expenses'))
             throw bad('The main cash book has its own rename option and cannot be replaced.');
@@ -599,9 +601,31 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
         await writeAuditEvent(req,{category:'report',action:'edited',entityType:'report_folder',entityId:newKey,summary:'Folder renamed · '+name+' → '+newName,beforeData:{kind,name,staffRef:ref},afterData:{kind,name:newName,staffRef:ref}},c);
         return {success:true,name:newName};
     });
+    // Link a historical unregistered staff folder as a whole. Refuse collisions
+    // rather than automatically merging two financial ledgers or salary histories.
+    route('put','report-folders/link-staff',async(c,email,body,req)=>{
+        const source={name:tidy(body.name),staffRef:tidy(body.staffRef)},target=await staffFinance.byId(c,email,body.registeredStaffId);
+        if(body.confirm!==true||!source.name||source.name.length>160||source.staffRef.length>60)throw bad('Confirm the existing staff folder to link.');
+        if(target.archived)throw bad('Choose an active registered staff member.');
+        if(staffFinance.norm(source.name)!==staffFinance.norm(target.name))throw bad('Select a registered staff member with the same name.');
+        if(staffFinance.same(source,target))return {success:true,name:target.name,staffRef:target.staffRef};
+        const registry=await staffFinance.directory(c,email);
+        if(source.staffRef&&registry.some(p=>staffFinance.norm(p.staffRef)===staffFinance.norm(source.staffRef)&&p.id!==target.id))throw bad('This ID belongs to a different registered staff member.');
+        const oldParty=JSON.stringify([staffFinance.norm(source.name),staffFinance.norm(source.staffRef)]),newParty=JSON.stringify([staffFinance.norm(target.name),staffFinance.norm(target.staffRef)]),oldKey=reportFolderKey('person',source.name,source.staffRef),newKey=reportFolderKey('person',target.name,target.staffRef);
+        if(await staffFinance.ledgerExists(c,email,target)||(await c.query('SELECT 1 FROM report_folder_archives WHERE user_email=$1 AND folder_key=$2',[email,newKey])).rowCount)throw staffFinance.error('The registered staff already has a separate finance folder. Review both ledgers before linking; no records were changed.',409);
+        const rows=(await c.query('SELECT DISTINCT name,staff_ref AS "staffRef" FROM report_entries WHERE user_email=$1',[email])).rows.filter(r=>staffFinance.same(r,source));
+        const salaryCount=(await c.query('SELECT count(*)::int AS n FROM school_salaries WHERE user_email=$1 AND party=$2',[email,oldParty])).rows[0].n;
+        if(!rows.length&&!salaryCount)throw staffFinance.error('The existing folder was not found.',404);
+        let changed=0;for(const row of rows)changed+=(await c.query("UPDATE report_entries SET name=$4,staff_ref=$5,party_type='staff',version=version+1 WHERE user_email=$1 AND name=$2 AND staff_ref=$3",[email,row.name,row.staffRef,target.name,target.staffRef])).rowCount;
+        await c.query('UPDATE school_salaries SET party=$3,name=$4,staff_ref=$5 WHERE user_email=$1 AND party=$2',[email,oldParty,newParty,target.name,target.staffRef]);
+        await c.query('UPDATE report_folder_archives SET folder_key=$3,name=$4,staff_ref=$5 WHERE user_email=$1 AND folder_key=$2',[email,oldKey,newKey,target.name,target.staffRef]);
+        await writeAuditEvent(req,{category:'report',action:'edited',entityType:'report_folder',entityId:newKey,summary:'Staff folder linked to registered ID '+target.staffRef,beforeData:source,afterData:{name:target.name,staffRef:target.staffRef,entries:changed,salaries:salaryCount}},c);
+        return {success:true,name:target.name,staffRef:target.staffRef,entries:changed,salaries:salaryCount};
+    });
     route('put', 'salary', async (c, email, body, req) => {
-        const name = tidy(body.name),
-            ref = tidy(body.staffRef),
+        const person=await staffFinance.resolve(c,email,body,{name:body.name,staffRef:body.staffRef},{legacy:body.legacyFolder===true});
+        const name = tidy(person.name),
+            ref = tidy(person.staffRef),
             salaryType = body.salaryType ?? 'monthly',
             month = body.period ?? (salaryType==='datewise'&&dateOK(body.date)?body.date.slice(0,7):'');
         if (!name || name.length > 160 || ref.length > 60 || name.includes('\0') || ref.includes('\0') ||
