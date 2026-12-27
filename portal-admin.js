@@ -22,6 +22,33 @@ window.RFPortalCredential=async(role,id,action,name)=>{
   refreshRows(role);
  }catch(e){if(dialog.open)body.replaceChildren(element('p',e.message));}finally{requesting=false;}
 };
+const bulkButton=$('rfBulkStudentPasswords');
+bulkButton.onclick=async()=>{
+ if(requesting)return;if(sessionStorage.currentUser==='demo@school.com'){alert('The demo account is read-only.');return;}
+ if(!confirm('Generate roll-number passwords for all active students? Old random student passwords will be replaced and their sessions signed out. Already correct passwords and disabled logins will be left unchanged.'))return;
+ requesting=true;bulkButton.disabled=true;
+ const modalBody=modal('Bulk Generate Student Passwords'),progress=element('p','Preparing student accounts…'),note=element('p','Passwords are the existing 12-digit student roll numbers. Keep this window open until the operation finishes.','rf-portal-muted');
+ modalBody.append(progress,note);$('rfPortalDialogClose').disabled=true;
+ const onCancel=e=>e.preventDefault();dialog.addEventListener('cancel',onCancel);
+ const totals={generated:0,converted:0,already:0,disabled:0,missingFather:0,processed:0};
+ let after='',failed=false;
+ try{
+  do{
+   const result=await api('/student-passwords/bulk','POST',{after});
+   for(const k of Object.keys(totals))totals[k]+=Number(result[k])||0;
+   progress.textContent='Processed '+totals.processed+' students · '+(totals.generated+totals.converted)+' passwords updated';
+   after=result.next;
+  }while(after);
+ }catch(e){failed=true;note.textContent=e.message+' You can safely run Bulk Generate again to finish.';}
+ finally{
+  try{await window.rfStudents?.fetchRoster();window.rfStudents?.renderDbTable();refreshRows('student');}catch{}
+  progress.textContent=(failed?'Partially completed':'Completed')+' · '+totals.processed+' students checked';
+  const grid=element('div',undefined,'rf-profile-grid');
+  for(const [label,value] of [['New passwords',totals.generated],['Old passwords converted',totals.converted],['Already correct',totals.already],['Disabled logins skipped',totals.disabled],['Missing father name',totals.missingFather]]){const item=element('div');item.append(element('small',label),element('strong',String(value)));grid.append(item);}
+  modalBody.append(grid);if(!failed)note.textContent='Students can sign in with their name, father name and roll number. Existing correct passwords were not reset.';
+  dialog.removeEventListener('cancel',onCancel);$('rfPortalDialogClose').disabled=false;bulkButton.disabled=false;requesting=false;
+ }
+};
 function homeworkRows(target,list){target.replaceChildren();if(!list.length){target.append(element('p','No homework yet.','rf-portal-muted'));return;}for(const h of list){const card=element('article',undefined,'rf-portal-entry');card.append(element('strong',h.subject_name+' · '+(h.class_key||'')),element('h3',h.title),element('p',h.details),element('small','Due '+h.due_date));target.append(card);}}
 window.RFViewStaffPortal=async id=>{modal('Staff portal · Admin view').append(element('p','Loading…'));try{const r=await api('/staff-view/'+encodeURIComponent(id));if(!dialog.open)return;body.replaceChildren();if(r.photo){const img=element('img');img.className='rf-portal-avatar';img.alt='Staff photo';img.src=r.photo;body.append(img);}body.append(element('h3',r.member.name),element('p','Staff ID: '+r.member.staff_code+' · Roll Number '+r.member.roll_number),element('p','Read-only school admin view. Staff password is not used.'),element('h3','Assigned classes and subjects'));for(const a of r.assignments)body.append(element('p',a.class_key+' · '+a.subject_name));body.append(element('h3','Homework'));const list=element('div');homeworkRows(list,r.homework);body.append(list);}catch(e){if(dialog.open)body.replaceChildren(element('p',e.message));}};
 document.addEventListener('click',e=>{const b=e.target.closest('[data-portal-role]');if(b)window.RFPortalCredential(b.dataset.portalRole,b.dataset.portalMember,b.dataset.portalAction,b.dataset.portalName);const v=e.target.closest('[data-portal-view]');if(v)window.RFViewStaffPortal(v.dataset.portalView);});

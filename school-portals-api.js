@@ -152,6 +152,32 @@ function install(app,{pool,dbReady,requireAuth,secret}){
    return {password,rollNumber:roll.roll_number,passwordIsRollNumber:role==='student'&&password===roll.roll_number};
   });
  });
+ // Cursor batches finish within ordinary HTTP timeouts even for large schools.
+ // Already-converted credentials remain active; intentionally disabled accounts stay disabled.
+ admin('post','/student-passwords/bulk',async(email,req)=>{
+  const after=req.body?.after??'';if(typeof after!=='string'||after.length>256)throw fail('Invalid student cursor.');
+  if(!after)await rollSync(email);
+  return school.transaction(pool,async c=>{
+   await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',['portal:'+email]);
+   const rows=(await c.query(`SELECT s.id,s."fatherName" AS father,r.roll_number,r.login_disabled,
+       pcreds.member_id AS credential_id,pcreds.student_lookup,pcreds.must_change
+       FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id
+       JOIN portal_roll_numbers r ON r.user_email=s.user_email AND r.role='student' AND r.member_id=s.id
+       LEFT JOIN portal_credentials pcreds ON pcreds.user_email=s.user_email AND pcreds.role='student' AND pcreds.member_id=s.id
+       WHERE s.user_email=$1 AND NOT p.completed AND s.id>$2 ORDER BY s.id LIMIT 21`,[email,after])).rows;
+   const batch=rows.slice(0,20),counts={generated:0,converted:0,already:0,disabled:0,missingFather:0,processed:batch.length};
+   for(const row of batch){
+    if(row.login_disabled){counts.disabled++;continue;}
+    if(!clean(row.father)){counts.missingFather++;continue;}
+    if(row.credential_id&&row.student_lookup===lookup(row.roll_number)&&!row.must_change){counts.already++;continue;}
+    await credential(c,email,'student',row.id,!!row.credential_id);
+    // The roll number is already shown in the school roster; no separate reveal needed.
+    await c.query("UPDATE portal_credentials SET temporary_password=NULL WHERE user_email=$1 AND role='student' AND member_id=$2",[email,row.id]);
+    if(row.credential_id)counts.converted++;else counts.generated++;
+   }
+   return {...counts,next:rows.length>20?batch[batch.length-1].id:null};
+  });
+ });
  admin('get','/staff-view/:id',async(email,req)=>{
   const member=await getMember(pool,email,'staff',req.params.id);if(!member)throw fail('Staff not found.',404);
   const yr=academic.yearForDate(),[assignments,homework]=await Promise.all([pool.query('SELECT class_key,subject_name FROM portal_assignments WHERE user_email=$1 AND staff_id=$2 AND session_year=$3',[email,member.id,yr]),pool.query('SELECT id,class_key,subject_name,title,details,due_date FROM portal_homework WHERE user_email=$1 AND staff_id=$2 AND session_year=$3 ORDER BY created_at DESC',[email,member.id,yr])]);return {member,photo:await staffPhoto(email,member.id),assignments:assignments.rows,homework:homework.rows};
