@@ -19,7 +19,20 @@ test('late admission, leap and short months, versioned rule stops without changi
  assert.equal(c.total,100);assert(c.months.every(m=>m.month>='2026-12'));assert.equal(c.months.find(m=>m.month==='2027-02').due_date,'2027-02-28');
 });
 test('late fee receipt pays penalty only; regular installment never reduced',()=>{
- const c=calculate({...opts,base:12000,payments:[{date:'2026-12-31',amount:8900},{date:'2027-01-01',amount:100,payment_component:'late_fee'}]});
+ const c=calculate({...opts,base:12000,payments:[{date:'2026-04-01',amount:8900},{date:'2027-01-01',amount:100,payment_component:'late_fee'}]});
  assert.equal(c.total,100);assert.equal(c.paid,100);assert.equal(c.due,0);assert.equal(c.months.find(m=>m.month==='2027-01').installment,1000);
  assert.equal(c.months.find(m=>m.month==='2026-12').late_paid,100);
+});
+
+test('yearly regular fee splits even without penalty rules; penalty paid never reduces monthly regular amount',()=>{
+ const c=calculate({year:2026,base:12000,today:'2026-12-27',payments:[{date:'2026-12-27',amount:600},{date:'2026-12-27',amount:100,payment_component:'late_fee'}]});
+ assert.equal(c.months.length,12);assert(c.months.every(m=>m.installment===1000));
+ const dec=c.months.find(m=>m.month==='2026-12');assert.equal(dec.regular_paid,600);assert.equal(dec.regular_due,400);
+ const jan=c.months.find(m=>m.month==='2027-01');assert.equal(jan.installment,1000);assert.equal(jan.regular_paid,0);assert.equal(jan.regular_due,1000);
+});
+
+test('paying the selected month in full before month end does not create a late fee for that month despite earlier arrears',()=>{
+ const c=calculate({...opts,payments:[{date:'2026-12-20',amount:1000}]});
+ assert.equal(c.months.find(m=>m.month==='2026-12').regular_due,0);
+ assert.equal(c.total,0);
 });

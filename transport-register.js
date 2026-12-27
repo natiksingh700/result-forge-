@@ -75,9 +75,10 @@
   }
  }
  function rateHint(){
-  const monthly=$('transportFeeBasis').value==='monthly';$('transportFeeMonthsLabel').classList.toggle('hidden',!monthly);
-  const amount=Number($('transportFeeAmount').value)||0,count=monthly?Number($('transportFeeMonths').value)||12:1;
-  set('transportRateHint',monthly?'Monthly route fee per student: '+money(amount)+' · '+count+' chargeable months from April. Mid-month transfers keep the old charge for that month; the new rate starts next month.':'Annual contract: '+money(amount)+'. A monthly amount is not inferred for an annual plan. Choose Monthly fee if you want a monthly charge.');
+  const monthly=$('transportFeeBasis').value==='monthly';$('transportFeeMonthsLabel').classList.remove('hidden');
+  const amount=Number($('transportFeeAmount').value)||0,count=Number($('transportFeeMonths').value)||12;
+  const base=monthly?'Monthly route fee per student: '+money(amount)+' · '+count+' chargeable months from April. Mid-month transfers keep the old charge for that month; the new rate starts next month.':'Annual route fee: '+money(amount)+' · '+count+' chargeable months from April · '+money(Math.floor(amount*100/count)/100)+'/month (final charge adjusts rounding).';
+  set('transportRateHint',base+' Saving fills missing opening balances and monthly plans for active students on this route only. Existing manual balances and monthly overrides are preserved.');
  }
  function renderDetail(g){
   if(!g){route=null;render();return;}
@@ -86,7 +87,7 @@
   const canEdit=year===data.currentYear&&!g.historyOnly&&!!g.key;
   $('transportRateSettings').classList.toggle('hidden',!canEdit);
   set('transportRouteStatus',g.historyOnly?'Past route records and collections are shown below. Current student balances are separate from historical route collections.':!g.key?'Add these students’ addresses in Student Database to configure a route.':year!==data.currentYear?'Previous session: saved fees are read-only; existing payment history remains accessible.':'Route collection is attributed to the original receipt route; student balances include all session payments, even after a route change.');
-  if(canEdit){const r=data.rates.find(x=>x.route_key===g.key);$('transportFeeBasis').value=r?.basis||'monthly';$('transportFeeAmount').value=r?String(Number(r.rate)):'';$('transportFeeMonths').value=String(r?.basis==='monthly'?r.months:12);rateHint();}
+  if(canEdit){const r=data.rates.find(x=>x.route_key===g.key);$('transportFeeBasis').value=r?.basis||'monthly';$('transportFeeAmount').value=r?String(Number(r.rate)):'';$('transportFeeMonths').value=String(r?.basis==='monthly'?r.months:r?.annual_split_months||12);rateHint();}
   renderRows(g);
   renderRouteCollections(g);
  }
@@ -151,7 +152,7 @@
   const g=groups().find(x=>x.id===route),btn=$('saveTransportRate'),amount=$('transportFeeAmount');
   amount.value=amount.value.trim().replace(/,/g,'');if(saving||!g||!amount.value||!amount.reportValidity())return;
   saving=true;btn.disabled=true;
-  try{await request('route-fee',{method:'PUT',body:JSON.stringify({routeKey:g.key,year,basis:$('transportFeeBasis').value,rate:amount.value.trim().replace(/,/g,''),months:Number($('transportFeeMonths').value)})});await load(true);set('transportRouteStatus','Route fee saved. All students on this route are updated.');window.dispatchEvent(new Event('resultForge:activity-updated'));}
+  try{const result=await request('route-fee',{method:'PUT',body:JSON.stringify({routeKey:g.key,year,basis:$('transportFeeBasis').value,rate:amount.value.trim().replace(/,/g,''),months:Number($('transportFeeMonths').value)})});await load(true);set('transportRouteStatus','Route fee saved. '+result.initialized+' missing student opening balance(s) and monthly plan(s) filled. Existing manual balances and charges preserved.');window.dispatchEvent(new Event('resultForge:activity-updated'));}
   catch(e){set('transportRouteStatus',e.message);}finally{saving=false;btn.disabled=false;}
  };
  $('backTransportRoutes').onclick=()=>{route=null;render();};

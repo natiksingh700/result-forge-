@@ -1704,7 +1704,6 @@ app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
         for(const y of years.rows){
             const start=Number(y.academic_year.slice(0,4)),h=histories.find(x=>x.start_year===start),d=discounts.rows.filter(x=>Number(x.academic_year.slice(0,4))===start),pays=payments.rows.filter(x=>Number(x.academic_year.slice(0,4))===start);
             const opts=rules.filter(r=>r.start_year===start);
-            if(!opts.length)continue;
             const admissionDate=profile?.admission_date?new Date(profile.admission_date).toISOString().slice(0,10):null;
             const calc=late.calculate({year:start,base:y.base_fee,admissionDate,rules:opts,payments:pays.map(p=>({...p,date:new Date(p.payment_date).toISOString().slice(0,10)})),discounts:d,legacyDiscount:!d.length&&!pays.length&&!y.created_at?(h?.legacy_discount??JSON.parse(profile?.resultData||'{}').feeDiscount):0});
             y.late_fee=calc.total;y.late_fee_paid=calc.paid;y.late_fee_due=calc.due;y.late_fee_months=calc.months;y.late_fee_rules=calc.rules;
