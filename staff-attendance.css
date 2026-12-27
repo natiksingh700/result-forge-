@@ -79,3 +79,8 @@
 #staffAttendanceView .staffRuleFull{background:#e5f6ed;color:#126649;border:1px solid #abd8c1}
 #staffAttendanceView .staffRuleHalf{background:#fff5df;color:#854d0e;border:1px solid #e4bd6d}
 @media(max-width:600px){#staffAttendanceView .staffRuleExamples{grid-template-columns:1fr}#staffAttendanceView .staffRuleGroup{padding:10px}#staffAttendanceView .staffRulesOverview{padding:12px}}
+
+#staffAttendanceView .staffEditTimeBtn{display:block;margin:6px 0 0!important;min-height:34px;white-space:nowrap}
+#staffAttendanceView .staffTimeEditor{margin:12px 0 18px;border:1px solid #3980c7;box-shadow:0 3px 12px #3974b51c}
+#staffAttendanceView .staffTimeEditor .staffRulesGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:480px){#staffAttendanceView .staffTimeEditor .staffRulesGrid{grid-template-columns:1fr}}
