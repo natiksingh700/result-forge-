@@ -4,6 +4,7 @@ const cors = require('cors');
 const bcrypt = require('bcrypt');
 const path = require('path');
 const crypto = require('crypto');
+const fs = require('fs');
 const dns = require('dns');
 // Prefer IPv4 because some hosting environments cannot route Gmail's IPv6 SMTP endpoints.
 if (typeof dns.setDefaultResultOrder === 'function') dns.setDefaultResultOrder('ipv4first');
@@ -20,6 +21,19 @@ app.use(cors({exposedHeaders:['X-Roster-Version']}));
 app.use(express.json({ limit: '50mb' }));
 // Serve only the pinned on-device face model files, not the package tree.
 app.get('/attendance-model/:asset',(req,res)=>{const asset=req.params.asset;if(!/^(?:human\.js|(?:blazeface|facemesh|faceres|antispoof|liveness)\.(?:json|bin))$/.test(asset))return res.sendStatus(404);const root=path.join(__dirname,'node_modules','@vladmandic','human',asset==='human.js'?'dist':'models');res.set('Cache-Control','public,max-age=86400');res.sendFile(asset,{root});});
+// Publish an immutable build identifier for the installed app. It is embedded in
+// the served HTML and compared with the latest release while the app is open.
+const appManifest=fs.readFileSync(path.join(__dirname,'android','AndroidManifest.xml'),'utf8');
+const apkVersion=appManifest.match(/android:versionName="([0-9.]+)"/)?.[1]||'1.0.0';
+const appRevision=crypto.createHash('sha256').update(process.env.RENDER_GIT_COMMIT||'local').update(
+    ['index.html','app-layout.js','app-layout.css','app-update.js','android-app.js','server.js'].map(file=>fs.readFileSync(path.join(__dirname,file))).reduce((a,b)=>Buffer.concat([a,b]),Buffer.alloc(0))
+).digest('hex').slice(0,24);
+app.get('/api/app-version',(req,res)=>{
+    res.set('Cache-Control','no-store').json({revision:appRevision,apkVersion});
+});
+app.get(['/', '/index.html'],(req,res)=>{
+    res.set('Cache-Control','no-store').type('html').send(fs.readFileSync(path.join(__dirname,'index.html'),'utf8').replace('__RF_APP_RELEASE__',appRevision));
+});
 // The signed public Android installer is the only exposed file from android/.
 app.get('/download/resultforge.apk',(req,res)=>{
     res.set('Content-Type','application/vnd.android.package-archive');
@@ -29,7 +43,7 @@ app.get('/download/resultforge.apk',(req,res)=>{
 });
 // Only publish browser assets. Keep tests and server modules private.
 app.use((req,res,next)=>{
-    if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:android-app|activity-history|document|fee-ledger|transport-register|extra-fee-register|fee-request|money-report|profit-loss|results|school|school-state|transfer-tools|transfer-certificate|gate-pass|staff-attendance|script)\.js)$/.test(req.path))return next();
+    if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:app-layout|app-update|android-app|activity-history|document|fee-ledger|transport-register|extra-fee-register|fee-request|money-report|profit-loss|results|school|school-state|transfer-tools|transfer-certificate|gate-pass|staff-attendance|script)\.js)$/.test(req.path))return next();
     res.sendStatus(404);
 });
 app.use(express.static(__dirname, {
