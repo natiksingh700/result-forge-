@@ -46,7 +46,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
  const p=await ctx.newPage();p.setDefaultTimeout(15000);const messages=[];p.on('dialog',d=>{messages.push(d.message());return d.accept();});const errors=[];p.on('pageerror',e=>errors.push(e.message));
  await p.goto(base);await p.fill('#loginEmail',a.email);await p.fill('#loginPassword',a.pass);await p.click('#loginForm button[type=submit]');await p.waitForSelector('#newStudent');await p.click('#navFeeSectionBtn');
  for(const [type,nav] of [['uniform','Uniform'],['exam','Exam'],['material','Material']]){
-  await p.click('#navShow'+nav+'Btn');await p.waitForSelector('[data-extra-student="'+sid+'"]');await p.locator('[data-extra-student="'+sid+'"] button').click();await p.click('#extraFeeStudentTransfer');
+  await p.click('#navShow'+nav+'Btn');if(type==='material')await p.click('[data-material-class="5TH"]');await p.waitForSelector('[data-extra-student="'+sid+'"]');await p.locator('[data-extra-student="'+sid+'"] button').click();await p.click('#extraFeeStudentTransfer');
   await p.waitForFunction(id=>rfTransferStudent.value===id&&!rfTransferExport.disabled,sid);assert.equal(await p.locator('#rfTransferScope').inputValue(),type);
   for(const format of ['json','csv','xlsx']){
    await p.selectOption('#rfTransferFormat',format);await p.waitForFunction(id=>rfTransferStudent.value===id&&!rfTransferExport.disabled,sid);

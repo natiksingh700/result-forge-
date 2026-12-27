@@ -70,11 +70,12 @@ function feeTime(t){const m=String(t||'').match(/^([01]\d|2[0-3]):([0-5]\d)(?::(
 function renderFees(){
  if(!feeData)return;
  const root=$('rpFeeCategories'),history=$('rpFeeHistory'),yearSelect=$('rpFeeYear'),oldYear=yearSelect.value;
- const all=feeData.payments||[],exams=feeData.examFees||[],regular=feeData.regularFees||[],transport=feeData.transportMonths||[],years=[...new Set([...all,...exams,...regular,...transport].map(p=>p.academic_year).filter(Boolean).map(y=>y.slice(0,4)+'-'+(Number(y.slice(0,4))+1)))].sort().reverse();
+ const all=feeData.payments||[],exams=feeData.examFees||[],regular=feeData.regularFees||[],transport=feeData.transportMonths||[],material=feeData.materialFees||[],years=[...new Set([...all,...exams,...regular,...transport,...material].map(p=>p.academic_year).filter(Boolean).map(y=>y.slice(0,4)+'-'+(Number(y.slice(0,4))+1)))].sort().reverse();
  if(JSON.stringify([...yearSelect.options].map(o=>o.value))!==JSON.stringify(['',...years]))yearSelect.replaceChildren(new Option('All academic years',''),...years.map(y=>new Option(y,y)));
  yearSelect.value=years.includes(oldYear)?oldYear:'';
  const activeRows=all.filter(p=>!yearSelect.value||p.academic_year?.slice(0,4)===yearSelect.value.slice(0,4));
  const activeExams=exams.filter(p=>!yearSelect.value||p.academic_year===yearSelect.value),examDue=activeExams.reduce((sum,p)=>sum+Math.round(Number(p.due)*100),0)/100;
+ const materialYears=material.filter(p=>!yearSelect.value||p.academic_year===yearSelect.value),materialDue=materialYears.reduce((sum,p)=>sum+Math.round(Number(p.due||0)*100),0)/100;
  const regularYears=regular.filter(p=>!yearSelect.value||p.academic_year===yearSelect.value),regularDue=regularYears.reduce((sum,p)=>sum+Math.round(Number(p.due||0)*100),0)/100;
  const transportYears=transport.filter(p=>!yearSelect.value||p.academic_year===yearSelect.value),transportOptions=transportYears.flatMap(y=>y.months.map(m=>({...m,academic_year:y.academic_year}))).sort((a,b)=>a.month.localeCompare(b.month));
  const nowMonth=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()).slice(0,7);
@@ -91,7 +92,7 @@ function renderFees(){
   card.append(el('strong',label),el('span',feeCurrency.format(paid)),el('small',type==='transport'&&transportMonth?'Paid · '+monthLabel(feeTransportMonth):type==='regular'?'Yearly receipts paid':rows.length+' payment'+(rows.length===1?'':'s')+' recorded'));
   if(type==='transport'&&transportMonth?.configured)card.append(el('small','Monthly fee '+feeCurrency.format(Number(transportMonth.amount))));
   if(type==='regular'&&yearSelect.value&&regularYears[0]?.fee!=null)card.append(el('small','Yearly fee '+feeCurrency.format(Number(regularYears[0].fee))));
-  const due=type==='exam'?examDue:type==='regular'?regularDue:type==='transport'?Number(transportMonth?.due||0):0;
+  const due=type==='exam'?examDue:type==='regular'?regularDue:type==='material'?materialDue:type==='transport'?Number(transportMonth?.due||0):0;
   if(due>0)card.append(el('small',(type==='transport'&&feeTransportMonth>nowMonth?'Upcoming ':'DUE ')+feeCurrency.format(due),type==='transport'&&feeTransportMonth>nowMonth?'':'rf-fee-due-pulse'));
   card.onclick=()=>{feeCategory=type;renderFees();root.querySelector('[data-fee-type="'+type+'"]')?.focus();};root.append(card);
  }
@@ -115,6 +116,11 @@ function renderFees(){
    if(!feeTransportAll)visible=visible.filter(p=>String(p.payment_date).slice(0,7)===feeTransportMonth);
   }else history.append(el('p','Your school has not configured a monthly transport rate.','rp-fee-status'));
  }
+ if(feeCategory==='material'){
+  history.append(el('h3','Material fee balance'));
+  if(!materialYears.length)history.append(el('p','Opening balance has not been set by your school.','rp-fee-status'));
+  for(const e of materialYears){const row=el('article',undefined,'rp-fee-payment'),details=el('div');details.append(el('strong',e.academic_year),el('small','Opening balance: '+feeCurrency.format(Number(e.amount))+' · Paid: '+feeCurrency.format(Number(e.paid))));row.append(details,el('strong',Number(e.due)>0?'DUE '+feeCurrency.format(Number(e.due)):'Paid',Number(e.due)>0?'rf-fee-due-pulse':'rp-fee-amount'));history.append(row);}
+ }
  if(feeCategory==='exam'){
   history.append(el('h3','Examination fee balance'));
   if(!activeExams.length)history.append(el('p','Your school has not set examination term fees for this session.','rp-fee-status'));
@@ -130,7 +136,7 @@ async function loadFeeHistory(){
  try{
   const r=await api('/fees');
   if(token!==active||version!==feeGeneration)return;
-  const dirty=!feeData||JSON.stringify([feeData.transportEnabled,feeData.payments,feeData.examFees,feeData.regularFees,feeData.transportMonths])!==JSON.stringify([r.transportEnabled,r.payments,r.examFees,r.regularFees,r.transportMonths]);feeData=r;
+  const dirty=!feeData||JSON.stringify([feeData.transportEnabled,feeData.payments,feeData.examFees,feeData.regularFees,feeData.transportMonths,feeData.materialFees])!==JSON.stringify([r.transportEnabled,r.payments,r.examFees,r.regularFees,r.transportMonths,r.materialFees]);feeData=r;
   if(dirty)renderFees();
   $('rpFeeStatus').textContent='Synced with school · '+new Date(r.asOf).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',minute:'2-digit'})+' IST';
  }catch(e){if(token===active&&version===feeGeneration)$('rpFeeStatus').textContent=(feeData?'Could not refresh. Showing last synced records. ': '')+e.message;}

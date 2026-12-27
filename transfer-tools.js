@@ -241,7 +241,7 @@
             transactionId:p.transaction_id||'',remarks:p.remarks||'',receiptNo:p.receipt_no,voucherData:p.voucher_data||'',
             ...(payload.feeType==='uniform'?{uniformSize:p.uniform_size,quantity:p.quantity}:payload.feeType==='exam'?{examTerm:p.exam_term}:{materialCategory:p.material_category,materialItem:p.material_item,quantity:p.quantity}),
             studentSnapshot:JSON.stringify(p.student_snapshot)})),
-        ...payload.amounts.map(a=>({recordType:'EXAM_FEE',feeType:payload.feeType,studentId:payload.student.id,academicYear:a.academic_year,examTerm:a.exam_term,amount:a.amount})),
+        ...payload.amounts.map(a=>({recordType:payload.feeType==='material'?'MATERIAL_BALANCE':'EXAM_FEE',feeType:payload.feeType,studentId:payload.student.id,academicYear:a.academic_year,examTerm:a.exam_term,amount:a.amount})),
         ...payload.catalog.flatMap(c=>[ {recordType:'CATALOG',feeType:payload.feeType,studentId:payload.student.id,materialCategory:c.name,materialItem:''},...c.items.map(item=>({recordType:'CATALOG',feeType:payload.feeType,studentId:payload.student.id,materialCategory:c.name,materialItem:item}))])
     ];
     async function exportExtra(fmt){
@@ -278,18 +278,18 @@
                     const payment={...r,paymentDate:extraDate(r.paymentDate),paymentTime:r.paymentTime||'12:00',voucherData:r.voucherData||null,
                         ...(r.studentSnapshot?{studentSnapshot:JSON.parse(r.studentSnapshot)}:{})};
                     delete payment.recordType;payload.payments.push(payment);
-                }else if(r.recordType==='EXAM_FEE')payload.amounts.push(r);
+                }else if(r.recordType==='EXAM_FEE'||r.recordType==='MATERIAL_BALANCE')payload.amounts.push(r);
                 else if(r.recordType==='CATALOG')payload.catalog.push({name:r.materialCategory,item:r.materialItem});
                 else throw Error('Unrecognized fee spreadsheet row: '+r.recordType);
             }
         }
         const payments=payload.payments||[],amounts=payload.amounts||[],catalog=payload.catalog||[];
         if(![payments,amounts,catalog].every(Array.isArray)||!(payments.length+amounts.length+catalog.length))throw Error('No records found to import.');
-        if(!confirm('Import '+payments.length+' receipts, '+amounts.length+' term fees and '+catalog.length+' catalog records? Matching receipts will be skipped. Existing changed values will not be overwritten.'))return;
+        if(!confirm('Import '+payments.length+' receipts, '+amounts.length+' fee settings and '+catalog.length+' catalog records? Matching receipts will be skipped. Existing changed values will not be overwritten.'))return;
         const result=await extraRequest(selectedType+'/'+encodeURIComponent(id)+'/import','POST',{feeType:selectedType,student:{id},payments,amounts,catalog});
         await window.refreshExtraFeeRegister?.(selectedType);
         window.dispatchEvent(new Event('resultForge:activity-updated'));
-        alert('Receipts added '+result.added+', skipped '+result.skipped+', rejected '+result.rejected+'. Term fees added '+result.amounts+', catalog records processed '+result.catalog+'. '+result.errors.slice(0,10).join(' '));
+        alert('Receipts added '+result.added+', skipped '+result.skipped+', rejected '+result.rejected+'. Fee settings added '+result.amounts+', catalog records processed '+result.catalog+'. '+result.errors.slice(0,10).join(' '));
         close();
     }
     async function exportData() {
