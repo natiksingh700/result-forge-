@@ -41,7 +41,20 @@
         year = null,
         month = null;
     const ledgerPath=()=>ledgerType==='transport'?'/api/transport-ledger/':'/api/fee-ledger/';
-    const refreshRegister=()=>ledgerType==='transport'?window.refreshTransportRegister?.(true):window.refreshFeeRegisterLedgerTotals?.(true);
+    const refreshRegister=(type=ledgerType)=>type==='transport'?window.refreshTransportRegister?.(true):window.refreshFeeRegisterLedgerTotals?.(true);
+    const pendingWrites=new Map();
+    const ledgerKey=()=>JSON.stringify([sessionStorage.currentUser,ledgerType,String(student?.id)]);
+    // Do not leave the same ledger in a half-saved state or allow its draft
+    // to be replaced while a receipt/discount is being committed.
+    function lockLedgerWrite() {
+        const key=ledgerKey();
+        if(pendingWrites.has(key))return null;
+        let release;
+        pendingWrites.set(key,new Promise(resolve=>release=resolve));
+        const controls=[...root.querySelectorAll('button,input,select')].map(el=>[el,el.disabled]);
+        controls.forEach(([el])=>el.disabled=true);
+        return ()=>{controls.forEach(([el,disabled])=>el.disabled=disabled);pendingWrites.delete(key);release();};
+    }
     const feeLabel=()=>ledgerType==='transport'?'Transportation Fee':'Fee';
     function notifyActivity() {
         window.dispatchEvent(new Event('resultForge:activity-updated'));
@@ -84,7 +97,7 @@
     // Reconcile server totals without blocking the saved receipt or erasing a new draft.
     function reconcileMonth() {
         const version=openVersion, panel=root.querySelector('#ledgerPaymentForm');
-        let dirty=false;
+        let dirty=!!root.querySelector('#ledgerPaymentForm[data-dirty],#ledgerDiscountForm[data-dirty]');
         const changed=()=>{dirty=true;};
         root.addEventListener('input',changed);root.addEventListener('change',changed);
         load().then(updated=>{
@@ -314,7 +327,12 @@
         }).join('');
         return '<div class="option-card" style="padding:14px;margin-bottom:14px"><h3>Transport route change history</h3><p style="color:var(--text-muted)">'+(y.billing_months?'First-day service changes use the new monthly fee immediately; mid-month changes start the next month. Disabled months have no transport charge. Month cards show the billed route and fee. Actual receipts stay on their original route.':'Annual or mixed-rate contract: session fee uses the configured annual arrangement. Actual receipts stay on their original route.')+'</p><ul style="padding-left:20px;margin:8px 0">'+changes+'</ul></div>';
     }
-    function renderMonth() {
+    function renderMonth({keepPayment=false,keepDiscount=false}={}) {
+        // A different transaction may refresh this month while the cashier
+        // is typing another payment. Retain the actual form nodes (including
+        // the chosen file, which must not be copied into local storage).
+        const previousPayment=keepPayment?root.querySelector('#ledgerPaymentForm'):null;
+        const previousDiscount=keepDiscount?root.querySelector('#ledgerDiscountForm'):null;
         const late=month==='late';
         const m = late?['Late Receipts','late']:months.find((x) => x[1] === month),
             entries = forYear(year)
@@ -420,8 +438,9 @@
                 return alert('Enter a valid non-negative discount.');
             const form=e.currentTarget,button=form.querySelector('button[type=submit]');
             if(form.dataset.busy)return;
-            const version=openVersion;
-            form.dataset.busy='1';button.disabled=true;button.textContent='Saving…';++loadVersion;
+            const version=openVersion,type=ledgerType,unlock=lockLedgerWrite();
+            if(!unlock)return;
+            form.dataset.busy='1';button.textContent='Saving…';++loadVersion;
             try {
                 const result = await api(
                     ledgerPath() +
@@ -442,14 +461,14 @@
                     if(existing)existing.academic_year=year;
                     data.discounts=data.discounts.filter(x=>!(x.academic_year===year&&x.month===result.discount.month));
                     data.discounts.push(result.discount);
-                    renderMonth();reconcileMonth();
+                    renderMonth({keepPayment:true});reconcileMonth();
                 }
                 notifyActivity();
-                refreshRegister();
+                refreshRegister(type);
                 alert('Monthly discount saved successfully.');
             } catch (err) {
                 alert(err.message || 'Unable to save monthly discount.');
-            } finally {delete form.dataset.busy;button.disabled=false;button.textContent='Save Monthly Discount';}
+            } finally {delete form.dataset.busy;button.textContent='Save Monthly Discount';unlock();}
         };
         root.querySelectorAll('[data-receipt]').forEach(
             (b) =>
@@ -479,13 +498,25 @@
         root.querySelectorAll('[data-payment-mode-id]').forEach((el) =>
             el.addEventListener('change', () => updatePaymentMode(el.dataset.paymentModeId, el.value, el)),
         );
+        if(!student.archived){
+            if(previousPayment)root.querySelector('#ledgerPaymentForm')?.replaceWith(previousPayment);
+            if(previousDiscount)root.querySelector('#ledgerDiscountForm')?.replaceWith(previousDiscount);
+        }
+        for(const form of root.querySelectorAll('#ledgerPaymentForm,#ledgerDiscountForm')){
+            if(form.dataset.trackDraft)continue;
+            form.dataset.trackDraft='1';
+            const dirty=()=>form.dataset.dirty='1';
+            form.addEventListener('input',dirty);form.addEventListener('change',dirty);
+        }
     }
     async function updatePaymentMode(paymentId, mode, control) {
         const payment = data.payments.find((p) => String(p.id) === String(paymentId));
         if (!payment || !['Cash', 'UPI', 'Bank Transfer', 'Cheque', 'Card', 'Other'].includes(mode)) return;
         const previous = payment.payment_mode;
         if (previous === mode) return;
-        control.disabled = true; ++loadVersion;
+        const version=openVersion,unlock=lockLedgerWrite();
+        if(!unlock){control.value=previous;return;}
+        ++loadVersion;
         try {
             const result = await api(
                 ledgerPath() +
@@ -499,17 +530,17 @@
                     body: JSON.stringify({ paymentMode: mode }),
                 },
             );
-            payment.payment_mode = result.payment.payment_mode;
-            renderMonth();
+            if(version===openVersion){
+                payment.payment_mode = result.payment.payment_mode;
+                control.value=payment.payment_mode;
+            }
+            // A mode correction doesn't change amounts; keep the current draft.
             notifyActivity();
             alert('Payment mode updated successfully.');
         } catch (err) {
             control.value = previous;
             alert(err.message || 'Unable to update payment mode.');
-        } finally {
-            const current = root.querySelector('[data-payment-mode-id="' + CSS.escape(String(paymentId)) + '"]');
-            if (current) current.disabled = false;
-        }
+        } finally {unlock();}
     }
     async function deletePayment(paymentId) {
         if(student.archived)return;
@@ -524,26 +555,35 @@
             )
         )
             return;
+        const version=openVersion,type=ledgerType,unlock=lockLedgerWrite();
+        if(!unlock)return;
         ++loadVersion;
         try {
             await api(
                 ledgerPath() + encodeURIComponent(student.id) + '/payments/' + encodeURIComponent(paymentId),
                 { method: 'DELETE' },
             );
-            data.payments = data.payments.filter((p) => String(p.id) !== String(paymentId));
-            renderMonth();
+            if(version===openVersion){
+                data.payments = data.payments.filter((p) => String(p.id) !== String(paymentId));
+                renderMonth({keepPayment:true,keepDiscount:true});
+            }
             notifyActivity();
-            refreshRegister();
+            refreshRegister(type);
             alert('Payment deleted successfully.');
         } catch (err) {
             alert(err.message || 'Unable to delete payment.');
-        }
+        } finally {unlock();}
     }
     window.refreshOpenLedger = async (id,type='school') => {
         if(ledgerType!==type)return;
         if (student && String(student.id) === id && root && !root.classList.contains('hidden')) {
-            await load();
-            if (month) renderMonth();
+            const version=openVersion,waiting=pendingWrites.get(ledgerKey());
+            if(waiting)await waiting;
+            if(version!==openVersion || root.classList.contains('hidden') || !await load())return;
+            if (month) renderMonth({
+                keepPayment:!!root.querySelector('#ledgerPaymentForm[data-dirty]'),
+                keepDiscount:!!root.querySelector('#ledgerDiscountForm[data-dirty]')
+            });
             else if (year) renderMonths();
             else renderYears();
         }
@@ -570,10 +610,21 @@
         if (file && !['image/png', 'image/jpeg', 'image/webp', 'application/pdf'].includes(file.type))
             return alert('Only PNG, JPG, WEBP or PDF files are supported.');
         if (f.dataset.busy) return;
+        const unlock=lockLedgerWrite();
+        if(!unlock)return;
         f.dataset.busy = '1';
-        const version=openVersion, activeYear=year, activeMonth=month, id=student.id, path=ledgerPath();
+        const version=openVersion, activeYear=year, activeMonth=month, id=student.id, path=ledgerPath(),type=ledgerType;
+        const context={type,student:{...student},years:data.years.map(y=>({...y}))};
         const button=f.querySelector('button[type=submit]');
-        button.disabled=true;button.textContent='Saving payment…';++loadVersion;
+        button.textContent='Saving payment…';++loadVersion;
+        // Reserve the window while the click is still a trusted browser gesture.
+        // A slow request cannot lose popup permission, and this is NOT a receipt yet.
+        const receiptWindow=window.open('', '_blank', 'width=760,height=800');
+        if(receiptWindow){
+            receiptWindow.document.title='Saving payment';
+            receiptWindow.document.body.textContent='Saving payment… The receipt will appear after the server confirms it.';
+        }
+        let committed=false;
         try {
             const voucherData = file
                 ? await new Promise((resolve, reject) => {
@@ -599,6 +650,7 @@
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload),
             });
+            committed=true;
             // A successful POST is the authoritative confirmation. Do not
             // download all historical payments again before showing the receipt.
             if(version===openVersion && root.contains(f) && month===activeMonth){
@@ -608,32 +660,36 @@
                 const {voucher_data,...record}=result.payment;
                 record.hasVoucher=!!(record.hasVoucher||voucher_data);
                 data.payments=data.payments.filter(p=>String(p.id)!==String(record.id));data.payments.push(record);
-                renderMonth();
-                printReceipt(result.payment);
+                renderMonth({keepDiscount:!!root.querySelector('#ledgerDiscountForm[data-dirty]')});
                 reconcileMonth();
             }
+            // Use the original student's details even if the sidebar changed.
+            if(receiptWindow&&!receiptWindow.closed){
+                try{printReceipt(result.payment,receiptWindow,context);}catch(_){}
+            }
             notifyActivity();
-            refreshRegister();
-            alert('Payment saved successfully. Receipt ' + result.payment.receipt_no + ' has been generated.');
+            refreshRegister(type);
+            alert('Payment saved successfully. Receipt ' + result.payment.receipt_no + ' has been generated.'+(!receiptWindow||receiptWindow.closed?' Open Receipt in Payment History to print it.':''));
         } catch (err) {
-            alert(err.message);
+            if(receiptWindow&&!receiptWindow.closed&&!committed)receiptWindow.close();
+            alert(committed?'Payment was saved. Open Payment History to view or print the receipt.':err.message);
         } finally {
             delete f.dataset.busy;
-            button.disabled=false;button.textContent='Save Payment & Generate Receipt';
+            button.textContent='Save Payment & Generate Receipt';unlock();
         }
     }
-    function printReceipt(p) {
-        const w = window.open('', '_blank', 'width=760,height=800');
-        if (!w) return alert('Allow pop-ups to print receipt.');
+    function printReceipt(p, w=window.open('', '_blank', 'width=760,height=800'), context={type:ledgerType,student,years:data.years}) {
+        if (!w||w.closed) return alert('Allow pop-ups to print receipt.');
+        const {type,student:person,years}=context;
         const html =
-            '<!doctype html><html><head><title>Fee Receipt</title><style>body{font-family:Arial;padding:28px;color:#111}.receipt{max-width:680px;margin:auto;border:2px solid #222;padding:24px}h1{text-align:center;margin:0 0 5px}.sub{text-align:center;color:#555;margin:0 0 22px}.row{display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding:11px 0;gap:18px}.amount{font-size:24px;font-weight:bold}.foot{display:flex;justify-content:space-between;margin-top:65px}@media print{body{padding:0}}</style></head><body><div class="receipt"><h1>'+(ledgerType==='transport'?'TRANSPORTATION FEE':'FEE')+' PAYMENT RECEIPT</h1><p class="sub">Result Forge · '+(ledgerType==='transport'?'Transportation Fee':'School Fee')+' Management</p><div class="row"><b>Receipt No.</b><span>' +
+            '<!doctype html><html><head><title>Fee Receipt</title><style>body{font-family:Arial;padding:28px;color:#111}.receipt{max-width:680px;margin:auto;border:2px solid #222;padding:24px}h1{text-align:center;margin:0 0 5px}.sub{text-align:center;color:#555;margin:0 0 22px}.row{display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding:11px 0;gap:18px}.amount{font-size:24px;font-weight:bold}.foot{display:flex;justify-content:space-between;margin-top:65px}@media print{body{padding:0}}</style></head><body><div class="receipt"><h1>'+(type==='transport'?'TRANSPORTATION FEE':'FEE')+' PAYMENT RECEIPT</h1><p class="sub">Result Forge · '+(type==='transport'?'Transportation Fee':'School Fee')+' Management</p><div class="row"><b>Receipt No.</b><span>' +
             esc(p.receipt_no) +
             '</span></div><div class="row"><b>Student</b><span>' +
-            esc(p.student_snapshot?.name||student.studentName) +
+            esc(p.student_snapshot?.name||person.studentName) +
             '</span></div><div class="row"><b>Class</b><span>' +
-            esc(p.student_snapshot?.class||p.resolved_class||data.years.find(y=>y.academic_year===p.academic_year)?.class_section||'Not recorded') +
-            '</span></div>'+ (ledgerType==='transport'?'<div class="row"><b>Route</b><span>'+esc(p.student_snapshot?.route||'Not recorded')+'</span></div>':'')+'<div class="row"><b>Father</b><span>' +
-            esc(student.fatherName || '—') +
+            esc(p.student_snapshot?.class||p.resolved_class||years.find(y=>y.academic_year===p.academic_year)?.class_section||'Not recorded') +
+            '</span></div>'+ (type==='transport'?'<div class="row"><b>Route</b><span>'+esc(p.student_snapshot?.route||'Not recorded')+'</span></div>':'')+'<div class="row"><b>Father</b><span>' +
+            esc(person.fatherName || '—') +
             '</span></div><div class="row"><b>Academic Year</b><span>' +
             esc(p.academic_year) +
             '</span></div><div class="row"><b>Date & Time</b><span>' +
@@ -653,7 +709,7 @@
         w.document.write(html);
         w.document.close();
         w.focus();
-        setTimeout(() => w.print(), 300);
+        setTimeout(() => {if(!w.closed)w.print();}, 300);
     }
     window.openStudentFeeLedger = async (record,type='school') => {
         const version=++openVersion;ledgerType=type==='transport'?'transport':'school';
@@ -666,8 +722,9 @@
         root.classList.remove('hidden');
         root.innerHTML = '<div class="option-card" style="padding:24px;">Loading fee history...</div>';
         try {
-            await load();
-            if(version!==openVersion)return;
+            const waiting=pendingWrites.get(ledgerKey());
+            if(waiting){root.textContent='Saving the previous payment…';await waiting;}
+            if(version!==openVersion||!await load())return;
             renderYears();
         } catch (e) {
             if(version!==openVersion)return;
