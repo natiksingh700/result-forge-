@@ -919,3 +919,144 @@
 .extra-history-row>div:first-child {min-width:0;flex:1 1 220px;font-size:12px}
 .extra-history-actions {display:flex;gap:7px;flex-wrap:wrap;align-items:center}
 .extra-history-actions select {max-width:160px}
+
+/* School workspace — screen only, independent of receipt and marksheet print layouts. */
+@media screen {
+    :root {
+        --action: #1259bd;
+        --lift: 0 2px 4px #122d5005, 0 8px 24px #122d5009;
+        --sea: #08786e;
+    }
+    :root:not([data-theme="dark"]) {
+        --canvas: #f2f6fa;
+        --wash: #f5f8fb;
+        --ink: #102d49;
+        --body-ink: #344f69;
+        --muted: #536b82;
+        --line: #dbe5ed;
+        --soft-blue: #e8f2ff;
+        --action-ink: #104fa8;
+    }
+    :root[data-theme="dark"] { --sea: #68e0ce; --lift: 0 6px 20px #03091724; }
+    #authWrapper:not(.hidden) {
+        background: radial-gradient(ellipse at 95% 5%, var(--soft-blue), transparent 35%), var(--wash);
+    }
+    #authWrapper .welcome-panel {
+        background: linear-gradient(155deg,#f3fbff,#d3edff 55%,#b4e6e2);
+    }
+    #authWrapper .welcome-copy h1 span { color: #1055ae; }
+    #authWrapper .signin-panel h2::before {
+        content: ""; display:block; margin-bottom:18px; width:46px; height:5px;
+        border-radius:5px; background:linear-gradient(90deg,var(--action) 65%,var(--sea) 65%);
+    }
+    #mainAppWrapper #portalNav {
+        background: radial-gradient(ellipse at 0 0,#1d4669,transparent 46%),
+                    linear-gradient(170deg,#102d4c,#0a2039 74%,#0c3342) !important;
+    }
+    #portalNav .sidebar-section-label { color:#99b9cf !important; letter-spacing:.13em; }
+    #portalNav .sidebar-item.tab-btn:not(.active-nav) i {color:#9dc8ee}
+    #mainAppWrapper #portalNav .sidebar-item.tab-btn.active-nav {
+        background:#1b5080 !important;
+        box-shadow:inset 3px 0 #57e0cb, inset 0 0 0 1px #ffffff12 !important;
+    }
+    #portalNav .sidebar-item.active-nav i {color:#77edda}
+    #mainAppWrapper .workspace-header {box-shadow:0 2px 12px #163a5806; border-bottom:1px solid var(--line)}
+    #mainAppWrapper .student-hero {
+        background:linear-gradient(110deg,var(--paper),var(--soft-blue) 62%,color-mix(in srgb,var(--sea) 15%,var(--paper)));
+        border:1px solid var(--line); box-shadow:var(--lift);
+    }
+    #mainAppWrapper :is(.page-title,.student-hero,.audit-head) h2 {letter-spacing:-.035em !important;line-height:1.22}
+    #mainAppWrapper .page-title h2 {border-inline-start:4px solid var(--sea);padding-inline-start:12px;overflow-wrap:anywhere}
+    #mainAppWrapper .page-title p {padding-inline-start:16px}
+    #authWrapper .btn-primary, #mainAppWrapper .form-section .btn-primary:not(:disabled) {
+        background:linear-gradient(112deg,#155fc6,#114ca7) !important;
+        color:white !important; box-shadow:0 3px 8px #1259bd22 !important;
+    }
+    #mainAppWrapper :is(.records-panel,#resultForm,#admitCardView,#feeDetailView,#feeLedgerView,.pl-panel,#moneyReportView,.extra-table-wrap) {
+        box-shadow:var(--lift); border-color:var(--line);
+    }
+    #mainAppWrapper .extra-table-wrap {background:var(--paper);border:1px solid var(--line);border-radius:14px}
+    #mainAppWrapper :is(.stat-card,.cash-cards > div,.pl-kpi) {
+        --accent:var(--action-ink);
+        background:linear-gradient(115deg,var(--paper) 50%,color-mix(in srgb,var(--accent) 6%,var(--paper))) !important;
+        border:1px solid var(--line) !important;
+        box-shadow:inset 0 3px var(--accent),var(--lift) !important;
+        font-variant-numeric:tabular-nums;
+    }
+    #mainAppWrapper :is(.stat-card:nth-child(2),.cash-cards > div:first-child,.pl-kpi.pl-in) {--accent:var(--sea)}
+    #mainAppWrapper :is(.stat-card:nth-child(3),.cash-cards > div:nth-child(2),.pl-kpi.pl-out) {--accent:#d28431}
+    #mainAppWrapper .stat-card .stat-icon {background:var(--soft-blue);color:var(--action-ink)}
+    #manageView .stat-card:nth-child(2) .stat-icon {background:#d6f6ee;color:#08786e}
+    #mainAppWrapper :is(.stat-value,.mr-entry,.fee-folder-summary,.pl-kpi strong) {font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+    #mainAppWrapper :is(.db-table,.fee-table,.extra-fee-table) thead th {
+        background:var(--wash) !important; color:var(--body-ink) !important;
+        font-size:12px !important; letter-spacing:.025em; font-weight:750;
+    }
+    #mainAppWrapper :is(.db-table,.fee-table,.extra-fee-table) tbody td {border-color:var(--line);font-variant-numeric:tabular-nums}
+    #mainAppWrapper :is(.db-table,.extra-fee-table) tbody tr:hover td {background:var(--soft-blue)}
+    #mainAppWrapper :is(#feeClassFolderGrid,#ledgerFolders) button {box-shadow:var(--lift);border-radius:13px}
+    #moneyReportView .mr-header, #profitLossView .pl-hero {
+        background:linear-gradient(115deg,#113864,#105580 62%,#086763) !important;
+    }
+    #mainAppWrapper dialog[open] {box-shadow:0 24px 70px #06183138;border-radius:18px}
+    #mainAppWrapper dialog::backdrop {background:#071e38a1}
+    :is(#authWrapper,#mainAppWrapper) :is(input,select,textarea,button,a,summary):focus-visible {
+        outline:3px solid #398bee;outline-offset:2px;
+    }
+    @media (min-width:981px) {
+        #authWrapper .signin-panel {
+            box-sizing:border-box;width:min(88%,490px);padding:clamp(26px,3vw,44px);
+            background:var(--paper);border:1px solid var(--line);border-radius:24px;box-shadow:0 18px 60px #163c6410;
+        }
+    }
+    @media (hover:hover) {
+        #authWrapper .btn-primary:hover,#mainAppWrapper .form-section .btn-primary:not(:disabled):hover {filter:brightness(1.10)}
+        #mainAppWrapper :is(#feeClassFolderGrid,#ledgerFolders) button:hover {border-color:var(--action-ink);background:var(--soft-blue)}
+    }
+    @media (max-width:680px) {
+        #mainAppWrapper .page-title {gap:8px;grid-template-columns:minmax(0,1fr)}
+        #mainAppWrapper .page-title button {grid-column:1;grid-row:auto;justify-self:start;max-width:100%}
+        #mainAppWrapper .page-title p {padding-inline-start:0}
+        #mainAppWrapper :is(.stat-card,.stat-details) {min-width:0;overflow-wrap:anywhere}
+        #mainAppWrapper .extra-controls :is(input,select) {min-height:44px}
+    }
+}
+
+/* Low specificity allows the regular icon library to replace these offline glyphs. */
+@media screen {
+    :where(i.ph) {font-style:normal}
+    :where(i.ph-list,i.ph-list-dashes)::before {content:"☰"}
+    :where(i.ph-x)::before {content:"×"}
+    :where(i.ph-moon)::before {content:"☾"}
+    :where(i.ph-sun)::before {content:"☀"}
+    :where(i.ph-clock,i.ph-bell)::before {content:"◷"}
+    :where(i.ph-clock-counter-clockwise,i.ph-arrows-clockwise)::before {content:"↺"}
+    :where(i.ph-dots-three)::before {content:"•••"}
+    :where(i.ph-caret-left)::before {content:"‹"}
+    :where(i.ph-caret-right)::before {content:"›"}
+    :where(i.ph-arrow-left)::before {content:"←"}
+    :where(i.ph-arrow-right,i.ph-sign-out)::before {content:"→"}
+    :where(i.ph-pencil,i.ph-pencil-simple)::before {content:"✎"}
+    :where(i.ph-trash)::before {content:"⌫"}
+    :where(i.ph-eye)::before {content:"◉"}
+    :where(i.ph-eye-slash)::before {content:"⊘"}
+    :where(i.ph-envelope-simple)::before {content:"✉"}
+    :where(i.ph-lock-key)::before {content:"⚿"}
+    :where(i.ph-plus)::before {content:"+"}
+    :where(i.ph-check-circle,i.ph-exam)::before {content:"✓"}
+    :where(i.ph-currency-inr,i.ph-wallet)::before {content:"₹"}
+    :where(i.ph-users,i.ph-users-three,i.ph-user)::before {content:"◎"}
+    :where(i.ph-books,i.ph-book-open,i.ph-file-text,i.ph-receipt,i.ph-folder-open,i.ph-archive)::before {content:"▤"}
+    :where(i.ph-graduation-cap,i.ph-identification-card)::before {content:"◇"}
+    :where(i.ph-trophy,i.ph-sparkle,i.ph-magic-wand)::before {content:"☆"}
+    :where(i.ph-arrows-left-right)::before {content:"⇄"}
+    :where(i.ph-export,i.ph-share-network)::before {content:"↗"}
+    :where(i.ph-import)::before {content:"↙"}
+    :where(i.ph-printer,i.ph-floppy-disk,i.ph-calendar,i.ph-calendar-blank,i.ph-buildings,i.ph-ticket,i.ph-bus,i.ph-t-shirt)::before {content:"▣"}
+    :where(i.ph-magnifying-glass)::before {content:"⌕"}
+    :where(i.ph-funnel)::before {content:"▽"}
+    :where(i.ph-chart-line)::before {content:"↗︎"}
+    :where(i.ph-warning-circle)::before {content:"!"}
+    :where(i.ph-spinner)::before {content:"◌"}
+    :where(i.ph-wrench)::before {content:"⚙"}
+}
