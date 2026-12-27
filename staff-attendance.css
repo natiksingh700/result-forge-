@@ -63,3 +63,19 @@
 #staffAttendanceView .staffH{color:#9a6700;font-weight:800}#staffAttendanceView .staffR{color:#b42318;font-weight:800}
 #staffAttendanceView #staffSummary{grid-template-columns:repeat(auto-fit,minmax(min(105px,100%),1fr))}
 @media(max-width:500px){#staffAttendanceView .staffRulesGrid{grid-template-columns:1fr}#staffAttendanceView .staffActions{gap:8px}#staffAttendanceView .staffActions button{flex:1 1 44%}#staffAttendanceView #staffSummary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+#portalNav #navStaffRulesBtn span{white-space:normal;line-height:1.35}
+#staffAttendanceView .staffRulesOverview{padding:15px 17px;border:1px solid var(--line,#d9e1eb);background:var(--paper);border-radius:14px;margin:12px 0}
+#staffAttendanceView .staffRulesOverview h3{margin:0 0 7px;font-size:1rem}
+#staffAttendanceView .staffRulesOverview p{margin:4px 0;line-height:1.5}
+#staffAttendanceView .staffRuleGroup{border:1px solid var(--line,#d9e1eb);border-radius:12px;padding:16px;margin:8px 0;min-width:0}
+#staffAttendanceView .staffRuleGroup legend{font-size:1rem;font-weight:800;padding:0 7px;color:var(--ink)}
+#staffAttendanceView .staffRuleGroup .staffHint{margin-top:10px}
+#staffAttendanceView .staffLinkedRule{display:flex;flex-direction:column;gap:5px;min-width:0;font-size:.85rem}
+#staffAttendanceView .staffLinkedRule output{display:block;border:1px solid #e4bd6d;background:#fff5df;color:#854d0e;border-radius:8px;padding:10px;font-size:1rem;font-weight:800}
+#staffAttendanceView .staffRuleExamples{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:16px 0 6px}
+#staffAttendanceView .staffRuleExamples>div{border-radius:10px;padding:12px;min-width:0}
+#staffAttendanceView .staffRuleExamples p{margin:6px 0 0;font-size:.88rem;line-height:1.45}
+#staffAttendanceView .staffRuleFull{background:#e5f6ed;color:#126649;border:1px solid #abd8c1}
+#staffAttendanceView .staffRuleHalf{background:#fff5df;color:#854d0e;border:1px solid #e4bd6d}
+@media(max-width:600px){#staffAttendanceView .staffRuleExamples{grid-template-columns:1fr}#staffAttendanceView .staffRuleGroup{padding:10px}#staffAttendanceView .staffRulesOverview{padding:12px}}
