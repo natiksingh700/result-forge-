@@ -1020,8 +1020,11 @@
                 for(const id of filters) $(id).value='';
                 window.dispatchEvent(new Event('resultForge:activity-updated'));
                 if(type==='school')window.refreshFeeRegisterLedgerTotals?.(true);
-                await load();
+                // The receipt is committed; confirmation does not wait on a
+                // second report request. Refresh the report immediately afterward.
+                const refresh=load();
                 alert('Student fee saved. Receipt '+result.payment.receipt_no+' is available in Fee Management.');
+                await refresh;
             } catch(err){showError(err.message||'Could not confirm the fee receipt. Check its history before creating another payment.');}
             finally{clearTimeout(timer);buttons.forEach(b=>b.disabled=false);saving=false;}
         })();

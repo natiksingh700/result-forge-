@@ -66,8 +66,12 @@ function rolloverResult(data,from,year){
 }
 async function ensure(c,email,target=yearForDate()){
  // Caller holds the same per-school advisory lock as student, fee and backup writes.
- await c.query('INSERT INTO student_session_profiles(user_email,student_id,start_year) SELECT user_email,id,$2 FROM students WHERE user_email=$1 ON CONFLICT DO NOTHING',[email,target]);
- const candidates=(await c.query(`SELECT s.*,p.start_year,p.admission_year,p.completed FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND p.start_year<$2 FOR UPDATE OF s,p`,[email,target])).rows;
+ // A profile inserted here is already in the target year, so it cannot
+ // be a promotion candidate. Combine both statements in one network trip.
+ const candidates=(await c.query(`WITH seeded AS (
+   INSERT INTO student_session_profiles(user_email,student_id,start_year)
+   SELECT user_email,id,$2 FROM students WHERE user_email=$1 ON CONFLICT DO NOTHING
+ ) SELECT s.*,p.start_year,p.admission_year,p.completed FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND p.start_year<$2 FOR UPDATE OF s,p`,[email,target])).rows;
  if(!candidates.length)return 0;
  const settings=(await c.query('SELECT payload FROM school_records WHERE user_email=$1',[email])).rows[0]?.payload||{};
  const available=(await c.query('SELECT DISTINCT "classSection" AS cls FROM students WHERE user_email=$1',[email])).rows.map(r=>normalizeClass(r.cls));

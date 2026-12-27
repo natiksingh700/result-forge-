@@ -37,6 +37,13 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
  assert((await a.api('money-report')).entries.some(x=>x.receipt===first.payment.receipt_no&&x.mode==='Card'));
  await b.api('transport-ledger/'+sid+'/payments/'+first.payment.id,'DELETE',undefined,404);
  history=await a.api('transport-ledger/'+sid);assert.equal(+history.years[0].opening_balance,123);assert(history.payments.every(p=>p.voucher_data===pay.voucherData));
+ const compact=await a.api('transport-ledger/'+sid+'?compact=1');
+ assert(compact.payments.every(p=>p.hasVoucher&&!Object.hasOwn(p,'voucher_data')));
+ assert.equal((await a.api('transport-ledger/'+sid+'/payments/'+first.payment.id+'/voucher')).voucher,pay.voucherData);
+ await b.api('transport-ledger/'+sid+'/payments/'+first.payment.id+'/voucher','GET',undefined,404);
+ const replay=await a.api('transport-ledger/'+sid+'/payments?compact=1','POST',{...pay,paymentMode:'Card'});
+ assert(replay.skipped&&replay.payment.hasVoucher&&!Object.hasOwn(replay.payment,'voucher_data'));
+ console.log('PASS transport compact history and receipt, voucher retrieval and isolation');
  const imported=await a.api('transport-ledger/'+sid+'/import','POST',history);assert.equal(imported.skipped,2);assert.equal(imported.rejected,0);
  await a.api('transport-ledger/'+sid+'/payments/'+second.payment.id,'DELETE');assert.equal((await register()).students.find(s=>s.id===sid).paid,1000);
  const backup=await a.api('school-backup');assert.equal(backup.archive.data.transport_ledger_payments.length,1);assert.equal(backup.archive.data.transport_route_rates.length,2);

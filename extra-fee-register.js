@@ -84,8 +84,8 @@ function print(p){
  for(const item of ['Student: '+p.student_snapshot.name,'Class: '+(p.student_snapshot.class||p.resolved_class||'Not recorded'),'Admission: '+p.student_snapshot.admission,'Academic session: '+p.academic_year,'Date: '+String(p.payment_date).slice(0,10)+' '+p.payment_time,'Mode: '+p.payment_mode,labelFor(p),p.transaction_id?'Reference: '+p.transaction_id:'',p.remarks?'Notes: '+p.remarks:''])if(item)add('p',item);
  const btn=doc.createElement('button');btn.textContent='Print / Save PDF';btn.onclick=()=>w.print();doc.body.append(btn);
 }
-async function loadHistory(){
- if(!selected)return;const v=++histSeq,path=selectedPath(),box=$('extraFeeHistory');box.textContent='Loading payment history…';
+async function loadHistory(silent=false){
+ if(!selected)return;const v=++histSeq,path=selectedPath(),box=$('extraFeeHistory');if(!silent)box.textContent='Loading payment history…';
  try{
   const result=await api(path);if(v!==histSeq)return;if(result.archived&&!selected.archived){selected.archived=true;renderStudent();}
   const payments=result.payments.filter(p=>p.academic_year===year&&(type!=='material'||!$('materialCategory').value||p.material_category===$('materialCategory').value));box.replaceChildren();
@@ -156,7 +156,14 @@ form.onsubmit=async e=>{
  saving=true;const button=form.querySelector('button[type=submit]');button.disabled=true;status('Saving…',true);
  try{
   const file=$('extraVoucher').files[0];if(file){if(file.size>8*1024*1024)throw Error('Voucher must be under 8 MB.');payload.voucherData=await new Promise((resolve,reject)=>{const f=new FileReader();f.onload=()=>resolve(f.result);f.onerror=reject;f.readAsDataURL(file);});}
-  const r=await api(path+'/payments','POST',payload);if(type==='material')await loadCatalog();window.dispatchEvent(new Event('resultForge:activity-updated'));await load();await loadHistory();resetForm();status('Payment saved · '+r.payment.receipt_no,true);
+  const r=await api(path+'/payments','POST',payload);
+  window.dispatchEvent(new Event('resultForge:activity-updated'));
+  if(selected&&selectedPath()===path){
+    resetForm();status('Saved · '+r.payment.receipt_no+' · Updating totals…',true);
+    // Confirm the committed receipt immediately; keep earlier history visible.
+    await Promise.all([load(),loadHistory(true),...(type==='material'?[loadCatalog()]:[])]);
+    if(selected&&selectedPath()===path)status('Payment saved · '+r.payment.receipt_no,true);
+  }
  }catch(e){status(e.message||'Payment could not be confirmed. Retry the same entry.',true);}finally{button.disabled=false;saving=false;}
 };
 window.openExtraFeeRegister=t=>{

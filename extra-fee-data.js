@@ -228,13 +228,13 @@ function install(route,audit){
  });
  route('get','extra-fees/:type/:studentId',async(c,email,b,req)=>{
   const type=validType(req.params.type),id=req.params.studentId;
-  const rows=(await c.query(`SELECT *,rf_fee_class(user_email,student_id,academic_year,student_snapshot->>'class') AS resolved_class FROM extra_fee_payments WHERE user_email=$1 AND student_id=$2 AND fee_type=$3 ORDER BY payment_date DESC,payment_time DESC,created_at DESC`,[email,id,type])).rows;
+  const rows=(await c.query(`SELECT id,user_email,student_id,fee_type,academic_year,payment_date,payment_time,amount,payment_mode,transaction_id,remarks,uniform_size,quantity,exam_term,receipt_no,request_key,student_snapshot,created_at,material_category,material_item,voucher_data IS NOT NULL AND voucher_data <> '' AS "hasVoucher",rf_fee_class(user_email,student_id,academic_year,student_snapshot->>'class') AS resolved_class FROM extra_fee_payments WHERE user_email=$1 AND student_id=$2 AND fee_type=$3 ORDER BY payment_date DESC,payment_time DESC,created_at DESC`,[email,id,type])).rows;
   const active=(await c.query('SELECT 1 FROM students WHERE user_email=$1 AND id=$2',[email,id])).rowCount;
   if(!active&&!rows.length){
    const charges=type==='exam'?(await c.query('SELECT 1 FROM exam_fee_amounts WHERE user_email=$1 AND student_id=$2 LIMIT 1',[email,id])).rowCount:0;
    if(!charges)throw bad('Student fee history not found in this school.',404);
   }
-  return {payments:rows.map(safe),archived:!active};
+  return {payments:rows,archived:!active};
  });
  route('put','extra-fees/exam/:studentId/amount',async(c,email,b,req)=>{
   await academic.ensure(c,email);const s=await owned(c,email,req.params.studentId),y=validateYear(b.academicYear),term=validTerm(b.examTerm);
