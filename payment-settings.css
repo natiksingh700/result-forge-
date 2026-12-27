@@ -18,3 +18,23 @@
 .rf-pay-foot{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;justify-content:flex-end}
 .rf-pay-foot button:disabled{opacity:.5;cursor:not-allowed}
 .rf-app-profile[type=button]{text-align:left;width:100%;color:var(--rf-app-text)!important;font:inherit!important;cursor:pointer}
+
+#userProfileWidget[aria-current="page"]{background:#ffffff22!important;outline:1px solid #ffffff37}
+.rf-account-page{width:100%;min-width:0;color:var(--ink,#19334c)}
+.rf-account-page.hidden{display:none!important}
+.rf-account-page .page-title{align-items:center}
+.rf-account-page .page-title h2{margin:0 0 6px}
+.rf-account-page .page-title p{margin:0}
+.rf-account-card{border:1px solid var(--line,#d9e4ed);border-radius:16px;padding:clamp(16px,2.5vw,26px);margin:0 0 18px;background:var(--paper,#fff);min-width:0;overflow-wrap:anywhere}
+.rf-account-card h3{margin:0 0 8px!important}
+.rf-account-card p{margin:8px 0;line-height:1.55}
+.rf-account-card small{display:block;line-height:1.55}
+.rf-account-eyebrow{font-size:12px;text-transform:uppercase;letter-spacing:.08em;font-weight:700;color:#3974b5}
+.rf-account-identity h3{margin-top:8px!important}
+.rf-account-card form{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap;margin:16px 0}
+.rf-account-card form label{display:grid;gap:8px;font-size:14px;font-weight:650;flex:1 1 240px;min-width:0;max-width:480px}
+.rf-account-card select{width:100%;min-height:44px;box-sizing:border-box;font-size:16px;color:inherit;background:var(--paper,#fff);border:1px solid #bbcbdc;border-radius:9px;padding:10px}
+.rf-account-card button{min-height:44px;max-width:100%;white-space:normal}
+.rf-account-card button:disabled{opacity:.55;cursor:not-allowed}
+.rf-android-app .rf-account-card{background:var(--rf-app-surface);color:var(--rf-app-text);border-color:var(--rf-app-border)}
+@media(max-width:600px){.rf-account-card form label,.rf-account-card form button{flex-basis:100%;max-width:none;width:100%}}

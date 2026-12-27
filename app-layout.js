@@ -63,6 +63,7 @@
  };
  const lookup=new Map();
  for(const [group,info] of Object.entries(groups))for(const item of info.items||[])if(!lookup.has(item[0]))lookup.set(item[0],{group,title:item[1]});
+ lookup.set('userProfileWidget',{group:'more',title:'Account Settings'});
  const app=$('mainAppWrapper'),nav=$('portalNav'),workspace=app.querySelector('.app-container'),header=app.querySelector('.workspace-header');
  let group='home',mode='hub',wasLoggedIn=false,hub,bottom,title,school,back,avatar,updateBanner,bodyObserver,raf=0;
  const node=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
@@ -209,6 +210,7 @@
   top.append(back,avatar,text,more);header.prepend(top);
   app.classList.add('rf-app-ready');
   window.RFAndroidBack=backAction;
+  window.RFOpenAccountSettings=()=>open('userProfileWidget');
   setupFolders();setupSettings();
   new MutationObserver(synchronize).observe(app,{attributes:true,attributeFilter:['class']});
   new MutationObserver(synchronize).observe(nav,{subtree:true,attributes:true,attributeFilter:['aria-current']});

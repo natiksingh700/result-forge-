@@ -20,18 +20,17 @@
   const dlg=$('rfAccountSettings'),auth=sessionStorage.getItem('authToken');if(!auth)return;
   text('rfAccountEmail',$('userEmailText')?.textContent||'School Admin');text('rfAccountSchool',$('schoolName')?.textContent||'School workspace');
   text('rfPaymentStatus','Loading this school’s payment settings…');$('rfPaymentProvider').disabled=true;$('rfSavePaymentProvider').disabled=true;
-  if(!dlg.open)dlg.showModal();
-  const v=++generation;try{const result=await api();if(v===generation&&dlg.open)state(result);}catch(e){if(v===generation&&dlg.open)text('rfPaymentStatus',e.message);}
+  if(!isSettingsVisible())return;
+  const v=++generation;try{const result=await api();if(v===generation&&isSettingsVisible())state(result);}catch(e){if(v===generation&&isSettingsVisible())text('rfPaymentStatus',e.message);}
  }
- window.openPaymentSettings=openSettings;
- $('userProfileWidget')?.addEventListener('click',openSettings);
- $('rfAccountSettingsClose').onclick=()=>$('rfAccountSettings').close();
- $('rfAccountSettings').addEventListener('close',()=>{generation++;});
+ function isSettingsVisible(){return !$('rfAccountSettings').classList.contains('hidden');}
+ window.loadPaymentSettings=openSettings;
+ window.openPaymentSettings=()=>{if(window.RFOpenAccountSettings)window.RFOpenAccountSettings();else $('userProfileWidget').click();};
  $('rfPaymentSettingsForm').addEventListener('submit',async e=>{
   e.preventDefault();const provider=$('rfPaymentProvider').value,button=$('rfSavePaymentProvider'),v=++generation,auth=sessionStorage.getItem('authToken');button.disabled=true;$('rfPaymentProvider').disabled=true;
   text('rfPaymentStatus','Saving provider preference…');
-  try{const saved=await api('PUT',{provider});if(v!==generation||auth!==sessionStorage.getItem('authToken')||!$('rfAccountSettings').open)return;state(saved);text('rfPaymentStatus','Saved '+providers[provider]+' as this school’s preference. Not connected; no payment collection is enabled.');}
-  catch(err){if(v===generation&&$('rfAccountSettings').open){text('rfPaymentStatus',err.message);button.disabled=false;$('rfPaymentProvider').disabled=false;}}
+  try{const saved=await api('PUT',{provider});if(v!==generation||auth!==sessionStorage.getItem('authToken')||!isSettingsVisible())return;state(saved);text('rfPaymentStatus','Saved '+providers[provider]+' as this school’s preference. Not connected; no payment collection is enabled.');}
+  catch(err){if(v===generation&&isSettingsVisible()){text('rfPaymentStatus',err.message);button.disabled=false;$('rfPaymentProvider').disabled=false;}}
  });
  function updatePreview(){
   const y=$('rfQrYear').textContent,m=$('rfQrMonth').selectedOptions[0]?.textContent||'—',a=$('rfQrAmount').value;
@@ -48,5 +47,5 @@
  };
  $('rfQrMonth').addEventListener('change',updatePreview);$('rfQrAmount').addEventListener('input',updatePreview);
  $('rfQrClose').onclick=()=>$('rfStudentQrDialog').close();
- $('rfQrOpenSettings').onclick=()=>{$('rfStudentQrDialog').close();openSettings();};
+ $('rfQrOpenSettings').onclick=()=>{$('rfStudentQrDialog').close();window.openPaymentSettings();};
 })();
