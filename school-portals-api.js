@@ -110,6 +110,19 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   const extra=[...roster.rows.map(r=>r.class_key),...(Array.isArray(configured)?configured:[])].map(norm).filter(x=>x&&x.length<=80);
   return [...new Set([...standardClasses,...extra.sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}))])];
  };
+ // Match Generate Results' school-specific, per-class subject templates.
+ const EARLY_SUBJECTS=['HINDI','ENGLISH','MATH','RHYMES / CONVERSATION','ART & CRAFT'];
+ const PRIMARY_SUBJECTS=['HINDI','ENGLISH','MATH','ENVIRONMENTAL STUDIES','COMPUTER','GK','ART & CRAFT'];
+ const OLD_DEFAULTS=['HINDI','ENGLISH','MATHEMATICS','ENVIRONMENTAL SCIENCE','COMPUTER','GENERAL KNOWLEDGE','ART AND CRAFT'];
+ const UPDATED_DEFAULTS=['HINDI','ENGLISH','MATHEMATICS','S.S.T','SCIENCE','COMPUTER','SANSKRIT','GK','ART & CRAFT'];
+ async function subjectsFor(email,classKey,db=pool){
+  const payload=(await db.query('SELECT payload FROM school_records WHERE user_email=$1',[email])).rows[0]?.payload||{},saved=payload.subjects||{};
+  const exact=Object.keys(saved).find(k=>norm(k)===norm(classKey)),base=academic.normalizeClass(classKey),baseKey=Object.keys(saved).find(k=>norm(k)===base);
+  const found=exact!==undefined?saved[exact]:baseKey!==undefined?saved[baseKey]:null;
+  let list=Array.isArray(found)&&found.length?found:['PG','LKG','UKG'].includes(base)?EARLY_SUBJECTS:PRIMARY_SUBJECTS;
+  if(list.length===OLD_DEFAULTS.length&&list.every((v,i)=>norm(v)===OLD_DEFAULTS[i]))list=UPDATED_DEFAULTS;
+  const seen=new Set();return list.filter(v=>typeof v==='string').map(clean).filter(v=>{const k=norm(v);if(!k||v.length>80||seen.has(k))return false;seen.add(k);return true;});
+ }
  admin('get','',async email=>{
   await rollSync(email);await ensureExisting(email);
   const [staff,students,assignments,qr,cls]=await Promise.all([
@@ -211,6 +224,11 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   const [assignments,homework,schoolClasses]=await Promise.all([pool.query('SELECT id,class_key,subject_name FROM portal_assignments WHERE user_email=$1 AND staff_id=$2 AND session_year=$3 ORDER BY class_key,subject_name',[i.user_email,i.member_id,yr]),pool.query('SELECT id,class_key,subject_name,title,details,due_date,created_at FROM portal_homework WHERE user_email=$1 AND staff_id=$2 AND session_year=$3 ORDER BY created_at DESC LIMIT 500',[i.user_email,i.member_id,yr]),classes(i.user_email)]);
   return {role:i.role,profile,member,classes:schoolClasses,today:school.todayInIndia(),photo:await staffPhoto(i.user_email,i.member_id),year:academic.yearLabel(yr),assignments:assignments.rows,homework:homework.rows};
  });
+ memberRoute('get','/subjects',async(i,req)=>{
+  if(i.role!=='staff')throw fail('Staff access required.',403);
+  const classKey=norm(req.query.classKey);if(!(await classes(i.user_email)).includes(classKey))throw fail('Choose a valid class.',400);
+  return {classKey,subjects:await subjectsFor(i.user_email,classKey)};
+ });
  memberRoute('post','/homework/batch',async(i,req)=>{
   if(i.role!=='staff')throw fail('Staff access required.',403);
   const classKey=norm(req.body?.classKey),entries=req.body?.entries,requestId=clean(req.body?.requestId),yr=academic.yearForDate();
@@ -233,6 +251,8 @@ function install(app,{pool,dbReady,requireAuth,secret}){
    const prior=(await c.query('SELECT payload_hash,entry_count FROM portal_homework_batches WHERE user_email=$1 AND staff_id=$2 AND request_id=$3',[i.user_email,i.member_id,requestId])).rows[0];
    if(prior){if(prior.payload_hash!==payloadHash)throw fail('This request was already used for different homework.',409);return {saved:prior.entry_count,already:true};}
    if(!(await classes(i.user_email,c)).includes(classKey))throw fail('Choose a valid class for your school.',400);
+   const allowedSubjects=new Map((await subjectsFor(i.user_email,classKey,c)).map(x=>[norm(x),x]));
+   for(const item of cleanEntries){if(!allowedSubjects.has(item.key))throw fail('Subject '+item.subject+' is not set for '+classKey+' in Generate Results. Refresh the class subject list.');item.subject=allowedSubjects.get(item.key);}
    for(const item of cleanEntries)await c.query('INSERT INTO portal_homework(user_email,id,staff_id,session_year,class_key,subject_key,subject_name,teacher_name,title,details,due_date) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[i.user_email,crypto.randomUUID(),i.member_id,yr,classKey,item.key,item.subject,current.name,item.title,item.details,item.due]);
    await c.query('INSERT INTO portal_homework_batches(user_email,staff_id,request_id,payload_hash,entry_count) VALUES($1,$2,$3,$4,$5)',[i.user_email,i.member_id,requestId,payloadHash,cleanEntries.length]);
    return {saved:cleanEntries.length,already:false};
