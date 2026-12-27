@@ -164,53 +164,54 @@
                     renderMonths();
                 }),
         );
-        root.querySelectorAll('[data-edit-opening]').forEach(
-            (b) =>
-                (b.onclick = async () => {
-                    const academicYear = b.dataset.editOpening;
-                    const current = data.years.find((y) => y.academic_year === academicYear);
-                    const value = prompt(
-                        'Opening Balance for ' + academicYear + ' (enter 0 if no opening balance):',
-                        String(Number(current?.opening_balance || 0)),
-                    );
-                    if (value === null) return;
-                    const amount = Number(value.replace(/,/g, ''));
-                    if (!Number.isFinite(amount) || amount < 0 || amount > 100000000)
-                        return alert('Enter a valid non-negative amount.');
-                    if (
-                        !confirm(
-                            'Update Opening Balance to ' +
-                                money(amount) +
-                                '? Opening Balance is separate and does not change actual Fee Paid.',
-                        )
-                    )
-                        return;
-                    // Prevent opening a year while this asynchronous update is
-                    // replacing the year cards; otherwise it can reset navigation.
-                    const controls=[...root.querySelectorAll('button')];
-                    controls.forEach(button=>button.disabled=true);
-                    try {
-                        await api(
-                            ledgerPath() +
-                                encodeURIComponent(student.id) +
-                                '/years/' +
-                                encodeURIComponent(academicYear),
-                            {
-                                method: 'PATCH',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ openingBalance: amount }),
-                            },
-                        );
-                        await load();
+        root.querySelectorAll('[data-edit-opening]').forEach(b=>{
+            b.onclick=()=>{
+                const academicYear=b.dataset.editOpening, current=data.years.find(y=>y.academic_year===academicYear);
+                const version=openVersion,type=ledgerType,record=student;
+                window.rfEditOpeningBalance(record,type,academicYear,current?.opening_balance||0,saved=>{
+                    if(version===openVersion&&student?.id===record.id){
+                        const existing=data.years.find(y=>y.academic_year.slice(0,4)===saved.academic_year.slice(0,4));
+                        if(existing)Object.assign(existing,saved);else data.years.push(saved);
                         renderYears();
-                        notifyActivity();
-                        await refreshRegister();
-                    } catch (e) {
-                        alert(e.message);
-                    } finally {controls.forEach(button=>button.disabled=false);}
-                }),
-        );
+                        const note=document.createElement('p');note.setAttribute('role','status');note.className='staffNotice';note.textContent='Opening balance saved for '+saved.academic_year+' · '+money(saved.opening_balance);root.prepend(note);
+                    }
+                });
+            };
+        });
     }
+    // Reusable, explicit save form, avoiding unreliable chained browser prompts.
+    window.rfEditOpeningBalance=(record,type,academicYear,balance,onSaved)=>{
+        if(!record?.id||record.archived)return;
+        const prior=document.getElementById('rfOpeningBalanceDialog');
+        if(prior?.open)return;
+        prior?.remove();
+        const dialog=document.createElement('dialog');dialog.id='rfOpeningBalanceDialog';dialog.className='rf-portal-dialog';
+        const header=document.createElement('header'),title=document.createElement('h2');title.textContent='Edit Opening Balance';header.append(title);dialog.append(header);
+        const description=document.createElement('p');description.textContent=String(record.studentName||'Student')+' · '+academicYear;dialog.append(description);
+        const form=document.createElement('form');form.id='rfOpeningBalanceForm';
+        const label=document.createElement('label');label.textContent='Opening balance (₹)';
+        const input=document.createElement('input');input.id='rfOpeningBalanceInput';input.inputMode='decimal';input.required=true;input.autocomplete='off';input.value=String(Number(balance||0));label.append(input);form.append(label);
+        const note=document.createElement('p');note.textContent='Separate from Fee Paid. Saving does not add, delete or change any payment receipts.';form.append(note);
+        const status=document.createElement('p');status.id='rfOpeningBalanceStatus';status.setAttribute('role','status');form.append(status);
+        const actions=document.createElement('div');actions.style.cssText='display:flex;gap:10px;flex-wrap:wrap';
+        const save=document.createElement('button');save.type='submit';save.className='btn-primary';save.textContent='Save Opening Balance';
+        const cancel=document.createElement('button');cancel.type='button';cancel.className='btn-secondary';cancel.textContent='Cancel';actions.append(save,cancel);form.append(actions);dialog.append(form);document.body.append(dialog);
+        let busy=false;cancel.onclick=()=>{if(!busy)dialog.close();};dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+        form.onsubmit=async e=>{
+            e.preventDefault();if(busy)return;
+            const raw=input.value.trim().replace(/,/g,'');
+            const amount=Number(raw);
+            if(!/^\d{1,10}(\.\d{1,2})?$/.test(raw)||!Number.isFinite(amount)||amount>100000000){status.textContent='Enter a valid non-negative amount, up to two decimal places.';return;}
+            busy=true;save.disabled=cancel.disabled=input.disabled=true;status.textContent='Saving…';
+            try{
+                const url=(type==='transport'?'/api/transport-ledger/':'/api/fee-ledger/')+encodeURIComponent(record.id)+'/years/'+encodeURIComponent(academicYear);
+                const result=await api(url,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({openingBalance:amount})});
+                busy=false;dialog.close();onSaved?.(result.year);notifyActivity();
+                Promise.resolve(refreshRegister(type)).catch(()=>{});
+            }catch(error){status.textContent=error.message;busy=false;save.disabled=cancel.disabled=input.disabled=false;}
+        };
+        dialog.showModal();input.focus();input.select();
+    };
     async function createYear() {
         const today = receiptToday(),
             start = Number(today.slice(0,4)) -(today.slice(5,7)<'04'?1:0),

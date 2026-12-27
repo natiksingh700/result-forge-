@@ -70,20 +70,27 @@ function feeTime(t){const m=String(t||'').match(/^([01]\d|2[0-3]):([0-5]\d)(?::(
 function renderFees(){
  if(!feeData)return;
  const root=$('rpFeeCategories'),history=$('rpFeeHistory'),yearSelect=$('rpFeeYear'),oldYear=yearSelect.value;
- const all=feeData.payments||[],years=[...new Set(all.map(p=>p.academic_year).filter(Boolean))].sort().reverse();
+ const all=feeData.payments||[],exams=feeData.examFees||[],years=[...new Set([...all,...exams].map(p=>p.academic_year).filter(Boolean))].sort().reverse();
  if(JSON.stringify([...yearSelect.options].map(o=>o.value))!==JSON.stringify(['',...years]))yearSelect.replaceChildren(new Option('All academic years',''),...years.map(y=>new Option(y,y)));
  yearSelect.value=years.includes(oldYear)?oldYear:'';
  const activeRows=all.filter(p=>!yearSelect.value||p.academic_year===yearSelect.value);
+ const activeExams=exams.filter(p=>!yearSelect.value||p.academic_year===yearSelect.value),examDue=activeExams.reduce((sum,p)=>sum+Math.round(Number(p.due)*100),0)/100;
  const categories=feeTypes.filter(([type])=>type!=='transport'||feeData.transportEnabled||all.some(p=>p.category==='transport'));
  if(!categories.some(([type])=>type===feeCategory))feeCategory='regular';
  root.replaceChildren();
  for(const [type,label] of categories){
   const rows=activeRows.filter(p=>p.category===type),total=rows.reduce((sum,p)=>sum+Math.round(Number(p.amount)*100),0)/100;
-  const card=el('button');card.type='button';card.dataset.feeType=type;card.setAttribute('aria-pressed',String(type===feeCategory));card.append(el('strong',label),el('span',feeCurrency.format(total)),el('small',rows.length+' payment'+(rows.length===1?'':'s')+' recorded'));
+  const card=el('button');card.type='button';card.dataset.feeType=type;card.setAttribute('aria-pressed',String(type===feeCategory));card.append(el('strong',label),el('span',feeCurrency.format(total)),el('small',rows.length+' payment'+(rows.length===1?'':'s')+' recorded'));if(type==='exam'&&examDue>0)card.append(el('small','DUE '+feeCurrency.format(examDue),'rf-fee-due-pulse'));
   card.onclick=()=>{feeCategory=type;renderFees();root.querySelector('[data-fee-type="'+type+'"]')?.focus();};root.append(card);
  }
  const name=categories.find(([k])=>k===feeCategory)?.[1]||'Fee',visible=activeRows.filter(p=>p.category===feeCategory);
- history.replaceChildren(el('h3',name+' · payment history'));
+ history.replaceChildren();
+ if(feeCategory==='exam'){
+  history.append(el('h3','Examination fee balance'));
+  if(!activeExams.length)history.append(el('p','Your school has not set examination term fees for this session.','rp-fee-status'));
+  for(const e of activeExams){const row=el('article',undefined,'rp-fee-payment'),detail=el('div');detail.append(el('strong',(e.exam_term==='half-yearly'?'Half Yearly':'Yearly')+' · '+e.academic_year),el('small','Set fee '+feeCurrency.format(Number(e.amount))+' · Paid '+feeCurrency.format(Number(e.paid))));row.append(detail,el('strong',Number(e.due)>0?'DUE '+feeCurrency.format(Number(e.due)):'Paid',Number(e.due)>0?'rf-fee-due-pulse':'rp-fee-amount'));history.append(row);}
+ }
+ history.append(el('h3',name+' · payment history'));
  if(!visible.length){const empty=el('div',undefined,'rp-empty');empty.append(el('strong','No payments recorded'),el('p','Payments will appear here when your school records them.'));history.append(empty);return;}
  for(const p of visible){const row=el('article',undefined,'rp-fee-payment'),details=el('div');details.append(el('strong',feeDate(p.payment_date)+' · '+feeTime(p.payment_time)),el('small',[p.payment_mode,p.academic_year].filter(Boolean).join(' · ')));if(p.item)details.append(el('small',p.item));if(p.receipt_no)details.append(el('small','Receipt: '+p.receipt_no));row.append(details,el('span',feeCurrency.format(Number(p.amount)),'rp-fee-amount'));history.append(row);}
 }
@@ -93,7 +100,7 @@ async function loadFeeHistory(){
  try{
   const r=await api('/fees');
   if(token!==active||version!==feeGeneration)return;
-  const dirty=!feeData||JSON.stringify([feeData.transportEnabled,feeData.payments])!==JSON.stringify([r.transportEnabled,r.payments]);feeData=r;
+  const dirty=!feeData||JSON.stringify([feeData.transportEnabled,feeData.payments,feeData.examFees])!==JSON.stringify([r.transportEnabled,r.payments,r.examFees]);feeData=r;
   if(dirty)renderFees();
   $('rpFeeStatus').textContent='Synced with school · '+new Date(r.asOf).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',minute:'2-digit'})+' IST';
  }catch(e){if(token===active&&version===feeGeneration)$('rpFeeStatus').textContent=(feeData?'Could not refresh. Showing last synced records. ': '')+e.message;}

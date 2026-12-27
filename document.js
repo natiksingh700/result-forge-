@@ -4829,9 +4829,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const name=cell(r.name);const sub=document.createElement('div');sub.textContent='Deleted student · Class '+(r.class||'—');name.append(sub);
                 const btn=document.createElement('button');btn.type='button';btn.className='btn-secondary';btn.textContent='Payment History';
                 btn.onclick=()=>window.openStudentFeeLedger({id:r.student_id,studentName:r.name,classSection:r.class,admitCardNo:r.admission,archived:true});
-                name.append(btn);tr.append(cell(r.admission||'—'),name,cell('—'),cell('—'),cell('—'),cell('—'),cell(formatRupee(r.payments_total)),cell('Archived'));tbody.append(tr);
+                name.append(btn);tr.append(cell(r.admission||'—'),name,cell('—'),cell('—'),cell('—'),cell('—'),cell(formatRupee(r.payments_total)),cell('Archived'),cell('—'));tbody.append(tr);
             }
-            if(!rows.length)tbody.innerHTML='<tr><td colspan="8">No matching archived students.</td></tr>';
+            if(!rows.length)tbody.innerHTML='<tr><td colspan="9">No matching archived students.</td></tr>';
             document.getElementById('feeClassStudentCount').textContent=String(rows.length);
             document.getElementById('feeClassTotalNet').textContent='—';
             document.getElementById('feeClassTotalPaid').textContent=formatRupee(rows.reduce((n,r)=>n+Number(r.payments_total||0),0));
@@ -4849,7 +4849,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         tbody.innerHTML = '';
         if (!students.length) {
-            tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:24px;">No students match your search.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:24px;">No students match your search.</td></tr>';
             updateFeeClassSummary(activeFeeClassKey);
             return;
         }
@@ -4958,7 +4958,11 @@ document.addEventListener('DOMContentLoaded', async () => {
                 (()=>{const td=document.createElement('td');td.dataset.totalFee='1';td.textContent=vals.unknownFee?'Not recorded':formatRupee(vals.fee);return td;})(),
                 (() => { const ledger = feeLedgerPaidTotals.get(String(student.id)); if (!ledger?.hasLedger) return makeNumInput(vals.discount, 'feeDiscount'); const td = document.createElement('td'); const total = document.createElement('strong'); total.textContent = formatRupee(ledger.discount || 0); td.appendChild(total); if (ledger.discountMonths?.length) { const note = document.createElement('small'); note.style.cssText = 'display:block;margin-top:3px;font-size:10px;line-height:1.35;color:var(--text-muted);'; const labels = {'04':'April','05':'May','06':'June','07':'July','08':'August','09':'September','10':'October','11':'November','12':'December','01':'January','02':'February','03':'March'}; note.textContent = 'Discount months: ' + ledger.discountMonths.map(x => (labels[x.month]||x.month)+' '+(x.year||'')).join(', '); td.appendChild(note); } return td; })(),
                 makeNumInput(vals.paid, 'feePaid'),
-                remCell
+                remCell,
+                (()=>{const td=document.createElement('td'),amount=document.createElement('strong');amount.dataset.openingBalance='1';amount.textContent=formatRupee(ledgerNotice?.openingBalance||0);td.append(amount);
+                    const b=document.createElement('button');b.type='button';b.className='btn-secondary';b.dataset.editClassOpening=student.id;b.textContent='Edit';b.style.cssText='display:block;margin-top:6px;padding:5px 9px;font-size:12px';
+                    b.onclick=()=>window.rfEditOpeningBalance?.(student,'school',selectedFeeYear+'-'+(selectedFeeYear+1),feeLedgerPaidTotals.get(String(student.id))?.openingBalance||0,saved=>{amount.textContent=formatRupee(saved.opening_balance);const next=feeLedgerPaidTotals.get(String(student.id))||{};next.openingBalance=Number(saved.opening_balance);feeLedgerPaidTotals.set(String(student.id),next);setFeeSaveStatus('✓ Opening balance saved');});
+                    td.append(b);return td;})()
             );
             tbody.appendChild(tr);
         });

@@ -1735,9 +1735,10 @@ app.post('/api/fee-ledger/:studentId/years', requireAuth, async (req, res) => {
 app.patch('/api/fee-ledger/:studentId/years/:academicYear', requireAuth, async (req, res) => {
     const email = req.user.email;
     const studentId = String(req.params.studentId || '');
-    const academicYear = decodeURIComponent(String(req.params.academicYear || '')).trim();
-    const openingBalance = Number(req.body?.openingBalance);
-    if (!school.yearOK(academicYear) || !school.money(openingBalance) || openingBalance < 0 || openingBalance > 100000000) return res.status(400).json({ error: 'Enter a valid opening balance.' });
+    const academicYear = String(req.params.academicYear || '').trim();
+    const rawBalance=req.body?.openingBalance;
+    const openingBalance = Number(rawBalance);
+    if (!school.yearOK(academicYear) || !['number','string'].includes(typeof rawBalance) || !school.money(String(rawBalance).trim()) || !school.money(openingBalance) || openingBalance < 0 || openingBalance > 100000000) return res.status(400).json({ error: 'Enter a valid non-negative opening balance (up to two decimal places).' });
     try {
         const owned = await pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
         if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
@@ -1749,8 +1750,19 @@ app.patch('/api/fee-ledger/:studentId/years/:academicYear', requireAuth, async (
             if(!owned.rowCount) return {rows:[]};
             const existing=await c.query('SELECT academic_year,opening_balance FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=$3',[email,studentId,academicYear.slice(0,4)]);
             if(!existing.rowCount || (openingBalance!==0&&Number(existing.rows[0].opening_balance)!==openingBalance)) await school.validateFeeAllocation(c,email,studentId,academicYear);
-            const year=existing.rows[0]?.academic_year || (academicYear===school.currentAcademicYear() ? await school.ensureAcademicYear(c,email,studentId,academicYear):null);
-            if(!year) return {rows:[]};
+            let year=existing.rows[0]?.academic_year;
+            if(!year){
+                // The ledger shows automatic historical folders even when no
+                // financial year row has been saved yet. Materialise those
+                // folders on the first edit, not only the current year.
+                const start=Number(academicYear.slice(0,4)),current=academic.yearForDate();
+                const shown=start===current||start<current&&(await c.query(`SELECT 1 WHERE EXISTS(
+                    SELECT 1 FROM student_session_history WHERE user_email=$1 AND student_id=$2 AND start_year=$3::integer
+                ) OR EXISTS(SELECT 1 FROM fee_ledger_payments WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=($3::integer)::text)
+                  OR EXISTS(SELECT 1 FROM fee_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=($3::integer)::text)`,[email,studentId,start])).rowCount>0;
+                if(!shown)return {rows:[]};
+                year=await school.ensureAcademicYear(c,email,studentId,academicYear);
+            }
             return c.query('UPDATE fee_ledger_years SET opening_balance=$1 WHERE user_email=$2 AND student_id=$3 AND academic_year=$4 RETURNING academic_year,opening_balance,created_at',[openingBalance,email,studentId,year]);
         });
         if (!updated.rows.length) return res.status(404).json({ error: 'Academic year folder not found.' });
