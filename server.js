@@ -20,9 +20,16 @@ app.use(cors({exposedHeaders:['X-Roster-Version']}));
 app.use(express.json({ limit: '50mb' }));
 // Serve only the pinned on-device face model files, not the package tree.
 app.get('/attendance-model/:asset',(req,res)=>{const asset=req.params.asset;if(!/^(?:human\.js|(?:blazeface|facemesh|faceres|antispoof|liveness)\.(?:json|bin))$/.test(asset))return res.sendStatus(404);const root=path.join(__dirname,'node_modules','@vladmandic','human',asset==='human.js'?'dist':'models');res.set('Cache-Control','public,max-age=86400');res.sendFile(asset,{root});});
+// The signed public Android installer is the only exposed file from android/.
+app.get('/download/resultforge.apk',(req,res)=>{
+    res.set('Content-Type','application/vnd.android.package-archive');
+    res.set('Cache-Control','public, max-age=300');
+    res.set('X-Content-Type-Options','nosniff');
+    res.download(path.join(__dirname,'android','releases','ResultForge.apk'),'ResultForge.apk');
+});
 // Only publish browser assets. Keep tests and server modules private.
 app.use((req,res,next)=>{
-    if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:activity-history|document|fee-ledger|transport-register|extra-fee-register|fee-request|money-report|profit-loss|results|school|school-state|transfer-tools|transfer-certificate|gate-pass|staff-attendance|script)\.js)$/.test(req.path))return next();
+    if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:android-app|activity-history|document|fee-ledger|transport-register|extra-fee-register|fee-request|money-report|profit-loss|results|school|school-state|transfer-tools|transfer-certificate|gate-pass|staff-attendance|script)\.js)$/.test(req.path))return next();
     res.sendStatus(404);
 });
 app.use(express.static(__dirname, {
