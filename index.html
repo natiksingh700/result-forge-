@@ -14,7 +14,7 @@
     <link rel="stylesheet" href="profit-loss.css?v=1">
     <link rel="stylesheet" href="app-layout.css?v=1">
     <link rel="stylesheet" href="payment-settings.css?v=3">
-    <link rel="stylesheet" href="portal.css?v=5">
+    <link rel="stylesheet" href="portal.css?v=7">
     <link rel="stylesheet" href="premium.css?v=1">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
@@ -217,7 +217,16 @@
        <form id="rfQrAdminForm"><label>School payment QR (PNG/JPEG, max 1 MB)<input type="file" name="qr" accept="image/png,image/jpeg"></label><button class="btn-primary" type="submit">Save school QR</button><button id="rfQrRemove" type="button" class="btn-secondary">Remove QR</button></form>
        <img id="rfQrAdminPreview" alt="School payment QR" class="rf-portal-qr" hidden><small>Manual payment only. This does not verify payments or create receipts.</small>
        <h3>Teacher subject presets (optional)</h3><form id="rfPortalAssignmentForm"><label>Staff<select name="staffId" required></select></label><label>Class<select name="classKey" required></select></label><label>Subject<input name="subject" required maxlength="80" placeholder="Mathematics"></label><button type="submit" class="btn-primary">Assign subject</button></form><div id="rfPortalAssignments"></div>
-       <h3>Student login accounts</h3><div id="rfPortalStudents"></div><h3>Staff login accounts</h3><div id="rfPortalStaff"></div>
+       <section class="rf-account-directory" aria-label="Portal login accounts">
+        <h3>Login accounts</h3>
+        <div class="rf-account-tabs" role="tablist" aria-label="Choose account type">
+         <button type="button" role="tab" id="rfStudentAccountsTab" aria-selected="true" aria-controls="rfStudentAccountsPanel">Student Login Accounts <span id="rfStudentAccountCount" class="rf-account-count">0</span></button>
+         <button type="button" role="tab" id="rfStaffAccountsTab" aria-selected="false" aria-controls="rfStaffAccountsPanel" tabindex="-1">Staff Login Accounts <span id="rfStaffAccountCount" class="rf-account-count">0</span></button>
+        </div>
+        <label class="rf-account-search">Search accounts<input type="search" id="rfPortalAccountSearch" placeholder="Search by student name, class or roll number" autocomplete="off"></label>
+        <section id="rfStudentAccountsPanel" role="tabpanel" aria-labelledby="rfStudentAccountsTab"><div id="rfPortalStudents"></div></section>
+        <section id="rfStaffAccountsPanel" role="tabpanel" aria-labelledby="rfStaffAccountsTab" hidden><div id="rfPortalStaff"></div></section>
+       </section>
       </details>
     </section>
             <section id="staffAttendanceView" class="hidden no-print">
@@ -1472,7 +1481,7 @@
     <script src="transfer-certificate.js?v=4"></script>
     <script src="school.js?v=4"></script>
     <script src="payment-settings.js?v=3"></script>
-    <script defer src="portal-admin.js?v=3"></script>
+    <script defer src="portal-admin.js?v=4"></script>
     <script src="app-layout.js?v=5"></script>
     <script src="app-update.js?v=2"></script>
 <dialog id="rfPortalDialog" class="rf-portal-dialog"><header><h2 id="rfPortalDialogTitle"></h2><button type="button" id="rfPortalDialogClose" class="btn-secondary">Close</button></header><div id="rfPortalDialogBody"></div></dialog>

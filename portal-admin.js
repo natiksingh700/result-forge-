@@ -1,7 +1,7 @@
 (() => {
 'use strict';
 const $=id=>document.getElementById(id),panel=$('rfPortalAdmin'),dialog=$('rfPortalDialog'),body=$('rfPortalDialogBody');
-let snapshot=null,requesting=false;
+let snapshot=null,requesting=false,accountRole="student";
 const element=(tag,value,cls)=>{const e=document.createElement(tag);if(value!==undefined)e.textContent=value;if(cls)e.className=cls;return e;};
 function button(label,handler){const e=element('button',label,'btn-secondary');e.type='button';e.onclick=handler;return e;}
 async function api(path='',method='GET',payload){const token=sessionStorage.getItem('authToken');const r=await fetch('/api/portal-admin'+path,{method,cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:payload===undefined?undefined:JSON.stringify(payload)});const result=await r.json();if(!r.ok)throw Error(result.error||'Portal operation failed.');return result;}
@@ -56,8 +56,32 @@ function render(){const r=snapshot,af=$('rfPortalAssignmentForm'),qf=$('rfQrAdmi
  const preview=$('rfQrAdminPreview');preview.hidden=!r.qr;if(r.qr)preview.src=r.qr;else preview.removeAttribute('src');
  af.elements.staffId.replaceChildren(new Option('Choose staff',''),...r.staff.map(p=>new Option(p.name+' · '+p.staff_code,p.id)));af.elements.classKey.replaceChildren(new Option('Choose class',''),...r.classes.map(c=>new Option(c,c)));
  const assignment=$('rfPortalAssignments');assignment.replaceChildren();for(const a of r.assignments){const item=element('div',undefined,'rf-portal-admin-row');item.append(element('span',a.teacher_name+' · '+a.class_key+' · '+a.subject_name));if(!r.demo)item.append(button('Remove',async()=>{if(!confirm('Remove this teaching assignment? Existing homework remains.'))return;try{await api('/assignment/'+encodeURIComponent(a.id),'DELETE');refresh();}catch(e){message(e.message);}}));assignment.append(item);}
- for(const [role,people,target] of [['staff',r.staff,$('rfPortalStaff')],['student',r.students,$('rfPortalStudents')]]){target.replaceChildren();for(const p of people){const item=element('div',undefined,'rf-portal-admin-row');const label=element('div');label.append(element('strong',p.name),element('small',role==='staff'?'Staff ID '+p.staff_code+' · Roll '+p.roll_number:(p.class_section||'')+' · '+(p.father||'')+' · Roll '+p.roll_number));item.append(label);if(!r.demo){item.append(button(p.enabled?(p.initial_available?'Reveal password':'Reset password'):'Generate password',()=>window.RFPortalCredential(role,p.id,p.enabled?(p.initial_available?'reveal':'reset'):'issue',p.name)));if(role==='staff')item.append(button('View Portal',()=>window.RFViewStaffPortal(p.id)));if(p.enabled)item.append(button('Disable login',async()=>{if(!confirm('Disable '+p.name+'’s portal login?'))return;try{await api('/credential','POST',{role,memberId:p.id,action:'disable'});refresh();}catch(e){message(e.message);}}));}target.append(item);}}
+ renderAccounts();
 }
+const accountTabs={student:$('rfStudentAccountsTab'),staff:$('rfStaffAccountsTab')},accountSearch=$('rfPortalAccountSearch');
+function chooseAccounts(role,focus=false){
+ if(role!=='student'&&role!=='staff')return;
+ if(accountRole!==role)accountSearch.value='';
+ accountRole=role;
+ for(const r of ['student','staff']){accountTabs[r].setAttribute('aria-selected',String(r===role));accountTabs[r].tabIndex=r===role?0:-1;}
+ $('rfStudentAccountsPanel').hidden=role!=='student';$('rfStaffAccountsPanel').hidden=role!=='staff';
+ accountSearch.placeholder=role==='student'?'Search by student name, class or roll number':'Search by staff name, staff ID or roll number';
+ renderAccounts();if(focus)accountTabs[role].focus();
+}
+for(const role of ['student','staff']){
+ accountTabs[role].onclick=()=>chooseAccounts(role);
+ accountTabs[role].onkeydown=e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();chooseAccounts(e.key==='Home'?'student':e.key==='End'?'staff':accountRole==='student'?'staff':'student',true);}};
+}
+accountSearch.oninput=()=>renderAccounts();
+function renderAccounts(){
+ if(!snapshot)return;const r=snapshot,role=accountRole;
+ $('rfStudentAccountCount').textContent=r.students.length;$('rfStaffAccountCount').textContent=r.staff.length;
+ const target=$(role==='student'?'rfPortalStudents':'rfPortalStaff'),inactive=$(role==='student'?'rfPortalStaff':'rfPortalStudents');target.replaceChildren();inactive.replaceChildren();
+ const q=accountSearch.value.trim().toLowerCase(),people=(role==='student'?r.students:r.staff).filter(p=>[p.name,p.father,p.class_section,p.staff_code,p.roll_number].some(v=>String(v||'').toLowerCase().includes(q)));
+ if(!people.length){target.append(element('p',q?'No matching accounts.':'No '+role+' login accounts yet.','rf-portal-muted'));return;}
+ for(const p of people){const item=element('div',undefined,'rf-portal-admin-row');const label=element('div');label.append(element('strong',p.name),element('small',role==='staff'?'Staff ID '+p.staff_code+' · Roll '+p.roll_number:(p.class_section||'')+' · '+(p.father||'')+' · Roll '+p.roll_number));item.append(label);if(!r.demo){item.append(button(p.enabled?(p.initial_available?'Reveal password':'Reset password'):'Generate password',()=>window.RFPortalCredential(role,p.id,p.enabled?(p.initial_available?'reveal':'reset'):'issue',p.name)));if(role==='staff')item.append(button('View Portal',()=>window.RFViewStaffPortal(p.id)));if(p.enabled)item.append(button('Disable login',async()=>{if(!confirm('Disable '+p.name+'’s portal login?'))return;try{await api('/credential','POST',{role,memberId:p.id,action:'disable'});refresh();}catch(e){message(e.message);}}));}target.append(item);}
+}
+
 panel.addEventListener('toggle',()=>{if(panel.open)refresh();});
 $('rfPortalAssignmentForm').addEventListener('submit',async e=>{e.preventDefault();const f=e.currentTarget,payload=Object.fromEntries(new FormData(f));try{await api('/assignment','POST',payload);f.elements.subject.value='';refresh();}catch(err){message(err.message);}});
 $('rfQrAdminForm').addEventListener('submit',async e=>{e.preventDefault();const file=e.currentTarget.elements.qr.files[0];if(!file||file.size>1024*1024||!['image/jpeg','image/png'].includes(file.type)){message('Choose a PNG or JPEG QR image up to 1 MB.');return;}try{const qr=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(file);});await api('/qr','PUT',{qr});await refresh();message('School QR saved.');}catch(err){message(err.message);}});
