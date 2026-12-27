@@ -1,0 +1,126 @@
+/* One visual language for ResultForge web, Admin Android and member portals.
+   Screen-only; generated report cards and print documents stay unchanged. */
+@media screen {
+:root{--rf-premium-navy:#102e55;--rf-premium-blue:#235fe2;--rf-premium-aqua:#0ca5a3;--rf-premium-gold:#e7a33d;--rf-premium-campus:url("/assets/campus-premium.webp")}
+:root:not([data-theme=dark]){--canvas:#f1f5fb;--wash:#f7faff;--paper:#fff;--ink:#112b4e;--body-ink:#355271;--muted:#647b96;--line:#dfe8f4;--soft-blue:#e9f2ff;--action:#235fe2;--action-ink:#2054b7}
+#authWrapper:not(.hidden){background:radial-gradient(ellipse at 90% 12%,#dceaff 0%,transparent 49%),#f4f7fc}
+#authWrapper .welcome-panel{background:linear-gradient(165deg,#0c2b54,#194e82 68%,#4f9ed8)!important;position:relative;isolation:isolate;overflow:hidden}
+#authWrapper .welcome-panel::after{content:"";display:block!important;position:absolute;inset:auto 0 0!important;width:100%;height:65%;aspect-ratio:auto;background:linear-gradient(180deg,#174b7c 0%,transparent 21%),var(--rf-premium-campus) center bottom/cover no-repeat!important;mask-image:none;z-index:-1}
+#authWrapper .welcome-brands{position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:15px;padding:14px 16px;background:#ffffffef;border:1px solid #ffffff80;box-shadow:0 8px 28px #061b3520;border-radius:17px;margin:0;max-width:100%}
+#authWrapper .welcome-brands .rf-brand{font-size:clamp(22px,2.3vw,30px);color:#102e55;white-space:nowrap}
+#authWrapper .welcome-brands .rf-brand span{color:#235fe2}
+#authWrapper .welcome-brands .hrn-logo{width:clamp(105px,12vw,165px);height:auto;object-fit:contain;filter:none;margin:0}
+#authWrapper .welcome-copy{position:relative;z-index:1;margin:auto 0;padding:32px 0 14px;text-shadow:0 2px 18px #071f4460}
+#authWrapper .welcome-copy h1{font-size:clamp(44px,4.5vw,77px);color:#fff;letter-spacing:-.055em;line-height:1.06}
+#authWrapper .welcome-copy h1 span{color:#b9e9ff}
+#authWrapper .welcome-copy h1 span::after{border-top-color:#ffcc73}
+#authWrapper .welcome-copy p{color:#e2f1ff;line-height:1.6;text-shadow:0 1px 10px #06224790}
+#authWrapper .rf-role-eyebrow{color:#b9e9ff}
+#authWrapper .signin-panel{border:1px solid #dce6f6;background:var(--paper);box-shadow:0 18px 58px #14386d16;border-radius:26px;padding:clamp(24px,3vw,40px);box-sizing:border-box}
+#authWrapper .signin-panel .rf-role-pick{background:#ecf2fb;border:1px solid #e0e9f8;border-radius:13px;padding:5px;gap:5px;margin-bottom:22px}
+#authWrapper .rf-role-pick :is(a,span){border-radius:9px;min-width:0;white-space:nowrap}
+#authWrapper .rf-role-pick :is(a,span)[aria-current=page]{background:linear-gradient(120deg,#235fe2,#194bb8);color:#fff;box-shadow:0 4px 12px #235fe229}
+#authWrapper .form-group label{color:var(--ink)!important}
+#authWrapper .btn-primary{background:linear-gradient(110deg,#235fe2,#1545af)!important;box-shadow:0 6px 18px #235fe22b!important;border-radius:11px!important}
+#authWrapper .signin-panel input{background:var(--wash)!important}
+#authWrapper .signin-panel input:focus{background:var(--paper)!important}
+#authWrapper .signin-panel h2{letter-spacing:-.047em!important}
+#authWrapper .signin-panel h2::before{background:linear-gradient(90deg,#235fe2 0 62%,#0fa6a1 62%)}
+#authWrapper .rf-login-help{background:#f0f6ff;border-color:#dde9fb}
+@media(max-width:980px) and (min-width:761px){#authWrapper .signin-panel{width:92%}}
+@media(max-width:760px){
+ #authWrapper .welcome-panel:has(.welcome-brands),.rf-android-app #authWrapper .welcome-panel:has(.welcome-brands){width:100%!important;height:202px!important;min-height:202px!important;justify-content:flex-start!important;padding:12px 5% 0!important}
+ #authWrapper .welcome-panel::after,.rf-android-app #authWrapper .welcome-panel::after{display:block!important;inset:auto 0 0!important;width:100%;height:160px!important;background:linear-gradient(180deg,#103768bb 0%,transparent 28%),var(--rf-premium-campus) center 66%/cover no-repeat!important;mask-image:none}
+ #authWrapper .welcome-brands,.rf-android-app #authWrapper .welcome-brands{justify-content:space-between!important;gap:9px;padding:9px 12px;border-radius:13px;max-width:100%}
+ #authWrapper .welcome-brands .rf-brand,.rf-android-app #authWrapper .welcome-brands .rf-brand{font-size:20px!important}
+ #authWrapper .welcome-brands .rf-brand img,.rf-android-app #authWrapper .welcome-brands .rf-brand img{width:34px!important;height:34px!important;margin-right:8px}
+ #authWrapper .welcome-brands .hrn-logo,.rf-android-app #authWrapper .welcome-brands .hrn-logo{width:clamp(75px,26vw,117px)!important;max-width:117px!important;height:auto!important;filter:none;margin:0}
+ #authWrapper .signin-panel,.rf-android-app #authWrapper .signin-panel{margin:-22px auto 24px!important;width:calc(100% - 26px)!important;max-width:460px!important;position:relative;z-index:3;padding:20px 16px 24px!important;border-radius:22px}
+ #authWrapper .signin-panel form{margin-top:23px}
+ #authWrapper .rf-role-pick a,#authWrapper .rf-role-pick span{font-size:11px;padding:10px 3px}
+}
+@media(max-width:350px){#authWrapper .welcome-brands .rf-brand,.rf-android-app #authWrapper .welcome-brands .rf-brand{font-size:18px!important}#authWrapper .welcome-brands{gap:6px;padding:9px 8px}}
+/* Admin workspace, preserving all structural layout and controls. */
+#mainAppWrapper #portalNav{background:radial-gradient(ellipse at 0 0,#204c83 0,transparent 47%),linear-gradient(165deg,#102c53,#102442 65%,#133951)!important;border-right:1px solid #2b4b77}
+#mainAppWrapper #portalNav .sidebar-item.tab-btn.active-nav{background:linear-gradient(105deg,#2e62bb,#234e87)!important;box-shadow:inset 3px 0 #80d4fd,0 3px 8px #071c4233!important;border-radius:10px}
+#portalNav .sidebar-item.active-nav i{color:#baeeff!important}
+#portalNav .sidebar-section-label{color:#9bb7d8!important}
+#mainAppWrapper .workspace-header{background:var(--paper)!important;box-shadow:0 3px 12px #142f5510;border-bottom:1px solid var(--line)}
+#mainAppWrapper .student-hero{isolation:isolate;background:linear-gradient(100deg,#123865,#2062a9 70%,#328aca)!important;color:white;min-height:214px;border:0;box-shadow:0 12px 34px #1a4b8728!important;border-radius:22px;padding:28px clamp(210px,36vw,430px) 28px 29px}
+#mainAppWrapper .student-hero::before{content:"";display:block!important;inset:0 0 0 auto!important;position:absolute;width:47%;height:100%;max-width:none!important;aspect-ratio:auto;background:var(--rf-premium-campus) right bottom/cover no-repeat;mask-image:linear-gradient(to right,transparent,black 26%);z-index:-1}
+#mainAppWrapper .student-hero h2{color:white!important;font-size:clamp(24px,2.7vw,36px)!important;letter-spacing:-.045em!important}
+#mainAppWrapper .student-hero p{color:#e3efff!important;max-width:none!important;width:auto!important}
+#mainAppWrapper .student-hero .section-actions{margin-top:16px}
+#mainAppWrapper .student-hero .btn-primary{background:#fff!important;color:#1a50a4!important;box-shadow:0 5px 17px #0a244b4a!important}
+#mainAppWrapper :is(.stat-card,.pl-kpi,.cash-cards>div){border-radius:17px!important;box-shadow:0 4px 15px #18395e0b!important;border-top:3px solid var(--accent,#235fe2)!important}
+#mainAppWrapper .stat-card .stat-icon{background:linear-gradient(135deg,#e6efff,#d6e8fc)!important;color:#235fe2!important;border-radius:15px}
+#mainAppWrapper #manageView .stat-card:nth-child(2) .stat-icon{background:#d9f7f0!important;color:#078a7d!important}
+#mainAppWrapper #manageView .stat-card:nth-child(3) .stat-icon{background:#fff2d9!important;color:#b4751c!important}
+#mainAppWrapper :is(.records-panel,.option-card,.staffPanel,.pl-panel,#feeLedgerView,#feeDetailView,.extra-table-wrap){border-radius:17px!important}
+#mainAppWrapper .form-section .page-title h2{border-inline-start-color:#235fe2}
+#mainAppWrapper .form-section .btn-primary:not(:disabled){background:linear-gradient(112deg,#235fe2,#1748b1)!important}
+#mainAppWrapper .form-section :is(.db-table,.fee-table,.extra-fee-table) thead th{background:#edf3fc!important;color:#395575!important}
+[data-theme=dark] #mainAppWrapper .form-section :is(.db-table,.fee-table,.extra-fee-table) thead th{background:#213a58!important;color:#dce9ff!important}
+#moneyReportView .mr-header,#profitLossView .pl-hero{background:linear-gradient(115deg,#15385f,#2058a2 75%,#0ca5a3)!important}
+[data-theme=dark] #authWrapper:not(.hidden){background:var(--canvas)}
+@media(max-width:980px){#mainAppWrapper .student-hero{padding-right:225px}}
+@media(max-width:760px){
+ #mainAppWrapper .student-hero,.rf-android-app .rf-app-ready #manageView .student-hero{position:relative;min-height:208px;padding:17px 14px 92px!important;background:linear-gradient(115deg,#123865,#2367ad)!important;overflow:hidden;isolation:isolate;color:white!important}
+ #mainAppWrapper .student-hero::before,.rf-android-app .rf-app-ready #manageView .student-hero::before{display:block!important;inset:auto 0 0 auto!important;height:108px;width:64%;background-size:auto 100%;mask-image:linear-gradient(90deg,transparent,#000 25%);z-index:-1}
+ #mainAppWrapper .student-hero h2,.rf-android-app .rf-app-ready #manageView .student-hero h2{color:white!important;font-size:24px!important}
+ #mainAppWrapper .student-hero p,.rf-android-app .rf-app-ready #manageView .student-hero p{color:#e3efff!important}
+}
+.rf-android-app #rfAppHub .rf-app-hero{isolation:isolate;position:relative;overflow:hidden;background:linear-gradient(125deg,#123762,#216bad)!important;box-shadow:0 10px 25px #123d682b;min-height:240px;padding:18px 19px 109px}
+.rf-android-app #rfAppHub .rf-app-hero::after{content:"";position:absolute;inset:auto 0 0 auto;width:75%;height:130px;background:var(--rf-premium-campus) right bottom/cover no-repeat;mask-image:linear-gradient(90deg,transparent,black 23%);z-index:-1}
+.rf-android-app #rfAppHub .rf-app-hero h1{font-size:28px}
+.rf-android-app #rfAppHub .rf-app-stats>div{border-radius:16px;box-shadow:0 3px 10px #13345d0b;border-top:3px solid #235fe2}
+.rf-android-app #rfAppHub .rf-app-stats>div:nth-child(2){border-top-color:#0ca5a3}.rf-android-app #rfAppHub .rf-app-stats>div:nth-child(3){border-top-color:#e7a33d}
+.rf-android-app #rfAppHub :is(.rf-app-list-item,.rf-app-quick-card){border-color:var(--rf-app-border)!important;box-shadow:0 4px 12px #1538590b!important;border-radius:17px!important}
+.rf-android-app .rf-app-bottom .rf-app-tab.current{background:linear-gradient(135deg,#e5efff,#d8e8ff)!important;color:#154cae!important}
+[data-theme=dark].rf-android-app .rf-app-bottom .rf-app-tab.current{background:#25416a!important;color:#a9cfff!important}
+/* Member dashboards and app-specific navigation. */
+.rf-member-body{background:radial-gradient(ellipse at 90% 0,#e1ecff,transparent 43%),#f1f5fb!important}
+.rf-member-top{background:linear-gradient(110deg,#102b51,#1a4d8a)!important}
+.rf-member-hero{isolation:isolate;position:relative;color:white!important;background:linear-gradient(110deg,#113762,#2466ae)!important;border:0!important;box-shadow:0 12px 26px #183c7020!important}
+.rf-member-hero::after{background:var(--rf-premium-campus) right bottom/cover no-repeat!important;width:47%;height:100%;mask-image:linear-gradient(90deg,transparent,black 24%);z-index:-1}
+.rf-member-hero .rp-hero-copy h2{color:white!important}.rf-member-hero .rp-school-name,.rf-member-hero .rp-hero-copy p{color:#e2efff!important}.rf-member-hero .rp-session{background:#ffffff20;color:white;border-color:#ffffff20}
+.rf-member-hero .rp-initials{background:#ffffff25;color:white;border-color:#ffffff80}
+.rf-member-hero .rp-avatar-wrap .rf-portal-avatar{border-color:#ffffffaa}
+.rf-member-hero button{background:#fff;color:#2259a8;border-color:#dce9ff}
+.rf-member-body .rp-dashboard-grid>.rf-member-card{border-radius:20px;box-shadow:0 6px 18px #18426e0b}
+.rf-member-body .rp-section-heading .rp-icon{background:linear-gradient(140deg,#e9f1ff,#dfeaff);box-shadow:0 3px 8px #235fe213}
+.rf-member-body .rp-section-heading .rp-icon-green{background:#e3f8ee}
+.rf-member-body .rf-portal-entry{background:white;border-radius:14px;border-left:4px solid #235fe2;box-shadow:0 3px 12px #183f7210}
+.rf-member-body .rp-subject-row{background:white;border-radius:16px;box-shadow:0 3px 12px #1438680b}
+@media(max-width:760px){.rf-member-hero{min-height:242px!important;padding:19px 16px 110px!important}.rf-member-hero::after{width:75%;height:120px;inset:auto 0 0 auto;background-size:cover!important}}
+#rpAppNav,#rpAppHome{display:none}
+.rf-android-app .rf-member-body .rf-member-top{position:sticky;top:0;z-index:90;padding:12px 15px;gap:6px;box-shadow:0 4px 14px #16385e2a}
+.rf-android-app .rf-member-top nav{width:auto;flex:none;margin-left:auto}.rf-android-app .rf-member-top nav a{display:none}
+.rf-android-app .rf-member-main{padding:0 13px 90px;margin:16px auto 0;max-width:640px}
+.rf-android-app .rf-member-body #rpDashboard{min-height:70vh}
+.rf-android-app .rf-member-body .rp-dashboard-title{margin-bottom:12px}.rf-android-app .rf-member-body .rp-dashboard-title h1{font-size:25px}
+.rf-android-app .rf-member-body #rpTop:not([hidden])~#rpMain:not([hidden]) #rpAppNav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));position:fixed;inset:auto 0 0;z-index:95;background:white;border-top:1px solid #dae5f5;box-shadow:0 -5px 25px #173b621a;padding:6px 5px 9px;gap:4px}
+.rf-android-app #rpAppNav button{display:grid;justify-items:center;align-content:center;gap:4px;padding:7px 3px;border:0;border-radius:12px;background:transparent;color:#5e7593;font-size:10px;line-height:1.3;min-height:57px;font-weight:700;min-width:0}
+.rf-android-app #rpAppNav svg,.rp-app-quick svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.rf-android-app #rpAppNav button[aria-current=page]{background:#e3eeff;color:#235fe2;box-shadow:0 2px 8px #235fe211}
+.rf-android-app #rpDashboard[data-rp-view=home] #rpAppHome{display:block}
+.rf-android-app #rpDashboard[data-rp-view=home] .rp-dashboard-grid{display:none!important}
+.rf-android-app #rpDashboard:not([data-rp-view=home]) .rp-dashboard-grid{display:block!important}
+.rf-android-app #rpDashboard:not([data-rp-view=home]) .rp-dashboard-grid>.rf-member-card{display:none!important}
+.rf-android-app #rpDashboard[data-rp-view=homework] #rpHomeworkCard,.rf-android-app #rpDashboard[data-rp-view=profile] #rpAcademic,.rf-android-app #rpDashboard[data-rp-view=fees] #rpQr,.rf-android-app #rpDashboard[data-rp-view=publish] #rpStaffWork{display:block!important;margin-bottom:14px}
+.rf-android-app #rpDashboard:not([data-rp-view=home]):not([data-rp-view=profile]):not([data-rp-view=account]) .rf-member-hero{display:none!important}
+.rf-android-app #rpDashboard[data-rp-view=account] #rpAccountCard{display:block!important}
+.rf-android-app .rp-app-quick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+.rf-android-app .rp-app-quick button{display:flex;flex-direction:column;text-align:left;padding:14px;gap:6px;align-items:flex-start;border-radius:16px;border:1px solid #dce6f4;background:white;color:#224e86;min-height:106px;box-shadow:0 4px 12px #16395f0b}
+.rf-android-app .rp-app-quick strong{font-size:14px;color:#183b63}.rf-android-app .rp-app-quick small{font-size:11px;color:#64809e;line-height:1.4}
+.rf-android-app .rp-app-quick svg{color:#235fe2;background:#e6efff;border-radius:9px;padding:5px;box-sizing:content-box}
+.rf-android-app #rpAppHome .rp-app-intro{background:white;border:1px solid #dce6f4;border-radius:16px;padding:15px;margin-top:12px;color:#42617f;font-size:13px}
+.rf-android-app #rpAppHome h2{font-size:18px;color:#16365a;margin:20px 0 8px}
+.rf-android-app #rpQrEmpty{padding:20px;background:#f3f7fc;border:1px dashed #bccfe8;border-radius:12px;text-align:center;color:#547290}
+#rpAccountCard{display:none}
+.rf-android-app #rpDashboard[data-rp-view=profile] .rf-member-hero,.rf-android-app #rpDashboard[data-rp-view=account] .rf-member-hero{min-height:220px!important}
+}
+@media screen {
+#authWrapper .welcome-brands .hrn-logo,.rf-android-app #authWrapper .welcome-brands .hrn-logo{filter:drop-shadow(0 1px 1px #163b68) drop-shadow(0 0 .7px #1f436f)}
+@media(max-width:760px){.rf-member-hero{padding-bottom:126px!important}.rf-member-hero::after{height:116px}}
+}

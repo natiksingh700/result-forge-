@@ -35,7 +35,7 @@
    if(greater(value.apkVersion,installed))show('apk',value.apkVersion,manual);
    else if(value.revision!==release)show('web',value.revision,manual);
    else if(manual)show('current',value.revision,true);
-   else if(!document.getElementById('mainAppWrapper')?.classList.contains('hidden')){
+   else if(document.getElementById('mainAppWrapper')&&!document.getElementById('mainAppWrapper').classList.contains('hidden')){
     const seen=read(seenKey);
     if(seen!==release){store(seenKey,release);if(!seen)show('welcome',release);}
    }

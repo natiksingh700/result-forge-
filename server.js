@@ -28,13 +28,16 @@ app.get('/attendance-model/:asset',(req,res)=>{const asset=req.params.asset;if(!
 const appManifest=fs.readFileSync(path.join(__dirname,'android','AndroidManifest.xml'),'utf8');
 const apkVersion=appManifest.match(/android:versionName="([0-9.]+)"/)?.[1]||'1.0.0';
 const appRevision=crypto.createHash('sha256').update(process.env.RENDER_GIT_COMMIT||'local').update(
-    ['index.html','app-layout.js','app-layout.css','app-update.js','android-app.js','server.js'].map(file=>fs.readFileSync(path.join(__dirname,file))).reduce((a,b)=>Buffer.concat([a,b]),Buffer.alloc(0))
+    ['index.html','role-portal.html','role-portal.js','portal.css','premium.css','assets/campus-premium.webp','app-layout.js','app-layout.css','app-update.js','android-app.js','server.js'].map(file=>fs.readFileSync(path.join(__dirname,file))).reduce((a,b)=>Buffer.concat([a,b]),Buffer.alloc(0))
 ).digest('hex').slice(0,24);
 app.get('/api/app-version',(req,res)=>{
     res.set('Cache-Control','no-store').json({revision:appRevision,apkVersion});
 });
 app.get(['/', '/index.html'],(req,res)=>{
     res.set('Cache-Control','no-store').type('html').send(fs.readFileSync(path.join(__dirname,'index.html'),'utf8').replace('__RF_APP_RELEASE__',appRevision));
+});
+app.get('/role-portal.html',(req,res)=>{
+    res.set('Cache-Control','no-store').type('html').send(fs.readFileSync(path.join(__dirname,'role-portal.html'),'utf8').replace('__RF_APP_RELEASE__',appRevision));
 });
 // The signed public Android installer is the only exposed file from android/.
 app.get('/download/resultforge.apk',(req,res)=>{
