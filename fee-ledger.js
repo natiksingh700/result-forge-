@@ -126,7 +126,7 @@
         const cell=(label,value,kind='')=>'<span class="ledger-balance-cell '+kind+'"><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></span>';
         return '<div class="ledger-balance-grid" data-ledger-balance-summary="1">'+
             cell('Session opening balance',money(yearRecord.opening_balance),'opening')+
-            cell(monthCode?'Monthly fee':'Monthly fee'+(monthName?' · '+monthName:''),amount==null?'Not set':money(amount))+
+            cell((monthCode?'Monthly fee':'Monthly fee'+(monthName?' · '+monthName:''))+(ledgerType==='school'&&Number(yearRecord.admission_fee)>0?' (incl. admission)':''),amount==null?'Not set':money(amount))+
             cell('Paid toward month',paid==null?'—':money(paid),'paid')+
             cell('Monthly balance / due',due==null?'Not set':due>0?(m.month>receiptToday().slice(0,7)?'Upcoming ':'DUE ')+money(due):money(0),due>0?'due':'')+
             '</div>';
@@ -192,7 +192,7 @@
                 window.rfEditOpeningBalance(record,type,academicYear,current?.opening_balance||0,async saved=>{
                     if(version===openVersion&&student?.id===record.id){
                         const existing=data.years.find(y=>y.academic_year.slice(0,4)===saved.academic_year.slice(0,4));
-                        if(existing)Object.assign(existing,saved);else data.years.push(saved);
+                        if(existing)Object.assign(existing,saved,{opening_balance_automatic:false});else data.years.push(saved);
                         if(type==='transport')await refreshDerivedBalances();
                         if(version!==openVersion)return;
                         renderYears();

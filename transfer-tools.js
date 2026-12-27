@@ -493,6 +493,7 @@
                             recordType: 'OPENING_BALANCE',
                             academicYear: y.academic_year,
                             openingBalance: Number(y.opening_balance || 0),
+                            ...(scope==='transport'?{}:{openingBalanceSource:y.opening_balance_automatic?'automatic':'manual'}),
                             paymentDate: '',
                             paymentTime: '',
                             amount: '',
@@ -872,6 +873,7 @@
                               .map((r) => ({
                                   feeType: r.feeType, fee_type: r.fee_type,
                                   academicYear: r.academicYear || r.academic_year || r['Academic Year'],
+                                  openingBalanceSource:r.openingBalanceSource,
                                   openingBalance: Number(
                                       r.openingBalance ?? r.opening_balance ?? r['Opening Balance'] ?? 0,
                                   ),

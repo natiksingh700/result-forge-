@@ -36,3 +36,20 @@ test('paying the selected month in full before month end does not create a late 
  assert.equal(c.months.find(m=>m.month==='2026-12').regular_due,0);
  assert.equal(c.total,0);
 });
+
+test('new admission included in equal monthly fee and automatic opening; next year no admission',()=>{
+ const {openingAmount}=require('../regular-late-fee');
+ const full=calculate({year:2026,base:12000,admission:3000});assert(full.months.every(m=>m.installment===1250));assert.equal(full.months.reduce((s,m)=>s+m.installment,0),15000);
+ assert.deepEqual(openingAmount(0,false,{base:12000,admission:3000}),{amount:15000,automatic:true});
+ assert.deepEqual(openingAmount(0,true,{base:12000,admission:3000}),{amount:0,automatic:false});
+ assert.equal(openingAmount(4321,false,{base:12000,admission:3000}).amount,4321);
+ const next=calculate({year:2027,base:12000,admission:0});assert(next.months.every(m=>m.installment===1000));
+});
+test('common class late fee default carries into next year, not prior sessions',()=>{
+ const {policiesForYear}=require('../regular-late-fee');
+ const rules=[{class_key:'5TH',start_year:2026,effective_month:'2026-12',amount:100,due_day:31}];
+ assert.equal(policiesForYear(rules,'5TH',2025).length,0);
+ assert.equal(policiesForYear(rules,'5TH',2026)[0].effective_month,'2026-12');
+ assert.equal(policiesForYear(rules,'5TH',2027)[0].effective_month,'2027-04');
+ assert.equal(policiesForYear(rules,'6TH',2027).length,0);
+});
