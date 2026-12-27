@@ -11,6 +11,7 @@ const tables = {
     school_payment_preferences: ['user_email'],
     transfer_certificates: ['serial'],
     school_records: ['user_email'],
+    regular_class_late_fee_rules: ['class_key','start_year','effective_month'],
     regular_late_fee_rules: ['student_id','start_year','effective_month'],
     fee_ledger_years: ['student_id', 'academic_year'],
     fee_ledger_month_discounts: ['student_id', 'academic_year', 'month'],
@@ -95,14 +96,14 @@ module.exports = (route, secret, audit) => {
                 'transport_ledger_payments',
                 'audit_events',
             ].includes(t);
-            const rows = ['regular_late_fee_rules','portal_roll_numbers','portal_school_config','portal_assignments','portal_homework','portal_homework_batches','school_payment_preferences','transfer_certificates','report_folder_archives','report_cashbook_names','student_session_profiles','student_session_history','transport_route_rates','transport_route_changes','transport_ledger_years','transport_ledger_month_discounts','transport_ledger_month_charges','transport_ledger_payments','extra_fee_payments','exam_fee_amounts','material_fee_catalog','material_fee_balances','staff_attendance_people','staff_attendance_days','staff_attendance_rules','staff_attendance_schedules','staff_attendance_workdays'].includes(t) && !Object.hasOwn(archive.data,t) ? [] : archive.data[t];
+            const rows = ['regular_class_late_fee_rules','regular_late_fee_rules','portal_roll_numbers','portal_school_config','portal_assignments','portal_homework','portal_homework_batches','school_payment_preferences','transfer_certificates','report_folder_archives','report_cashbook_names','student_session_profiles','student_session_history','transport_route_rates','transport_route_changes','transport_ledger_years','transport_ledger_month_discounts','transport_ledger_month_charges','transport_ledger_payments','extra_fee_payments','exam_fee_amounts','material_fee_catalog','material_fee_balances','staff_attendance_people','staff_attendance_days','staff_attendance_rules','staff_attendance_schedules','staff_attendance_workdays'].includes(t) && !Object.hasOwn(archive.data,t) ? [] : archive.data[t];
             if (!Array.isArray(rows)) throw invalid('Incomplete backup.');
             const cols = (await c.query('SELECT * FROM ' + t + ' LIMIT 0')).fields
                 .map((x) => x.name)
                 .filter((x) => !generated || x !== 'id');
             const names = cols.map((k) => '"' + k + '"').join(',');
             for (const savedRow of rows) {
-                const row=t==='report_entries'?{...savedRow,salary_excluded:savedRow.salary_excluded??false}:t==='extra_fee_payments'?{...savedRow,material_category:savedRow.material_category??null,material_item:savedRow.material_item??null}:t==='fee_ledger_payments'?{...savedRow,payment_component:savedRow.payment_component??'regular'}:t==='transport_route_rates'?{...savedRow,annual_split_months:savedRow.annual_split_months??null}:t==='transport_ledger_years'?{...savedRow,billing_months:savedRow.billing_months??null,opening_balance_source:savedRow.opening_balance_source??null,route_auto_split:savedRow.route_auto_split??false}:t==='staff_attendance_workdays'?{...savedRow,automatic:savedRow.automatic??false}:t==='staff_attendance_days'?{...savedRow,entry_at:savedRow.entry_at??null,departure_at:savedRow.departure_at??null,departure_method:savedRow.departure_method??null,shift_rules:savedRow.shift_rules??null,day_override:savedRow.day_override??null}:savedRow;
+                const row=t==='report_entries'?{...savedRow,salary_excluded:savedRow.salary_excluded??false}:t==='extra_fee_payments'?{...savedRow,material_category:savedRow.material_category??null,material_item:savedRow.material_item??null}:t==='fee_ledger_years'?{...savedRow,opening_balance_source:savedRow.opening_balance_source??null}:t==='fee_ledger_payments'?{...savedRow,payment_component:savedRow.payment_component??'regular'}:t==='transport_route_rates'?{...savedRow,annual_split_months:savedRow.annual_split_months??null}:t==='transport_ledger_years'?{...savedRow,billing_months:savedRow.billing_months??null,opening_balance_source:savedRow.opening_balance_source??null,route_auto_split:savedRow.route_auto_split??false}:t==='staff_attendance_workdays'?{...savedRow,automatic:savedRow.automatic??false}:t==='staff_attendance_days'?{...savedRow,entry_at:savedRow.entry_at??null,departure_at:savedRow.departure_at??null,departure_method:savedRow.departure_method??null,shift_rules:savedRow.shift_rules??null,day_override:savedRow.day_override??null}:savedRow;
                 if (row[owner(t)] !== email) throw invalid('School mismatch.');
                 const receiptMatch=await reconcileBackupReceipt(c,email,t,row,archiveReceiptConflicts);
                 if(receiptMatch){

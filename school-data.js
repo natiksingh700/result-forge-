@@ -290,6 +290,7 @@ async function importFees(c, email, sid, body) {
                 }
                 const y = tidy(row.academicYear || row.academic_year);
                 const opening = kind === 'years';
+                if(opening&&(row.opening_balance_automatic===true||row.openingBalanceSource==='automatic'))continue;
                 const amount = opening ? (row.opening_balance ?? row.openingBalance) : row.amount;
                 if (!yearOK(y) || !money(amount) || (!opening && !/^(0[1-9]|1[012])$/.test(row.month)))
                     throw bad('Invalid year, month or amount.');
@@ -306,8 +307,8 @@ async function importFees(c, email, sid, body) {
                 await validateFeeAllocation(c,email,sid,y,opening?null:row.month);
                 const saved = opening
                     ? await c.query(
-                          `INSERT INTO fee_ledger_years(user_email,student_id,academic_year,opening_balance)
-                    VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`,
+                          `INSERT INTO fee_ledger_years(user_email,student_id,academic_year,opening_balance,opening_balance_source)
+                    VALUES($1,$2,$3,$4,'manual') ON CONFLICT DO NOTHING`,
                           args,
                       )
                     : await c.query(
