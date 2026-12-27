@@ -1,6 +1,6 @@
 'use strict';
 const academic=require('./academic-session');
-const {sessionMonths,indiaDay}=require('./transport-billing');
+const {sessionMonths,indiaDay,monthlyBalances}=require('./transport-billing');
 const cents=n=>Math.round(Number(n||0)*100);
 const schema=`
 ALTER TABLE fee_ledger_payments ADD COLUMN IF NOT EXISTS payment_component TEXT NOT NULL DEFAULT 'regular' CHECK(payment_component IN ('regular','late_fee'));
@@ -12,30 +12,34 @@ CREATE TABLE IF NOT EXISTS regular_late_fee_rules(
 `;
 function calculate({year,base,admissionDate,rules=[],payments=[],discounts=[],legacyDiscount=0,today=indiaDay()}){
  const latePaid=payments.filter(p=>(p.payment_component||p.paymentComponent)==='late_fee'&&String(p.date||p.payment_date).slice(0,10)<=today).reduce((n,p)=>n+cents(p.amount),0);
- if(!rules.length||cents(base)<=0)return {total:0,paid:latePaid/100,due:0,months:[],rules};
+ if(cents(base)<=0)return {total:0,paid:latePaid/100,due:0,months:[],rules};
  const eligible=sessionMonths(year).filter(m=>!admissionDate||m>=String(admissionDate).slice(0,7));
  if(!eligible.length)return {total:0,paid:latePaid/100,due:0,months:[],rules};
  const sorted=[...rules].sort((a,b)=>a.effective_month.localeCompare(b.effective_month));
  const total=cents(base),each=Math.floor(total/eligible.length),legacy=cents(legacyDiscount),legacyEach=Math.floor(legacy/eligible.length);
  const dd=new Map();for(const d of discounts)dd.set(String(d.month).slice(-2),(dd.get(String(d.month).slice(-2))||0)+cents(d.amount));
  const receipts=payments.filter(p=>(p.payment_component||p.paymentComponent)!=='late_fee').map(p=>({date:String(p.date||p.payment_date||'').slice(0,10),amount:cents(p.amount)})).sort((a,b)=>a.date.localeCompare(b.date));
- let tuitionDue=0,discountThrough=0,penalty=0;
- const months=eligible.map((month,i)=>{
-  const installment=each+(i===eligible.length-1?total-each*eligible.length:0);
-  const discount=(dd.get(month.slice(5))||0)+(legacyEach+(i===eligible.length-1?legacy-legacyEach*eligible.length:0));
-  tuitionDue+=installment;discountThrough+=discount;
+ let penalty=0;
+ const schedule=eligible.map((month,i)=>({month,installment:(each+(i===eligible.length-1?total-each*eligible.length:0))/100,discount:((dd.get(month.slice(5))||0)+(legacyEach+(i===eligible.length-1?legacy-legacyEach*eligible.length:0)))/100}));
+ const plan=schedule.map(m=>({month:m.month,amount:m.installment,configured:true})),monthDiscounts=schedule.map(m=>({month:m.month.slice(5),amount:m.discount}));
+ const balancesAt=date=>monthlyBalances(year,plan,receipts.filter(p=>p.date<=date).map(p=>({payment_date:p.date,amount:p.amount/100})),monthDiscounts);
+ const months=schedule.map(({month,installment,discount})=>{
   const rule=[...sorted].reverse().find(r=>r.effective_month<=month);
-  if(!rule)return {month,installment:installment/100,discount:discount/100,late_fee:0,configured:false};
   const [y,m]=month.split('-').map(Number),dueDay=new Date(Date.UTC(y,m,0)).getUTCDate();
   const cutoff=month+'-'+String(dueDay).padStart(2,'0');
-  const paidThrough=receipts.filter(p=>p.date<=cutoff).reduce((n,p)=>n+p.amount,0);
-  const unpaid=Math.max(0,tuitionDue-discountThrough-paidThrough);
+  if(!rule)return {month,installment,discount,due_date:cutoff,late_fee:0,configured:false};
+  const unpaid=cents(balancesAt(cutoff).months.find(m=>m.month===month)?.due);
   // One charge after a month's deadline, not a daily or compound fine.
   const late=today>cutoff&&unpaid>0?cents(rule.amount):0;penalty+=late;
-  return {month,installment:installment/100,discount:discount/100,due_date:cutoff,late_fee:late/100,configured:true,unpaid_at_cutoff:unpaid/100,rate:Number(rule.amount)};
+  return {month,installment,discount,due_date:cutoff,late_fee:late/100,configured:true,unpaid_at_cutoff:unpaid/100,rate:Number(rule.amount)};
  });
+ // Same month allocation used for transport: cash recorded in a month
+ // covers that installment first; remaining advance/late tuition cash covers
+ // chronological unpaid installments. Penalty receipts never enter this pool.
+ const regular=balancesAt(today);
+ const byMonth=new Map(regular.months.map(m=>[m.month,m]));
  let credit=latePaid;
- for(const m of months){const used=Math.min(credit,cents(m.late_fee));credit-=used;m.late_paid=used/100;m.late_due=(cents(m.late_fee)-used)/100;}
+ for(const m of months){const r=byMonth.get(m.month);m.regular_paid=r?.paid||0;m.regular_received=r?.received||0;m.regular_due=r?.due??null;const used=Math.min(credit,cents(m.late_fee));credit-=used;m.late_paid=used/100;m.late_due=(cents(m.late_fee)-used)/100;}
  return {total:penalty/100,paid:latePaid/100,due:Math.max(0,penalty-latePaid)/100,months,rules};
 }
 async function rulesFor(c,email,sid=null,year=null){

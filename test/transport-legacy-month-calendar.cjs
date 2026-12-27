@@ -9,7 +9,11 @@ const pay=(amount,extra={})=>({academicYear:ay,paymentDate:today,paymentTime:'00
  const a=await account(),b=await account(),sid=randomUUID(),other=randomUUID();
  await a.api('students','POST',{students:[{id:sid,studentName:'Legacy Monthly Student',fatherName:'Parent',classSection:'5TH',newAdmission:false,usesTransport:true,address:'Parkham',feeAmount:12000},{id:other,studentName:'Second Route Student',fatherName:'Other',classSection:'5TH',newAdmission:false,usesTransport:true,address:'Parkham'}]});
  await a.api('transport-ledger/route-fee','PUT',{routeKey:'Parkham',year,basis:'annual',rate:9350,months:1});
- const db=new Pool({connectionString:process.env.DATABASE_URL,ssl:false});try{const blank={key:'',name:'',rate:null},current={key:'parkham',name:'Parkham',rate:null};await db.query('INSERT INTO transport_route_changes(id,user_email,student_id,start_year,changed_at,effective_month,from_state,to_state) VALUES($1,$2,$3,$4,now(),$5,$6,$7)',[randomUUID(),a.email,sid,year,month,JSON.stringify(blank),JSON.stringify(current)]);}finally{await db.end();}
+ const db=new Pool({connectionString:process.env.DATABASE_URL,ssl:false});try{
+ // Simulate an annual contract from before route auto-fill existed.
+ await db.query('UPDATE transport_route_rates SET annual_split_months=NULL,months=1 WHERE user_email=$1',[a.email]);
+ await db.query('DELETE FROM transport_ledger_years WHERE user_email=$1',[a.email]);
+ const blank={key:'',name:'',rate:null},current={key:'parkham',name:'Parkham',rate:null};await db.query('INSERT INTO transport_route_changes(id,user_email,student_id,start_year,changed_at,effective_month,from_state,to_state) VALUES($1,$2,$3,$4,now(),$5,$6,$7)',[randomUUID(),a.email,sid,year,month,JSON.stringify(blank),JSON.stringify(current)]);}finally{await db.end();}
  await a.api('transport-ledger/'+sid+'/payments','POST',pay(600));
  const row=async()=>(await a.api('transport-ledger/register?year='+year)).students.find(x=>x.id===sid),selected=async()=>(await row()).monthly.months.find(x=>x.month===month);
  assert.equal((await selected()).due,null);assert.equal((await selected()).received,600);

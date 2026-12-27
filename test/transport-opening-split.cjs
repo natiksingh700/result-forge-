@@ -8,6 +8,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
  const a=await account(),b=await account(),sid=randomUUID(),other=randomUUID();
  await a.api('students','POST',{students:[{id:sid,studentName:'Split Student',fatherName:'Parent',classSection:'5TH',newAdmission:false,usesTransport:true,address:'Parkham'},{id:other,studentName:'Other Student',fatherName:'Other',classSection:'5TH',newAdmission:false,usesTransport:true,address:'Parkham'}]});
  await a.api('transport-ledger/route-fee','PUT',{routeKey:'Parkham',year,basis:'annual',rate:9350,months:1});
+ const otherBefore=(await a.api('transport-ledger/register?year='+year)).students.find(x=>x.id===other).monthly;
  const pay=await a.api('transport-ledger/'+sid+'/payments','POST',{academicYear:ay,paymentDate:today,paymentTime:'00:00',paymentMode:'Cash',amount:600,requestId:randomUUID()});
  await b.api('transport-ledger/'+sid+'/years/'+ay,'PATCH',{openingBalance:9350,chargeableMonths:11},404);
  const browser=await chromium.launch({executablePath:process.env.CHROME,args:[...(await import('@sparticuz/chromium')).default.args,'--no-sandbox']});
@@ -17,7 +18,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
  await p.click('[data-edit-opening="'+ay+'"]');await p.fill('#rfOpeningBalanceInput','9350');await p.selectOption('#rfOpeningBalanceMonths','11');await p.click('#rfOpeningBalanceForm button[type=submit]');await p.waitForFunction(()=>document.getElementById('feeLedgerView').textContent.includes('Opening balance saved'));
  const row=async()=>(await a.api('transport-ledger/register?year='+year)).students.find(x=>x.id===sid);
  const r=await row();assert.equal(r.feeAmount,9350);assert.equal(r.paid,600);assert.equal(r.monthly.months.filter(x=>x.amount===850).length,11);assert.equal(r.monthly.months.reduce((s,x)=>s+x.amount,0),9350);
- assert.equal((await a.api('transport-ledger/register?year='+year)).students.find(x=>x.id===other).monthly.months.find(x=>x.month===month).due,null);
+ assert.deepEqual((await a.api('transport-ledger/register?year='+year)).students.find(x=>x.id===other).monthly,otherBefore);
  await p.click('[data-year="'+ay+'"]');await p.click('[data-month="'+m+'"]');await p.waitForFunction(()=>document.getElementById('feeLedgerView').textContent.includes('DUE ₹250'));
  await p.click('[data-delete-payment="'+pay.payment.id+'"]');await p.waitForFunction(()=>{const t=document.getElementById('feeLedgerView').textContent;return t.includes('0 payment(s)')&&t.includes('Paid toward month₹0')&&t.includes('DUE ₹850');});
  assert.equal((await row()).paid,0);assert.equal((await row()).monthly.months.find(x=>x.month===month).due,850);

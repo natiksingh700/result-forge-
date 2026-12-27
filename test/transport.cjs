@@ -86,7 +86,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
   await p.click('#feeLedgerView [data-year]');assert.equal(await p.locator('#feeLedgerView [data-month]').count(),12);
   await p.click('[data-month="12"]');await p.fill('#ledgerPaymentForm [name=amount]','750');await p.selectOption('#ledgerPaymentForm [name=paymentMode]','Cash');
   const [receipt]=await Promise.all([p.waitForEvent('popup'),p.click('#ledgerPaymentForm [type=submit]')]);await receipt.waitForFunction(()=>document.body.innerText.includes('TRANSPORTATION FEE PAYMENT RECEIPT'));assert((await receipt.locator('body').innerText()).includes('North Nagar'));await receipt.close();
-  await p.waitForFunction(()=>feeLedgerView.textContent.includes('1,750'));
+  await p.waitForFunction(()=>document.getElementById('feeLedgerView').textContent.includes('1,750'),null,{polling:100});
   await p.locator('[data-payment-mode-id]').last().selectOption('Bank Transfer');
   await p.locator('[data-delete-payment]').last().click();
   await p.click('#ledgerBackMonths');await p.click('#ledgerBackYears');await p.click('#ledgerBackClass');
