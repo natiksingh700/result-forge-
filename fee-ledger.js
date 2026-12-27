@@ -104,15 +104,19 @@
     }
     // Reconcile server totals without blocking the saved receipt or erasing a new draft.
     function reconcileMonth() {
-        const version=openVersion, panel=root.querySelector('#ledgerPaymentForm');
-        let dirty=!!root.querySelector('#ledgerPaymentForm[data-dirty],#ledgerDiscountForm[data-dirty]');
-        const changed=()=>{dirty=true;};
-        root.addEventListener('input',changed);root.addEventListener('change',changed);
-        load().then(updated=>{
-            if(updated&&version===openVersion&&panel&&root.contains(panel)&&!dirty&&!panel.dataset.busy)renderMonth();
-        }).catch(()=>{}).finally(()=>{
-            root.removeEventListener('input',changed);root.removeEventListener('change',changed);
-        });
+        const version=openVersion;
+        load().then(async updated=>{
+            if(!updated||version!==openVersion)return;
+            const pending=pendingWrites.get(ledgerKey());
+            if(pending)await pending;
+            if(version!==openVersion||root.classList.contains('hidden'))return;
+            if(month)renderMonth({
+                keepPayment:!!root.querySelector('#ledgerPaymentForm[data-dirty]'),
+                keepDiscount:!!root.querySelector('#ledgerDiscountForm[data-dirty]')
+            });
+            else if(year)renderMonths();
+            else renderYears();
+        }).catch(()=>{});
     }
     // Opening balance belongs to the session, not to the cash received.
     function monthSummary(yearRecord,monthCode=null){
@@ -120,7 +124,15 @@
         const m=monthCode?entries.find(x=>x.month.slice(5)===monthCode):entries.find(x=>x.month===receiptToday().slice(0,7))||entries.find(x=>(ledgerType==='transport'?x.configured:x.installment!=null));
         const configured=ledgerType==='transport'?!!m?.configured:m?.installment!=null;
         const amount=configured?(ledgerType==='transport'?m.amount:m.installment):null;
-        const paid=configured?(ledgerType==='transport'?m.paid:m.regular_paid):null;
+        // A missing configured fee must not hide real cash already received.
+        // Unknown balances stay unknown; only the month's actual receipts can
+        // safely be displayed until an installment has been configured.
+        const selectedMonth=monthCode||m?.month?.slice(5)||null;
+        const actual=selectedMonth===null?null:forYear(yearRecord.academic_year)
+            .filter(p=>(ledgerType==='transport'||p.payment_component!=='late_fee')&&
+                (day(p.payment_date)>(Number(yearRecord.academic_year.slice(0,4))+1)+'-03-31'?'late':day(p.payment_date).slice(5,7))===selectedMonth)
+            .reduce((sum,p)=>sum+Number(p.amount||0),0);
+        const paid=configured?(ledgerType==='transport'?m.paid:m.regular_paid):actual;
         const due=configured?(ledgerType==='transport'?m.due:m.regular_due):null;
         const monthName=m?.month?new Date(m.month+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'short',year:'numeric',timeZone:'UTC'}):'';
         const cell=(label,value,kind='')=>'<span class="ledger-balance-cell '+kind+'"><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></span>';
@@ -376,7 +388,7 @@
         const lateCharge=ledgerType==='school'&&!late?data.years.find(y=>y.academic_year===year)?.late_fee_months?.find(m=>m.month.slice(5,7)===month):null;
         const ledgerYear=data.years.find(y=>y.academic_year===year),lateDue=Number(ledgerYear?.late_fee_due||0);
         const paymentComponent=ledgerType==='school'&&ledgerYear?.late_fee_rules?.length?'<div class="form-group"><label>Payment type</label><select name="paymentComponent"><option value="regular"'+(lateDue?'':' selected')+'>Regular Fee</option><option value="late_fee"'+(lateDue?' selected':'')+'>Late Fee</option></select><small>'+(lateDue?'Late fee due '+money(lateDue)+' must be paid first.':'No pending late fee.')+'</small></div>':'';
-        const balanceMarkup=billed?'<div class="stats-grid"><div class="stat-card"><div class="stat-details"><span class="stat-label">Monthly transport fee</span><strong class="stat-value">'+(billed.configured?money(billed.amount):'Not set')+'</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Paid toward month</span><strong class="stat-value">'+money(billed.paid)+'</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Monthly due</span><strong class="stat-value">'+(billed.due==null?'Not set':billed.month>receiptToday().slice(0,7)?money(billed.due)+' upcoming':billed.due>0?'<span class="rf-fee-due-pulse">DUE '+money(billed.due)+'</span>':money(0))+'</strong></div></div></div>':lateCharge?'<div class="stats-grid"><div class="stat-card"><div class="stat-details"><span class="stat-label">Monthly regular fee</span><strong class="stat-value">'+money(lateCharge.installment)+'</strong><small>Discount '+money(lateCharge.discount)+'</small></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Regular paid toward month</span><strong class="stat-value">'+money(lateCharge.regular_paid)+'</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Monthly regular due</span><strong class="stat-value">'+(lateCharge.month>receiptToday().slice(0,7)?money(lateCharge.regular_due)+' upcoming':lateCharge.regular_due>0?'<span class="rf-fee-due-pulse">DUE '+money(lateCharge.regular_due)+'</span>':money(0))+'</strong></div></div>'+(lateCharge.configured?'<div class="stat-card"><div class="stat-details"><span class="stat-label">Late fee added</span><strong class="stat-value">'+money(lateCharge.late_fee)+'</strong><small>Paid '+money(lateCharge.late_paid)+' · Due '+money(lateCharge.late_due)+' · Deadline '+esc(lateCharge.due_date)+'</small></div></div>':'')+'</div>':'';
+        const balanceMarkup=billed?'<div class="stats-grid"><div class="stat-card"><div class="stat-details"><span class="stat-label">Monthly transport fee</span><strong class="stat-value">'+(billed.configured?money(billed.amount):'Not set')+'</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Paid toward month</span><strong class="stat-value">'+money(billed.paid)+'</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Monthly due</span><strong class="stat-value">'+(billed.due==null?'Not set':billed.month>receiptToday().slice(0,7)?money(billed.due)+' upcoming':billed.due>0?'<span class="rf-fee-due-pulse">DUE '+money(billed.due)+'</span>':money(0))+'</strong></div></div></div>':lateCharge?'<div class="stats-grid"><div class="stat-card"><div class="stat-details"><span class="stat-label">Monthly regular fee</span><strong class="stat-value">'+money(lateCharge.installment)+'</strong><small>Discount '+money(lateCharge.discount)+(lateCharge.recorded_discount!=null&&lateCharge.recorded_discount!==lateCharge.discount?' applied · '+money(lateCharge.recorded_discount)+' recorded':'')+'</small></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Regular paid toward month</span><strong class="stat-value">'+money(lateCharge.regular_paid)+'</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Monthly regular due</span><strong class="stat-value">'+(lateCharge.month>receiptToday().slice(0,7)?money(lateCharge.regular_due)+' upcoming':lateCharge.regular_due>0?'<span class="rf-fee-due-pulse">DUE '+money(lateCharge.regular_due)+'</span>':money(0))+'</strong></div></div>'+(lateCharge.configured?'<div class="stat-card"><div class="stat-details"><span class="stat-label">Late fee added</span><strong class="stat-value">'+money(lateCharge.late_fee)+'</strong><small>Paid '+money(lateCharge.late_paid)+' · Due '+money(lateCharge.late_due)+' · Deadline '+esc(lateCharge.due_date)+'</small></div></div>':'')+'</div>':'';
         const m = late?['Late Receipts','late']:months.find((x) => x[1] === month),
             entries = forYear(year)
                 .filter((p) => receiptMonth(p) === month)
@@ -544,7 +556,15 @@
             el.addEventListener('change', () => updatePaymentMode(el.dataset.paymentModeId, el.value, el)),
         );
         if(!student.archived){
-            if(previousPayment)root.querySelector('#ledgerPaymentForm')?.replaceWith(previousPayment);
+            if(previousPayment){
+                const fresh=root.querySelector('#ledgerPaymentForm'),oldType=previousPayment.querySelector('[name=paymentComponent]'),newType=fresh?.querySelector('[name=paymentComponent]');
+                if(oldType&&newType){
+                    if(oldType.value==='late_fee'&&!lateDue)oldType.value='regular';
+                    const note=oldType.closest('.form-group')?.querySelector('small'),freshNote=newType.closest('.form-group')?.querySelector('small');
+                    if(note&&freshNote)note.textContent=freshNote.textContent;
+                }
+                fresh?.replaceWith(previousPayment);
+            }
             if(previousDiscount)root.querySelector('#ledgerDiscountForm')?.replaceWith(previousDiscount);
         }
         for(const form of root.querySelectorAll('#ledgerPaymentForm,#ledgerDiscountForm')){
@@ -698,8 +718,12 @@
                 body: JSON.stringify(payload),
             });
             committed=true;
-            // A successful POST is the authoritative confirmation. Do not
-            // download all historical payments again before showing the receipt.
+            // A successful POST is the authoritative confirmation. Print the
+            // receipt immediately; an optional history read cannot delay it.
+            // Use the original student's details even if the sidebar changed.
+            if(receiptWindow&&!receiptWindow.closed){
+                try{printReceipt(result.payment,receiptWindow,context);}catch(_){}
+            }
             if(version===openVersion && root.contains(f) && month===activeMonth){
                 year=result.payment.academic_year;
                 const old=data.years.find(y=>y.academic_year===activeYear);
@@ -707,13 +731,12 @@
                 const {voucher_data,...record}=result.payment;
                 record.hasVoucher=!!(record.hasVoucher||voucher_data);
                 data.payments=data.payments.filter(p=>String(p.id)!==String(record.id));data.payments.push(record);
-                await refreshDerivedBalances();
+                // These balances are derived from all receipts; stale values
+                // must not be presented as fresh. Keep the confirmed cash row
+                // visible and reconcile without blocking new drafts or folders.
+                if(old){delete old.monthly_balances;delete old.late_fee_months;}
                 if(version===openVersion)renderMonth({keepDiscount:!!root.querySelector('#ledgerDiscountForm[data-dirty]')});
-                if(type!=='transport'&&!data.years.some(y=>y.late_fee_months?.length))reconcileMonth();
-            }
-            // Use the original student's details even if the sidebar changed.
-            if(receiptWindow&&!receiptWindow.closed){
-                try{printReceipt(result.payment,receiptWindow,context);}catch(_){}
+                reconcileMonth();
             }
             notifyActivity();
             refreshRegister(type);

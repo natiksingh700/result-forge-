@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),{randomUUID}=require('node:crypto'),academic=require('../academic-session');
-assert.equal(process.env.RF_DISPOSABLE,'yes');const base='http://127.0.0.1:5091/',year=academic.yearForDate(),ay=year+'-'+(year+1),date=year+'-12-26';
+assert.equal(process.env.RF_DISPOSABLE,'yes');const base='http://127.0.0.1:'+(process.env.PORT||5091)+'/',year=academic.yearForDate(),ay=year+'-'+(year+1),date=year+'-12-26';
 async function account(){const email=randomUUID()+'@example.invalid',pass=randomUUID();let token='';
  async function api(path,method='GET',body,status){const r=await fetch(base+'api/'+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();assert(status?r.status===status:r.ok,[path,r.status,j.error].join(' '));return j;}
  await api('auth/signup','POST',{email,pass,inviteCode:process.env.SIGNUP_CODE});token=(await api('auth/login','POST',{email,pass})).token;return{api,email,pass};}
@@ -41,7 +41,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
  assert((await p.locator('#extraFeeHistory').innerText()).includes('Size 30'));assert((await p.locator('#extraFeeHistory').innerText()).includes('Size 32'));
  await p.click('#navShowExamBtn');await p.waitForSelector('[data-extra-student="'+sid+'"]');await p.locator('[data-extra-student="'+sid+'"] button').click();
  assert.equal(await p.locator('#extraHalfAmount').inputValue(),'1000');assert.equal(await p.locator('#extraYearAmount').inputValue(),'1500');
- await p.fill('#extraHalfAmount','1250');await p.click('#extraSaveAmounts');await p.waitForFunction(()=>extraFeeDetailStatus.textContent==='Term fees saved.');
+ await p.fill('#extraHalfAmount','1250');await p.click('#extraSaveAmounts');await p.waitForFunction(()=>extraFeeDetailStatus.textContent.includes('Term fees saved for '));
  await p.selectOption('#extraFeeForm [name=examTerm]','half-yearly');await p.fill('#extraFeeForm [name=amount]','500');await p.fill('#extraFeeForm [name=paymentDate]',date);await p.click('#extraFeeForm button[type=submit]');await p.waitForFunction(()=>extraFeeDetailStatus.textContent.includes('Payment saved'));
  await p.click('#navAccountSectionBtn');await p.click('#navShowReportBtn');await p.selectOption('#reportPeriod','all');await p.waitForSelector('[data-fee-type="uniform"]');
  assert.equal(await p.locator('#feeTypeFolders button').count(),4);

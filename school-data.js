@@ -381,8 +381,10 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
             || (data.dob && (!dateOK(data.dob) || data.dob >= (data.joined || data.left))))
             throw bad('Check the birth, admission, leaving and issue dates. Future issue dates are not allowed.');
         // Snapshot the trusted, school-scoped settings image, not client-supplied data.
-        const signature = (await c.query('SELECT principal_sig_img FROM user_settings WHERE email=$1',[email])).rows[0]?.principal_sig_img;
-        data.principalSignature = /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(signature) ? signature : null;
+        const branding = (await c.query('SELECT principal_sig_img,logo_img FROM user_settings WHERE email=$1',[email])).rows[0]||{};
+        const trustedImage=value=>/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(value)?value:null;
+        data.principalSignature = trustedImage(branding.principal_sig_img);
+        data.schoolLogo = trustedImage(branding.logo_img);
         const row = (await c.query(
             `INSERT INTO transfer_certificates(user_email,serial,student_id,certificate)
              SELECT $1,COALESCE(MAX(serial),0)+1,$2,$3 FROM transfer_certificates WHERE user_email=$1
@@ -413,6 +415,10 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
         });
     // Correct an existing manually recorded student fee without counting it twice.
     route('post','fee-ledger/:studentId/convert-report',async(c,email,body,req)=>{
+        // This operation changes both accounting and regular fees atomically.
+        // Check both locks under the shared school transaction lock so a
+        // platform owner cannot lock accounting between check and conversion.
+        await require('./platform-control').assertUnlocked(c,email,'accounting','regular_fee');
         const sid=String(req.params.studentId), id=String(body.reportEntryId||'');
         if(!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id) || !Number.isSafeInteger(body.version) || body.version<1)
             throw bad('Choose a valid manual entry.');

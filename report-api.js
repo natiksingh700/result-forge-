@@ -248,6 +248,11 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
             await client.query('BEGIN');
             await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);
             let before = null;
+            if (adding && (await client.query(
+                'SELECT 1 FROM fee_ledger_payments WHERE user_email=$1 AND lower(request_key)=$2 LIMIT 1',
+                [email,'report-conversion:'+id.toLowerCase()]
+            )).rowCount)
+                throw Object.assign(new Error('This manual entry was already converted to a student fee receipt. Refresh the report.'),{status:409});
             if (!adding) {
                 const current = await client.query(
                     `SELECT ${columns} FROM report_entries WHERE user_email = $1 AND id = $2 FOR UPDATE`,

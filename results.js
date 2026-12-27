@@ -15,12 +15,16 @@ function assess(subjects, policy = {}) {
         if (!subject.trim() || others.length || !value) throw Error('Use Subject=marks, for example English=40.');
         rules.set(subject.trim().toUpperCase(), numeric(value, 'Subject minimum'));
     }
+    const names=new Set();
     const rows = String(subjects || '')
         .split('|')
         .map((pair) => {
             const [subject, raw, ...extra] = pair.split(':');
             const name = subject.trim();
             if (!name || raw === undefined || extra.length) throw Error('Enter a subject and marks for each row.');
+            const normalized=name.normalize('NFKC').replace(/\s+/gu,' ').toUpperCase();
+            if(names.has(normalized))throw Error('Duplicate subject: '+name+'. Enter each subject only once.');
+            names.add(normalized);
             const absent = raw.trim().toUpperCase() === 'A';
             const marks = absent ? 0 : numeric(raw, name + ' marks');
             const minimum = rules.get(name.toUpperCase()) ?? min;
@@ -29,6 +33,7 @@ function assess(subjects, policy = {}) {
     const grandTotal = rows.reduce((sum, row) => sum + Math.round(row.marks * 100), 0) / 100;
     const percentage = grandTotal / rows.length;
     const pass = percentage >= aggregate && (!(policy.required ?? true) || !rows.some((row) => row.failed));
+    const overallGrade=percentage>=91?'A1':percentage>=81?'A2':percentage>=71?'B1':percentage>=61?'B2':percentage>=51?'C1':percentage>=41?'C2':pass?'D':'E';
     return {
         rows,
         grandTotal,
@@ -36,6 +41,7 @@ function assess(subjects, policy = {}) {
         percentage: percentage.toFixed(2),
         cgpa: Math.min(10, percentage / 10).toFixed(1),
         resultStatus: pass ? 'Passed' : 'Failed',
+        overallGrade,
     };
 }
 if (typeof module !== 'undefined') module.exports = assess;

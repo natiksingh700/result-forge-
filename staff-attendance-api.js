@@ -97,12 +97,19 @@ async function setup(c){await c.query(`
     v_date:=(p_payload->>'date')::date;
     IF v_staff.archived AND NOT EXISTS(SELECT 1 FROM staff_attendance_days WHERE user_email=p_email AND staff_id=p_id AND attendance_date=v_date) THEN RETURN jsonb_build_object('error','Cannot add new attendance for archived staff.','status',400); END IF;
     SELECT * INTO v_previous FROM staff_attendance_days WHERE user_email=p_email AND staff_id=p_id AND attendance_date=v_date;
-    v_entry:=coalesce((p_payload->>'entryAt')::timestamptz,v_previous.entry_at);
-    v_departure:=coalesce((p_payload->>'departureAt')::timestamptz,v_previous.departure_at);
+    -- Absence/leave corrections invalidate erroneous punches, not just their
+    -- status badge. Keep the before/after timestamps in the audit summary below.
+    -- Present-to-present time corrections still preserve omitted punch values.
+    IF p_payload->>'status'='Present' THEN
+     v_entry:=coalesce((p_payload->>'entryAt')::timestamptz,CASE WHEN v_previous.status='Present' THEN v_previous.entry_at END);
+     v_departure:=coalesce((p_payload->>'departureAt')::timestamptz,CASE WHEN v_previous.status='Present' THEN v_previous.departure_at END);
+     v_shift:=coalesce(CASE WHEN v_previous.status='Present' THEN v_previous.shift_rules END,CASE WHEN v_entry IS NOT NULL THEN rf_staff_schedule_for(p_email,v_date) ELSE NULL END);
+    ELSE
+     v_entry:=NULL;v_departure:=NULL;v_shift:=NULL;
+    END IF;
     IF (v_departure IS NOT NULL AND (v_entry IS NULL OR v_departure<v_entry)) THEN RETURN jsonb_build_object('error','Departure must be at or after the recorded entry.','status',400); END IF;
-    v_shift:=coalesce(v_previous.shift_rules,CASE WHEN v_entry IS NOT NULL THEN rf_staff_schedule_for(p_email,v_date) ELSE NULL END);
     INSERT INTO staff_attendance_days(user_email,staff_id,attendance_date,status,method,note,recorded_at,entry_at,departure_at,departure_method,shift_rules,day_override)
-    VALUES(p_email,p_id,v_date,p_payload->>'status','manual',p_payload->>'note',v_now,v_entry,v_departure,CASE WHEN p_payload->>'departureAt' IS NOT NULL THEN 'manual' ELSE v_previous.departure_method END,v_shift,p_payload->>'dayOverride')
+    VALUES(p_email,p_id,v_date,p_payload->>'status','manual',p_payload->>'note',v_now,v_entry,v_departure,CASE WHEN v_departure IS NULL THEN NULL WHEN p_payload->>'departureAt' IS NOT NULL THEN 'manual' ELSE v_previous.departure_method END,v_shift,p_payload->>'dayOverride')
     ON CONFLICT(user_email,staff_id,attendance_date) DO UPDATE SET status=excluded.status,method='manual',note=excluded.note,recorded_at=excluded.recorded_at,entry_at=excluded.entry_at,departure_at=excluded.departure_at,departure_method=excluded.departure_method,shift_rules=excluded.shift_rules,day_override=excluded.day_override RETURNING * INTO v_day;
     PERFORM rf_staff_reconcile_inferred_day(p_email,v_date,v_now);
     SELECT count(*)::int INTO v_count FROM staff_attendance_days WHERE user_email=p_email AND staff_id=p_id;

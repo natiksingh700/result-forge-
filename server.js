@@ -796,6 +796,7 @@ app.get('/api/audit-events', requireAuth, async (req, res) => {
     const category = String(req.query.category || '').trim();
     const classSection = String(req.query.classSection || '').trim();
     const studentId = String(req.query.studentId || '').trim();
+    const hideSettings = req.query.hideSettings === '1';
     try {
         const resolvedClass=`CASE WHEN category='fee' AND COALESCE(after_data->>'academic_year',before_data->>'academic_year') IS NOT NULL
               THEN rf_fee_class(user_email,student_id,COALESCE(after_data->>'academic_year',before_data->>'academic_year'),COALESCE(after_data->'student_snapshot'->>'class',before_data->'student_snapshot'->>'class'))
@@ -807,14 +808,16 @@ app.get('/api/audit-events', requireAuth, async (req, res) => {
                  FROM audit_events
                  WHERE user_email = $1 AND ($2 = '' OR category = $2)
                    AND ($3 = '' OR COALESCE((${resolvedClass}),'Unknown historical class') = $3) AND ($4 = '' OR student_id = $4)
+                   AND (NOT $7::boolean OR lower(category) <> 'settings')
                  ORDER BY created_at DESC, id DESC LIMIT $5 OFFSET $6`,
-                [req.user.email, category, classSection, studentId, limit, offset]
+                [req.user.email, category, classSection, studentId, limit, offset, hideSettings]
             ),
             pool.query(
                 `SELECT COUNT(*)::int AS total FROM audit_events
                  WHERE user_email = $1 AND ($2 = '' OR category = $2)
-                   AND ($3 = '' OR COALESCE((${resolvedClass}),'Unknown historical class') = $3) AND ($4 = '' OR student_id = $4)`,
-                [req.user.email, category, classSection, studentId]
+                   AND ($3 = '' OR COALESCE((${resolvedClass}),'Unknown historical class') = $3) AND ($4 = '' OR student_id = $4)
+                   AND (NOT $5::boolean OR lower(category) <> 'settings')`,
+                [req.user.email, category, classSection, studentId, hideSettings]
             )
         ]);
         res.json({ events: result.rows, total: count.rows[0]?.total || 0, limit, offset });
@@ -824,37 +827,32 @@ app.get('/api/audit-events', requireAuth, async (req, res) => {
     }
 });
 
-async function requireAuth(req, res, next) {
-    const header = req.headers.authorization || '';
-    const token = header.startsWith('Bearer ') ? header.slice(7) : '';
-    const parts = token.split('.');
-    if (parts.length !== 2) return res.status(401).json({ error: 'Session expired. Please log in again.' });
-
-    const expected = crypto.createHmac('sha256', AUTH_TOKEN_SECRET).update(parts[0]).digest();
-    let supplied;
-    try { supplied = Buffer.from(parts[1], 'base64url'); } catch (_) {
-        return res.status(401).json({ error: 'Invalid session. Please log in again.' });
-    }
-    if (supplied.length !== expected.length || !crypto.timingSafeEqual(supplied, expected)) {
-        return res.status(401).json({ error: 'Invalid session. Please log in again.' });
-    }
-
+// A valid token must identify a revocable device session. Old bearer-only
+// tokens cannot be safely revoked after a password reset or sign-out.
+function readAdminBearer(req) {
+    const header=req.headers.authorization||'';
+    const parts=(header.startsWith('Bearer ')?header.slice(7):'').split('.');
+    if(parts.length!==2)return null;
     try {
-        const payload = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
-        if (!payload.email || !payload.exp || payload.exp <= Math.floor(Date.now() / 1000)) {
-            return res.status(401).json({ error: 'Session expired. Please log in again.' });
-        }
-        req.user = { email: String(payload.email).toLowerCase(), sid: payload.sid };
+        const expected=crypto.createHmac('sha256',AUTH_TOKEN_SECRET).update(parts[0]).digest();
+        const supplied=Buffer.from(parts[1],'base64url');
+        if(supplied.length!==expected.length||!crypto.timingSafeEqual(supplied,expected))return null;
+        const p=JSON.parse(Buffer.from(parts[0],'base64url').toString('utf8'));
+        if(typeof p.email!=='string'||!p.email||!/^[a-f0-9]{64}$/.test(p.sid||'')||!Number.isFinite(p.exp)||p.exp<=Math.floor(Date.now()/1000))return null;
+        return {email:p.email.toLowerCase(),sid:p.sid};
+    }catch{return null;}
+}
+
+async function requireAuth(req, res, next) {
+    const payload=readAdminBearer(req);
+    if(!payload)return res.status(401).json({error:'Session expired. Please log in again.'});
+    try {
+        req.user=payload;
         whiteLabel.assertSchool(req,req.user.email);
-        if(payload.sid){
-            await dbReady;
-            const result=await pool.query(`SELECT 1 FROM admin_device_sessions s JOIN users u ON LOWER(u.email)=s.user_email
-              WHERE s.token_hash=$1 AND s.user_email=$2 AND s.expires_at>now() AND s.password_hash=u.password_hash`,[payload.sid,req.user.email]);
-            if(!result.rowCount)return res.status(401).json({error:'Session ended. Please sign in again.'});
-        }else{
-            await dbReady;const exists=await pool.query('SELECT 1 FROM users WHERE lower(btrim(email))=$1',[req.user.email]);
-            if(!exists.rowCount)return res.status(401).json({error:'School account is no longer active.'});
-        }
+        await dbReady;
+        const result=await pool.query(`SELECT 1 FROM admin_device_sessions s JOIN users u ON LOWER(u.email)=s.user_email
+            WHERE s.token_hash=$1 AND s.user_email=$2 AND s.expires_at>now() AND s.password_hash=u.password_hash`,[payload.sid,payload.email]);
+        if(!result.rowCount)return res.status(401).json({error:'Session ended. Please sign in again.'});
         const feature=platform.adminFeature(decodeURIComponent(req.path),req.method);
         try{
             await platformAccess.assertActive(pool,req.user.email);
@@ -879,16 +877,17 @@ async function requireAuth(req, res, next) {
 // ---------------- AUTHENTICATION ENDPOINTS ---------------- //
 
 app.post('/api/auth/signup', async (req, res) => {
+    if(req.schoolBrand)return res.status(404).json({error:'Not available on this school portal.'});
     try {
         await dbReady;
     } catch (err) {
         console.error('Signup database initialization error:', err);
         return res.status(503).json({ error: 'Database is temporarily unavailable. Please try again later.' });
     }
-    const { pass, inviteCode } = req.body;
-    const email=String(req.body.email||'').trim().toLowerCase();
-    if (!email || !pass || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "A valid email and password are required." });
-    if (pass.length < 8) return res.status(400).json({ error: "Password must be at least 8 characters long." });
+    const { pass, inviteCode } = req.body||{};
+    const email=typeof req.body?.email==='string'?req.body.email.trim().toLowerCase():'';
+    if (!email || typeof pass!=='string' || !pass || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "A valid email and password are required." });
+    if (pass.length < 8 || Buffer.byteLength(pass)>72) return res.status(400).json({ error: "Password must be at least 8 characters and no more than 72 bytes." });
     
     // Check invite code
     const requiredCode = process.env.SIGNUP_CODE;
@@ -913,6 +912,28 @@ app.post('/api/auth/signup', async (req, res) => {
     }
 });
 
+// Bound ordinary school-password guessing and expensive bcrypt attempts.
+// The owner has its own persistent rate limiter; valid school logins clear
+// this short, per-account/client window and never accumulate failures.
+const adminLoginAttempts=new Map();
+function reserveAdminLogin(req,email){
+    const now=Date.now(), key=(req.ip||'unknown')+'|'+email.slice(0,320);
+    let entry=adminLoginAttempts.get(key);
+    if(!entry||entry.until<=now){
+        if(adminLoginAttempts.size>=10000){
+            for(const [k,v] of adminLoginAttempts)if(v.until<=now)adminLoginAttempts.delete(k);
+            if(adminLoginAttempts.size>=10000&&!adminLoginAttempts.has(key))return {retryAfter:60};
+        }
+        entry={count:0,until:now+60000};
+        adminLoginAttempts.set(key,entry);
+    }
+    if(entry.count>=12)return {retryAfter:Math.max(1,Math.ceil((entry.until-now)/1000))};
+    entry.count++;
+    return {key,entry};
+}
+function clearAdminLogin(attempt){
+    if(attempt?.key&&adminLoginAttempts.get(attempt.key)===attempt.entry)adminLoginAttempts.delete(attempt.key);
+}
 app.post('/api/auth/login', async (req, res) => {
     const email = String(req.body?.email || '').trim().toLowerCase();
     const pass = typeof req.body?.pass === 'string' ? req.body.pass : '';
@@ -925,17 +946,25 @@ app.post('/api/auth/login', async (req, res) => {
         // Wait for first-start database setup and demo-account seeding to finish.
         await dbReady;
         whiteLabel.assertSchool(req,email);
-        if(!req.schoolBrand&&await app.locals.tryPlatformOwnerLogin?.(req,res,email,pass))return;
+        let ownerRateError;
+        if(!req.schoolBrand){
+            try{if(await app.locals.tryPlatformOwnerLogin?.(req,res,email,pass))return;}
+            catch(e){if(e.status!==429)throw e;ownerRateError=e;}
+        }
+        const attempt=reserveAdminLogin(req,email);
+        if(attempt.retryAfter)return res.set('Retry-After',String(attempt.retryAfter)).status(429).json({error:'Too many login attempts. Try again in a minute.'});
         const result = await pool.query(
             `SELECT * FROM users WHERE LOWER(BTRIM(email)) = $1 LIMIT 1`,
             [email]
         );
         const user = result.rows[0];
 
-        if (!user) return res.status(401).json({ error: "Invalid email or password" });
+        if (!user){if(ownerRateError)throw ownerRateError;return res.status(401).json({error:'Invalid email or password'});}
 
         const match = await bcrypt.compare(pass, user.password_hash);
-        if (!match) return res.status(401).json({ error: "Invalid email or password" });
+        if (!match){if(ownerRateError)throw ownerRateError;return res.status(401).json({error:'Invalid email or password'});}
+        clearAdminLogin(attempt);
+        try{await app.locals.undoOrdinaryOwnerProbe?.(req);}catch{}
 
         const device=devices.create(), sid=devices.hash(device), old=devices.read(req,'admin');
         const account=String(user.email).trim().toLowerCase();
@@ -965,7 +994,7 @@ app.post('/api/auth/resume',async(req,res)=>{
         const sid=devices.hash(device);
         const result=await pool.query(`UPDATE admin_device_sessions s SET expires_at=now()+interval '365 days'
             FROM users u WHERE s.token_hash=$1 AND s.user_email=LOWER(u.email) AND s.password_hash=u.password_hash
-            AND s.expires_at>now() RETURNING s.user_email`,[sid]);
+            AND s.expires_at>now() AND ($2::text IS NULL OR s.user_email=$2) RETURNING s.user_email`,[sid,req.schoolBrand?.user_email||null]);
         if(!result.rowCount){devices.clear(res,'admin');return res.status(401).json({error:'Session ended. Please sign in again.'});}
         whiteLabel.assertSchool(req,result.rows[0].user_email);
         await platformAccess.assertActive(pool,result.rows[0].user_email);
@@ -976,10 +1005,26 @@ app.post('/api/auth/resume',async(req,res)=>{
 app.post('/api/auth/logout',async(req,res)=>{
     res.set('Cache-Control','no-store');
     const device=devices.read(req,'admin');
-    try{await dbReady;if(device)await pool.query('DELETE FROM admin_device_sessions WHERE token_hash=$1',[devices.hash(device)]);
-      devices.clear(res,'admin');res.json({ok:true});}
+    try{
+      await dbReady;
+      const bearer=readAdminBearer(req),scope=req.schoolBrand?.user_email||null;
+      if(device)await pool.query('DELETE FROM admin_device_sessions WHERE token_hash=$1 AND ($2::text IS NULL OR user_email=$2)',[devices.hash(device),scope]);
+      if(bearer&&(!scope||scope===bearer.email))await pool.query('DELETE FROM admin_device_sessions WHERE token_hash=$1 AND user_email=$2',[bearer.sid,bearer.email]);
+      devices.clear(res,'admin');res.json({ok:true});
+    }
     catch(e){res.status(503).json({error:'Logout service temporarily unavailable.'});}
 });
+
+// Never build an emailed reset link from the caller-controlled Host header.
+function passwordResetBaseURL(){
+    const configured=String(process.env.APP_BASE_URL||process.env.RENDER_EXTERNAL_URL||'').trim();
+    const candidate=configured||(process.env.RF_DISPOSABLE==='yes'?'http://127.0.0.1:'+PORT:'');
+    try{
+        const u=new URL(candidate),localTest=process.env.RF_DISPOSABLE==='yes'&&['127.0.0.1','localhost'].includes(u.hostname)&&u.protocol==='http:';
+        if(!(u.protocol==='https:'||localTest)||u.username||u.password||u.search||u.hash)throw Error();
+        return u.href.replace(/\/+$/,'');
+    }catch{return null;}
+}
 
 app.post('/api/auth/forgot-password', async (req, res) => {
     const email = String(req.body?.email || '').trim().toLowerCase();
@@ -995,6 +1040,8 @@ app.post('/api/auth/forgot-password', async (req, res) => {
             return res.status(503).json({ error: 'Password reset email service is not configured yet. Please contact the administrator.' });
         }
 
+        const baseUrl=passwordResetBaseURL();
+        if(!baseUrl)return res.status(503).json({error:'Password reset link service is not configured yet. Please contact the administrator.'});
         const result = await pool.query(
             'SELECT email FROM users WHERE LOWER(BTRIM(email)) = $1 LIMIT 1',
             [email]
@@ -1018,14 +1065,12 @@ app.post('/api/auth/forgot-password', async (req, res) => {
                 used BOOLEAN DEFAULT FALSE
             )
         `);
-        await pool.query('DELETE FROM password_resets WHERE LOWER(email) = LOWER($1)', [accountEmail]);
-        await pool.query(
-            'INSERT INTO password_resets (email, token, expires_at) VALUES ($1, $2, $3)',
-            [accountEmail, tokenHash, expiresAt]
-        );
+        await school.transaction(pool,async c=>{
+            await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[String(accountEmail).trim().toLowerCase()]);
+            await c.query('DELETE FROM password_resets WHERE LOWER(email)=LOWER($1)',[accountEmail]);
+            await c.query('INSERT INTO password_resets(email,token,expires_at) VALUES($1,$2,$3)',[accountEmail,tokenHash,expiresAt]);
+        });
 
-        const configuredBase = String(process.env.APP_BASE_URL || process.env.RENDER_EXTERNAL_URL || '').trim().replace(/\/$/, '');
-        const baseUrl = configuredBase || `${req.protocol}://${req.get('host')}`;
         const resetLink = `${baseUrl}/reset-password.html?token=${encodeURIComponent(rawToken)}`;
         const fromAddress = process.env.RESEND_FROM_EMAIL || 'onboarding@resend.dev';
 
@@ -1059,69 +1104,41 @@ app.post('/api/auth/forgot-password', async (req, res) => {
 });
 
 // Reset Password - verify token & update password
-app.post('/api/auth/reset-password', async (req, res) => {
-    let { token, newPassword } = req.body;
-
+app.post('/api/auth/reset-password', async (req,res) => {
+    let {token,newPassword}=req.body||{};
     // Accept either the raw token or the complete reset URL pasted into the form.
-    token = String(token || '').trim();
-    if (token.includes('://')) {
-        try { token = new URL(token).searchParams.get('token') || ''; } catch (_) {}
-    }
-    token = token.trim();
-
-    if (!token || !newPassword) {
-        return res.status(400).json({ error: "Reset token and new password are both required." });
-    }
-
-    if (newPassword.length < 8) {
-        return res.status(400).json({ error: "Password must be at least 8 characters long." });
-    }
-
+    token=typeof token==='string'?token.trim():'';
+    if(token.includes('://')){try{token=(new URL(token).searchParams.get('token')||'').trim();}catch{token='';}}
+    if(!/^[a-f0-9]{64}$/.test(token)||typeof newPassword!=='string'||newPassword.length<8||Buffer.byteLength(newPassword)>72)
+        return res.status(400).json({error:'Enter a valid reset token and a password of at least 8 characters (maximum 72 bytes).'});
+    const expired='This link has expired or has already been used. Please request a new password reset.';
     try {
-        // Ensure the reset-token table exists even after a fresh deployment.
-        await pool.query(`
-            CREATE TABLE IF NOT EXISTS password_resets (
-                id SERIAL PRIMARY KEY,
-                email TEXT NOT NULL,
-                token TEXT NOT NULL,
-                expires_at TIMESTAMP NOT NULL,
-                used BOOLEAN DEFAULT FALSE
-            )
-        `);
-
-        // Find a matching, unused, unexpired token.
-        const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-        const result = await pool.query(
-            `SELECT * FROM password_resets WHERE token = $1 AND used = FALSE AND expires_at > NOW() ORDER BY id DESC LIMIT 1`,
-            [tokenHash]
-        );
-        
-        const resetRecord = result.rows[0];
-        
-        if (!resetRecord) {
-            return res.status(400).json({ error: "This link has expired or has already been used. Please request a new password reset." });
-        }
-        
-        // Hash new password
-        const hash = await bcrypt.hash(newPassword, 10);
-        
-        // Update the existing account password; do not create or alter other accounts.
-        const updateResult = await pool.query(
-            `UPDATE users SET password_hash = $1 WHERE LOWER(email) = LOWER($2)`,
-            [hash, resetRecord.email]
-        );
-        if (updateResult.rowCount !== 1) {
-            return res.status(404).json({ error: "The account for this reset token no longer exists." });
-        }
-
-        await pool.query('DELETE FROM admin_device_sessions WHERE user_email=LOWER($1)',[resetRecord.email]);
-        // Consume this token only after the password update succeeds.
-        await pool.query(`UPDATE password_resets SET used = TRUE WHERE id = $1`, [resetRecord.id]);
-        
-        res.json({ message: "Password changed successfully! You can now log in with your new password." });
-    } catch(err) {
-        console.error("Reset password error:", err);
-        res.status(500).json({ error: err.message });
+        await dbReady;
+        const tokenHash=crypto.createHash('sha256').update(token).digest('hex');
+        const candidate=(await pool.query("SELECT email FROM password_resets WHERE token=$1 AND NOT used AND expires_at>now() ORDER BY id DESC LIMIT 1",[tokenHash])).rows[0];
+        if(!candidate)return res.status(400).json({error:expired});
+        const email=String(candidate.email).trim().toLowerCase();
+        whiteLabel.assertSchool(req,email);
+        const passwordHash=await bcrypt.hash(newPassword,10);
+        await school.transaction(pool,async c=>{
+            // Serialize the account reset with concurrent requests. Consume
+            // exactly once, update the password, invalidate all its reset
+            // links, and revoke all old devices in one transaction.
+            await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);
+            const consumed=await c.query(`UPDATE password_resets SET used=TRUE WHERE id=(
+                SELECT id FROM password_resets WHERE token=$1 AND LOWER(BTRIM(email))=$2 AND used=FALSE AND expires_at>now() ORDER BY id DESC LIMIT 1
+            ) AND used=FALSE RETURNING id`,[tokenHash,email]);
+            if(consumed.rowCount!==1)throw Object.assign(Error(expired),{status:400});
+            const updated=await c.query('UPDATE users SET password_hash=$1 WHERE LOWER(BTRIM(email))=$2',[passwordHash,email]);
+            if(updated.rowCount!==1)throw Object.assign(Error('The account for this reset token no longer exists.'),{status:404});
+            await c.query('UPDATE password_resets SET used=TRUE WHERE LOWER(BTRIM(email))=$1',[email]);
+            await c.query('DELETE FROM admin_device_sessions WHERE user_email=$1',[email]);
+        });
+        res.json({message:'Password changed successfully! You can now log in with your new password.'});
+    } catch(err){
+        if(err.status)return res.status(err.status).json({error:err.message});
+        console.error('Reset password error:',err.code||err.message);
+        res.status(500).json({error:'Unable to reset the password right now.'});
     }
 });
 
@@ -1432,7 +1449,7 @@ app.post('/api/students', requireAuth, async (req, res) => {
                 for(const [key,result] of Object.entries({'':student,...student.savedResults})){
                     const previous=key?old.savedResults?.[key]:old;
                     if(!result?.subjectsData)continue;
-                    if(['subjectsData','cgpa','grandTotal','percentage','passingPolicy','resultStatus'].every(k=>JSON.stringify(result[k])===JSON.stringify(previous?.[k])))continue;
+                    if(['subjectsData','cgpa','grandTotal','maxTotalMarks','percentage','overallGrade','passingPolicy','minMarksVal','resultStatus'].every(k=>JSON.stringify(result[k])===JSON.stringify(previous?.[k])))continue;
                     const {rows,...grades}=require('./results')(result.subjectsData,result.passingPolicy||{min:result.minMarksVal??33});
                     Object.assign(result,grades);
                 }
@@ -1572,7 +1589,10 @@ app.post('/api/migrate', requireAuth, async (req, res) => {
         for(const student of students){
             if(!student||typeof student!=='object'||Array.isArray(student))throw Error('Every student must be a valid record.');
             if(!school.dobOK(student.dob))throw Error('Enter a valid date of birth.');
-            for(const record of [student,...Object.values(student.savedResults||{})])if(record.subjectsData)require('./results')(record.subjectsData,record.passingPolicy);
+            for(const record of [student,...Object.values(student.savedResults||{})])if(record.subjectsData){
+                const {rows,...grades}=require('./results')(record.subjectsData,record.passingPolicy||{min:record.minMarksVal??33});
+                Object.assign(record,grades);
+            }
         }
     }catch(e){return res.status(400).json({error:e.message});}
     // Block migration for demo account
@@ -1785,8 +1805,9 @@ app.post('/api/fee-ledger/:studentId/years', requireAuth, async (req, res) => {
     const studentId = String(req.params.studentId || '');
     const academicYear = String(req.body?.academicYear || '').trim();
     if(!school.yearOK(academicYear)) return res.status(400).json({error:'Use consecutive academic years.'});
-    const openingBalance = Number(req.body?.openingBalance || 0);
-    if (!school.yearOK(academicYear) || !school.money(openingBalance) || openingBalance < 0 || openingBalance > 100000000) {
+    const rawBalance=req.body?.openingBalance===undefined?0:req.body.openingBalance;
+    const openingBalance = Number(rawBalance);
+    if (!school.yearOK(academicYear) || !['number','string'].includes(typeof rawBalance) || !school.money(String(rawBalance).trim()) || !school.money(openingBalance) || openingBalance < 0 || openingBalance > 100000000) {
         return res.status(400).json({ error: 'Enter a valid academic year and opening balance.' });
     }
     try {
@@ -1858,8 +1879,8 @@ app.patch('/api/fee-ledger/:studentId/paid-total', requireAuth, (req,res) =>
 app.put('/api/fee-ledger/:studentId/discounts/:academicYear/:month', requireAuth, async (req, res) => {
     const email = req.user.email, studentId = String(req.params.studentId || '');
     const academicYear = decodeURIComponent(String(req.params.academicYear || '')).trim();
-    const month = String(req.params.month || ''), amount = Number(req.body?.amount);
-    if (!school.yearOK(academicYear) || !['04','05','06','07','08','09','10','11','12','01','02','03'].includes(month) || !school.money(amount) || amount < 0 || amount > 100000000)
+    const month = String(req.params.month || ''), rawAmount=req.body?.amount, amount = Number(rawAmount);
+    if (!school.yearOK(academicYear) || !['04','05','06','07','08','09','10','11','12','01','02','03'].includes(month) || !['number','string'].includes(typeof rawAmount) || !school.money(String(rawAmount).trim()) || !school.money(amount) || amount < 0 || amount > 100000000)
         return res.status(400).json({ error: 'Enter a valid academic year, month and non-negative discount.' });
     try {
         const owned = await pool.query('SELECT "studentName","classSection" FROM students WHERE id=$1 AND user_email=$2 LIMIT 1',[studentId,email]);

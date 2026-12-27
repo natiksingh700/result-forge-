@@ -32,6 +32,7 @@ function setup(t) {
           (2,'one','s1','2026-12-01','09:00',120,'UPI','abc',NULL,'R2','2026-27','2026-12-01'),
           (3,'two','s2','2026-12-01','10:15',500,'Cash',NULL,NULL,'R3','2026-27','2026-12-01');`);
     db.exec("ALTER TABLE fee_ledger_payments ADD COLUMN student_snapshot TEXT");
+    db.exec("ALTER TABLE fee_ledger_payments ADD COLUMN request_key TEXT");
     db.exec("ALTER TABLE fee_ledger_payments ADD COLUMN payment_component TEXT NOT NULL DEFAULT 'regular'");
     db.exec("CREATE TABLE transport_ledger_payments AS SELECT * FROM fee_ledger_payments WHERE 1=0");
     db.exec("CREATE TABLE extra_fee_payments AS SELECT *, 'uniform' AS fee_type, 28 AS uniform_size, 1 AS quantity, NULL AS exam_term, NULL AS material_category, NULL AS material_item FROM fee_ledger_payments WHERE 1=0");
@@ -43,7 +44,8 @@ function setup(t) {
         async query(sql, args = []) {
             const query = sql.replaceAll('::jsonb', '').replace('DEFAULT NOW()', 'DEFAULT CURRENT_TIMESTAMP').replace(' FOR UPDATE', '').replace(' FOR SHARE', '');
             const params = Object.fromEntries(args.map((v, i) => ['$' + (i + 1), v]));
-            return {rows: db.prepare(query).all(params)};
+            const rows = db.prepare(query).all(params);
+            return {rows, rowCount: rows.length};
         }
     };
     const audit = [];
@@ -109,3 +111,5 @@ test('manual entries reject invalid amounts, stale edits and duplicate requests 
 });
 
 test('registered staff ID and name are canonical and scoped to their school',async t=>{const {db,call}=setup(t);db.exec("INSERT INTO staff_attendance_people VALUES ('one','s-a','QA Staff','01','Teacher',0),('two','s-b','Other Staff','01','Teacher',0)");const data=(await call('get')).data;assert.equal(data.registeredStaff.length,1);assert.equal(data.registeredStaff[0].staffRef,'01');const saved=await call('post',{...entry(),partyType:'staff',name:'QA Staff',staffRef:'incorrect',registeredStaffId:'s-a'});assert.equal(saved.code,201);assert.equal(saved.data.entry.staffRef,'01');assert.equal((await call('post',{...entry(),partyType:'staff',name:'Other Staff',registeredStaffId:'s-b'})).code,404);});
+
+test('retrying a converted manual entry never duplicates income and remains school-scoped',async t=>{const {db,call}=setup(t);const row=entry();db.prepare('UPDATE fee_ledger_payments SET request_key=? WHERE id=1').run('report-conversion:'+row.id);assert.equal((await call('post',row,'one')).code,409);assert.equal((await call('post',row,'two')).code,201);});

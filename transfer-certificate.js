@@ -138,7 +138,7 @@
     const match = (text,q) => text.toLowerCase().includes(q.trim().toLowerCase());
     function fillStudent() {
         const s = students.find(r=>String(r.id)===select.value);
-        const values = {name:s?.studentName,admission:s?.admitCardNo,father:s?.fatherName,mother:s?.motherName,
+        const values = {name:s?.studentName,admission:s?.admitCardNo,pen:s?.studentPen||s?.panId,apaar:s?.apaar||s?.apaarId||s?.apaarNumber,father:s?.fatherName,mother:s?.motherName,
             category:s?.category, dob:iso(s?.dob),joined:s?.admissionDate,lastClass:s?.classSection};
         for (const key of Object.keys(fields)) if (!Object.hasOwn(header,key) && !['issued','left'].includes(key))
             input(key).value = values[key] || '';
@@ -194,7 +194,7 @@
         };
         const head = add('div','');
         head.className='tcHead';
-        const logo = localStorage.getItem('logoImg_'+account);
+        const logo = Object.hasOwn(data,'schoolLogo')?data.schoolLogo:localStorage.getItem('logoImg_'+account);
         if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(logo)) {
             const img = add('img','',head);
             img.alt=''; img.src=logo;

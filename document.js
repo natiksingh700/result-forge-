@@ -1,6 +1,7 @@
 document.addEventListener('DOMContentLoaded', async () => {
-    const lastRole=localStorage.getItem('rfLastDeviceRole');
-    if(document.documentElement.classList.contains('rf-android-app')&&!new URLSearchParams(location.search).has('portal')&&['staff','student'].includes(lastRole)&&!localStorage.getItem('rfMemberLogoutPending:'+lastRole)){
+    const deviceKey=window.rfDeviceKey||((x)=>x);
+    const lastRole=localStorage.getItem(deviceKey('rfLastDeviceRole'));
+    if(document.documentElement.classList.contains('rf-android-app')&&!new URLSearchParams(location.search).has('portal')&&['staff','student'].includes(lastRole)&&!localStorage.getItem(deviceKey('rfMemberLogoutPending:'+lastRole))){
         location.replace((window.rfBrand?.route||((x)=>x))('/role-portal.html?role='+lastRole));return;
     }
     // --- Theme Toggle Logic ---
@@ -150,7 +151,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         return romanClasses[raw] || raw;
     }
 
-    const adminLogoutKey='rfAdminLogoutPending';
+    const adminLogoutKey=deviceKey('rfAdminLogoutPending');
     let adminResumePromise=null;
     async function resumeAdmin(){
         if(localStorage.getItem(adminLogoutKey))return false;
@@ -159,11 +160,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             const expected=sessionStorage.getItem('currentUser');
             const r=await fetch('/api/auth/resume',{method:'POST',cache:'no-store'});
             if(r.status===401)return false;
-            if(r.status===423){const d=await r.json().catch(()=>({}));sessionStorage.removeItem('currentUser');sessionStorage.removeItem('authToken');if(localStorage.getItem('rfLastDeviceRole')==='admin')localStorage.removeItem('rfLastDeviceRole');if(d.error)sessionStorage.setItem('rfSchoolAccessMessage',d.error);return false;}
+            if(r.status===423){const d=await r.json().catch(()=>({}));sessionStorage.removeItem('currentUser');sessionStorage.removeItem('authToken');if(localStorage.getItem(deviceKey('rfLastDeviceRole'))==='admin')localStorage.removeItem(deviceKey('rfLastDeviceRole'));if(d.error)sessionStorage.setItem('rfSchoolAccessMessage',d.error);return false;}
             if(!r.ok)throw Error('Session service temporarily unavailable.');
             const d=await r.json();
             if(localStorage.getItem(adminLogoutKey)||!d.email||!d.token||(expected&&expected!==d.email))return false;
-            sessionStorage.setItem('currentUser',d.email);sessionStorage.setItem('authToken',d.token);localStorage.setItem('rfLastDeviceRole','admin');return true;
+            sessionStorage.setItem('currentUser',d.email);sessionStorage.setItem('authToken',d.token);localStorage.setItem(deviceKey('rfLastDeviceRole'),'admin');return true;
         })().finally(()=>{adminResumePromise=null;});
         return adminResumePromise;
     }
@@ -234,7 +235,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         sessionStorage.removeItem('currentUser');sessionStorage.removeItem('authToken');
         fetch('/api/auth/logout',{method:'POST',cache:'no-store'}).catch(()=>{});
     }else if(!sessionStorage.getItem('authToken')){
-        try{const restored=await resumeAdmin();if(!restored&&localStorage.getItem('rfLastDeviceRole')==='admin')localStorage.removeItem('rfLastDeviceRole');}catch(e){console.warn(e.message);if(window.rfSessionStartup?.active){window.rfSessionStartup.fail('Could not connect to your saved school session. Try again.');return;}}
+        try{const restored=await resumeAdmin();if(!restored&&localStorage.getItem(deviceKey('rfLastDeviceRole'))==='admin')localStorage.removeItem(deviceKey('rfLastDeviceRole'));}catch(e){console.warn(e.message);if(window.rfSessionStartup?.active){window.rfSessionStartup.fail('Could not connect to your saved school session. Try again.');return;}}
     }else{
         resumeAdmin().catch(()=>{});
     }
@@ -345,11 +346,11 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const data = await res.json().catch(() => ({}));
 
                 if(res.ok&&data.platformOwner===true&&data.redirect==='/platform-control'){
-                    sessionStorage.removeItem('currentUser');sessionStorage.removeItem('authToken');localStorage.removeItem(adminLogoutKey);localStorage.setItem('rfLastDeviceRole','owner');loginForm.reset();location.replace('/platform-control');return;
+                    sessionStorage.removeItem('currentUser');sessionStorage.removeItem('authToken');localStorage.removeItem(adminLogoutKey);localStorage.setItem(deviceKey('rfLastDeviceRole'),'owner');loginForm.reset();location.replace('/platform-control');return;
                 }
                 if (res.ok && data.email && data.token) {
                     localStorage.removeItem(adminLogoutKey);
-                    localStorage.setItem('rfLastDeviceRole','admin');
+                    localStorage.setItem(deviceKey('rfLastDeviceRole'),'admin');
                     sessionStorage.setItem('currentUser', data.email);
                     sessionStorage.setItem('authToken', data.token);
                     loginForm.reset();
@@ -445,8 +446,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             
             try { await window.rfStudents.flush(); } catch { if(!confirm('Some changes are unsaved. Log out anyway?')) return; }
             localStorage.setItem(adminLogoutKey,'1');
-            if(localStorage.getItem('rfLastDeviceRole')==='admin')localStorage.removeItem('rfLastDeviceRole');
-            try{await fetch('/api/auth/logout',{method:'POST',cache:'no-store'});}catch{}
+            if(localStorage.getItem(deviceKey('rfLastDeviceRole'))==='admin')localStorage.removeItem(deviceKey('rfLastDeviceRole'));
+            try{await fetch('/api/auth/logout',{method:'POST',cache:'no-store',headers:{Authorization:'Bearer '+(sessionStorage.getItem('authToken')||'')}});}catch{}
             sessionStorage.removeItem('currentUser');
             sessionStorage.removeItem('authToken');
             // Reload to clear state and show login screen
@@ -1584,7 +1585,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             const cls = selectClassToGen.value;
             if (typeof currentClassList !== 'undefined') {
                 const activeStudentId = currentClassList[currentStudentIndex]?.id;
-                currentClassList = data.filter(s => normalizeClassValue(s.classSection) === normalizeClassValue(cls));
+                const historicalPupil=editingSavedResult&&data.find(s=>String(s.id)===String(activeStudentId)&&s.academicCompleted);
+                currentClassList=historicalPupil?[historicalPupil]:activeResultRows(data,cls);
                 currentClassList.sort((a, b) => (a.studentName || '').localeCompare(b.studentName || '', undefined, { sensitivity: 'base' }) || String(a.id).localeCompare(String(b.id)));
                 if (activeStudentId !== undefined) {
                     const activeIndex = currentClassList.findIndex(student => String(student.id) === String(activeStudentId));
@@ -1924,9 +1926,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Delete ALL saved results button (clears subjectsData from all students)
     const deleteAllResultsBtn = document.getElementById('deleteAllResultsBtn');
     if (deleteAllResultsBtn) {
-        deleteAllResultsBtn.addEventListener('click', () => {
+        deleteAllResultsBtn.addEventListener('click', async () => {
             const db = getDb();
-            const doneCount = db.filter(s => s.subjectsData).length;
+            const doneCount = db.reduce((n,s)=>n+getStudentAllResults(s).length,0);
             if (!doneCount) { alert('No saved results found!'); return; }
             if (confirm(`⚠️ Are you sure you want to delete ALL ${doneCount} saved results?\nStudents will remain in the database — only results will be cleared.`)) {
                 const cleaned = db.map(s => {
@@ -1947,7 +1949,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     delete copy.savedResults;
                     return copy;
                 });
-                saveDb(cleaned);
+                if(!await saveDb(cleaned))return;
                 renderDbTable();
                 // Re-render saved cards if visible
                 if (typeof renderSavedCards === 'function') renderSavedCards();
@@ -2478,8 +2480,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // Generate Results Logic
+    const activeResultRows=(rows,cls)=>rows.filter(s=>!s.academicCompleted&&normalizeClassValue(s.classSection)===normalizeClassValue(cls));
     let currentClassList = [];
-    let currentStudentIndex = 0;
+    let currentStudentIndex = 0,editingSavedResult=null,priorSavedPolicy=null;
     const selectClassToGenerate = document.getElementById('selectClassToGenerate');
     const studentProgress = document.getElementById('studentProgress');
     const currentStudentNum = document.getElementById('currentStudentNum');
@@ -2492,6 +2495,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         selectClassToGenerate.addEventListener('change', (e) => {
             const cls = e.target.value;
             if(!cls) {
+                currentClassList=[];currentStudentIndex=0;
                 studentProgress.classList.add('hidden');
                 document.getElementById('selectStudentToGenerate').disabled = true;
                 document.getElementById('selectStudentToGenerate').innerHTML = '<option value="">-- Choose Student --</option>';
@@ -2500,7 +2504,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             
             applyClassSubjectTemplate(cls);
             const freshDb = getDb();
-            let dbStudents = freshDb.filter(s => normalizeClassValue(s.classSection) === normalizeClassValue(cls));
+            let dbStudents=activeResultRows(freshDb,cls);
 
             // Student rows are saved by the Excel import handlers; do not append
             // the temporary marks-import cache here, as that can create duplicates.
@@ -2625,6 +2629,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         return String(value || '').trim().toUpperCase().replace(/\s+/g, ' ');
     }
     function saveClassSubjectTemplate() {
+        if(editingSavedResult)return; // A historical correction must not replace current class subject presets.
         const classValue = selectClassToGenerate?.value || document.getElementById('classSection')?.value || '';
         const key = classTemplateKey(classValue);
         if (!key || !subjectsContainer) return;
@@ -2655,7 +2660,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         subjectsContainer.addEventListener('change', saveClassSubjectTemplate);
     }
 
-    function loadStudent(index) {
+    function loadStudent(index,selectedResult=null) {
         if (!Number.isInteger(index) || index < 0 || index >= currentClassList.length) return;
         
         // Update dropdown if available
@@ -2664,7 +2669,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             studentSelect.value = index;
         }
 
-        const student = currentClassList[index];
+        const liveStudent=currentClassList[index];
+        const student=selectedResult?{...liveStudent,...selectedResult}:liveStudent;
+        if(priorSavedPolicy){byId('minMarks').value=priorSavedPolicy.min;byId('aggregateMin').value=priorSavedPolicy.aggregate;byId('subjectRequired').checked=priorSavedPolicy.required;byId('subjectRules').value=priorSavedPolicy.rules;priorSavedPolicy=null;}
+        editingSavedResult=selectedResult?{key:savedResultKey(selectedResult),isCurrent:!!liveStudent.subjectsData&&savedResultKey(liveStudent)===savedResultKey(selectedResult)}:null;
+        for(const id of ['studentName','fatherName','motherName','classSection','dob','panId'])document.getElementById(id).readOnly=!!selectedResult;
+        if(selectedResult){priorSavedPolicy=policy();const p=student.passingPolicy||{min:student.minMarksVal??33};byId('minMarks').value=p.min??33;byId('aggregateMin').value=p.aggregate??35;byId('subjectRequired').checked=p.required??true;byId('subjectRules').value=p.rules||'';}
         document.getElementById('studentName').value = student.studentName || '';
         document.getElementById('fatherName').value = student.fatherName || '';
         document.getElementById('motherName').value = student.motherName || '';
@@ -2696,6 +2706,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         // Load subjects and marks if they exist
         const subjectsContainer = document.getElementById('subjectsContainer');
+        let importedMarksLoaded=false;
         if (student.subjectsData && typeof student.subjectsData === 'string') {
             if(subjectsContainer) {
                 subjectsContainer.innerHTML = ''; // clear current inputs
@@ -2712,12 +2723,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         } else {
             // Try Excel data first for marks fill
             if (excelImportedData && excelImportedData.length > 0) {
-                const match = excelImportedData.find(d => {
-                    const n = d.name.trim().toUpperCase();
-                    const sn = student.studentName.trim().toUpperCase();
-                    return n===sn && (!d.classSection||normalizeClassValue(d.classSection)===normalizeClassValue(student.classSection));
-                });
+                const match = excelImportedData.find(d=>String(d.studentId)===String(student.id));
                 if (match && Object.keys(match.subjects || {}).length > 0) {
+                    importedMarksLoaded=true;
                     if(subjectsContainer) {
                         subjectsContainer.innerHTML = '';
                         Object.entries(match.subjects).forEach(([subName, marks]) => {
@@ -2744,7 +2752,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         // Once a class template exists, keep every student in that class on the same subject list.
         // Existing marks are retained for matching subject names; newly added subjects start blank.
-        if (!student.subjectsData && !applyClassSubjectTemplate(student.classSection || document.getElementById('classSection')?.value)) {
+        if (!student.subjectsData && !importedMarksLoaded && !applyClassSubjectTemplate(student.classSection || document.getElementById('classSection')?.value)) {
             saveClassSubjectTemplate();
         }
         
@@ -2815,7 +2823,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         excelStatusMsg.style.color = isError ? '#ef4444' : '#10b981';
     }
 
-    function autoParseExcel(jsonData) {
+    async function autoParseExcel(jsonData) {
         if (!jsonData.length) {
             showExcelStatus('❌ No data found in the file!', true);
             return;
@@ -2833,8 +2841,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         const dobCol     = headers.find(h => /dob|date.*birth|birth.*date/i.test(h));
         const panCol     = headers.find(h => /^(pan\s*id|pan\s*pen\s*id|pan\s*\/\s*pen\s*id|student\s*pen|pen\s*id|pen)$/i.test(h.trim()));
         const rollCol    = headers.find(h => /roll|sr\.?\s*no|serial/i.test(h));
+        const admissionCol=headers.find(h=>/^(admission|admit card)(\s*(no|number|id)\.?)?$/i.test(h.trim()));
 
-        const skipCols = [nameCol, fatherCol, motherCol, classCol, addressCol, dobCol, panCol, rollCol].filter(Boolean);
+        const skipCols = [nameCol, fatherCol, motherCol, classCol, addressCol, dobCol, panCol, rollCol,admissionCol].filter(Boolean);
         const subjectCols = headers.filter(h => !skipCols.includes(h));
 
         if (!nameCol) {
@@ -2843,13 +2852,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
 
         // Parse all student rows
-        excelImportedData = jsonData.map(row => {
+        const parsedRows = jsonData.map(row => {
             const rawName = String(row[nameCol] || '').trim().toUpperCase();
-            if (!rawName) return null;
+            if(!rawName){if(Object.values(row).some(v=>String(v??'').trim()))throw Error('Every marks row needs a student name.');return null;}
             const subjects = {};
+            assess(subjectCols.map(col=>col+': '+String(row[col]??'').trim()).join('|'));
             subjectCols.forEach(col => {
                 const val=String(row[col]??'').trim();
-                assess(col+': '+val);
                 subjects[col.trim().toUpperCase()]=val;
             });
             return {
@@ -2861,38 +2870,46 @@ document.addEventListener('DOMContentLoaded', async () => {
                 dob:          dobCol     ? String(row[dobCol]     || '').trim() : '',
                 panId:        panCol     ? String(row[panCol]     || '').trim().toUpperCase() : '',
                 studentPen:   panCol     ? String(row[panCol]     || '').trim().toUpperCase() : '',
+                admission: admissionCol?String(row[admissionCol]??'').trim():'',
                 subjects
             };
         }).filter(Boolean);
 
-        // Add new students to DB automatically
-        const db = getDb();
-        let addedCount = 0;
-        excelImportedData.forEach(exS => {
-            const normalizeStudentKey = value => String(value || '').trim().toUpperCase().replace(/\s+/g, ' ');
-            const exists = db.find(s =>
-                normalizeStudentKey(s.studentName) === normalizeStudentKey(exS.name) &&
-                (!exS.classSection || !s.classSection || normalizeStudentKey(s.classSection) === normalizeStudentKey(exS.classSection))
-            );
-            if (!exists) {
-                db.push({
-                    id: Date.now().toString() + Math.random().toString(36).slice(2,6),
-                    newAdmission:false,
-                    studentName:  exS.name,
-                    fatherName:   exS.fatherName,
-                    motherName:   exS.motherName,
-                    classSection: exS.classSection,
-                    address:      exS.address,
-                    dob:          exS.dob
-                });
-                addedCount++;
+        // Resolve every marks row to one stable student ID. Same-name pupils
+        // must never receive each other's marks, even when in the same class.
+        const db=getDb(),newStudents=[],resolved=[],usedIds=new Set();
+        const norm=value=>String(value??'').normalize('NFKC').trim().replace(/\s+/gu,' ').toUpperCase();
+        const idKey=value=>norm(value).replace(/\s+/gu,'');
+        const all=()=>[...db,...newStudents];
+        for(const row of parsedRows){
+            const label=row.name+(row.classSection?' · '+row.classSection:'');
+            const nameMatches=all().filter(s=>norm(s.studentName)===norm(row.name)&&(!row.classSection||normalizeClassValue(s.classSection)===normalizeClassValue(row.classSection)));
+            const byAdmission=row.admission?all().filter(s=>idKey(s.admitCardNo)===idKey(row.admission)):null;
+            const byPen=row.studentPen?all().filter(s=>idKey(s.studentPen||s.panId)===idKey(row.studentPen)):null;
+            let candidates=byAdmission||byPen||nameMatches;
+            if(byAdmission&&byPen)candidates=byAdmission.filter(s=>byPen.some(p=>String(p.id)===String(s.id)));
+            const filtered=candidates.filter(s=>nameMatches.includes(s)&&(!row.fatherName||norm(s.fatherName)===norm(row.fatherName))&&(!row.motherName||norm(s.motherName)===norm(row.motherName)));
+            if(filtered.length>1||candidates.length&&!filtered.length||byAdmission?.length&&byPen?.length&&!filtered.length)
+                throw Error('Marks row '+label+' matches multiple or conflicting student details. Add a valid admission/PEN number and check the parents’ names.');
+            let student=filtered[0];
+            if(!student){
+                if(nameMatches.length)throw Error('Marks row '+label+' conflicts with an existing student. Check the admission/PEN number and parents’ names.');
+                if(!row.classSection)throw Error('Choose a class for new student '+row.name+' in the marks file.');
+                student={id:crypto.randomUUID(),newAdmission:false,studentName:row.name,fatherName:row.fatherName,motherName:row.motherName,
+                    classSection:normalizeClassValue(row.classSection),address:row.address,dob:row.dob,
+                    ...(row.studentPen?{studentPen:row.studentPen,panId:row.studentPen}:{}),...(row.admission?{admitCardNo:row.admission}:{})};
+                newStudents.push(student);
             }
-        });
-        if (addedCount > 0) {
-            saveDb(db);
-            renderDbTable();
-            refreshClassDropdown();
+            const studentId=String(student.id);
+            if(usedIds.has(studentId))throw Error('More than one marks row matches '+label+'. Keep one row per student.');
+            usedIds.add(studentId);resolved.push({...row,studentId});
         }
+        if(!resolved.length)throw Error('No student marks were found in the file.');
+        if(newStudents.length){
+            if(!await saveDb([...db,...newStudents],false,newStudents))throw Error('Student records could not be saved. No new marks import was applied.');
+            renderDbTable();refreshClassDropdown();
+        }
+        excelImportedData=resolved;
 
         if (excelClearBtn) excelClearBtn.style.display = 'inline-flex';
 
@@ -2912,16 +2929,21 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (!file) return;
             showExcelStatus('⏳ Loading file, please wait...');
             const reader = new FileReader();
-            const handleWb = (wb) => {
-                const sheet = wb.Sheets[wb.SheetNames[0]];
-                const jsonData = XLSX.utils.sheet_to_json(sheet, { defval: '' });
-                autoParseExcel(jsonData);
+            const handleWb = async (data,options) => {
+                try{
+                    const wb=XLSX.read(data,options),sheet=wb.Sheets[wb.SheetNames[0]];
+                    if(!sheet)throw Error('The file has no readable worksheet.');
+                    const jsonData=XLSX.utils.sheet_to_json(sheet,{defval:'',raw:false,dateNF:'yyyy-mm-dd'});
+                    await autoParseExcel(jsonData);
+                }catch(error){showExcelStatus((error.message||'Unable to import marks.')+(excelImportedData.length?' Previous loaded marks remain unchanged.':''),true);}
+                finally{excelMarksFile.value='';}
             };
+            reader.onerror=()=>{showExcelStatus('Could not read the marks file.',true);excelMarksFile.value='';};
             if (file.name.toLowerCase().endsWith('.csv')) {
-                reader.onload = ev => handleWb(XLSX.read(ev.target.result, { type: 'string' }));
+                reader.onload = ev => handleWb(ev.target.result,{type:'string',raw:true});
                 reader.readAsText(file);
             } else {
-                reader.onload = ev => handleWb(XLSX.read(ev.target.result, { type: 'array' }));
+                reader.onload = ev => handleWb(ev.target.result,{type:'array'});
                 reader.readAsArrayBuffer(file);
             }
         });
@@ -3186,6 +3208,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         // --- Save to Database ---
         if(e.detail!=='preview' && currentStudentIndex>=0 && currentClassList.length > 0 && currentStudentIndex < currentClassList.length) {
             const currentStudentObj = currentClassList[currentStudentIndex];
+            if(currentStudentObj.academicCompleted&&!editingSavedResult){alert('This student has completed schooling. Open Saved Results to correct historical records.');return;}
             const fullDb = getDb();
             const dbIndex = fullDb.findIndex(s => s.id === currentStudentObj.id);
             if(dbIndex !== -1) {
@@ -3195,13 +3218,16 @@ document.addEventListener('DOMContentLoaded', async () => {
                     subStrArr.push(`${subjectNames[i].value}: ${obtained[i].value || 0}`);
                 }
                 
+                const priorResultClass=fullDb[dbIndex].classSection;
+                if(!editingSavedResult){
                 fullDb[dbIndex].studentName = document.getElementById('studentName').value;
                 fullDb[dbIndex].fatherName = document.getElementById('fatherName').value;
                 fullDb[dbIndex].motherName = document.getElementById('motherName').value;
                 fullDb[dbIndex].classSection = document.getElementById('classSection').value;
-                fullDb[dbIndex].address = ''; // Address is no longer collected or printed.
+                // Result forms do not contain Address; retain the student's contact/transport route.
                 fullDb[dbIndex].dob = document.getElementById('dob').value;
                 fullDb[dbIndex].panId = (document.getElementById('panId')?.value || '').trim().toUpperCase();
+                }
                 const termNameInputForSave = document.getElementById('termName');
                 const newTermValue = termNameInputForSave ? termNameInputForSave.value : 'Term - 1';
                 const newExamValue = document.getElementById('examName').value;
@@ -3214,9 +3240,11 @@ document.addEventListener('DOMContentLoaded', async () => {
                     ? { ...fullDb[dbIndex].savedResults }
                     : {};
                 if (fullDb[dbIndex].subjectsData) {
-                    const prevKey = savedTermKey(fullDb[dbIndex]);
-                    if (!savedMap[prevKey]) {
+                    const prevKey = savedResultKey(fullDb[dbIndex]);
+                    if (!Object.values(savedMap).some(entry=>entry?.subjectsData&&savedResultKey(entry)===prevKey)) {
                         savedMap[prevKey] = {
+                            classSection:priorResultClass,
+                            passingPolicy:fullDb[dbIndex].passingPolicy,
                             examName: fullDb[dbIndex].examName,
                             sessionYear: fullDb[dbIndex].sessionYear,
                             termName: fullDb[dbIndex].termName,
@@ -3236,7 +3264,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 }
 
                 const newResultSnapshot = {
-                    classSection:fullDb[dbIndex].classSection,
+                    classSection:editingSavedResult?document.getElementById('classSection').value:fullDb[dbIndex].classSection,
                     passingPolicy:policy(),
                     examName: newExamValue,
                     sessionYear: newSessionValue,
@@ -3253,12 +3281,14 @@ document.addEventListener('DOMContentLoaded', async () => {
                     resultStatus: resultStatus,
                     autoRemark: autoRemark
                 };
-                const newKey = savedTermKey(newResultSnapshot);
+                const newKey = savedResultKey(newResultSnapshot);
+                for(const [key,entry] of Object.entries(savedMap))if(entry?.subjectsData&&(savedResultKey(entry)===newKey||editingSavedResult&&savedResultKey(entry)===editingSavedResult.key))delete savedMap[key];
                 savedMap[newKey] = newResultSnapshot;
                 fullDb[dbIndex].savedResults = savedMap;
 
                 // Keep top-level fields synced with the latest generated result for compatibility with DB stats/exports.
-                Object.assign(fullDb[dbIndex], newResultSnapshot);
+                if(!editingSavedResult||editingSavedResult.isCurrent){const {classSection,...latest}=newResultSnapshot;Object.assign(fullDb[dbIndex],latest);}
+                if(editingSavedResult)editingSavedResult.key=newKey;
                 scheduleResultSave(fullDb);
             }
         }
@@ -3363,7 +3393,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (currentClassList.length > 0 && currentStudentIndex < currentClassList.length) {
                     currentStudentId = currentClassList[currentStudentIndex].id;
                 }
-                currentClassList = freshDb.filter(s => normalizeClassValue(s.classSection) === normalizeClassValue(cls));
+                currentClassList=activeResultRows(freshDb,cls);
                 currentClassList.sort((a, b) => (a.studentName || '').localeCompare(b.studentName || '', undefined, { sensitivity: 'base' }) || String(a.id).localeCompare(String(b.id)));
                 
                 if (currentStudentId !== null) {
@@ -3392,7 +3422,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (currentClassList.length > 0 && currentStudentIndex < currentClassList.length) {
                     currentStudentId = currentClassList[currentStudentIndex].id;
                 }
-                currentClassList = freshDb.filter(s => normalizeClassValue(s.classSection) === normalizeClassValue(cls));
+                currentClassList=activeResultRows(freshDb,cls);
                 currentClassList.sort((a, b) => (a.studentName || '').localeCompare(b.studentName || '', undefined, { sensitivity: 'base' }) || String(a.id).localeCompare(String(b.id)));
                 
                 if (currentStudentId !== null) {
@@ -3425,7 +3455,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     currentStudentId = currentClassList[currentStudentIndex].id;
                 }
 
-                currentClassList = freshDb.filter(s => normalizeClassValue(s.classSection) === normalizeClassValue(cls));
+                currentClassList=activeResultRows(freshDb,cls);
                 currentClassList.sort((a, b) => (a.studentName || '').localeCompare(b.studentName || '', undefined, { sensitivity: 'base' }) || String(a.id).localeCompare(String(b.id)));
                 
                 // Find their new position in the freshly sorted list
@@ -3504,6 +3534,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         normalizeFolderPart(canonicalizeTermName(student)),
         normalizeFolderPart(student.sessionYear || '')
     ].join('||');
+    const savedResultKey=student=>JSON.stringify([savedTermKey(student),normalizeFolderPart(student.examName||'')]);
     const savedTermLabel = student => [canonicalizeTermName(student), String(student.sessionYear || '').trim()].filter(Boolean).join(' · ');
     const getStudentAllResults = student => {
         const resultsByKey = new Map();
@@ -3511,11 +3542,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             Object.values(student.savedResults).forEach(entry => {
                 if (!entry || !entry.subjectsData) return;
                 const merged = { ...student, ...entry };
-                resultsByKey.set(savedTermKey(merged), merged);
+                resultsByKey.set(savedResultKey(merged), merged);
             });
         }
         if (student && student.subjectsData) {
-            const legacyKey = savedTermKey(student);
+            const legacyKey = savedResultKey(student);
             if (!resultsByKey.has(legacyKey)) {
                 resultsByKey.set(legacyKey, student);
             }
@@ -3761,8 +3792,16 @@ document.addEventListener('DOMContentLoaded', async () => {
                             return;
                         }
 
-                        classSelect.value = student.classSection || '';
-                        classSelect.dispatchEvent(new Event('change'));
+                        const liveStudent=getDb().find(item=>String(item.id)===String(student.id));
+                        if(!liveStudent){alert('Student record is no longer available.');return;}
+                        classSelect.value = normalizeClassValue(liveStudent.classSection||'');
+                        if(liveStudent.academicCompleted){
+                            currentClassList=[liveStudent];currentStudentIndex=0;
+                            studentProgress.classList.remove('hidden');
+                            studentProgress.style.borderColor='';studentProgress.style.background='';
+                            studentProgress.innerHTML='Historical result correction: student completed schooling · <span id="currentStudentNum">1</span> of <span id="totalStudentsNum">1</span>';
+                            updateStudentDropdown();
+                        }else classSelect.dispatchEvent(new Event('change'));
                         const targetIndex = currentClassList.findIndex(item => String(item.id) === String(student.id));
                         if (targetIndex < 0) {
                             alert('Student record was not found. Please refresh the page and try again.');
@@ -3770,13 +3809,13 @@ document.addEventListener('DOMContentLoaded', async () => {
                         }
 
                         currentStudentIndex = targetIndex;
-                        loadStudent(targetIndex);
+                        loadStudent(targetIndex,student);
 
                         // Render the existing result immediately. Once visible,
                         // the form's live-update handler saves later edits to
                         // this same student's record without creating a new one.
                         const editForm = document.getElementById('resultForm');
-                        if (editForm) editForm.dispatchEvent(new Event('submit'));
+                        if (editForm) editForm.dispatchEvent(new CustomEvent('submit',{detail:'preview'}));
                         editForm?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     });
                     const actionRow = document.createElement('div');
