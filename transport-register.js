@@ -2,18 +2,31 @@
  'use strict';
  const $=id=>document.getElementById(id),view=$('transportRegisterView');
  const money=n=>(Number(n)||0).toLocaleString('en-IN',{style:'currency',currency:'INR',minimumFractionDigits:0,maximumFractionDigits:2});
- const cents=n=>Math.round((Number(n)||0)*100),currentYear=()=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'numeric'}).formatToParts(new Date());return Number(p.find(x=>x.type==='year').value)-(Number(p.find(x=>x.type==='month').value)<4?1:0);};
+ const cents=n=>Math.round((Number(n)||0)*100),currentMonth=()=>new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Asia/Kolkata'}).format(new Date()).slice(0,7),currentYear=()=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'numeric'}).formatToParts(new Date());return Number(p.find(x=>x.type==='year').value)-(Number(p.find(x=>x.type==='month').value)<4?1:0);};
  const node=(tag,text='',cls='')=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;};
  const set=(id,text)=>{$(id).textContent=text;};
  const seenKey=()=> 'resultForgeTransportSeen_'+sessionStorage.getItem('currentUser');
  const seen=()=>{try{return JSON.parse(localStorage.getItem(seenKey())||'{}')||{};}catch{return {};}};
  const unread=r=>!!r.latestPaymentId&&String(seen()[r.id]||'')!==String(r.latestPaymentId);
  const mark=r=>{const s=seen();if(r.latestPaymentId)s[r.id]=String(r.latestPaymentId);localStorage.setItem(seenKey(),JSON.stringify(s));};
- let data={students:[],rates:[],year:currentYear(),currentYear:currentYear(),years:[currentYear()]},year=currentYear(),route=null,seq=0,loaded=false,saving=false,account=null;
+ let data={students:[],rates:[],year:currentYear(),currentYear:currentYear(),years:[currentYear()]},year=currentYear(),billingMonth=currentMonth(),route=null,seq=0,loaded=false,saving=false,account=null;
  const active=()=>!$('feeManagerView').classList.contains('hidden')&&$('navShowTransportBtn').getAttribute('aria-current')==='page';
  const request=(path,options={})=>window.rfFeeRequest('/api/transport-ledger/'+path,{...options,headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken'),'Content-Type':'application/json',...options.headers}},{idempotent:options.method==='PUT',onRetry:()=>set('transportRouteStatus','Connection interrupted. Reconnecting…')});
- const balance=r=>{const net=Math.max(0,cents(r.feeAmount)-cents(r.discount)),paid=cents(r.paid);return {net,paid,due:Math.max(0,net-paid)};};
- const sums=rows=>rows.reduce((s,r)=>{const b=balance(r);s.net+=b.net;s.paid+=b.paid;s.due+=b.due;return s;},{net:0,paid:0,due:0});
+ const months=y=>Array.from({length:12},(_,i)=>(y+Math.floor((i+3)/12))+'-'+String((i+3)%12+1).padStart(2,'0'));
+ const monthLabel=m=>new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'});
+ const monthly=r=>r.monthly?.months?.find(m=>m.month===billingMonth);
+ const balance=r=>{if(billingMonth){const m=monthly(r);return {net:cents(m?.net),paid:cents(m?.paid),due:cents(m?.due),configured:!!m?.configured};}const net=Math.max(0,cents(r.feeAmount)-cents(r.discount)),paid=cents(r.paid);return {net,paid,due:Math.max(0,net-paid),configured:!!r.configured};};
+ const sums=rows=>rows.reduce((s,r)=>{const b=balance(r);s.net+=b.net;s.paid+=b.paid;s.due+=b.due;s.unknown+=b.configured?0:1;return s;},{net:0,paid:0,due:0,unknown:0});
+ const amountText=(v,unknown)=>money(v/100)+(unknown?' (known)':'');
+ function renderMonthPicker(reset=false){
+  const opts=months(year);
+  if(reset||billingMonth&&!opts.includes(billingMonth))billingMonth=year===currentYear()?currentMonth():opts[0];
+  $('transportRegisterMonth').replaceChildren(...opts.map(m=>new Option(monthLabel(m),m)),new Option('Whole session (annual contracts)',''));
+  $('transportRegisterMonth').value=billingMonth;
+  const monthly=!!billingMonth;
+  set('transportMonthHint',monthly?'Monthly fee, paid and due for '+monthLabel(billingMonth)+'. Payments first cover the recorded month; excess and late payments settle other unpaid months.':'Whole-session balances are retained for schools with existing annual transport contracts.');
+  for(const [id,label] of [['transportTotalNetLabel',monthly?'Monthly net transport fee':'Session net transport fee'],['transportTotalPaidLabel',monthly?'Paid toward month':'Session receipts'],['transportTotalDueLabel',monthly?'Monthly due':'Session due'],['transportRouteNetLabel',monthly?'Monthly net fee':'Session net fee'],['transportRoutePaidLabel',monthly?'Actual route receipts (month)':'Route collected (session)'],['transportRouteDueLabel',monthly?'Monthly due':'Session due'],['transportFeeColumn',monthly?'Monthly Fee (₹)':'Session Fee (₹)'],['transportPaidColumn',monthly?'Paid toward month (₹)':'Student Paid (all routes)'],['transportDueColumn',monthly?'Monthly Due (₹)':'Remaining (₹)']])set(id,label);
+ }
  // Student balances and historic route collections are distinct dimensions.
  // One group per route, even when an old route has no current student.
  const groups=()=>{
@@ -23,7 +36,8 @@
    const g=group(r.routeKey,r.routeName);
    g.rows.push(r);if(!r.historyOnly)g.historyOnly=false;
   }
-  for(const entry of data.routeCollections||[]){
+  for(const entry of data.routeCollections||[])group(entry.routeKey,entry.routeName);
+  for(const entry of (billingMonth?data.monthlyCollections?.[billingMonth]:data.routeCollections)||[]){
    const g=group(entry.routeKey,entry.routeName);g.collection=entry;
   }
   return [...map.values()].map(g=>({...g,id:(g.historyOnly?'history:':'route:')+g.key})).sort((a,b)=>Number(a.historyOnly)-Number(b.historyOnly)||a.name.localeCompare(b.name));
@@ -35,7 +49,7 @@
   try{
    const result=await request('register?year='+year);if(v!==seq)return;data=result;loaded=true;
    $('transportRegisterYear').replaceChildren(...data.years.map(y=>new Option(y+'-'+(y+1)+(y===data.currentYear?' (current)':''),String(y))));
-   $('transportRegisterYear').value=String(year);set('transportStatus',year===data.currentYear?'Current session · route fee is independent from school fee.':'Historical session · saved route and fee snapshots.');
+   $('transportRegisterYear').value=String(year);renderMonthPicker();set('transportStatus',year===data.currentYear?'Current session · route fee is independent from school fee.':'Historical session · saved route and fee snapshots.');
    if(route&&!groups().some(g=>g.id===route)){route=null;}
    // Updating after a ledger mutation must not open the register over the ledger.
    if(!view.classList.contains('hidden'))render();
@@ -48,14 +62,14 @@
  function render(){
   const all=groups();$('transportFoldersView').classList.toggle('hidden',!!route);$('transportDetailView').classList.toggle('hidden',!route);
   if(route){renderDetail(all.find(g=>g.id===route));return;}
-  const rows=data.students,tot=sums(rows);set('transportTotalNet',money(tot.net/100));set('transportTotalPaid',money((data.routeCollections||[]).reduce((n,r)=>n+cents(r.paid),0)/100));set('transportTotalDue',money(tot.due/100));
+  const rows=data.students,tot=sums(rows);set('transportTotalNet',amountText(tot.net,tot.unknown));set('transportTotalPaid',money(tot.paid/100));set('transportTotalDue',amountText(tot.due,tot.unknown));
   const box=$('transportRouteGrid');box.replaceChildren();
   if(!all.length){box.append(node('p','No transport students yet. Mark Transport Yes in Student Database and enter their route address.'));return;}
   for(const g of all){
    const t=sums(g.rows),card=node('button','','option-card fee-folder-card');card.type='button';card.dataset.transportRoute=g.id;
    if(g.rows.some(unread))card.classList.add('fee-payment-unread');
    const top=node('div','','fee-folder-top');top.append(node('span','🚌','fee-folder-icon'),node('span',g.historyOnly?'Past records':routeBadge(g),'fee-badge'));
-   const summary=node('div','','fee-folder-summary');summary.append(node('span','Route collected: '+money(g.collection.paid),'fee-pill-paid'),node('span','Due: '+money(t.due/100),'fee-pill-due'));
+   const summary=node('div','','fee-folder-summary');summary.append(node('span',(billingMonth?'Paid toward month: ':'Route collected: ')+(billingMonth?money(t.paid/100):money(g.collection.paid)),'fee-pill-paid'),node('span','Due: '+amountText(t.due,t.unknown),'fee-pill-due'));
    card.append(top,node('strong',(g.historyOnly?'Past records · ':'Route: ')+g.name,'fee-folder-title'),node('span',g.rows.length+' student(s) · All classes','fee-folder-meta'),summary);
    card.onclick=()=>{route=g.id;$('transportSearch').value='';render();};box.append(card);
   }
@@ -63,16 +77,16 @@
  function rateHint(){
   const monthly=$('transportFeeBasis').value==='monthly';$('transportFeeMonthsLabel').classList.toggle('hidden',!monthly);
   const amount=Number($('transportFeeAmount').value)||0,count=monthly?Number($('transportFeeMonths').value)||12:1;
-  set('transportRateHint','Annual route fee per student: '+money(amount*count)+(monthly?' ('+count+' chargeable months)':'')+'. Applies to billed months on this route and carries into the next session. For mid-month route transfers the new monthly rate begins next month; prior route charges stay fixed.');
+  set('transportRateHint',monthly?'Monthly route fee per student: '+money(amount)+' · '+count+' chargeable months from April. Mid-month transfers keep the old charge for that month; the new rate starts next month.':'Annual contract: '+money(amount)+'. A monthly amount is not inferred for an annual plan. Choose Monthly fee if you want a monthly charge.');
  }
  function renderDetail(g){
   if(!g){route=null;render();return;}
-  set('transportRouteTitle','Route: '+g.name+' — '+year+'-'+(year+1));
-  const t=sums(g.rows);set('transportStudentCount',String(g.rows.length));set('transportRouteNet',money(t.net/100));set('transportRoutePaid',money(g.collection.paid));set('transportRouteDue',money(t.due/100));
+  set('transportRouteTitle','Route: '+g.name+' — '+(billingMonth?monthLabel(billingMonth):year+'-'+(year+1)));
+  const t=sums(g.rows);set('transportStudentCount',String(g.rows.length));set('transportRouteNet',amountText(t.net,t.unknown));set('transportRoutePaid',money(g.collection.paid));$('transportRouteMonthlyPaidCard').classList.toggle('hidden',!billingMonth);set('transportRouteMonthlyPaid',money(t.paid/100));set('transportRouteDue',amountText(t.due,t.unknown));
   const canEdit=year===data.currentYear&&!g.historyOnly&&!!g.key;
   $('transportRateSettings').classList.toggle('hidden',!canEdit);
   set('transportRouteStatus',g.historyOnly?'Past route records and collections are shown below. Current student balances are separate from historical route collections.':!g.key?'Add these students’ addresses in Student Database to configure a route.':year!==data.currentYear?'Previous session: saved fees are read-only; existing payment history remains accessible.':'Route collection is attributed to the original receipt route; student balances include all session payments, even after a route change.');
-  if(canEdit){const r=data.rates.find(x=>x.route_key===g.key);$('transportFeeBasis').value=r?.basis||'annual';$('transportFeeAmount').value=r?String(Number(r.rate)):'';$('transportFeeMonths').value=String(r?.basis==='monthly'?r.months:12);rateHint();}
+  if(canEdit){const r=data.rates.find(x=>x.route_key===g.key);$('transportFeeBasis').value=r?.basis||'monthly';$('transportFeeAmount').value=r?String(Number(r.rate)):'';$('transportFeeMonths').value=String(r?.basis==='monthly'?r.months:12);rateHint();}
   renderRows(g);
   renderRouteCollections(g);
  }
@@ -87,7 +101,7 @@
    if(history){history.type='button';history.style.cssText='margin-top:4px;padding:5px 8px;font-size:12px';history.onclick=()=>{mark(pupil);window.openStudentFeeLedger(pupil,'transport');};name.append(history);}
    tr.append(name,node('td',p.classSection||'Unknown historical class'),node('td',String(p.receipts)),node('td',money(p.paid)));tbody.append(tr);
   }
-  if(!people.length){const row=node('tr'),cell=node('td','No receipts were issued for this route in the selected session.');cell.colSpan=4;row.append(cell);tbody.append(row);}
+  if(!people.length){const row=node('tr'),cell=node('td','No receipts were issued for this route in the selected period.');cell.colSpan=4;row.append(cell);tbody.append(row);}
  }
  function renderRows(g){
   const query=$('transportSearch').value.trim().toLowerCase(),body=$('transportTableBody');body.replaceChildren();
@@ -101,11 +115,15 @@
    const history=node('button','Payment History','btn-secondary');history.type='button';history.style.cssText='margin-top:7px;padding:6px 10px;font-size:12px;';
    history.onclick=()=>{mark(r);window.openStudentFeeLedger(r,'transport');};
    name.append(title,line,history);
-   const d=node('td',money(r.discount));if(r.discountMonths?.length){const note=node('small','Months: '+r.discountMonths.map(m=>new Date(2000,Number(m.month)-1,1).toLocaleDateString('en-IN',{month:'short'})).join(', '));note.style.display='block';d.append(note);}
-   const due=node('td'),b=balance(r);due.append(node('span',!r.configured?'Fee not set':b.due?money(b.due/100):r.feePartial?'₹0 known due':'₹0 · Paid',b.due?'fee-status-due':'fee-status-paid'));
-   if(r.feePartial)due.append(node('small',' · Some months not configured'));
-   const fee=node('td',r.configured?money(r.feeAmount):'Not set');if(r.billingSplit)fee.append(node('div','By billed month'));
-   tr.append(node('td',r.admitCardNo||'—'),name,fee,d,node('td',money(r.paid)),due);body.append(tr);
+   const m=monthly(r),b=balance(r),d=node('td',money(billingMonth?m?.discount:r.discount));
+   if(!billingMonth&&r.discountMonths?.length){const note=node('small','Months: '+r.discountMonths.map(m=>new Date(2000,Number(m.month)-1,1).toLocaleDateString('en-IN',{month:'short'})).join(', '));note.style.display='block';d.append(note);}
+   const due=node('td'),future=!!billingMonth&&billingMonth>currentMonth();
+   const dueText=!b.configured?'Monthly fee not set':b.due?(future?'Upcoming ':'DUE ')+money(b.due/100):'₹0 · Paid';
+   due.append(node('span',dueText,b.configured&&b.due&&!future?'rf-fee-due-pulse':b.due?'fee-status-due':'fee-status-paid'));
+   const fee=node('td',billingMonth?m?.configured?money(m.amount):'Not set':r.configured?money(r.feeAmount):'Not set');
+   if(billingMonth&&m?.route&&m.route!==r.routeName)fee.append(node('small',' · Billed route: '+m.route));
+   const paidCell=node('td',money(b.paid/100));if(billingMonth&&m&&cents(m.received)!==b.paid){const note=node('small','Actual receipts in month: '+money(m.received));note.style.display='block';paidCell.append(note);}
+   tr.append(node('td',r.admitCardNo||'—'),name,fee,d,paidCell,due);body.append(tr);
   }
   if(!rows.length){const row=node('tr'),cell=node('td','No matching students.');cell.colSpan=6;row.append(cell);body.append(row);}
  }
@@ -113,16 +131,17 @@
  $('transportFeeBasis').onchange=rateHint;$('transportFeeAmount').oninput=rateHint;$('transportFeeMonths').onchange=rateHint;
  $('saveTransportRate').onclick=async()=>{
   const g=groups().find(x=>x.id===route),btn=$('saveTransportRate'),amount=$('transportFeeAmount');
-  if(saving||!g||!amount.value||!amount.reportValidity())return;
+  amount.value=amount.value.trim().replace(/,/g,'');if(saving||!g||!amount.value||!amount.reportValidity())return;
   saving=true;btn.disabled=true;
-  try{await request('route-fee',{method:'PUT',body:JSON.stringify({routeKey:g.key,year,basis:$('transportFeeBasis').value,rate:amount.value,months:Number($('transportFeeMonths').value)})});await load(true);set('transportRouteStatus','Route fee saved. All students on this route are updated.');window.dispatchEvent(new Event('resultForge:activity-updated'));}
+  try{await request('route-fee',{method:'PUT',body:JSON.stringify({routeKey:g.key,year,basis:$('transportFeeBasis').value,rate:amount.value.trim().replace(/,/g,''),months:Number($('transportFeeMonths').value)})});await load(true);set('transportRouteStatus','Route fee saved. All students on this route are updated.');window.dispatchEvent(new Event('resultForge:activity-updated'));}
   catch(e){set('transportRouteStatus',e.message);}finally{saving=false;btn.disabled=false;}
  };
  $('backTransportRoutes').onclick=()=>{route=null;render();};
  $('transportSearch').oninput=()=>{const g=groups().find(x=>x.id===route);if(g)renderRows(g);};
- $('transportRegisterYear').onchange=()=>{year=Number($('transportRegisterYear').value);route=null;$('transportRouteGrid').textContent='Loading routes…';load();};
+ $('transportRegisterMonth').onchange=()=>{billingMonth=$('transportRegisterMonth').value;renderMonthPicker();render();};
+ $('transportRegisterYear').onchange=()=>{year=Number($('transportRegisterYear').value);renderMonthPicker(true);route=null;$('transportRouteGrid').textContent='Loading routes…';load();};
  window.openTransportRegister=()=>{
-  const user=sessionStorage.getItem('currentUser');if(account!==user){account=user;year=currentYear();data={students:[],rates:[],year,currentYear:year,years:[year]};loaded=false;}
+  const user=sessionStorage.getItem('currentUser');if(account!==user){account=user;year=currentYear();billingMonth=currentMonth();data={students:[],rates:[],year,currentYear:year,years:[year]};loaded=false;}
   route=null;view.classList.remove('hidden');$('transportFoldersView').classList.remove('hidden');$('transportDetailView').classList.add('hidden');load();
  };
  window.refreshTransportRegister=force=>load(!!force);

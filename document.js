@@ -4659,7 +4659,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!cell) return;
         cell.innerHTML = !fee ? '<span>Fee not set</span>' : remVal === 0
             ? '<span class="fee-status-paid">₹0 · Paid</span>'
-            : `<span class="fee-status-due">${formatRupee(remVal)}</span>`;
+            : `<span class="fee-status-due rf-fee-due-pulse">DUE ${formatRupee(remVal)}</span>`;
     }
     // Sync ONLY the Fee (₹) across every student in clsKey; Discount & Paid remain untouched.
     function applyClassWideFeeLive(clsKey, feeAmount, sourceInput = null) {

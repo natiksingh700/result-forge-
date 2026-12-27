@@ -77,7 +77,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
   assert.equal(await p.getAttribute('#navFeeSectionBtn','aria-expanded'),'true');
   await p.click('#navShowTransportBtn');assert.equal(await p.getAttribute('#navShowTransportBtn','aria-current'),'page');
   await p.locator('[data-transport-route="route:north nagar"]').click();
-  await p.waitForFunction(()=>transportStudentCount.textContent==='2'&&transportRouteNet.textContent==='₹9,950');
+  await p.selectOption('#transportRegisterMonth','');await p.waitForFunction(()=>transportStudentCount.textContent==='2'&&transportRouteNet.textContent==='₹9,950');
   assert((await p.locator('#transportTableBody').innerText()).includes('Route Diya'));assert(!(await p.locator('#transportTableBody').innerText()).includes('No Bus'));
   await p.selectOption('#transportFeeBasis','monthly');await p.fill('#transportFeeAmount','600');await p.selectOption('#transportFeeMonths','10');await p.click('#saveTransportRate');
   await p.waitForFunction(()=>transportRouteNet.textContent==='₹11,950');

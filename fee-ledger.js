@@ -121,7 +121,7 @@
                     money(total(y.academic_year)) +
                     '</span></div><strong class="fee-folder-title">' +
                     esc(y.academic_year) +
-                    '</strong><span class="fee-folder-meta">'+(ledgerType==='transport'?'Route: '+esc(y.route_name||'Not recorded')+' · Class: '+esc(y.class_section||'—')+' · Transport fee '+(y.fee_configured?money(y.annual_fee):'Not set')+'<br>':'Class: '+esc(y.class_section||'Not recorded')+' · Regular '+(y.base_fee==null?'Not recorded':money(y.base_fee))+' · Admission '+(y.admission_fee==null?'Not recorded':money(y.admission_fee))+'<br>') +
+                    '</strong><span class="fee-folder-meta">'+(ledgerType==='transport'?'Route: '+esc(y.route_name||'Not recorded')+' · Class: '+esc(y.class_section||'—')+' · Transport fee '+(y.billing_months?(()=>{const rates=[...new Set(y.billing_months.filter(m=>m.configured&&m.amount>0).map(m=>m.amount))];return rates.length===1?money(rates[0])+'/month':'Monthly plan (varies by month)';})():(y.fee_configured?'Annual contract '+money(y.annual_fee):'Not set'))+'<br>':'Class: '+esc(y.class_section||'Not recorded')+' · Regular '+(y.base_fee==null?'Not recorded':money(y.base_fee))+' · Admission '+(y.admission_fee==null?'Not recorded':money(y.admission_fee))+'<br>') +
                     forYear(y.academic_year).length +
                     ' receipt(s) · Opening ' +
                     money(y.opening_balance) +
@@ -266,8 +266,8 @@
         const cards = folders
             .map((m) => {
                 const ps = forYear(year).filter((p) => receiptMonth(p) === m[1]);
-                const billed=ledgerType==='transport'?y.billing_months?.find(x=>x.month.slice(5,7)===m[1]):null;
-                const chargeMarkup=billed?'<span class="fee-folder-meta">Charge: '+(billed.configured?money(billed.amount):'Not set')+' · '+esc(billed.serviceDisabled?'Transport off':(billed.route||'Unassigned route'))+'</span>':'';
+                const billed=ledgerType==='transport'?y.monthly_balances?.months?.find(x=>x.month.slice(5,7)===m[1]):null;
+                const chargeMarkup=billed?'<span class="fee-folder-meta">Monthly fee: '+(billed.configured?money(billed.amount):'Not set')+' · '+esc(billed.serviceDisabled?'Transport off':(billed.route||'Unassigned route'))+'</span><span class="fee-folder-meta">Paid toward month: '+money(billed.paid)+' · '+(billed.due==null?'Due not configured':billed.month>receiptToday().slice(0,7)?'Upcoming '+money(billed.due):billed.due>0?'<span class="rf-fee-due-pulse">DUE '+money(billed.due)+'</span>':'₹0 due')+'</span>':'';
 
                 const signature = ps
                     .map((p) => String(p.id))
@@ -297,7 +297,7 @@
             esc(student.studentName) +
             ' · ' +
             esc(year) +
-            '</h2><p style="margin:0;color:var(--text-muted);">'+(ledgerType==='transport'?'Route: '+esc(y.route_name||'Not recorded')+' · Class: '+esc(y.class_section||'—')+' · Fee: '+(y.fee_configured?money(y.annual_fee):'Not set')+' · ':'Class: '+esc(y.class_section||'Not recorded')+' · Regular fee: '+(y.base_fee==null?'Not recorded':money(y.base_fee))+' · Admission fee: '+(y.admission_fee==null?'Not recorded':money(y.admission_fee))+' · ')+'Opening balance: ' +
+            '</h2><p style="margin:0;color:var(--text-muted);">'+(ledgerType==='transport'?'Route: '+esc(y.route_name||'Not recorded')+' · Class: '+esc(y.class_section||'—')+' · '+(y.billing_months?'Monthly transport plan':y.fee_configured?'Annual contract '+money(y.annual_fee):'Fee not set')+' · ':'Class: '+esc(y.class_section||'Not recorded')+' · Regular fee: '+(y.base_fee==null?'Not recorded':money(y.base_fee))+' · Admission fee: '+(y.admission_fee==null?'Not recorded':money(y.admission_fee))+' · ')+'Opening balance: ' +
             money(y.opening_balance) +
             ' · Payments: ' +
             money(total(year)) +
@@ -335,6 +335,8 @@
         const previousPayment=keepPayment?root.querySelector('#ledgerPaymentForm'):null;
         const previousDiscount=keepDiscount?root.querySelector('#ledgerDiscountForm'):null;
         const late=month==='late';
+        const billed=ledgerType==='transport'&&!late?data.years.find(y=>y.academic_year===year)?.monthly_balances?.months?.find(m=>m.month.slice(5,7)===month):null;
+        const balanceMarkup=billed?'<div class="stats-grid"><div class="stat-card"><div class="stat-details"><span class="stat-label">Monthly transport fee</span><strong class="stat-value">'+(billed.configured?money(billed.amount):'Not set')+'</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Paid toward month</span><strong class="stat-value">'+money(billed.paid)+'</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Monthly due</span><strong class="stat-value">'+(billed.due==null?'Not set':billed.month>receiptToday().slice(0,7)?money(billed.due)+' upcoming':billed.due>0?'<span class="rf-fee-due-pulse">DUE '+money(billed.due)+'</span>':money(0))+'</strong></div></div></div>':'';
         const m = late?['Late Receipts','late']:months.find((x) => x[1] === month),
             entries = forYear(year)
                 .filter((p) => receiptMonth(p) === month)
@@ -394,7 +396,7 @@
             entries.length +
             ' payment(s) · Total ' +
             money(entries.reduce((s, p) => s + Number(p.amount || 0), 0)) +
-            '</p></div>'+(late?'<p>Record money received after '+esc(sessionEnd())+' for this older academic session. The actual receipt date is used in View Report and Loss &amp; Profit.</p>':'<div class="option-card" style="padding:16px;margin-bottom:16px;"><h3>Monthly Discount</h3><form id="ledgerDiscountForm" style="display:flex;align-items:end;gap:12px;flex-wrap:wrap;"><div class="form-group" style="flex:1;min-width:180px;margin:0;"><label>Discount for ' +
+            '</p></div>'+balanceMarkup+(late?'<p>Record money received after '+esc(sessionEnd())+' for this older academic session. The actual receipt date is used in View Report and Loss &amp; Profit.</p>':'<div class="option-card" style="padding:16px;margin-bottom:16px;"><h3>Monthly Discount</h3><form id="ledgerDiscountForm" style="display:flex;align-items:end;gap:12px;flex-wrap:wrap;"><div class="form-group" style="flex:1;min-width:180px;margin:0;"><label>Discount for ' +
             m[0] +
             ' (₹)</label><input type="number" name="discount" min="0" max="100000000" step="0.01" value="' +
             esc((data.discounts.find((x) => x.academic_year === year && x.month === month) || {}).amount || 0) +

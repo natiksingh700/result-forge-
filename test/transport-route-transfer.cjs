@@ -30,7 +30,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
   const ctx=await browser.newContext({viewport:{width:1366,height:900}});await ctx.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
   const p=await ctx.newPage();p.setDefaultTimeout(12000);p.on('dialog',d=>d.accept());
   await p.goto(base);await p.fill('#loginEmail',a.email);await p.fill('#loginPassword',a.pass);await p.click('#loginForm button[type=submit]');await p.waitForSelector('#newStudent');
-  await p.click('#navFeeSectionBtn');await p.click('#navShowTransportBtn');await p.waitForFunction(()=>transportTotalPaid.textContent==='₹1,700');
+  await p.click('#navFeeSectionBtn');await p.click('#navShowTransportBtn');await p.waitForSelector('#transportRegisterMonth option');await p.selectOption('#transportRegisterMonth','');await p.waitForFunction(()=>transportTotalPaid.textContent==='₹1,700');
   await p.click('[data-transport-route="history:north route"]');assert.equal(await p.locator('#transportRoutePaid').innerText(),'₹1,200');assert((await p.locator('#transportCollectionRows').innerText()).includes('Route Transfer QA'));assert((await p.locator('#transportCollectionRows').innerText()).includes('Current roster: South Route'));
   await p.click('#backTransportRoutes');await p.click('[data-transport-route="route:south route"]');assert.equal(await p.locator('#transportRoutePaid').innerText(),'₹500');assert((await p.locator('#transportTableBody').innerText()).includes('₹1,700'));
   console.log('PASS browser original route remains accessible even with no current students; new route cash and student session balances shown separately');

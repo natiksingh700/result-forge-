@@ -17,7 +17,7 @@ const byTime=events=>[...events].sort((a,b)=>new Date(a.changed_at)-new Date(b.c
 // At a mid-month shift, the old route charges through that month. Configured
 // chargeable months are counted from April, as in the existing annual total.
 function billingPlan(year,events,current){
- if(!events.length)return null;
+ if(!events.length&&current?.rate?.basis!=='monthly')return null;
  const sorted=byTime(events);
  if([current,...sorted.map(e=>e.from_state)].some(x=>x?.rate&&x.rate.basis!=='monthly'))return null;
  let total=0,known=0,unknown=0;
@@ -29,10 +29,29 @@ function billingPlan(year,events,current){
  });
  return {months,total:total/100,configured:known>0,partial:unknown>0&&known>0};
 }
+// Attribute payments to the month recorded first, then apply any surplus
+// (including late receipts allocated to this session) to the oldest unpaid
+// known month. Cash dates and original route attribution are never modified.
+function monthlyBalances(year,plan,payments=[],discounts=[]){
+ const months=sessionMonths(year),received=new Map(),discountMap=new Map();
+ for(const p of payments){const m=String(p.month||p.payment_date||'').slice(0,7);received.set(m,(received.get(m)||0)+cents(p.amount));}
+ for(const d of discounts){const m=String(d.month||'').slice(-2);discountMap.set(m,(discountMap.get(m)||0)+cents(d.amount));}
+ const byMonth=new Map((Array.isArray(plan)?plan:[]).map(p=>[p.month,p]));
+ let credit=0,unknownCredit=0;
+ const result=months.map(month=>{
+  const p=byMonth.get(month),actual=received.get(month)||0,discount=discountMap.get(month.slice(-2))||0;
+  if(!p||!p.configured||p.amount==null){unknownCredit+=actual;return {month,route:p?.route||'',routeKey:p?.routeKey||'',configured:false,amount:null,discount:discount/100,net:null,received:actual/100,paid:actual/100,due:null};}
+  const fee=cents(p.amount),net=Math.max(0,fee-discount),paid=Math.min(actual,net);
+  credit+=actual-paid;return {...p,month,amount:fee/100,discount:discount/100,net:net/100,received:actual/100,paid:paid/100,due:(net-paid)/100};
+ });
+ for(const [m,amount] of received)if(!months.includes(m)){if(m>months[11])credit+=amount;else unknownCredit+=amount;}
+ for(const r of result){if(!r.configured||credit<=0)continue;const applied=Math.min(credit,cents(r.due));credit-=applied;r.paid=(cents(r.paid)+applied)/100;r.due=(cents(r.due)-applied)/100;}
+ return {months:result,unallocatedCredit:(credit+unknownCredit)/100};
+}
 // Cash belongs to the physical route on the payment date/time, irrespective of
 // the billing month rule. User payment timestamps are India time to the minute.
 function receiptRoute(events,date,time,fallback){
  const ts=Date.parse(date+'T'+time+':59+05:30'),next=byTime(events).find(e=>new Date(e.changed_at).getTime()>ts);
  return next?next.from_state?.name||'':fallback;
 }
-module.exports={indiaDay,effectiveMonth,sessionMonths,billingPlan,receiptRoute};
+module.exports={indiaDay,effectiveMonth,sessionMonths,billingPlan,monthlyBalances,receiptRoute};
