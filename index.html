@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="staff-attendance.css?v=13">
     <link rel="stylesheet" href="profit-loss.css?v=1">
     <link rel="stylesheet" href="app-layout.css?v=1">
+    <link rel="stylesheet" href="payment-settings.css?v=1">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
@@ -165,13 +166,13 @@
             </div>
 
             <div class="sidebar-footer">
-                <div id="userProfileWidget" class="user-profile hidden">
-                    <div class="avatar" id="userAvatar">U</div>
-                    <div class="user-info">
+                <button id="userProfileWidget" type="button" class="user-profile hidden" aria-label="School Admin account settings" aria-haspopup="dialog">
+                    <span class="avatar" id="userAvatar">U</span>
+                    <span class="user-info">
                         <span class="user-email" id="userEmailText">admin@school.com</span>
-                        <span class="user-role">School Admin</span>
-                    </div>
-                </div>
+                        <span class="user-role">School Admin · Settings</span>
+                    </span><i class="ph ph-gear rf-profile-settings" aria-hidden="true"></i>
+                </button>
                 <a class="rf-apk-download rf-sidebar-download" href="/download/resultforge.apk" download="ResultForge.apk"><i class="ph ph-android-logo"></i><span>Download Android App <small>APK</small></span><i class="ph ph-download-simple"></i></a>
                 <button class="btn-secondary tab-btn" id="logoutBtn"><i class="ph ph-sign-out"></i><span>Logout</span></button>
             </div>
@@ -1419,10 +1420,27 @@
         </div>
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+    <dialog class="rf-pay-dialog" id="rfAccountSettings" aria-labelledby="rfAccountSettingsTitle">
+      <header><div><h2 id="rfAccountSettingsTitle">Account Settings</h2><p id="rfAccountSchool"></p><small id="rfAccountEmail"></small></div><button type="button" class="btn-secondary" id="rfAccountSettingsClose">Close</button></header>
+      <h3>Payment Settings</h3><p>Payment collection will use this school's own merchant account, never another school's bank account.</p>
+      <div class="rf-pay-status" id="rfPaymentConnection">Not connected — automatic QR &amp; receipts disabled</div>
+      <form id="rfPaymentSettingsForm"><label>School's payment provider<select id="rfPaymentProvider" disabled><option value="none">Not selected</option><option value="razorpay">Razorpay</option><option value="cashfree">Cashfree</option><option value="phonepe">PhonePe Business</option><option value="paytm">Paytm Business</option><option value="bank">Bank merchant QR</option></select></label>
+      <button type="submit" id="rfSavePaymentProvider" class="btn-primary" disabled>Save provider preference</button></form>
+      <p id="rfPaymentStatus" role="status"></p><small>Saving a provider preference does not connect a bank account. A supported merchant API and verified payment confirmations are needed before automatic payment recording is enabled. Do not upload bank credentials or a static QR here.</small>
+    </dialog>
+    <dialog class="rf-pay-dialog" id="rfStudentQrDialog" aria-labelledby="rfStudentQrTitle">
+      <header><h2 id="rfStudentQrTitle">Online Fee QR</h2><button type="button" class="btn-secondary" id="rfQrClose">Close</button></header>
+      <p><strong id="rfQrStudent"></strong> · Session <span id="rfQrYear"></span></p>
+      <label>Fee month<select id="rfQrMonth"></select></label>
+      <label>Amount (₹)<input id="rfQrAmount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="Enter amount"></label>
+      <p class="rf-pay-preview" id="rfQrPreview"></p><p class="rf-pay-status" id="rfQrConnectionStatus"></p>
+      <small>Future verified payment requests will retain the selected month separately from the actual payment date. No QR or receipt is created while the payment provider is not connected.</small>
+      <div class="rf-pay-foot"><button type="button" class="btn-secondary" id="rfQrOpenSettings">Payment Settings</button><button type="button" class="btn-primary" disabled id="rfGenerateQrBtn">Generate QR</button></div>
+    </dialog>
     <script src="school-state.js?v=2"></script><script src="results.js"></script>
     <script src="document.js?v=2.55"></script>
     <script src="fee-request.js?v=2"></script>
-    <script src="fee-ledger.js?v=1.11"></script>
+    <script src="fee-ledger.js?v=1.12"></script>
     <script src="transport-register.js?v=6"></script>
     <script src="extra-fee-register.js?v=7"></script>
     <script src="activity-history.js?v=1.1"></script>
@@ -1433,7 +1451,8 @@
     <script src="staff-attendance.js?v=15"></script>
     <script src="transfer-certificate.js?v=3"></script>
     <script src="school.js?v=4"></script>
-    <script src="app-layout.js?v=2"></script>
+    <script src="payment-settings.js?v=1"></script>
+    <script src="app-layout.js?v=3"></script>
     <script src="app-update.js?v=1"></script>
 </body>
 </html>

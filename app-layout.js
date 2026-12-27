@@ -127,8 +127,8 @@
   if(group==='home'){home();return;}
   const intro=node('section','rf-app-section-intro');intro.append(node('span','rf-app-eyebrow','YOUR SCHOOL'),node('h1','',groups[group].title),node('p','',groups[group].description));hub.append(intro);
   if(group==='more'){
-   const profile=node('div','rf-app-profile');const picture=node('span','rf-app-glyph');picture.innerHTML=icon('profile');
-   const info=node('span','rf-app-card-copy');info.append(node('strong','','School Admin'),node('small','',$('userEmailText').textContent||''));profile.append(picture,info);hub.append(profile);
+   const profile=node('button','rf-app-profile');profile.type='button';profile.setAttribute('aria-label','School Admin account settings');profile.addEventListener('click',()=>window.openPaymentSettings?.());const picture=node('span','rf-app-glyph');picture.innerHTML=icon('profile');
+   const info=node('span','rf-app-card-copy');info.append(node('strong','','School Admin · Settings'),node('small','',$('userEmailText').textContent||''));profile.append(picture,info);hub.append(profile);
   }
   const list=node('div','rf-app-list');for(const [id,label,desc,ico] of groups[group].items){const b=card(label,desc,ico,()=>open(id));b.dataset.rfRoute=id;list.append(b);}
   hub.append(list);
