@@ -413,13 +413,6 @@
                 : '<p style="color:var(--text-muted);">No payments recorded in this folder.</p>') +
             '</div>';
         root.querySelector('#ledgerBackMonths').onclick = renderMonths;
-        if(ledgerType==='school'&&!student.archived&&!late){
-            const card=document.createElement('div');card.className='option-card';card.style.cssText='padding:16px;margin-bottom:16px;';
-            const title=document.createElement('h3');title.textContent='Online Fee QR';
-            const hint=document.createElement('p');hint.textContent='Choose a fee month and amount. Online collection requires the school’s connected payment provider.';hint.style.fontSize='13px';
-            const open=document.createElement('button');open.type='button';open.className='btn-secondary';open.id='ledgerOnlinePayment';open.textContent='Online payment QR';open.onclick=()=>window.openStudentPaymentQr?.({student,year,month});
-            card.append(title,hint,open);root.querySelector('#ledgerPaymentForm').closest('.option-card').before(card);
-        }
 
         if(student.archived){
             root.querySelector('#ledgerPaymentForm').closest('.option-card').classList.add('hidden');

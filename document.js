@@ -205,6 +205,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (data.school_affiliation) localStorage.setItem(`instAffiliation_${email}`, data.school_affiliation);
                 else localStorage.removeItem(`instAffiliation_${email}`);
 
+                for(const [k,v] of [['instAddress',data.school_address],['instPhone',data.school_phone],['instContactEmail',data.school_contact_email]]){if(v)localStorage.setItem(k+'_'+email,v);else localStorage.removeItem(k+'_'+email);}
                 if (data.school_board) localStorage.setItem(`boardSelect_${email}`, data.school_board);
                 else localStorage.removeItem(`boardSelect_${email}`);
             }
@@ -508,7 +509,7 @@ document.addEventListener('DOMContentLoaded', () => {
             resetTabs();
             setActiveSidebarNav('userProfileWidget');
             if (document.getElementById('mainAppWrapper').classList.contains('drawer-open')) document.getElementById('closeNav')?.click();
-            window.loadPaymentSettings?.();
+            window.loadSchoolProfile?.();
             window.scrollTo(0,0);
         });
         document.getElementById('rfAccountSettingsClose')?.addEventListener('click', () => {
@@ -842,13 +843,15 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // --- Server Settings Sync ---
-    let saveTimeout = null;
+    let saveTimeout = null, settingsWrite=Promise.resolve();
     function triggerServerSave() {
         if (saveTimeout) clearTimeout(saveTimeout);
-        saveTimeout = setTimeout(saveSettingsToServer, 1000);
+        saveTimeout = setTimeout(()=>{saveTimeout=null;saveSettingsToServer();}, 1000);
     }
 
-    async function saveSettingsToServer() {
+    function saveSettingsToServer(){settingsWrite=settingsWrite.catch(()=>{}).then(writeSettingsToServer);return settingsWrite;}
+    window.flushInstitutionSettings=async()=>{if(saveTimeout){clearTimeout(saveTimeout);saveTimeout=null;await saveSettingsToServer();}else await settingsWrite;};
+    async function writeSettingsToServer() {
         const currentUser = sessionStorage.getItem('currentUser');
         if (!currentUser) return;
 
@@ -1278,8 +1281,21 @@ document.addEventListener('DOMContentLoaded', () => {
         label.title = name;
     }
 
+    function updateDocumentAddress(){const value=localStorage.getItem('instAddress_'+currentUser)||'';const el=document.getElementById('dispSchoolAddress');if(el){el.textContent=value;el.style.display=value?'block':'none';}}
+    window.applySchoolProfile=profile=>{
+        if(!currentUser)return;
+        for(const [key,field] of [['instName','school_name'],['instTagline','school_tagline'],['instAffiliation','school_affiliation'],['boardSelect','school_board'],['instAddress','school_address'],['instPhone','school_phone'],['instContactEmail','school_contact_email']]){
+            const v=profile[field]||'';localStorage.setItem(key+'_'+currentUser,v);
+            const el=document.getElementById(key);if(el)el.value=v;
+        }
+        updateSchoolName();updateDocumentAddress();
+        document.getElementById('dispInstName').textContent=profile.school_name||'YOUR SCHOOL NAME';
+        document.getElementById('dispInstTagline').textContent=profile.school_tagline||'';
+        const affiliation=document.getElementById('dispAffiliation');affiliation.textContent=profile.school_affiliation?'Affiliation No - '+profile.school_affiliation:'';affiliation.style.display=profile.school_affiliation?'block':'none';
+        const board=document.getElementById('dispBoard');board.textContent=profile.school_board&&profile.school_board!=='none'?profile.school_board:'';board.style.display=board.textContent?'block':'none';
+    };
     function applySavedSettingsToUI(currentUser) {
-        updateSchoolName();
+        updateSchoolName();updateDocumentAddress();
         if (currentUser) {
             const savedImg = localStorage.getItem(`logoImg_${currentUser}`);
             if (savedImg) {
@@ -2963,7 +2979,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const instTagline = document.getElementById('instTagline') ? document.getElementById('instTagline').value : 'A SCHOOL OF EXCELLENCE';
         
         document.getElementById('dispInstName').textContent = instName;
-        document.getElementById('dispInstTagline').textContent = instTagline;
+        document.getElementById('dispInstTagline').textContent = instTagline; updateDocumentAddress();
         
         // Affiliation Number & Board
         const instAff = document.getElementById('instAffiliation') ? document.getElementById('instAffiliation').value : '';
@@ -4205,6 +4221,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const activeUser = sessionStorage.getItem('currentUser');
             const schoolName = readInstField('instName') || 'SCHOOL NAME';
             const tagline = readInstField('instTagline');
+            const schoolAddress=readInstField('instAddress');
             const affiliation = readInstField('instAffiliation');
             const board = readInstField('boardSelect');
             const logoEl = document.querySelector('#resultCard .school-logo');
@@ -4228,7 +4245,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 @media print{body{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
                 </style></head><body><main class="card">
                 <header class="header">${logo ? '<img class="logo" src="'+escapeHtml(logo)+'">' : ''}
-                <div class="school"><h1>${escapeHtml(schoolName)}</h1><p>${escapeHtml(tagline)}</p><p>${escapeHtml(board === 'none' ? '' : board)} ${affiliation ? ' | Affiliation No.: '+escapeHtml(affiliation) : ''}</p></div></header>
+                <div class="school"><h1>${escapeHtml(schoolName)}</h1><p>${escapeHtml(tagline)}</p>${schoolAddress?'<p>'+escapeHtml(schoolAddress)+'</p>':''}<p>${escapeHtml(board === 'none' ? '' : board)} ${affiliation ? ' | Affiliation No.: '+escapeHtml(affiliation) : ''}</p></div></header>
                 <div class="heading"><h2>ADMIT CARD</h2><div class="session">${escapeHtml(value('acExam'))} — SESSION ${escapeHtml(value('acSession') || '—')}</div></div>
                 <section class="student"><div class="details"><table>
                 <tr><td>Student Name</td><td>${escapeHtml(info.name)}</td><td>Admit Card No.</td><td>${escapeHtml(info.admitCardNo || '—')}</td></tr>
