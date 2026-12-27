@@ -975,19 +975,46 @@ document.addEventListener('DOMContentLoaded', () => {
             Math.sqrt((r1 - r2) ** 2 + (g1 - g2) ** 2 + (b1 - b2) ** 2);
 
         if (isSignature) {
-            // For signatures on paper: turn near-white/light-gray pixels transparent, preserving ink strokes.
-            for (let i = 0; i < data.length; i += 4) {
-                const a = data[i + 3];
-                if (a < 20) continue;
-                const r = data[i], g = data[i + 1], b = data[i + 2];
-                const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-                const sat = Math.max(r, g, b) - Math.min(r, g, b);
-                if (lum > 215 && sat < 35) {
-                    data[i + 3] = 0;
-                } else if (lum > 180 && sat < 40) {
-                    data[i + 3] = Math.round(a * ((215 - lum) / 35));
+            // Keep already-transparent signatures; otherwise estimate the paper
+            // locally so white, tinted and unevenly lit paper becomes transparent.
+            let transparent = 0;
+            for (let i = 3; i < data.length; i += 4) if (data[i] < 20) transparent++;
+            if (transparent / (w * h) < 0.05) {
+                const light = new Float32Array(w * h);
+                for (let i = 0; i < light.length; i++) {
+                    const j = i * 4;
+                    light[i] = 0.299 * data[j] + 0.587 * data[j+1] + 0.114 * data[j+2];
+                }
+                // Morphological closing (maximum then minimum) estimates the
+                // local paper brightness while ignoring narrow dark ink strokes.
+                const radius = Math.max(3, Math.min(24, Math.round(Math.max(w,h)/18)));
+                const filter = (src, horizontal, maximum) => {
+                    const out = new Float32Array(src.length);
+                    const bound = horizontal ? w : h;
+                    const step = horizontal ? 1 : w;
+                    for (let y=0; y<h; y++) for(let x=0; x<w; x++) {
+                        const i = y*w+x, coord = horizontal ? x : y;
+                        let v = src[i];
+                        for(let k=Math.max(0,coord-radius); k<=Math.min(bound-1,coord+radius); k++) {
+                            const sample = src[i+(k-coord)*step];
+                            v = maximum ? Math.max(v,sample) : Math.min(v,sample);
+                        }
+                        out[i] = v;
+                    }
+                    return out;
+                };
+                const bg = filter(filter(filter(filter(light,true,true),false,true),true,false),false,false);
+                for(let i=0; i<light.length; i++) {
+                    const j = 4*i;
+                    const contrast = (bg[i]-light[i])/Math.max(bg[i],40);
+                    const coverage = Math.max(0,Math.min(1,(contrast-0.055)/0.20));
+                    data[j+3] = Math.round(data[j+3]*coverage);
                 }
             }
+            // Blank or unreadable images must not replace the saved signature.
+            let ink = false;
+            for(let i=3;i<data.length;i+=4) if(data[i]>32) { ink=true; break; }
+            if(!ink) throw new Error('No visible signature found.');
         } else {
             // Skip if border already has substantial transparency.
             let transparentBorder = 0, totalBorder = 0;
@@ -1181,10 +1208,14 @@ document.addEventListener('DOMContentLoaded', () => {
             reader.onload = (event) => {
                 const img = new Image();
                 img.onload = () => {
-                    let finalSig = event.target.result;
+                    let finalSig;
                     try {
                         finalSig = autoRemoveImageBackground(img, { maxDim: 420, isSignature: true });
-                    } catch (_) {}
+                    } catch (_) {
+                        alert('Could not detect a clear signature. Use a sharp photo of dark ink on light paper.');
+                        uploadPrincipalSig.value = '';
+                        return;
+                    }
                     document.querySelectorAll('.principal-signature').forEach(el => {
                         el.src = finalSig;
                         el.style.display = 'block';

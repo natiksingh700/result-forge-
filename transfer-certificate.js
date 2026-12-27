@@ -37,6 +37,7 @@
         .tcPaper .tcLine span{padding-right:6px}
         .tcPaper .tcSign{display:flex;justify-content:space-between;align-items:end;padding-top:5.5em;break-inside:avoid;text-align:center;font-weight:400}
         .tcPaper .tcSign div{width:28%;padding-top:.8em;border-top:2px solid;position:relative}
+        .tcPaper .tcSign .tcPrincipalSignature{position:absolute;bottom:calc(100% + 4px);left:50%;transform:translateX(-50%);max-width:95%;max-height:3.8em;object-fit:contain;mix-blend-mode:multiply}
         .tcPaper .tcSign b{position:absolute;bottom:calc(100% + 5px);left:0;width:100%}
         @media print{
             body{margin:0}
@@ -221,7 +222,19 @@
         const footer = add('div','');
         footer.className='tcSign';
         add('div','Signature of Class Teacher',footer);
-        add('div','Signature of Principal with Seal',footer);
+        const principal = add('div','Signature of Principal with Seal',footer);
+        // Same school-scoped saved signature used by Generate Results / Admit Card.
+        // Newly issued certificates keep the signature saved at issue time.
+        const signature = Object.hasOwn(data,'principalSignature')
+            ? data.principalSignature
+            : localStorage.getItem('principalSig_'+account);
+        if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(signature)) {
+            const img = add('img','',principal);
+            img.className = 'tcPrincipalSignature';
+            img.alt = 'Principal Signature';
+            img.src = signature;
+            img.onerror = () => img.remove();
+        }
         add('b',pretty(data.issued),add('div','Date of Issue',footer));
         $('#tcPrint').hidden = !serial;
         issue.hidden = !!serial;
@@ -291,8 +304,7 @@
             win.focus();
             win.print();
         };
-        const image = win.document.querySelector('img');
-        if (image) image.decode().then(print,print);
-        else print();
+        // Both the logo and signature must finish decoding before print/PDF.
+        Promise.allSettled(Array.from(win.document.images, image => image.decode())).then(print);
     };
 })();

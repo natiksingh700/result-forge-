@@ -125,6 +125,37 @@ module.exports = async ({ school, base, pass, randomUUID }) => {
             ctx.fillStyle='white'; ctx.font='bold 26px serif';ctx.fillText('OAK',19,59);
             localStorage.setItem('logoImg_'+sessionStorage.currentUser,canvas.toDataURL());
         });
+        // Use the real principal-signature upload shared with Results and Admit Cards.
+        let signature;
+        for (const tinted of [false,true]) {
+            const sigPng = await p.evaluate(tinted => {
+                const canvas = document.createElement('canvas');
+                canvas.width=200; canvas.height=90;
+                const ctx=canvas.getContext('2d');
+                const paper=ctx.createLinearGradient(0,0,200,90);
+                paper.addColorStop(0,tinted?'#f1e3c4':'#fff');
+                paper.addColorStop(1,tinted?'#b5ab96':'#eee');
+                ctx.fillStyle=paper; ctx.fillRect(0,0,200,90);
+                ctx.fillStyle='#142f70'; ctx.font='italic 26px serif'; ctx.fillText('QA Sign',25,50);
+                return canvas.toDataURL().split(',')[1];
+            },tinted);
+            const savedSignature = p.waitForResponse(r=>r.url().endsWith('/api/settings') && r.request().method()==='POST' && r.ok());
+            await p.locator('#uploadPrincipalSig').setInputFiles({name:'qa-signature.png',mimeType:'image/png',buffer:Buffer.from(sigPng,'base64')});
+            await savedSignature;
+            signature = (await api('settings')).principal_sig_img;
+            assert(signature?.startsWith('data:image/png;base64,'));
+            const pixels=await p.evaluate(async src=>{
+                const img=new Image(); img.src=src; await img.decode();
+                const canvas=document.createElement('canvas'); canvas.width=img.width; canvas.height=img.height;
+                const ctx=canvas.getContext('2d'); ctx.drawImage(img,0,0);
+                const d=ctx.getImageData(0,0,img.width,img.height).data;
+                let clear=0, ink=0;
+                for(let i=0;i<d.length;i+=4){if(d[i+3]===0)clear++; if(d[i+3]>180 && d[i+2]>d[i])ink++;}
+                return {clear:clear/(img.width*img.height),ink};
+            },signature);
+            assert(pixels.clear>.50 && pixels.ink>40,JSON.stringify(pixels));
+        }
+        console.log('PASS white and tinted shaded paper backgrounds removed, ink retained');
         await click('#tcOpen');
         await p.waitForSelector('#tcStudent option:nth-child(2)',{state:'attached'});
         await p.selectOption('#tcStudent',{index:1});
@@ -139,13 +170,18 @@ module.exports = async ({ school, base, pass, randomUUID }) => {
         await fill('#tcForm [name=reason]','Family relocation');
         await click('#tcForm button');
         await wait('.tcPaper','Family relocation');
+        assert.equal(await p.locator('.tcPrincipalSignature').getAttribute('src'),signature);
+        await p.waitForFunction(()=>document.querySelector('.tcPrincipalSignature')?.naturalWidth>0);
         await click('#tcIssue');
         await wait('.tcPaper','TC-000001');
         await wait('.tcPaper','001234');
         assert.equal(await p.locator('.tcLine').count(),33);
+        assert.equal(await p.locator('.tcPrincipalSignature').getAttribute('src'),signature);
+        assert.equal((await api('transfer-certificates'))[0].certificate.principalSignature,signature);
         const [certificate] = await Promise.all([p.waitForEvent('popup'), click('#tcPrint')]);
         await certificate.waitForFunction(()=>document.body.innerText.includes('Kiran'));
-        await certificate.waitForFunction(()=>document.querySelector('.tcHead img')?.naturalWidth>0);
+        await certificate.waitForFunction(()=>document.querySelector('.tcHead img')?.naturalWidth>0 && document.querySelector('.tcPrincipalSignature')?.naturalWidth>0);
+        assert.equal(await certificate.locator('.tcPrincipalSignature').getAttribute('src'),signature);
         assert((await certificate.pdf({preferCSSPageSize:true,path:process.env.TC_PDF})).length>1000);
         await certificate.close();
         await click('#tcClose');
@@ -265,6 +301,8 @@ module.exports = async ({ school, base, pass, randomUUID }) => {
         await click('#generateWholeClassAdmitBtn');
         const [bulk] = await Promise.all([p.waitForEvent('popup'), click('#acGenerate')]);
         await bulk.waitForFunction(() => document.body.innerText.toLowerCase().includes('kiran'));
+        assert.equal(await bulk.locator('.principal-sig-img').first().getAttribute('src'),signature);
+        await bulk.waitForFunction(()=>document.querySelector('.principal-sig-img')?.naturalWidth>0);
         assert((await bulk.pdf()).length > 1000);
         await bulk.close();
         await click('#logoutBtn');
@@ -277,6 +315,14 @@ module.exports = async ({ school, base, pass, randomUUID }) => {
             'Final exam',
         );
         console.log('PASS admit card in second browser context');
+        await click('#tcOpen');
+        await click('#tcSaved');
+        await click('#tcList button');
+        await wait('.tcPaper','TC-000001');
+        assert.equal(await p.locator('.tcPrincipalSignature').getAttribute('src'),signature);
+        await p.waitForFunction(()=>document.querySelector('.tcPrincipalSignature')?.naturalWidth>0);
+        await click('#tcClose');
+        console.log('PASS TC saved signature in a fresh browser session');
         await click('#tabGenerateBtn');
         await p.selectOption('#selectClassToGenerate', '5TH');
         await p.selectOption('#selectStudentToGenerate', { index: 1 });
@@ -298,6 +344,8 @@ module.exports = async ({ school, base, pass, randomUUID }) => {
         await marks.first().fill('100');
         await click('#generateResultBtn');
         await wait('#dispCGPA', '10.0');
+        assert.equal(await p.locator('#resultCard .principal-signature').getAttribute('src'),signature);
+        await p.waitForFunction(()=>document.querySelector('#resultCard .principal-signature')?.naturalWidth>0);
         await p.waitForTimeout(800);
         assert.equal(+(await api('students'))[0].cgpa, 10);
         console.log('PASS result browser validation, passing and CGPA');

@@ -146,7 +146,9 @@ async function run() {
     const endpoint = 'transfer-certificates';
     await b(endpoint,'POST',tc,400);
     await a(endpoint,'POST',{...tc,left:'2025-02-30'},400);
-    assert.equal((await a(endpoint,'POST',tc)).serial,1);
+    const unsigned = await a(endpoint,'POST',{...tc,principalSignature:'data:image/png;base64,AAAA'});
+    assert.equal(unsigned.serial,1);
+    assert.equal(unsigned.certificate.principalSignature,null); // Client cannot inject a signature.
     await a(endpoint,'POST',tc,409);
     assert.deepEqual(await b(endpoint),[]);
     const backup = await a('school-backup');
