@@ -14,6 +14,7 @@
     <link rel="stylesheet" href="profit-loss.css?v=1">
     <link rel="stylesheet" href="app-layout.css?v=1">
     <link rel="stylesheet" href="payment-settings.css?v=3">
+    <link rel="stylesheet" href="portal.css?v=1">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
@@ -32,7 +33,7 @@
         </div>
         <div class="signin-panel">
             <div id="loginView">
-                <h2>Welcome back</h2>
+                <h2>School Admin Login</h2><div class="rf-role-pick" aria-label="Choose portal"><span aria-current="page">Admin Login</span><a href="/role-portal.html?role=staff">Staff Login</a><a href="/role-portal.html?role=student">Student Login</a></div>
                 <p>Log in to your school account.</p>
                 <form id="loginForm">
                     <div class="form-group">
@@ -210,6 +211,13 @@
         <button type="submit" id="rfSaveSchoolProfile" class="btn-primary" disabled>Save school details</button>
       </form>
       <p id="rfSchoolProfileStatus" role="status"></p><small>PAN is school account information only, not a student PAN/PEN or a printed document field.</small></section>
+      <details class="rf-account-card" id="rfPortalAdmin"><summary>Student &amp; Staff Portal Access</summary>
+       <p>Manage class and subject assignments, student and staff logins, and your school's common QR.</p><p id="rfPortalAdminStatus" role="status"></p>
+       <form id="rfQrAdminForm"><label>School payment QR (PNG/JPEG, max 1 MB)<input type="file" name="qr" accept="image/png,image/jpeg"></label><button class="btn-primary" type="submit">Save school QR</button><button id="rfQrRemove" type="button" class="btn-secondary">Remove QR</button></form>
+       <img id="rfQrAdminPreview" alt="School payment QR" class="rf-portal-qr" hidden><small>Manual payment only. This does not verify payments or create receipts.</small>
+       <h3>Teacher subject assignments</h3><form id="rfPortalAssignmentForm"><label>Staff<select name="staffId" required></select></label><label>Class<select name="classKey" required></select></label><label>Subject<input name="subject" required maxlength="80" placeholder="Mathematics"></label><button type="submit" class="btn-primary">Assign subject</button></form><div id="rfPortalAssignments"></div>
+       <h3>Student login accounts</h3><div id="rfPortalStudents"></div><h3>Staff login accounts</h3><div id="rfPortalStaff"></div>
+      </details>
     </section>
             <section id="staffAttendanceView" class="hidden no-print">
  <header class="page-title"><h2 id="staffPageTitle">Staff Database</h2><p id="staffPageDescription">Manage staff and their enrolled face photos.</p></header>
@@ -239,7 +247,7 @@
   <section id="staffDatabasePage" hidden>
    <div class="staffPageBar"><div><h3>Staff directory</h3><p>Manage staff details and face enrollment. Attendance records are in Staff Attendance.</p></div><button type="button" id="staffAddOpen" class="btn-primary">+ Add staff</button></div>
    <div id="staffDatabaseSummary" class="staffSummary staffDatabaseSummary"></div>
-   <div class="staffTable"><table><thead><tr><th>Staff / ID</th><th>Designation</th><th>Face enrollment</th><th>Attendance records</th><th>Actions</th></tr></thead><tbody id="staffDirectory"></tbody></table></div>
+   <div class="staffTable"><table><thead><tr><th>Staff / ID</th><th>Staff Roll Number / Portal</th><th>Designation</th><th>Face enrollment</th><th>Attendance records</th><th>Actions</th></tr></thead><tbody id="staffDirectory"></tbody></table></div>
    <div id="staffDatabaseWrite" class="staffManageForm" hidden>
   <form id="staffAddForm" class="staffPanel"><h3>Add staff + photo</h3><p class="staffHint">All staff details and a verified face photo are saved together. No incomplete records.</p><label>Full name <input name="name" required maxlength="100" placeholder="e.g. Neha Sharma"></label><label>Staff ID <input name="code" required maxlength="30" placeholder="e.g. T-001" pattern="[A-Za-z0-9_\-]+"></label><label>Designation <input name="role" maxlength="100" placeholder="Teacher"></label><label>Staff photo (required) <input id="staffAddPhoto" type="file" accept="image/jpeg,image/png,image/webp" required></label><img id="staffAddPreview" class="staffPhotoPreview" alt="Selected photo preview" hidden><label class="staffCheck"><input id="staffAddConsent" type="checkbox" required> The staff member has agreed to face enrollment and may opt out.</label><p id="staffAddMessage" class="staffInlineMessage" role="status" aria-live="polite"></p><button class="btn-primary" id="staffAddSave" type="submit" disabled>Save staff and photo</button></form>
   <form id="staffEnrollForm" class="staffPanel" hidden><h3>Replace / restore staff photo</h3><label>Existing staff member <select id="staffEnrollPerson" required></select></label><label>Clear front-facing photo <input id="staffPhoto" type="file" accept="image/jpeg,image/png,image/webp" disabled></label><p class="staffHint">If the same person is not matching, confirm consent and capture a fresh reference with the same camera.</p><video id="staffReferenceCamera" muted playsinline hidden></video><div class="staffActions"><button id="staffRefStart" class="btn-secondary" type="button" disabled>Use camera for photo</button><button id="staffRefCapture" class="btn-primary" type="button" disabled>Capture photo</button><button id="staffRefStop" class="btn-secondary" type="button" hidden>Cancel camera</button></div><img id="staffEnrollPreview" class="staffPhotoPreview" alt="Selected replacement photo" hidden><label class="staffCheck"><input id="staffConsent" type="checkbox" required disabled> The staff member has agreed to face enrollment and may opt out.</label><small>Encrypted face photo and template stay in the school database. Live camera images are not retained. Manual attendance is always available.</small><p id="staffEnrollMessage" class="staffInlineMessage" role="status" aria-live="polite"></p><button class="btn-primary" id="staffEnrollSave" type="submit" disabled>Save replacement photo</button></form>
@@ -714,6 +722,7 @@
                                 <th>Student Name</th>
                                 <th>Class</th>
                                 <th>Father’s name</th>
+                                <th>Student Roll Number / Login</th>
                                 <th>Result</th>
                                 <th>Actions</th>
                             </tr>
@@ -1447,7 +1456,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
     <script src="school-state.js?v=2"></script><script src="results.js"></script>
-    <script src="document.js?v=2.57"></script>
+    <script src="document.js?v=2.58"></script>
     <script src="fee-request.js?v=2"></script>
     <script src="fee-ledger.js?v=1.13"></script>
     <script src="transport-register.js?v=6"></script>
@@ -1457,11 +1466,13 @@
     <script src="profit-loss.js?v=4"></script>
     <script src="transfer-tools.js?v=1.9"></script>
     <script src="gate-pass.js?v=2"></script>
-    <script src="staff-attendance.js?v=16"></script>
+    <script src="staff-attendance.js?v=17"></script>
     <script src="transfer-certificate.js?v=4"></script>
     <script src="school.js?v=4"></script>
     <script src="payment-settings.js?v=3"></script>
+    <script defer src="portal-admin.js?v=1"></script>
     <script src="app-layout.js?v=5"></script>
     <script src="app-update.js?v=1"></script>
+<dialog id="rfPortalDialog" class="rf-portal-dialog"><header><h2 id="rfPortalDialogTitle"></h2><button type="button" id="rfPortalDialogClose" class="btn-secondary">Close</button></header><div id="rfPortalDialogBody"></div></dialog>
 </body>
 </html>

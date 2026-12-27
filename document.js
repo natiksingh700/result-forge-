@@ -2002,7 +2002,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // The template contains only static markup. Imported values stay plain text.
         row.innerHTML = '<td><div class="person"><span aria-hidden="true"></span><strong></strong></div></td>' +
             '<td><span class="class-tag"></span></td><td class="parent-name"></td>' +
-            '<td><span class="result-tag"></span></td>' +
+            '<td class="portal-student-cell"></td><td><span class="result-tag"></span></td>' +
             '<td class="row-actions"><button type="button" class="edit-student-btn"><i class="ph ph-pencil-simple"></i></button>' +
             '<button type="button" class="delete-btn"><i class="ph ph-trash"></i></button></td>';
         const avatar = row.querySelector('.person span');
@@ -2018,10 +2018,15 @@ document.addEventListener('DOMContentLoaded', () => {
         row.querySelector('.class-tag').textContent = (student.classSection || '—')+(student.academicCompleted?' · Completed':'');
         const transport=document.createElement('small');transport.textContent='Transport: '+(student.usesTransport===true?'Yes':student.usesTransport===false?'No':'Not set');label.append(transport);
         row.querySelector('.parent-name').textContent = student.fatherName || '—';
+        const portalCell=row.querySelector('.portal-student-cell');
+        const number=document.createElement('small');number.textContent=student.portalRollNumber||'Available after save';portalCell.append(number);
+        if(!student.academicCompleted&&sessionStorage.currentUser!=='demo@school.com'){
+            const btn=document.createElement('button');btn.type='button';btn.className='btn-secondary rf-portal-row-button';btn.textContent=student.portalEnabled?(student.portalInitialAvailable?'Reveal password':'Reset password'):'Generate password';btn.dataset.member=student.id;btn.dataset.action=student.portalEnabled?(student.portalInitialAvailable?'reveal':'reset'):'issue';btn.addEventListener('click',()=>window.RFPortalCredential?.('student',student.id,btn.dataset.action,name));portalCell.append(btn);
+        }
         const tag = row.querySelector('.result-tag');
         tag.classList.toggle('generated', done);
         tag.textContent = done ? 'Generated' : 'Pending';
-        row.querySelectorAll('button').forEach(button => {
+        row.querySelectorAll('.row-actions button').forEach(button => {
             button.dataset.id = student.id;
             button.title = (button.classList.contains('delete-btn') ? 'Delete ' : 'Edit ') + name;
             button.setAttribute('aria-label', button.title);
@@ -2050,7 +2055,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!count) {
             const row = document.createElement('tr');
             const message = document.createElement('td');
-            message.colSpan = 5;
+            message.colSpan = 6;
             message.className = 'empty-records';
             message.textContent = query || filter !== 'ALL' ? 'No matches. Try another name or class.' :
                 'No students yet. Add a student or import a class list to get started.';
