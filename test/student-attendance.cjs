@@ -20,6 +20,7 @@ async function teacherFor(s,staff=s.staff,roll=s.roll,password='PrivateAttendanc
  const a=await makeSchool('School A'),b=await makeSchool('School B'),teacher=await teacherFor(a),otherTeacher=await teacherFor(b);
  const today=require('../school-data').todayInIndia(),month=today.slice(0,7),date=today;
  const past=new Date(Date.parse(date+'T00:00:00Z')-2*86400000).toISOString().slice(0,10),future=new Date(Date.parse(date+'T00:00:00Z')+86400000).toISOString().slice(0,10);
+ const blankDate=new Date(Date.parse(date+'T00:00:00Z')-86400000).toISOString().slice(0,10);
  const studentPass=await a.req('portal-admin/credential','POST',{role:'student',memberId:a.pupil,action:'issue'}),secondPass=await a.req('portal-admin/credential','POST',{role:'student',memberId:a.other,action:'issue'});
  const student=(await call('portal/login','POST',{role:'student',studentName:'Same Student',fatherName:'Same Father',password:studentPass.password})).token;
  const second=(await call('portal/login','POST',{role:'student',studentName:'Other Student',fatherName:'Other Father',password:secondPass.password})).token;
@@ -62,6 +63,12 @@ async function teacherFor(s,staff=s.staff,roll=s.roll,password='PrivateAttendanc
  assert.equal((await a.req('portal-admin/student-attendance?classKey=5TH&date='+past)).students[0].status,'Not marked');
  assert.equal((await call('portal/student-attendance?month='+past.slice(0,7),'GET',undefined,student)).records.find(r=>r.attendance_date===past).status,'Not marked');
  assert.equal((await teacher('/class-attendance?classKey=5TH&date='+date)).students[0].status,'Present');
+ const blank=await teacher('/class-attendance?classKey=5TH&date='+blankDate);
+ assert.equal(blank.students.length,1);assert.equal(blank.students[0].status,null);
+ await teacher('/class-attendance','POST',{classKey:'5TH',date:blankDate,entries:[{studentId:a.pupil,status:'Present'}]},403);
+ await teacher('/class-attendance','POST',{classKey:'5TH',date:blankDate,editPast:true,entries:[{studentId:b.pupil,status:'Present'}]},403);
+ // No write on the blank date until the mobile toggle is used.
+ assert.equal((await a.req('portal-admin/student-attendance?classKey=5TH&date='+blankDate)).students[0].status,null);
  console.log('PASS historical date validation, opt-in and cross-school guard, explicit Not marked, current date unaffected');
  console.log('PASS unassigned/assigned class permission, wrong class/school denied, no unmarked absence, student-only date history, single-save three-way sync, correction, backup and removal preserves history');
  if(process.env.CHROME){
@@ -88,14 +95,27 @@ async function teacherFor(s,staff=s.staff,roll=s.roll,password='PrivateAttendanc
   await t.getByRole('button',{name:'Not marked — Same Student'}).click();await t.click('#rpSaveAttendance');await t.waitForFunction(()=>rpClassAttendanceStatus.textContent.includes('Attendance saved'));
   assert.equal((await a.req('portal-admin/student-attendance?classKey=5TH&date='+past)).students[0].status,'Not marked');
   assert.equal((await call('portal/student-attendance?month='+past.slice(0,7),'GET',undefined,student)).records.find(r=>r.attendance_date===past).status,'Not marked');
+  await t.fill('#rpAttendanceDate',blankDate);await t.waitForFunction(()=>rpClassAttendanceStatus.textContent.includes('read-only'));
+  assert.equal(await t.locator('#rpPastAttendanceEdit').isChecked(),false);
+  assert.equal(await t.getByRole('button',{name:'Present — Same Student'}).isDisabled(),true);
+  await t.check('#rpPastAttendanceEdit');await t.getByRole('button',{name:'Present — Same Student'}).click();await t.click('#rpSaveAttendance');await t.waitForFunction(()=>rpClassAttendanceStatus.textContent.includes('Attendance saved'));
+  assert.equal((await a.req('portal-admin/student-attendance?classKey=5TH&date='+blankDate)).students[0].status,'Present');
+  assert.equal((await call('portal/student-attendance?month='+blankDate.slice(0,7),'GET',undefined,student)).records.find(r=>r.attendance_date===blankDate).status,'Present');
+  console.log('PASS blank past date can be marked only with toggle ON, admin and student see new record');
   await t.fill('#rpAttendanceDate',date);await t.waitForFunction(()=>rpClassAttendanceRows.textContent.includes('Absent'));assert.equal(await t.locator('#rpPastAttendanceEdit').isChecked(),false);
   await t.setViewportSize({width:320,height:844});assert(await t.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
   console.log('PASS Android calendar, default OFF, ON historical changes, explicit Not marked, reset switch and date isolation');
   await t.selectOption('#rpAttendanceClass','6TH');await t.getByRole('button',{name:'Present — Other Student'}).click();await t.click('#rpSaveAttendance');await t.waitForFunction(()=>rpClassAttendanceStatus.textContent.includes('Attendance saved'));
   assert.equal((await a.req('portal-admin/student-attendance?classKey=6TH&date='+date)).students[0].status,'Present');
-  await ad.fill('#rfStudentAttendanceDate',new Date(Date.parse(date+'T00:00:00Z')-86400000).toISOString().slice(0,10));await ad.waitForFunction(()=>rfStudentAttendanceContent.hidden===false&&rfStudentAttendanceTotal.textContent==='0');
+  await ad.fill('#rfStudentAttendanceDate',new Date(Date.parse(date+'T00:00:00Z')-86400000).toISOString().slice(0,10));await ad.waitForFunction(()=>rfStudentAttendanceContent.hidden===false&&rfStudentAttendanceTotal.textContent==='1'&&rfStudentAttendanceRows.textContent.includes('Present'));
   console.log('PASS browser admin assignment via Account Settings, two class attendance, Android student calendar and live three-way synchronization, past calendar, narrow screens');
   const app=await open({viewport:{width:390,height:844},userAgent:android});await app.goto(base);await app.fill('#loginEmail',a.email);await app.fill('#loginPassword',a.pass);await app.click('#loginForm button[type=submit]');await app.waitForSelector('#rfAppBottom');await app.locator('#rfAppBottom [data-group=students]').click();await app.locator('[data-rf-route=navStudentAttendanceBtn]').click();await app.waitForSelector('#rfStudentAttendanceContent',{state:'visible'});await app.selectOption('#rfStudentAttendanceClass','5TH');await app.waitForFunction(()=>rfStudentAttendanceRows.textContent.includes('Absent'));assert(await app.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));console.log('PASS Android admin Student Attendance workspace');
  }finally{await browser.close();}
+ // Actual admission date prevents historical marking before enrollment.
+ const db2=new (require('pg').Client)({connectionString:process.env.DATABASE_URL});await db2.connect();
+ try{await db2.query('UPDATE student_session_profiles SET admission_date=$1 WHERE user_email=$2 AND student_id=$3',[date,a.email,a.other]);}finally{await db2.end();}
+ assert.equal((await teacher('/class-attendance?classKey=6TH&date='+blankDate)).students.length,0);
+ await teacher('/class-attendance','POST',{classKey:'6TH',date:blankDate,editPast:true,entries:[{studentId:a.other,status:'Present'}]},403);
+ console.log('PASS prior-to-admission roster excluded');
  }
 })().catch(e=>{console.error(e);process.exitCode=1;});

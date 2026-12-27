@@ -156,13 +156,29 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  const attendanceDate=value=>{const date=clean(value)||school.todayInIndia();if(!school.dateOK(date)||date>school.todayInIndia())throw fail('Choose a valid attendance date, not a future date.');return date;};
  const attendanceColumns="student_id AS id,student_name AS name,attendance_date::text AS attendance_date,class_key,status,teacher_name,updated_at";
  async function classRoster(email,classKey,date,db=pool){
-  // Only today's active roster is authoritative. Past days use saved snapshots
-  // so a promotion, transfer, or removed pupil never changes historical records.
-  if(date!==school.todayInIndia())return [];
-  const rows=(await db.query(`SELECT s.id,s."studentName" AS name,s."classSection" AS class_section
+  // Resolve membership for the selected academic session, not today's class.
+  // Existing daily snapshots take precedence; never reassign a saved pupil to
+  // a different class or include a pupil before their known admission.
+  const year=Number(school.academicYearForDate(date).slice(0,4));
+  const rows=(await db.query(`SELECT s.id,s."studentName" AS name,COALESCE(change.old_class,
+       CASE WHEN p.start_year=$2 AND NOT p.completed THEN s."classSection" ELSE h.class_section END) AS class_section
     FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id
-    WHERE s.user_email=$1 AND NOT p.completed AND p.start_year=$2 AND (p.admission_date IS NULL OR p.admission_date<=$3)
-    ORDER BY s."studentName",s.id`,[email,academic.yearForDate(),date])).rows;
+    LEFT JOIN student_session_history h ON h.user_email=s.user_email AND h.student_id=s.id AND h.start_year=$2
+    LEFT JOIN LATERAL (
+      SELECT a.before_data->>'classSection' AS old_class FROM audit_events a
+      WHERE a.user_email=s.user_email AND a.student_id=s.id AND a.entity_type='student' AND a.action='edited'
+       AND a.before_data->>'classSection' IS NOT NULL AND a.after_data->>'classSection' IS NOT NULL
+       AND a.before_data->>'classSection'<>a.after_data->>'classSection'
+       AND a.created_at >= (($3::date+1)::timestamp AT TIME ZONE 'Asia/Kolkata')
+       AND a.created_at < (make_date($2+1,4,1)::timestamp AT TIME ZONE 'Asia/Kolkata')
+      ORDER BY a.created_at,a.id LIMIT 1
+    ) change ON true
+    WHERE s.user_email=$1 AND ((p.start_year=$2 AND NOT p.completed) OR h.student_id IS NOT NULL)
+      AND (p.admission_year IS NULL OR p.admission_year<=$2)
+      AND (p.admission_date IS NULL OR p.admission_date<=$3)
+      AND NOT EXISTS(SELECT 1 FROM portal_student_attendance r WHERE r.user_email=s.user_email
+       AND r.student_id=s.id AND r.attendance_date=$3 AND r.class_key<>$4)
+    ORDER BY s."studentName",s.id`,[email,year,date,classKey])).rows;
   return rows.filter(x=>norm(x.class_section)===classKey).map(({id,name})=>({id,name,status:null,teacher_name:null,updated_at:null}));
  }
  async function attendanceRows(email,classKey,date,db=pool,includeArchived=true){
@@ -384,7 +400,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
     WHERE portal_student_attendance.class_key=excluded.class_key`,[i.user_email,date,classKey,i.member_id,current.name,entries.map(x=>x.studentId),entries.map(x=>roster.get(x.studentId)),entries.map(x=>x.status)]);
    // Preserve the whole roster for historical corrections, including pupils
    // who were left unmarked. Do not overwrite existing records or another class.
-   if(date===today&&roster.size)await c.query(`INSERT INTO portal_student_attendance(user_email,student_id,attendance_date,class_key,student_name,staff_id,teacher_name,status)
+   if(roster.size)await c.query(`INSERT INTO portal_student_attendance(user_email,student_id,attendance_date,class_key,student_name,staff_id,teacher_name,status)
     SELECT $1,x.id,$2,$3,x.name,$4,$5,'Not marked' FROM unnest($6::text[],$7::text[]) x(id,name)
     ON CONFLICT(user_email,student_id,attendance_date) DO NOTHING`,[i.user_email,date,classKey,i.member_id,current.name,[...roster.keys()],[...roster.values()]]);
    return {saved:result.rowCount};
