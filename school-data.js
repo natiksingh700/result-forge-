@@ -100,6 +100,12 @@ async function validateFeeAllocation(c,email,sid,year,month=null) {
 
 const cashbookNameSchema=`CREATE TABLE IF NOT EXISTS report_cashbook_names (user_email TEXT PRIMARY KEY, name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 160))`;
 const migration = `
+CREATE TABLE IF NOT EXISTS transfer_certificates (
+    user_email TEXT NOT NULL, serial INTEGER NOT NULL CHECK(serial>0),
+    student_id TEXT NOT NULL, certificate JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY(user_email,serial), UNIQUE(user_email,student_id)
+);
 ${folderArchiveSchema};
 ${cashbookNameSchema};
 CREATE TABLE IF NOT EXISTS school_records (
@@ -344,6 +350,41 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
                 });
             }
         });
+    // The school lock above serializes allocation, including concurrent issue requests.
+    route('get', 'transfer-certificates', async (c,email) => (
+        await c.query('SELECT serial,student_id,certificate FROM transfer_certificates WHERE user_email=$1 ORDER BY serial DESC',[email])
+    ).rows);
+    route('post', 'transfer-certificates', async (c,email,body,req) => {
+        const id = body.studentId;
+        if (typeof id !== 'string' || !id || id.includes('\0')) throw bad('Choose a student.');
+        const student = (await c.query(
+            `SELECT "studentName","classSection" FROM students WHERE user_email=$1 AND id=$2 FOR SHARE`,[email,id]
+        )).rows[0];
+        if (!student) throw bad('Student not found in this school.');
+        const data = {};
+        for (const key of ['school','address','name','father','mother','admission','dob','joined','firstClass','lastClass','result','conduct','reason','left','issued','remarks']) {
+            const value = body[key] ?? '';
+            if (typeof value !== 'string' || value.includes('\0') || value.length > 160) throw bad('Check the certificate fields.');
+            data[key] = tidy(value);
+        }
+        if (!data.school || !data.name || !data.lastClass || !data.reason) throw bad('Enter the school, student, class and reason for leaving.');
+        if (data.name !== tidy(student.studentName) || data.lastClass !== tidy(student.classSection))
+            throw bad('Student details changed. Reopen Transfer Certificate.');
+        if (![data.left,data.issued].every(dateOK) || data.left > data.issued || data.issued > todayInIndia()
+            || (data.joined && (!dateOK(data.joined) || data.joined > data.left))
+            || (data.dob && (!dateOK(data.dob) || data.dob >= (data.joined || data.left))))
+            throw bad('Check the birth, admission, leaving and issue dates. Future issue dates are not allowed.');
+        const row = (await c.query(
+            `INSERT INTO transfer_certificates(user_email,serial,student_id,certificate)
+             SELECT $1,COALESCE(MAX(serial),0)+1,$2,$3 FROM transfer_certificates WHERE user_email=$1
+             ON CONFLICT DO NOTHING RETURNING serial,student_id,certificate`,[email,id,data]
+        )).rows[0];
+        if (!row) throw Object.assign(bad('A TC already exists. Open Saved TCs to reprint it.'),{status:409});
+        await writeAuditEvent(req,{category:'student',action:'added',entityType:'transfer_certificate',
+            entityId:String(row.serial),studentId:id,studentName:data.name,classSection:data.lastClass,
+            summary:'Transfer certificate issued · TC-'+row.serial+' · '+data.name,afterData:{issued:data.issued,left:data.left}},c);
+        return row;
+    });
     for (const action of ['import', 'payments'])
         route('post', 'fee-ledger/:studentId/' + action, async (c, email, body, req) => {
             const sid = req.params.studentId;

@@ -141,7 +141,17 @@ async function run() {
         school_affiliation: 'State',
         remove_logo_bg: false,
     });
+    const tc = {school:'Fixture School',studentId:id,name:'Uma',lastClass:'5TH',reason:'Moving',
+        issued:'2025-03-31',left:'2025-03-30',dob:'2016-02-29'};
+    const endpoint = 'transfer-certificates';
+    await b(endpoint,'POST',tc,400);
+    await a(endpoint,'POST',{...tc,left:'2025-02-30'},400);
+    assert.equal((await a(endpoint,'POST',tc)).serial,1);
+    await a(endpoint,'POST',tc,409);
+    assert.deepEqual(await b(endpoint),[]);
     const backup = await a('school-backup');
+    assert.equal(backup.archive.data.transfer_certificates.length,1);
+    console.log('PASS TC date validation, school isolation, duplicate issue and backup');
     if (process.env.RF_SECOND_DATABASE) await require('./restore.cjs')(backup, pass);
     await b('school-restore', 'POST', backup, 400);
     await a('school-restore', 'POST', { ...backup, archive: { ...backup.archive, created: 'changed' } }, 400);
