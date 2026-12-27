@@ -7,7 +7,19 @@ cd "$(dirname "$0")"
 sdk="$PWD/.builder-sdk"
 mkdir -p "$sdk"; work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 rm -f "$sdk/ready"
-fetch(){ curl -fLs --retry 2 --max-time 150 "$1" -o "$2"; echo "$3  $2" | sha256sum -c - >/dev/null; }
+fetch(){
+ local url="$1" file="$2" sha="$3"
+ echo "Preparing Android builder: $(basename "$file")"
+ if ! curl -fsSL --retry 1 --connect-timeout 12 --max-time 90 "$url" -o "$file"; then
+   if [[ "$url" == https://dl.google.com/android/repository/* ]]; then
+     local artifact="${url##*/}"
+     echo "Trying Google's alternate Android SDK endpoint"
+     curl -fsSL --retry 1 --connect-timeout 12 --max-time 90 "https://dl.google.com/dl/android/repository/$artifact" -o "$file" ||
+     curl -fsSL --retry 1 --connect-timeout 12 --max-time 90 "https://redirector.gvt1.com/edgedl/android/repository/$artifact" -o "$file"
+   else return 1; fi
+ fi
+ echo "$sha  $file" | sha256sum -c -
+}
 fetch https://dl.google.com/android/repository/build-tools_r35_linux.zip "$work/build.zip" bd3a4966912eb8b30ed0d00b0cda6b6543b949d5ffe00bea54c04c81e1561d88
 fetch https://dl.google.com/android/repository/platform-35_r02.zip "$work/platform.zip" 0988cacad01b38a18a47bac14a0695f246bc76c1b06c0eeb8eb0dc825ab0c8e0
 fetch https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.39.0/ecj-3.39.0.jar "$sdk/ecj.jar" 01f5a92ac19bb2b3bf85e295a68f2c73c264369109158b566ce9b490af982948
