@@ -85,7 +85,7 @@
   const active=nav.querySelector('[aria-current="page"]')?.id;
   const info=lookup.get(active);
   if(mode==='workspace'&&info)group=info.group;
-  title.textContent=mode==='workspace'?(info?.title||groups[group].title):group==='home'?'ResultForge':groups[group].title;
+  title.textContent=mode==='workspace'?(info?.title||groups[group].title):group==='home'?(window.rfBrand?.name||'ResultForge'):groups[group].title;
   school.textContent=$('schoolName').textContent.trim()||'School workspace';
   back.hidden=mode==='hub'&&group==='home';
   avatar.hidden=!back.hidden;
@@ -206,8 +206,8 @@
   for(const key of ['home','students','fees','accounts','staff']){
    const g=groups[key],b=node('button','rf-app-tab');b.type='button';b.dataset.group=key;b.innerHTML=icon(g.icon);b.append(node('span','',g.title));b.addEventListener('click',()=>showHub(key));bottom.append(b);
   }app.append(bottom);
-  const top=node('div','rf-app-header');back=control('Back','back',backAction);avatar=node('img','rf-app-logo');avatar.src='school-mark.svg';avatar.alt='';
-  const text=node('div','rf-app-header-copy');title=node('strong','','ResultForge');school=node('small','','School workspace');text.append(title,school);
+  const top=node('div','rf-app-header');back=control('Back','back',backAction);avatar=node('img','rf-app-logo');avatar.src=window.rfBrand?.logo||'school-mark.svg';avatar.alt='';
+  const text=node('div','rf-app-header-copy');title=node('strong','',window.rfBrand?.name||'ResultForge');school=node('small','','School workspace');text.append(title,school);
   const more=control('More tools','more',()=>showHub('more'));
   top.append(back,avatar,text,more);header.prepend(top);
   app.classList.add('rf-app-ready');

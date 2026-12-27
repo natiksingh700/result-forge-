@@ -1,7 +1,7 @@
 document.addEventListener('DOMContentLoaded', async () => {
     const lastRole=localStorage.getItem('rfLastDeviceRole');
     if(document.documentElement.classList.contains('rf-android-app')&&!new URLSearchParams(location.search).has('portal')&&['staff','student'].includes(lastRole)&&!localStorage.getItem('rfMemberLogoutPending:'+lastRole)){
-        location.replace('/role-portal.html?role='+lastRole);return;
+        location.replace((window.rfBrand?.route||((x)=>x))('/role-portal.html?role='+lastRole));return;
     }
     // --- Theme Toggle Logic ---
     const themeToggleBtn = document.getElementById('themeToggleBtn');

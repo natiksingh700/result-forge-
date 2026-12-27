@@ -1,4 +1,5 @@
 'use strict';
+const whiteLabel=require('./white-label');
 const crypto=require('node:crypto'),bcrypt=require('bcrypt'),academic=require('./academic-session'),school=require('./school-data');
 const devices=require('./device-sessions');
 const fail=(message,status=400)=>Object.assign(Error(message),{status});
@@ -316,6 +317,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   if(role==='staff'){const roll=clean(req.body.rollNumber);if(!/^\d{12}$/.test(roll))throw fail('Invalid login details.',401);row=(await pool.query(`SELECT c.* FROM portal_roll_numbers r JOIN portal_credentials c USING(user_email,role,member_id) WHERE r.role='staff' AND r.roll_number=$1`,[roll])).rows[0];}
   else row=(await pool.query("SELECT * FROM portal_credentials WHERE role='student' AND student_lookup=$1",[lookup(password)])).rows[0];
   if(!row||row.user_email==='demo@school.com'||!await bcrypt.compare(password,row.password_hash))throw fail('Invalid login details.',401);
+  whiteLabel.assertSchool(req,row.user_email);
   await platformAccess.assertActive(pool,row.user_email);
   await platform.assertUnlocked(pool,row.user_email,platform.roleFeature(role));
   await rollSync(row.user_email);const member=await getMember(pool,row.user_email,role,row.member_id);
@@ -328,6 +330,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  async function identity(req){
   const token=String(req.headers.authorization||'').replace(/^Bearer /,'');if(!/^[A-Za-z0-9_-]{43}$/.test(token))throw fail('Sign in again.',401);
   const r=(await pool.query(`SELECT s.user_email,s.role,s.member_id,c.must_change,c.password_hash FROM portal_sessions s JOIN portal_credentials c USING(user_email,role,member_id) WHERE s.token_hash=$1 AND s.expires_at>now()`,[sessionHash(token)])).rows[0];if(!r)throw fail('Sign in again.',401);
+  whiteLabel.assertSchool(req,r.user_email);
   await platformAccess.assertActive(pool,r.user_email);
   await platform.assertUnlocked(pool,r.user_email,platform.roleFeature(r.role));
   const member=await getMember(pool,r.user_email,r.role,r.member_id);if(!member)throw fail('Account is no longer active.',401);
@@ -337,7 +340,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  app.post('/api/portal/resume',respond(async(req,res)=>{
   const role=req.body?.role;if(!roleOK(role))throw fail('Invalid portal role.');
   const token=devices.read(req,role);if(!token)throw fail('No saved session.',401);
-  let i;try{i=await identity({headers:{authorization:'Bearer '+token}});if(i.role!==role)throw fail('Sign in again.',401);}catch(e){if(e.status===401||e.code==='SCHOOL_ACCESS_BLOCKED')devices.clear(res,role);throw e;}
+  let i;try{i=await identity({schoolBrand:req.schoolBrand,headers:{authorization:'Bearer '+token}});if(i.role!==role)throw fail('Sign in again.',401);}catch(e){if(e.status===401||e.code==='SCHOOL_ACCESS_BLOCKED')devices.clear(res,role);throw e;}
   const result=await pool.query("UPDATE portal_sessions SET expires_at=now()+interval '365 days' WHERE token_hash=$1 AND expires_at>now()",[i.tokenHash]);
   if(!result.rowCount)throw fail('Sign in again.',401);
   devices.set(res,role,token);return {token,role,mustChange:i.must_change};

@@ -21,6 +21,7 @@ const studentQuota = require('./student-quota');
 const staffQuota = require('./staff-quota');
 const platformAccess = require('./platform-access');
 const platformActivity = require('./platform-activity');
+const whiteLabel=require('./white-label');
 const app = express();
 const staffAttendance = require('./staff-attendance-api');
 require('pg').types.setTypeParser(1082, value => value);
@@ -28,6 +29,10 @@ const PORT = process.env.PORT || 8080;
 
 app.use(cors({exposedHeaders:['X-Roster-Version']}));
 app.use(express.json({ limit: '50mb' }));
+app.use(whiteLabel.middleware({query:(...args)=>pool.query(...args)},()=>dbReady));
+app.get('/brand-logo',whiteLabel.logo);
+app.get('/brand-manifest.json',whiteLabel.manifest);
+app.get('/school-brand-ui.js',(req,res)=>res.sendFile(path.join(__dirname,'school-brand-ui.js')));
 // Serve only the pinned on-device face model files, not the package tree.
 app.get('/attendance-model/:asset',(req,res)=>{const asset=req.params.asset;if(!/^(?:human\.js|(?:blazeface|facemesh|faceres|antispoof|liveness)\.(?:json|bin))$/.test(asset))return res.sendStatus(404);const root=path.join(__dirname,'node_modules','@vladmandic','human',asset==='human.js'?'dist':'models');res.set('Cache-Control','public,max-age=86400');res.sendFile(asset,{root});});
 // Publish an immutable build identifier for the installed app. It is embedded in
@@ -41,10 +46,10 @@ app.get('/api/app-version',(req,res)=>{
     res.set('Cache-Control','no-store').json({revision:appRevision,apkVersion});
 });
 app.get(['/', '/index.html'],(req,res)=>{
-    res.set('Cache-Control','no-store').type('html').send(fs.readFileSync(path.join(__dirname,'index.html'),'utf8').replace('__RF_APP_RELEASE__',appRevision));
+    res.set('Cache-Control','no-store').type('html').send(whiteLabel.render(fs.readFileSync(path.join(__dirname,'index.html'),'utf8').replace('__RF_APP_RELEASE__',appRevision),req));
 });
 app.get('/role-portal.html',(req,res)=>{
-    res.set('Cache-Control','no-store').type('html').send(fs.readFileSync(path.join(__dirname,'role-portal.html'),'utf8').replace('__RF_APP_RELEASE__',appRevision));
+    res.set('Cache-Control','no-store').type('html').send(whiteLabel.render(fs.readFileSync(path.join(__dirname,'role-portal.html'),'utf8').replace('__RF_APP_RELEASE__',appRevision),req));
 });
 // The signed public Android installer is the only exposed file from android/.
 app.get('/download/resultforge.apk',(req,res)=>{
@@ -311,6 +316,7 @@ async function initDb() {
         await staffQuota.setup(migration);
         await migration.query(platformAccess.schema);
         await migration.query(platformActivity.schema);
+        await migration.query(whiteLabel.schema);
         await schoolDeletion.setup(migration);
         await migration.query('COMMIT');
     } catch (error) {
@@ -833,6 +839,7 @@ async function requireAuth(req, res, next) {
             return res.status(401).json({ error: 'Session expired. Please log in again.' });
         }
         req.user = { email: String(payload.email).toLowerCase(), sid: payload.sid };
+        whiteLabel.assertSchool(req,req.user.email);
         if(payload.sid){
             await dbReady;
             const result=await pool.query(`SELECT 1 FROM admin_device_sessions s JOIN users u ON LOWER(u.email)=s.user_email
@@ -911,7 +918,8 @@ app.post('/api/auth/login', async (req, res) => {
     try {
         // Wait for first-start database setup and demo-account seeding to finish.
         await dbReady;
-        if(await app.locals.tryPlatformOwnerLogin?.(req,res,email,pass))return;
+        whiteLabel.assertSchool(req,email);
+        if(!req.schoolBrand&&await app.locals.tryPlatformOwnerLogin?.(req,res,email,pass))return;
         const result = await pool.query(
             `SELECT * FROM users WHERE LOWER(BTRIM(email)) = $1 LIMIT 1`,
             [email]
@@ -953,10 +961,11 @@ app.post('/api/auth/resume',async(req,res)=>{
             FROM users u WHERE s.token_hash=$1 AND s.user_email=LOWER(u.email) AND s.password_hash=u.password_hash
             AND s.expires_at>now() RETURNING s.user_email`,[sid]);
         if(!result.rowCount){devices.clear(res,'admin');return res.status(401).json({error:'Session ended. Please sign in again.'});}
+        whiteLabel.assertSchool(req,result.rows[0].user_email);
         await platformAccess.assertActive(pool,result.rows[0].user_email);
         devices.set(res,'admin',device);
         return res.json({email:result.rows[0].user_email,token:createAuthToken(result.rows[0].user_email,sid)});
-    }catch(e){if(e.code==='SCHOOL_ACCESS_BLOCKED'){devices.clear(res,'admin');return res.status(423).json({error:e.message,code:e.code});}console.error('Resume error:',e.code||e.message);return res.status(503).json({error:'Session service temporarily unavailable.'});}
+    }catch(e){if(e.status===401){devices.clear(res,'admin');return res.status(401).json({error:e.message});}if(e.code==='SCHOOL_ACCESS_BLOCKED'){devices.clear(res,'admin');return res.status(423).json({error:e.message,code:e.code});}console.error('Resume error:',e.code||e.message);return res.status(503).json({error:'Session service temporarily unavailable.'});}
 });
 app.post('/api/auth/logout',async(req,res)=>{
     res.set('Cache-Control','no-store');
@@ -968,6 +977,7 @@ app.post('/api/auth/logout',async(req,res)=>{
 
 app.post('/api/auth/forgot-password', async (req, res) => {
     const email = String(req.body?.email || '').trim().toLowerCase();
+    if(req.schoolBrand&&req.schoolBrand.user_email!==email)return res.status(400).json({error:'Enter your school account email.'});
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         return res.status(400).json({ error: 'Please enter a valid registered email address.' });
     }
