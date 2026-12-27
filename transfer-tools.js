@@ -296,13 +296,14 @@
         try {
             const fmt = modal.querySelector('#rfTransferFormat').value;
             if(extraScope()){await exportExtra(fmt);return;}
+            const freshStudents=scope==='students'?await window.rfStudents.fetchRoster():null;
             if (fmt === 'pdf') {
                 if (scope === 'admit') {
                     printRows('Admit Card Class Templates', templateRows());
                     return;
                 }
                 if (scope === 'students') {
-                    const list = db().map((s) => ({
+                    const list = freshStudents.map((s) => ({
                         studentName: s.studentName,
                         classSection: s.classSection,
                         fatherName: s.fatherName,
@@ -362,7 +363,7 @@
                 return;
             }
             if (scope === 'students') {
-                const students = db();
+                const students = freshStudents;
                 if (!students.length) throw Error('No student data found.');
                 if (fmt === 'json')
                     download(

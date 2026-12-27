@@ -14,7 +14,7 @@
     <link rel="stylesheet" href="profit-loss.css?v=1">
     <link rel="stylesheet" href="app-layout.css?v=1">
     <link rel="stylesheet" href="payment-settings.css?v=3">
-    <link rel="stylesheet" href="portal.css?v=3">
+    <link rel="stylesheet" href="portal.css?v=5">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
@@ -212,10 +212,10 @@
       </form>
       <p id="rfSchoolProfileStatus" role="status"></p><small>PAN is school account information only, not a student PAN/PEN or a printed document field.</small></section>
       <details class="rf-account-card" id="rfPortalAdmin"><summary>Student &amp; Staff Portal Access</summary>
-       <p>Manage class and subject assignments, student and staff logins, and your school's common QR.</p><p id="rfPortalAdminStatus" role="status"></p>
+       <p>Manage optional teacher subject presets, student and staff logins, and your school's common QR.</p><p id="rfPortalAdminStatus" role="status"></p>
        <form id="rfQrAdminForm"><label>School payment QR (PNG/JPEG, max 1 MB)<input type="file" name="qr" accept="image/png,image/jpeg"></label><button class="btn-primary" type="submit">Save school QR</button><button id="rfQrRemove" type="button" class="btn-secondary">Remove QR</button></form>
        <img id="rfQrAdminPreview" alt="School payment QR" class="rf-portal-qr" hidden><small>Manual payment only. This does not verify payments or create receipts.</small>
-       <h3>Teacher subject assignments</h3><form id="rfPortalAssignmentForm"><label>Staff<select name="staffId" required></select></label><label>Class<select name="classKey" required></select></label><label>Subject<input name="subject" required maxlength="80" placeholder="Mathematics"></label><button type="submit" class="btn-primary">Assign subject</button></form><div id="rfPortalAssignments"></div>
+       <h3>Teacher subject presets (optional)</h3><form id="rfPortalAssignmentForm"><label>Staff<select name="staffId" required></select></label><label>Class<select name="classKey" required></select></label><label>Subject<input name="subject" required maxlength="80" placeholder="Mathematics"></label><button type="submit" class="btn-primary">Assign subject</button></form><div id="rfPortalAssignments"></div>
        <h3>Student login accounts</h3><div id="rfPortalStudents"></div><h3>Staff login accounts</h3><div id="rfPortalStaff"></div>
       </details>
     </section>
@@ -1456,7 +1456,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
     <script src="school-state.js?v=2"></script><script src="results.js"></script>
-    <script src="document.js?v=2.58"></script>
+    <script src="document.js?v=2.59"></script>
     <script src="fee-request.js?v=2"></script>
     <script src="fee-ledger.js?v=1.13"></script>
     <script src="transport-register.js?v=6"></script>
@@ -1464,7 +1464,7 @@
     <script src="activity-history.js?v=1.1"></script>
     <script src="money-report.js?v=23"></script>
     <script src="profit-loss.js?v=4"></script>
-    <script src="transfer-tools.js?v=1.9"></script>
+    <script src="transfer-tools.js?v=1.10"></script>
     <script src="gate-pass.js?v=2"></script>
     <script src="staff-attendance.js?v=17"></script>
     <script src="transfer-certificate.js?v=4"></script>

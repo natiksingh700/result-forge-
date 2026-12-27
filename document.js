@@ -499,7 +499,7 @@ document.addEventListener('DOMContentLoaded', () => {
             resetTabs();
             manageView.classList.remove('hidden');
             setActiveSidebarNav('tabManageBtn');
-            renderDbTable();
+            renderDbTable();fetchRoster().then(()=>{if(!manageView.classList.contains('hidden'))renderDbTable();}).catch(()=>{});
         });
         let previousSettingsTab = tabManageBtn;
         document.getElementById('userProfileWidget')?.addEventListener('click', () => {
@@ -2111,8 +2111,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (exportDbBtn) {
-        exportDbBtn.addEventListener('click', () => {
-            const db = getDb();
+        exportDbBtn.addEventListener('click', async () => {
+            let db;try{db=await fetchRoster();renderDbTable();}catch(err){alert(err.message);return;}
             if (db.length === 0) {
                 alert("The database is empty. There is nothing to export.");
                 return;
@@ -5093,7 +5093,7 @@ document.addEventListener('DOMContentLoaded', () => {
         renderDbTable();
         renderFeeClassFolders();
     };
-    window.rfStudents={getDb,saveDb,renderDbTable,refreshSavedAdmitCards,
+    window.rfStudents={getDb,saveDb,renderDbTable,refreshSavedAdmitCards,fetchRoster,
         async flush(){
             if(resultSaveTimer){clearTimeout(resultSaveTimer);resultSaveTimer=null;if(!await saveDb(resultSaveData,false,null,resultSaveVersion))throw Error('Result could not be saved.');}
             if(feeSaveTimer)await flushFeeSave();
