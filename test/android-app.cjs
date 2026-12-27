@@ -25,7 +25,7 @@ const base='http://127.0.0.1:'+ (process.env.PORT||5091)+'/',apk=fs.readFileSync
   await p.screenshot({path:'/tmp/rf-app-home.png',fullPage:false});
   const targets=[
    ['tabManageBtn','students','manageView'],['tabGenerateBtn','students','generateView'],['navShowAdmitCardBtn','students','admitCardView'],
-   ['navStaffRulesBtn','staff','staffRulesPage'],['navStaffDatabaseBtn','staff','staffDatabasePage'],['navStaffAttendanceBtn','staff','staffAttendancePage'],
+   ['navStaffRulesBtn','staff','staffRulesPage'],['navStaffDatabaseBtn','staff','staffDatabasePage'],['navStaffAttendanceBtn','staff','staffAttendancePage'],['navStaffReportsBtn','staff','staffReportsPage'],
    ['navShowFeeManagerBtn','fees','feeFoldersView'],['navShowTransportBtn','fees','transportRegisterView'],
    ['navShowUniformBtn','fees','extraFeeView'],['navShowExamBtn','fees','extraFeeView'],['navShowMaterialBtn','fees','extraFeeView'],
    ['navShowReportBtn','accounts','moneyReportView'],['navShowProfitLossBtn','accounts','profitLossView'],

@@ -32,6 +32,13 @@ CREATE TABLE IF NOT EXISTS portal_homework_batches(
  user_email text NOT NULL,staff_id text NOT NULL,request_id text NOT NULL,payload_hash text NOT NULL,entry_count integer NOT NULL,
  PRIMARY KEY(user_email,staff_id,request_id));
 
+CREATE TABLE IF NOT EXISTS portal_daily_reports(
+ user_email text NOT NULL,staff_id text NOT NULL,report_date date NOT NULL,
+ class_key text NOT NULL,subject_key text NOT NULL,subject_name text NOT NULL,teacher_name text NOT NULL,
+ details text NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(user_email,staff_id,report_date,class_key,subject_key));
+CREATE INDEX IF NOT EXISTS portal_daily_reports_date ON portal_daily_reports(user_email,report_date,staff_id);
+
 CREATE OR REPLACE FUNCTION rf_portal_roll(p_email text,p_role text,p_id text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE v_roll text;
 BEGIN
@@ -189,6 +196,21 @@ function install(app,{pool,dbReady,requireAuth,secret}){
    return {...counts,next:rows.length>20?batch[batch.length-1].id:null};
   });
  });
+ function reportDate(value){const date=clean(value)||school.todayInIndia();if(!school.dateOK(date)||date>school.todayInIndia())throw fail('Choose a valid report date, not a future date.');return date;}
+ const reportColumns="staff_id,report_date::text AS report_date,class_key,subject_name,teacher_name,details,created_at,updated_at";
+ admin('get','/daily-reports',async(email,req)=>{
+  const date=reportDate(req.query.date);
+  const [staff,reports]=await Promise.all([
+   pool.query("SELECT id,name,staff_code,archived FROM staff_attendance_people WHERE user_email=$1 AND NOT archived ORDER BY name,staff_code",[email]),
+   pool.query('SELECT '+reportColumns+' FROM portal_daily_reports WHERE user_email=$1 AND report_date=$2 ORDER BY teacher_name,class_key,subject_name',[email,date])
+  ]);
+  const people=new Map(staff.rows.map(p=>[p.id,{...p,reports:[]}]));
+  for(const report of reports.rows){
+   if(!people.has(report.staff_id))people.set(report.staff_id,{id:report.staff_id,name:report.teacher_name,staff_code:'',archived:true,reports:[]});
+   people.get(report.staff_id).reports.push(report);
+  }
+  return {date,today:school.todayInIndia(),staff:[...people.values()].sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id))};
+ });
  admin('get','/staff-view/:id',async(email,req)=>{
   const member=await getMember(pool,email,'staff',req.params.id);if(!member)throw fail('Staff not found.',404);
   const yr=academic.yearForDate(),[assignments,homework]=await Promise.all([pool.query('SELECT class_key,subject_name FROM portal_assignments WHERE user_email=$1 AND staff_id=$2 AND session_year=$3',[email,member.id,yr]),pool.query('SELECT id,class_key,subject_name,title,details,due_date FROM portal_homework WHERE user_email=$1 AND staff_id=$2 AND session_year=$3 ORDER BY created_at DESC',[email,member.id,yr])]);return {member,photo:await staffPhoto(email,member.id),assignments:assignments.rows,homework:homework.rows};
@@ -345,6 +367,30 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   if(i.role!=='staff')throw fail('Staff access required.',403);
   const classKey=norm(req.query.classKey);if(!(await classes(i.user_email)).includes(classKey))throw fail('Choose a valid class.',400);
   return {classKey,subjects:await subjectsFor(i.user_email,classKey)};
+ });
+ memberRoute('get','/daily-reports',async(i,req)=>{
+  if(i.role!=='staff')throw fail('Staff access required.',403);
+  const date=reportDate(req.query.date);
+  const reports=await pool.query('SELECT '+reportColumns+' FROM portal_daily_reports WHERE user_email=$1 AND staff_id=$2 AND report_date=$3 ORDER BY class_key,subject_name',[i.user_email,i.member_id,date]);
+  return {date,today:school.todayInIndia(),reports:reports.rows};
+ });
+ memberRoute('post','/daily-reports',async(i,req)=>{
+  if(i.role!=='staff')throw fail('Staff access required.',403);
+  const date=reportDate(req.body?.date),classKey=norm(req.body?.classKey),subject=clean(req.body?.subject),details=clean(req.body?.details);
+  if(typeof req.body?.details!=='string'||!details||details.length>4000||details.includes('\0')||!subject||subject.length>80||!classKey||classKey.length>80)throw fail('Choose a class and subject and enter what you taught (up to 4000 characters).');
+  return school.transaction(pool,async c=>{
+   const current=await getMember(c,i.user_email,'staff',i.member_id);
+   const session=await c.query("SELECT 1 FROM portal_sessions s JOIN portal_credentials p USING(user_email,role,member_id) WHERE s.token_hash=$1 AND s.user_email=$2 AND s.member_id=$3 AND s.role='staff' AND s.expires_at>now() AND NOT p.must_change",[i.tokenHash,i.user_email,i.member_id]);
+   if(!current||!session.rowCount)throw fail('Sign in again.',401);
+   if(!(await classes(i.user_email,c)).includes(classKey))throw fail('Choose a valid class for your school.');
+   const allowed=(await subjectsFor(i.user_email,classKey,c)).find(x=>norm(x)===norm(subject));
+   if(!allowed)throw fail('Choose a subject configured for this class.');
+   const r=await c.query(`INSERT INTO portal_daily_reports(user_email,staff_id,report_date,class_key,subject_key,subject_name,teacher_name,details)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+    ON CONFLICT(user_email,staff_id,report_date,class_key,subject_key) DO UPDATE SET details=excluded.details,subject_name=excluded.subject_name,teacher_name=excluded.teacher_name,updated_at=now()
+    RETURNING ${reportColumns}`,[i.user_email,i.member_id,date,classKey,norm(allowed),allowed,current.name,details]);
+   return {report:r.rows[0]};
+  });
  });
  memberRoute('post','/homework/batch',async(i,req)=>{
   if(i.role!=='staff')throw fail('Staff access required.',403);

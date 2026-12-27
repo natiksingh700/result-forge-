@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="profit-loss.css?v=1">
     <link rel="stylesheet" href="app-layout.css?v=1">
     <link rel="stylesheet" href="payment-settings.css?v=3">
-    <link rel="stylesheet" href="portal.css?v=8">
+    <link rel="stylesheet" href="portal.css?v=10">
     <link rel="stylesheet" href="premium.css?v=1">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
@@ -141,6 +141,7 @@
                     <button type="button" class="btn-secondary tab-btn sidebar-item" id="navStaffRulesBtn"><i class="ph ph-clock"></i><span>Attendance Rules &amp; School Timings</span></button>
                     <button type="button" class="btn-secondary tab-btn sidebar-item" id="navStaffDatabaseBtn"><i class="ph ph-users"></i><span>Staff Database</span></button>
                     <button type="button" class="btn-secondary tab-btn sidebar-item" id="navStaffAttendanceBtn"><i class="ph ph-calendar-check"></i><span>Staff Attendance</span></button>
+                    <button type="button" class="btn-secondary tab-btn sidebar-item" id="navStaffReportsBtn"><i class="ph ph-notebook"></i><span>Staff Reports</span></button>
                 </div>
             </div>
             <div class="sidebar-nav-section">
@@ -236,6 +237,12 @@
  <p id="staffMessage" role="status" aria-live="polite"></p>
  <p id="staffDemo" class="staffNotice" hidden>Shared demo: enrollment and attendance changes are disabled to protect staff privacy. Sign in to a private school account to try them.</p>
  <div id="staffWriteArea">
+  <section id="staffReportsPage" hidden>
+   <div class="staffPanel rf-daily-report-panel">
+    <div class="rf-report-toolbar"><div><h3>Daily teaching reports</h3><p>Choose a date, then expand a staff member to see what they taught.</p></div><label>Report date <input type="date" id="staffReportDate" aria-label="Staff report date"></label><button type="button" class="btn-secondary" id="staffReportRefresh">Refresh</button></div>
+    <p id="staffReportStatus" role="status"></p><div id="staffReportList" class="rf-report-list"></div>
+   </div>
+  </section>
   <section id="staffRulesPage" hidden>
    <div class="staffRulesOverview"><h3>Current school rules (IST)</h3><p id="staffRulesCurrent" role="status"></p><p class="staffHint">Set the rules for this school only. Changes never alter past attendance.</p></div>
    <form id="staffRulesForm" class="staffPanel staffRulesPanel">
@@ -1476,7 +1483,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
     <script src="school-state.js?v=2"></script><script src="results.js"></script>
-    <script src="document.js?v=2.66"></script>
+    <script src="document.js?v=2.66.1"></script>
     <script src="fee-request.js?v=2"></script>
     <script src="fee-ledger.js?v=1.19"></script>
     <script src="transport-register.js?v=11"></script>
@@ -1486,12 +1493,12 @@
     <script src="profit-loss.js?v=4"></script>
     <script src="transfer-tools.js?v=1.23"></script>
     <script src="gate-pass.js?v=2"></script>
-    <script src="staff-attendance.js?v=17"></script>
+    <script src="staff-attendance.js?v=18"></script>
     <script src="transfer-certificate.js?v=4"></script>
     <script src="school.js?v=4"></script>
     <script src="payment-settings.js?v=3"></script>
     <script defer src="portal-admin.js?v=5"></script>
-    <script src="app-layout.js?v=5"></script>
+    <script src="app-layout.js?v=6"></script>
     <script src="app-update.js?v=2"></script>
 <dialog id="rfPortalDialog" class="rf-portal-dialog"><header><h2 id="rfPortalDialogTitle"></h2><button type="button" id="rfPortalDialogClose" class="btn-secondary">Close</button></header><div id="rfPortalDialogBody"></div></dialog>
 </body>

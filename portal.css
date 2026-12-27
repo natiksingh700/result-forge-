@@ -129,3 +129,31 @@ html:not(.rf-android-app) #rpDashboard[data-role=staff] #rpAccountCard{display:b
 .rp-fee-payment{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:start;gap:6px;border:1px solid #dce7f5;background:#fbfdff;border-left:4px solid #4c86dd;border-radius:12px;padding:12px;margin-bottom:8px}
 .rp-fee-payment>div{flex:1 1 160px;min-width:0}.rp-fee-payment strong,.rp-fee-payment small{display:block;overflow-wrap:anywhere}.rp-fee-payment strong{color:#15395f;font-size:14px}.rp-fee-payment small{font-size:11px;color:#66809c;line-height:1.5;margin-top:4px}.rp-fee-payment .rp-fee-amount{font-size:16px;font-weight:800;color:#187648}
 @media(max-width:480px){.rp-fee-categories{grid-template-columns:repeat(2,minmax(0,1fr))}.rp-fee-payment>div{flex-basis:125px}}
+
+/* Daily class-wise teaching reports. */
+#rpDailyReport{grid-column:1/-1}
+#rpDailyReportForm{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0}
+#rpDailyReportForm .rp-wide-field{grid-column:1/-1}
+#rpDailyReportForm button[type=submit]{grid-column:1/-1}
+.rf-report-toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
+.rf-report-toolbar h3{margin:0}.rf-report-toolbar p{margin:5px 0;color:#607792}
+.rf-report-toolbar label{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-weight:700}
+.rf-report-toolbar input[type=date]{width:auto;max-width:100%;padding:8px 10px}
+.rf-report-list{display:grid;gap:10px}
+.rf-report-dropdown{border:1px solid #d8e4f4;border-radius:13px;overflow:hidden;background:#fff}
+.rf-report-dropdown summary{cursor:pointer;display:flex;align-items:center;gap:12px;padding:13px 15px;list-style:none}
+.rf-report-dropdown summary::-webkit-details-marker{display:none}
+.rf-report-dropdown summary::after{content:"▾";font-size:19px;color:#315b91}
+.rf-report-dropdown[open] summary::after{transform:rotate(180deg)}
+.rf-report-name{display:grid;flex:1;min-width:0;overflow-wrap:anywhere}
+.rf-report-name small{color:#647b97;font-size:12px}
+.rf-report-count{border-radius:18px;padding:5px 9px;font-size:12px;font-weight:700;white-space:nowrap;background:#eef2f8;color:#506783}
+.rf-report-count.submitted{background:#e1f6eb;color:#17683e}
+.rf-report-entries{padding:0 12px 12px;display:grid;gap:8px}
+.rf-report-entry{border:1px solid #dae6f5;border-left:4px solid #235fe2;border-radius:10px;background:#f4f8ff;padding:12px;min-width:0;color:#193c65}
+.rf-report-entry p{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}
+.rf-report-entry small{color:#607792}
+#rpDailyReportMessage{color:#275b91}
+.rf-android-app #rpDashboard[data-role=staff] #rpAppNav{grid-template-columns:repeat(5,minmax(0,1fr))}
+.rf-android-app #rpDashboard[data-rp-view=reports] #rpDailyReport{display:block!important;margin-bottom:14px}
+@media(max-width:620px){#rpDailyReportForm{grid-template-columns:1fr}.rf-report-toolbar{gap:8px}.rf-report-dropdown summary{padding:10px;gap:8px}.rf-report-count{font-size:11px}}
