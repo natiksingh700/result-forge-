@@ -12,6 +12,7 @@ require('dotenv').config();
 
 const school = require('./school-data');
 const paymentSettings=require('./payment-settings-api');
+const portals=require('./school-portals-api');
 const academic = require('./academic-session');
 const app = express();
 const staffAttendance = require('./staff-attendance-api');
@@ -44,7 +45,7 @@ app.get('/download/resultforge.apk',(req,res)=>{
 });
 // Only publish browser assets. Keep tests and server modules private.
 app.use((req,res,next)=>{
-    if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:payment-settings|app-layout|app-update|android-app|activity-history|document|fee-ledger|transport-register|extra-fee-register|fee-request|money-report|profit-loss|results|school|school-state|transfer-tools|transfer-certificate|gate-pass|staff-attendance|script)\.js)$/.test(req.path))return next();
+    if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:portal-admin|role-portal|payment-settings|app-layout|app-update|android-app|activity-history|document|fee-ledger|transport-register|extra-fee-register|fee-request|money-report|profit-loss|results|school|school-state|transfer-tools|transfer-certificate|gate-pass|staff-attendance|script)\.js)$/.test(req.path))return next();
     res.sendStatus(404);
 });
 app.use(express.static(__dirname, {
@@ -278,7 +279,9 @@ async function initDb() {
 
         await migration.query(`CREATE INDEX IF NOT EXISTS idx_fee_ledger_payments_student_year ON fee_ledger_payments (user_email, student_id, academic_year, payment_date, payment_time)`);
 
+        await portals.setupTables(migration);
         await staffAttendance.setup(migration);
+        await portals.setupTriggers(migration);
         await paymentSettings.setup(migration);
         await migration.query('COMMIT');
     } catch (error) {
@@ -689,6 +692,7 @@ async function writeAuditEvent(req, event, db = pool) {
 school.install(app,{pool,dbReady,requireAuth,writeAuditEvent,secret:AUTH_TOKEN_SECRET});
 require('./report-api')(app, { pool, dbReady, requireAuth, writeAuditEvent });
 staffAttendance.install(app,{pool,dbReady,requireAuth,secret:AUTH_TOKEN_SECRET,writeAuditEvent});
+portals.install(app,{pool,dbReady,requireAuth,secret:AUTH_TOKEN_SECRET});
 // Payment collection was cancelled. Retain legacy preference table only for signed backup compatibility.
 app.all('/api/payment-settings',requireAuth,(_req,res)=>res.status(410).json({error:'Online payment settings are no longer available.'}));
 
@@ -1119,11 +1123,11 @@ app.post('/api/settings', requireAuth, async (req, res) => {
 // ---------------- STUDENTS ENDPOINTS ---------------- //
 
 
-const rosterSQL=`SELECT s.*,p.start_year AS "academicYearStart",p.admission_year AS "admissionYearStart",p.admission_date::text AS "admissionDate",p.completed AS "academicCompleted" FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 ORDER BY s.id`;
-const rosterVersion=rows=>crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex');
+const rosterSQL=`SELECT s.*,p.start_year AS "academicYearStart",p.admission_year AS "admissionYearStart",p.admission_date::text AS "admissionDate",p.completed AS "academicCompleted",r.roll_number AS "portalRollNumber",(pc.member_id IS NOT NULL) AS "portalEnabled",(pc.temporary_password IS NOT NULL) AS "portalInitialAvailable" FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id LEFT JOIN portal_roll_numbers r ON r.user_email=s.user_email AND r.role='student' AND r.member_id=s.id LEFT JOIN portal_credentials pc ON pc.user_email=s.user_email AND pc.role='student' AND pc.member_id=s.id WHERE s.user_email=$1 ORDER BY s.id`;
+const rosterVersion=rows=>crypto.createHash('sha256').update(JSON.stringify(rows.map(({portalRollNumber,portalEnabled,portalInitialAvailable,...row})=>row))).digest('hex');
 const rosterView=rows=>rows.map(r=>({
     ...r,resultData:undefined,subjects:JSON.parse(r.subjects||'[]'),...JSON.parse(r.resultData||'{}'),
-    academicYearStart:r.academicYearStart,admissionYearStart:r.admissionYearStart,admissionDate:r.admissionDate,academicCompleted:r.academicCompleted
+    academicYearStart:r.academicYearStart,admissionYearStart:r.admissionYearStart,admissionDate:r.admissionDate,academicCompleted:r.academicCompleted,portalRollNumber:r.portalRollNumber,portalEnabled:r.portalEnabled,portalInitialAvailable:r.portalInitialAvailable
 }));
 async function rosterSnapshot(c,email){
     const rows=(await c.query(rosterSQL,[email])).rows;
