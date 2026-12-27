@@ -195,6 +195,7 @@ async function initDb() {
         await migration.query(academic.schema);
         await migration.query(school.migration);
         await migration.query(require('./transport-data').schema);
+        await migration.query(require('./regular-late-fee').schema);
         await migration.query(require('./extra-fee-data').schema);
         // A receipt's class belongs to its allocated session, not the date cash
         // arrived or the pupil's current class. Existing snapshots stay immutable.
@@ -1570,7 +1571,7 @@ app.get('/api/fee-ledger/class-summary', requireAuth, async (req, res) => {
     if(year!==null&&(!Number.isInteger(year)||year<1000||year>current))return res.status(400).json({error:'Choose a valid academic year.'});
     try {
         const [result,archivedResult,historyResult] = await Promise.all([pool.query(`
-            SELECT s.id AS student_id,s."classSection" AS current_class,p.start_year,p.admission_year,p.completed,
+            SELECT s.id AS student_id,s."classSection" AS current_class,p.start_year,p.admission_year,p.completed,p.admission_date::text AS admission_date, jsonb_build_object('feeAmount',s."resultData"::jsonb->'feeAmount','feeDiscount',s."resultData"::jsonb->'feeDiscount')::text AS fee_data,
                 (SELECT COALESCE(SUM(y.opening_balance), 0) FROM fee_ledger_years y
                  WHERE y.user_email=s.user_email AND y.student_id=s.id AND ($2::text IS NULL OR left(y.academic_year,4)=$2)) AS opening_balance_total,
                 (SELECT COALESCE(SUM(pmt.amount), 0) FROM fee_ledger_payments pmt
@@ -1621,6 +1622,8 @@ app.get('/api/fee-ledger/class-summary', requireAuth, async (req, res) => {
           UNION SELECT left(academic_year,4)::integer FROM fee_ledger_payments WHERE user_email=$1
           UNION SELECT left(academic_year,4)::integer FROM fee_ledger_month_discounts WHERE user_email=$1
           ORDER BY 1 DESC`,[email])]);
+        await require('./regular-late-fee').classData(pool,email,year,result.rows);
+        for(const row of result.rows){delete row.fee_data;delete row.admission_date;}
         const archived=archivedResult.rows,history=historyResult.rows.map(x=>x.start_year);
         res.json({students:result.rows,archived,currentYear:current,years:[current,...history.filter(y=>y>=1000&&y<current)]});
     }catch(err){console.error('Fee ledger class summary error:',err);res.status(500).json({error:'Unable to refresh class fee totals.'});}
@@ -1695,6 +1698,15 @@ app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
             const settings=settingsResult.rows[0]?.payload||{};
             const isNew=profile.admission_year===profile.start_year,f=academic.feeFor(profile.classSection,JSON.parse(profile.resultData||'{}'),settings,isNew);
             Object.assign(y,{class_section:profile.classSection,base_fee:f.base,admission_fee:f.admission,new_admission:isNew});
+        }
+        const late=require('./regular-late-fee'),rules=await late.rulesFor(pool,email,studentId);
+        for(const y of years.rows){
+            const start=Number(y.academic_year.slice(0,4)),h=histories.find(x=>x.start_year===start),d=discounts.rows.filter(x=>Number(x.academic_year.slice(0,4))===start),pays=payments.rows.filter(x=>Number(x.academic_year.slice(0,4))===start);
+            const opts=rules.filter(r=>r.start_year===start);
+            if(!opts.length)continue;
+            const admissionDate=profile?.admission_date?new Date(profile.admission_date).toISOString().slice(0,10):null;
+            const calc=late.calculate({year:start,base:y.base_fee,admissionDate,rules:opts,payments:pays.map(p=>({...p,date:new Date(p.payment_date).toISOString().slice(0,10)})),discounts:d,legacyDiscount:!d.length&&!pays.length&&!y.created_at?(h?.legacy_discount??JSON.parse(profile?.resultData||'{}').feeDiscount):0});
+            y.late_fee=calc.total;y.late_fee_months=calc.months;y.late_fee_rules=calc.rules;
         }
         res.json({ years: years.rows, payments: payments.rows, discounts: discounts.rows,archived });
     } catch (err) {

@@ -669,6 +669,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
         return after;
     });
     require('./transport-data').install(route,writeAuditEvent);
+    require('./regular-late-fee').install(route,writeAuditEvent);
     require('./extra-fee-data').install(route,writeAuditEvent);
     require('./school-backup')(route, secret, writeAuditEvent);
 }

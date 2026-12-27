@@ -282,13 +282,15 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  });
  async function regularFeeBalances(email,id,payments){
   const params=[email,id],current=academic.yearForDate();
-  const [profile,history,settings,discounts,ledgerYears]=await Promise.all([
+  const [profile,history,settings,discounts,ledgerYears,lateRules,monthDiscounts]=await Promise.all([
    pool.query(`SELECT p.*,s."classSection",s."resultData" FROM student_session_profiles p JOIN students s
      ON s.user_email=p.user_email AND s.id=p.student_id WHERE p.user_email=$1 AND p.student_id=$2`,params),
    pool.query('SELECT start_year,base_fee,admission_fee,legacy_discount FROM student_session_history WHERE user_email=$1 AND student_id=$2',params),
    pool.query("SELECT jsonb_build_object('fees',payload->'fees','admissionFees',payload->'admissionFees') AS payload FROM school_records WHERE user_email=$1",[email]),
    pool.query('SELECT left(academic_year,4)::integer AS session,SUM(amount) AS amount FROM fee_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 GROUP BY left(academic_year,4)',params),
-   pool.query('SELECT DISTINCT left(academic_year,4)::integer AS session FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2',params)
+   pool.query('SELECT DISTINCT left(academic_year,4)::integer AS session FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2',params),
+   require('./regular-late-fee').rulesFor(pool,email,id),
+   pool.query('SELECT academic_year,month,amount FROM fee_ledger_month_discounts WHERE user_email=$1 AND student_id=$2',params)
   ]);
   const p=profile.rows[0],rows=payments.filter(r=>r.category==='regular'),start=r=>Number(r.academic_year.slice(0,4)),hist=new Map(history.rows.map(r=>[r.start_year,r]));
   const dueYears=new Set([...hist.keys(),...discounts.rows.map(r=>r.session),...ledgerYears.rows.map(r=>r.session),...rows.map(start)]);if(p&&!p.completed)dueYears.add(current);
@@ -297,8 +299,9 @@ function install(app,{pool,dbReady,requireAuth,secret}){
    const h=hist.get(y),paid=rows.filter(r=>start(r)===y).reduce((n,r)=>n+cents(r.amount),0),d=discounts.rows.find(r=>r.session===y);
    const info=y===current&&p&&!p.completed?academic.feeFor(p.classSection,JSON.parse(p.resultData||'{}'),settings.rows[0]?.payload||{},p.admission_year===p.start_year):h?{base:h.base_fee,admission:h.admission_fee,discount:h.legacy_discount}:null;
    const hasLedger=rows.some(r=>start(r)===y)||!!d||ledgerYears.rows.some(r=>r.session===y),discount=hasLedger?cents(d?.amount):cents(info?.discount);
-   const total=info?cents(info.base)+cents(info.admission):null,configured=total!==null&&total>0,net=configured?Math.max(0,total-discount):null;
-   out.push({academic_year:academic.yearLabel(y),fee:configured?total/100:null,discount:discount/100,paid:paid/100,due:net==null?null:Math.max(0,net-paid)/100});
+   const late=require('./regular-late-fee').calculate({year:y,base:info?.base,admissionDate:p?.admission_date?new Date(p.admission_date).toISOString().slice(0,10):null,rules:lateRules.filter(r=>r.start_year===y),payments:rows.filter(r=>start(r)===y).map(r=>({...r,date:new Date(r.payment_date).toISOString().slice(0,10)})),discounts:monthDiscounts.rows.filter(r=>start(r)===y),legacyDiscount:hasLedger?0:info?.discount});
+   const total=info?cents(info.base)+cents(info.admission)+cents(late.total):null,configured=total!==null&&total>0,net=configured?Math.max(0,total-discount):null;
+   out.push({academic_year:academic.yearLabel(y),fee:configured?total/100:null,late_fee:late.total,late_fee_months:late.months,discount:discount/100,paid:paid/100,due:net==null?null:Math.max(0,net-paid)/100});
   }
   return out;
  }
