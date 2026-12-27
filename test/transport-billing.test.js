@@ -65,3 +65,16 @@ test('opening balance splits equally with exact cents and zero nonchargeable mon
  assert.deepEqual(q.slice(0,5).map(m=>m.amount),[0,0,33.33,33.33,33.34]);
  assert.throws(()=>splitOpeningBalance(2026,100,11,sessionMonths(2026).slice(2)));
 });
+test('a waiver exceeding the selected month reduces other configured installments without becoming a cash payment',()=>{
+ const {monthlyBalances,sessionMonths}=require('../transport-billing');
+ const plan=sessionMonths(2026).map(month=>({month,amount:1000,configured:true}));
+ const {months}=monthlyBalances(2026,plan,[{payment_date:'2026-12-01',amount:300}],[{month:'12',amount:1500}]);
+ const dec=months.find(m=>m.month==='2026-12');
+ assert.equal(dec.recordedDiscount,1500);assert.equal(dec.discount,1000);
+ assert.equal(months.find(m=>m.month==='2026-04').discount,500);
+ assert.equal(months.reduce((sum,m)=>sum+m.discount,0),1500);
+ assert.equal(months.reduce((sum,m)=>sum+m.paid,0),300);
+ assert.equal(months.reduce((sum,m)=>sum+m.due,0),10200);
+ const extreme=monthlyBalances(2026,plan,[],[{month:'12',amount:13000}]).months;
+ assert(extreme.every(m=>m.due===0&&m.paid===0));
+});

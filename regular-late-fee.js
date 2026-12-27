@@ -35,13 +35,13 @@ function calculate({year,base,admission=0,admissionDate,rules=[],payments=[],dis
  let penalty=0;
  const schedule=eligible.map((month,i)=>({month,installment:(each+(i===eligible.length-1?total-each*eligible.length:0))/100,discount:((dd.get(month.slice(5))||0)+(legacyEach+(i===eligible.length-1?legacy-legacyEach*eligible.length:0)))/100}));
  const plan=schedule.map(m=>({month:m.month,amount:m.installment,configured:true})),monthDiscounts=schedule.map(m=>({month:m.month.slice(5),amount:m.discount}));
- const balancesAt=date=>monthlyBalances(year,plan,receipts.filter(p=>p.date<=date).map(p=>({payment_date:p.date,amount:p.amount/100})),monthDiscounts);
+ const balancesAt=(date,cutoffOnly=false)=>monthlyBalances(year,plan,receipts.filter(p=>p.date<=date).map(p=>({payment_date:p.date,amount:p.amount/100})),cutoffOnly?monthDiscounts.filter(d=>schedule.find(m=>m.month.slice(5)===d.month)?.month<=date.slice(0,7)):monthDiscounts);
  const months=schedule.map(({month,installment,discount})=>{
   const rule=[...sorted].reverse().find(r=>r.effective_month<=month);
   const [y,m]=month.split('-').map(Number),dueDay=new Date(Date.UTC(y,m,0)).getUTCDate();
   const cutoff=month+'-'+String(dueDay).padStart(2,'0');
   if(!rule)return {month,installment,discount,due_date:cutoff,late_fee:0,configured:false};
-  const unpaid=cents(balancesAt(cutoff).months.find(m=>m.month===month)?.due);
+  const unpaid=cents(balancesAt(cutoff,true).months.find(m=>m.month===month)?.due);
   // One charge after a month's deadline, not a daily or compound fine.
   const late=today>cutoff&&unpaid>0?cents(rule.amount):0;penalty+=late;
   return {month,installment,discount,due_date:cutoff,late_fee:late/100,configured:true,unpaid_at_cutoff:unpaid/100,rate:Number(rule.amount)};
@@ -52,7 +52,7 @@ function calculate({year,base,admission=0,admissionDate,rules=[],payments=[],dis
  const regular=balancesAt(today);
  const byMonth=new Map(regular.months.map(m=>[m.month,m]));
  let credit=latePaid;
- for(const m of months){const r=byMonth.get(m.month);m.regular_paid=r?.paid||0;m.regular_received=r?.received||0;m.regular_due=r?.due??null;const used=Math.min(credit,cents(m.late_fee));credit-=used;m.late_paid=used/100;m.late_due=(cents(m.late_fee)-used)/100;}
+ for(const m of months){const r=byMonth.get(m.month);m.recorded_discount=m.discount;m.discount=r?.discount??m.discount;m.regular_paid=r?.paid||0;m.regular_received=r?.received||0;m.regular_due=r?.due??null;const used=Math.min(credit,cents(m.late_fee));credit-=used;m.late_paid=used/100;m.late_due=(cents(m.late_fee)-used)/100;}
  return {total:penalty/100,paid:latePaid/100,due:Math.max(0,penalty-latePaid)/100,months,rules};
 }
 async function classPolicies(c,email,year=null){

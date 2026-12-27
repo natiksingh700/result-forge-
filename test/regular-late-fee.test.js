@@ -53,3 +53,15 @@ test('common class late fee default carries into next year, not prior sessions',
  assert.equal(policiesForYear(rules,'5TH',2027)[0].effective_month,'2027-04');
  assert.equal(policiesForYear(rules,'6TH',2027).length,0);
 });
+test('regular fee monthly amounts reconcile with annual waivers and real cash',()=>{
+ const r=calculate({year:2026,base:12000,today:'2026-12-27',discounts:[{month:'12',amount:1500}],payments:[{date:'2026-12-15',amount:300}]});
+ assert.equal(r.months.reduce((s,m)=>s+m.discount,0),1500);
+ assert.equal(r.months.reduce((s,m)=>s+m.regular_paid,0),300);
+ assert.equal(r.months.reduce((s,m)=>s+m.regular_due,0),10200);
+});
+
+test('a future-month surplus waiver cannot erase a legitimately accrued earlier late charge',()=>{
+ const r=calculate({...opts,today:'2027-01-05',discounts:[{month:'01',amount:2000}],payments:[{date:'2026-04-01',amount:8000}]});
+ assert.equal(r.months.find(m=>m.month==='2026-12').late_fee,100);
+ assert.equal(r.total,100);
+});

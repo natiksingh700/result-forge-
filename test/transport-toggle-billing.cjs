@@ -71,9 +71,9 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
   await p.waitForSelector('#feeLedgerView [data-month]');assert.equal(await p.locator('#feeLedgerView [data-month]').count(),12);
   assert((await p.locator('#feeLedgerView').innerText()).includes('Transport route change history'));assert((await p.locator('#feeLedgerView').innerText()).includes('Transport off'));
   const oldCard=billing.sessionMonths(year).find(m=>m<month);
-  if(oldCard)assert((await p.locator('#feeLedgerView [data-month="'+oldCard.slice(5)+'"]').innerText()).includes('Monthly fee: ₹800 · North Route'));
+  if(oldCard){const text=await p.locator('#feeLedgerView [data-month="'+oldCard.slice(5)+'"]').innerText();assert(text.includes('Monthly fee')&&text.includes('₹800')&&text.includes('Billed route: North Route'),text);}
   const newCard=billing.sessionMonths(year).find(m=>m>=month);
-  if(newCard)assert((await p.locator('#feeLedgerView [data-month="'+newCard.slice(5)+'"]').innerText()).includes('Monthly fee: ₹950 · South Route'));
+  if(newCard){const text=await p.locator('#feeLedgerView [data-month="'+newCard.slice(5)+'"]').innerText();assert(text.includes('Monthly fee')&&text.includes('₹950')&&text.includes('Billed route: South Route'),text);}
   console.log('PASS browser monthly charged route/rate and transfer date/time history');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -201,7 +201,7 @@ function install(route,writeAuditEvent){
  const modes=['Cash','UPI','Bank Transfer','Cheque','Card','Other'];
  const yearStart=label=>{if(!school.yearOK(label))throw bad('Use consecutive academic years.');return Number(label.slice(0,4));};
  const current=()=>academic.yearForDate();
- const money=x=>{if(!school.money(x)||Number(x)<0||Number(x)>9999999999.99)throw bad('Enter a valid non-negative amount.');return Number(x);};
+ const money=x=>{if(!['number','string'].includes(typeof x)||!school.money(x)||Number(x)<0||Number(x)>9999999999.99)throw bad('Enter a valid non-negative amount.');return Number(x);};
  async function owned(c,email,id,allowArchived=false){
   const s=(await c.query('SELECT s.*,p.completed,p.start_year,p.admission_date::text FROM students s LEFT JOIN student_session_profiles p ON s.user_email=p.user_email AND s.id=p.student_id WHERE s.user_email=$1 AND s.id=$2',[email,id])).rows[0];
   if(!s){
@@ -404,9 +404,9 @@ function install(route,writeAuditEvent){
    [email,s.id,y.academic_year,JSON.stringify(split)]);
  }
  route('post','transport-ledger/:studentId/years',async(c,email,body,req)=>{
-  const s=await owned(c,email,req.params.studentId),start=yearStart(body.academicYear);
+  const s=await owned(c,email,req.params.studentId),start=yearStart(body.academicYear),amount=money(body.openingBalance===undefined?0:body.openingBalance);
   if(await findYear(c,email,s.id,start))throw bad('This academic year folder already exists.',409);
-  const amount=money(body.openingBalance||0);await school.validateFeeAllocation(c,email,s.id,body.academicYear);
+  await school.validateFeeAllocation(c,email,s.id,body.academicYear);
   const y=await ensureYear(c,email,s,body.academicYear);
   await splitOpening(c,email,s,y,amount,body.chargeableMonths);
   const saved=(await c.query(`UPDATE transport_ledger_years SET opening_balance=$4,opening_balance_source='manual' WHERE user_email=$1 AND student_id=$2 AND academic_year=$3 RETURNING *`,[email,s.id,y.academic_year,amount])).rows[0];

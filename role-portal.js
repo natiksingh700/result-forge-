@@ -1,14 +1,14 @@
 (() => {
 'use strict';
 const $=id=>document.getElementById(id),role=new URLSearchParams(location.search).get('role')==='staff'?'staff':'student',key='rfMemberSession:'+role;
-const logoutKey='rfMemberLogoutPending:'+role;
+const deviceKey=window.rfDeviceKey||((x)=>x),logoutKey=deviceKey('rfMemberLogoutPending:'+role);
 let token=localStorage.getItem(logoutKey)?'':sessionStorage.getItem(key)||'',dash,appView='home',dashboardRequest=0;
 let feeData=null,feeOpen=false,feeLoading=false,feeCategory='regular',feeGeneration=0,feeTransportMonth='',feeTransportAll=false,feeRegularMonth='',feeRegularAll=false;
 const inApp=document.documentElement.classList.contains('rf-android-app');
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const msg=t=>{$('rpMessage').textContent=t;$('rpAuthMessage').textContent=t;};
 function page(name){for(const k of ['Login','Change','Dashboard'])$('rp'+k).hidden=k!==name;const inDashboard=name==='Dashboard';$('authWrapper').hidden=inDashboard;$('rpTop').hidden=!inDashboard;$('rpMain').hidden=!inDashboard;$('rpLogout').hidden=!inDashboard;window.rfSessionStartup?.finish();}
-function signout(){if(localStorage.getItem('rfLastDeviceRole')===role)localStorage.removeItem('rfLastDeviceRole');sessionStorage.removeItem(key);token='';dash=null;appView='home';dashboardRequest++;resetFeeDetails();resetDailyReport();resetAttendance();subjectOptions=[];subjectClass='';subjectRequest++;$('rpLoginForm').reset();$('rpChangeForm').reset();for(const b of document.querySelectorAll('[data-password-toggle]')){$(b.dataset.passwordToggle).type='password';b.setAttribute('aria-label','Show password');b.setAttribute('aria-pressed','false');}$('rpMissingFields').replaceChildren();$('rpStaffProfile').replaceChildren();$('rpProfileMessage').textContent='';$('rpHomeworkRows').replaceChildren();$('rpDashboard').querySelectorAll('img').forEach(x=>{x.removeAttribute('src');x.hidden=true;});page('Login');}
+function signout(){if(localStorage.getItem(deviceKey('rfLastDeviceRole'))===role)localStorage.removeItem(deviceKey('rfLastDeviceRole'));sessionStorage.removeItem(key);token='';dash=null;appView='home';dashboardRequest++;resetFeeDetails();resetDailyReport();resetAttendance();subjectOptions=[];subjectClass='';subjectRequest++;$('rpLoginForm').reset();$('rpChangeForm').reset();for(const b of document.querySelectorAll('[data-password-toggle]')){$(b.dataset.passwordToggle).type='password';b.setAttribute('aria-label','Show password');b.setAttribute('aria-pressed','false');}$('rpMissingFields').replaceChildren();$('rpStaffProfile').replaceChildren();$('rpProfileMessage').textContent='';$('rpHomeworkRows').replaceChildren();$('rpDashboard').querySelectorAll('img').forEach(x=>{x.removeAttribute('src');x.hidden=true;});page('Login');}
 async function api(path,method='GET',body){const active=token,result=await fetch('/api/portal'+path,{method,cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await result.json();if(!result.ok){if(result.status===401&&token===active)signout();throw Object.assign(Error(data.error||'Portal request failed.'),{status:result.status});}return data;}
 $('rpTitle').textContent=role==='staff'?'Staff Login':'Student Login';
 $('rpRoleLabel').textContent=role==='staff'?'Teacher & staff portal':'Student & parent portal';
@@ -21,7 +21,7 @@ document.title=(window.rfBrand?.name||'ResultForge')+(role==='staff'?' | Staff L
 for(const b of document.querySelectorAll('[data-password-toggle]'))b.addEventListener('click',()=>{const f=$(b.dataset.passwordToggle),on=f.type==='password';f.type=on?'text':'password';b.setAttribute('aria-label',on?'Hide password':'Show password');b.setAttribute('aria-pressed',String(on));});
 $('rpRollLabel').hidden=role!=='staff';$('rpStudentLabel').hidden=$('rpFatherLabel').hidden=role!=='student';
 const lf=$('rpLoginForm');lf.elements.rollNumber.required=role==='staff';lf.elements.studentName.required=lf.elements.fatherName.required=role==='student';
-lf.onsubmit=async e=>{e.preventDefault();try{msg('Signing in…');const payload=Object.fromEntries(new FormData(lf));const r=await api('/login','POST',{...payload,role});token=r.token;localStorage.removeItem(logoutKey);sessionStorage.setItem(key,token);localStorage.setItem('rfLastDeviceRole',role);if(inApp){location.reload();return;}lf.reset();lf.elements.password.type='password';document.querySelector('[data-password-toggle=rpPassword]').setAttribute('aria-label','Show password');msg('');if(r.mustChange){$('rpChangeForm').reset();page('Change');}else await load();}catch(err){msg(err.message);}};
+lf.onsubmit=async e=>{e.preventDefault();try{msg('Signing in…');const payload=Object.fromEntries(new FormData(lf));const r=await api('/login','POST',{...payload,role});token=r.token;localStorage.removeItem(logoutKey);sessionStorage.setItem(key,token);localStorage.setItem(deviceKey('rfLastDeviceRole'),role);if(inApp){location.reload();return;}lf.reset();lf.elements.password.type='password';document.querySelector('[data-password-toggle=rpPassword]').setAttribute('aria-label','Show password');msg('');if(r.mustChange){$('rpChangeForm').reset();page('Change');}else await load();}catch(err){msg(err.message);}};
 $('rpLogout').onclick=async()=>{const old=token;localStorage.setItem(logoutKey,'1');signout();msg('Signed out.');try{await fetch('/api/portal/logout',{method:'POST',cache:'no-store',headers:{Authorization:'Bearer '+old,'Content-Type':'application/json'},body:JSON.stringify({role})});}catch{}};
 $('rpAuthLogout').onclick=$('rpLogout').onclick;$('rpAppSignout').onclick=$('rpLogout').onclick;
 $('rpChangePassword').onclick=()=>page('Change');
@@ -155,7 +155,7 @@ function renderFees(){
    const due=transportMonth?.due??null;row.append(detail,el('strong',due==null?'Monthly fee not set':due>0?(feeTransportMonth>nowMonth?'Upcoming ':'DUE ')+feeCurrency.format(Number(due)):'Paid',due>0&&feeTransportMonth<=nowMonth?'rf-fee-due-pulse':'rp-fee-amount'));history.append(row);
    history.append(el('p','Payments first cover their recorded month; extra or late payments cover other unpaid months. Receipt dates remain unchanged.','rp-fee-status'));
    const toggle=el('button',feeTransportAll?'Show selected month receipts':'Show all transport receipts');toggle.type='button';toggle.onclick=()=>{feeTransportAll=!feeTransportAll;renderFees();};history.append(toggle);
-   if(!feeTransportAll)visible=visible.filter(p=>String(p.payment_date).slice(0,7)===feeTransportMonth);
+   if(!feeTransportAll)visible=visible.filter(p=>p.academic_year?.slice(0,4)===transportMonth.academic_year.slice(0,4)&&String(p.payment_date).slice(0,7)===feeTransportMonth);
   }else history.append(el('p','Your school has not configured a monthly transport rate.','rp-fee-status'));
  }
  if(feeCategory==='material'){
@@ -461,12 +461,12 @@ async function resumeMember(){
  const r=await fetch('/api/portal/resume',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({role})});
  if(r.status===401)return false;if(r.status===423){signout();const d=await r.json();msg(d.error);return false;}if(!r.ok)throw Error('Saved session is temporarily unavailable. Please retry.');
  const data=await r.json();if(localStorage.getItem(logoutKey)||data.role!==role||!data.token||(token&&token!==data.token))return false;
- token=data.token;sessionStorage.setItem(key,token);localStorage.setItem('rfLastDeviceRole',role);return true;
+ token=data.token;sessionStorage.setItem(key,token);localStorage.setItem(deviceKey('rfLastDeviceRole'),role);return true;
 }
 (async()=>{
  if(localStorage.getItem(logoutKey)){signout();fetch('/api/portal/logout',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({role})}).catch(()=>{});return;}
  if(!token){
-  try{const restored=await resumeMember();if(!restored){if(localStorage.getItem('rfLastDeviceRole')===role)localStorage.removeItem('rfLastDeviceRole');page('Login');return;}}
+  try{const restored=await resumeMember();if(!restored){if(localStorage.getItem(deviceKey('rfLastDeviceRole'))===role)localStorage.removeItem(deviceKey('rfLastDeviceRole'));page('Login');return;}}
   catch(e){msg(e.message);if(window.rfSessionStartup?.active)window.rfSessionStartup.fail('Could not connect to your saved session. Try again.');else page('Login');return;}
  }else resumeMember().catch(()=>{});
  if(token)await load();else page('Login');

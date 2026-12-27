@@ -77,7 +77,7 @@ async function save(pool,b){
 const publicPath=r=>'/school/'+r.slug;
 function middleware(pool,ready){
  return async(req,res,next)=>{
-  const raw=req.url,match=raw.match(/^\/school\/([a-z0-9-]{1,48})(?=\/|\?|$)/),host=String(req.get('host')||'').toLowerCase().split(':')[0];
+  const raw=req.url,match=raw.match(/^\/school\/([a-z0-9-]{1,48})(?=\/|\?|$)/),host=String(req.get('host')||'').toLowerCase().split(':')[0].replace(/\.$/,'');
   // The usual Render host and local test host incur no lookup for ordinary requests.
   if(!match&&(!host||host==='localhost'||host==='127.0.0.1'||host.endsWith('.onrender.com')))return next();
   try{
@@ -90,7 +90,7 @@ function middleware(pool,ready){
    if(match){const rest=raw.slice(match[0].length);if(!rest||rest[0]==='?')return res.redirect(302,publicPath(r)+'/'+rest);req.url=rest;}
    req.schoolBrand=r;req.brandPrefix=match?publicPath(r):'';
    // Branded portals are existing-school entry points, not owner/signup routes.
-   if(/^\/(?:platform-control(?:\/|$)|api\/platform-control(?:\/|$)|api\/auth\/signup(?:\/|$|\?))/.test(req.url))return res.status(404).json({error:'Not available on this school portal.'});
+   if(/^\/(?:platform-control|api\/platform-control|api\/auth\/signup)(?:\/|\?|$)/i.test(req.url))return res.status(404).json({error:'Not available on this school portal.'});
    res.set('Cache-Control','no-store');next();
   }catch(e){console.error('Brand lookup failed',e.code||e.message);res.status(503).send('School portal temporarily unavailable.');}
  };
@@ -101,7 +101,7 @@ function render(html,req){
  const prefix=req.brandPrefix||'',name=escape(r.display_name),logo=prefix+'/brand-logo';
  const apk=!!release(r),download=prefix+'/download/android.apk';
  const apkCard=apk?'<div class="rf-brand-app-card no-print"><strong>School Android app</strong><a class="rf-brand-apk-link" href="'+download+'" target="_blank" rel="noopener noreferrer">Download Android App (APK)</a><button type="button" class="rf-brand-share" data-apk-link="'+download+'">Share app link</button><small class="rf-brand-share-status" role="status"></small></div>':'';
- return html.replace('<head>',()=>'<head><base href="/"><meta name="rf-brand-prefix" content="'+escape(prefix)+'"><meta name="rf-brand-name" content="'+name+'"><meta name="rf-brand-logo" content="'+logo+'"><link rel="manifest" href="'+prefix+'/brand-manifest.json"><meta name="theme-color" content="'+r.primary_color+'"><script src="/school-brand-ui.js?v=2"></script>')
+ return html.replace('<head>',()=>'<head><base href="/"><meta name="rf-brand-prefix" content="'+escape(prefix)+'"><meta name="rf-brand-slug" content="'+escape(r.slug)+'"><meta name="rf-brand-name" content="'+name+'"><meta name="rf-brand-logo" content="'+logo+'"><link rel="manifest" href="'+prefix+'/brand-manifest.json"><meta name="theme-color" content="'+r.primary_color+'"><script src="/school-brand-ui.js?v=3"></script>')
  .replace(/<title>ResultForge/g,()=>'<title>'+name)
  .replace(/Result<span>Forge<\/span>/g,()=>name)
  .replace(/<strong>ResultForge<\/strong>/g,()=>'<strong>'+name+'</strong>')

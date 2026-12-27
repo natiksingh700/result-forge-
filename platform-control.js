@@ -76,7 +76,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   const key=rateKey(req,type);
   const r=(await pool.query(`INSERT INTO rf_platform_attempts(attempt_key,attempts,until_at) VALUES($1,1,now()+interval '15 minutes')
     ON CONFLICT(attempt_key) DO UPDATE SET attempts=CASE WHEN rf_platform_attempts.until_at<=now() THEN 1 ELSE rf_platform_attempts.attempts+1 END,
-    until_at=CASE WHEN rf_platform_attempts.until_at<=now() THEN now()+interval '15 minutes' ELSE rf_platform_attempts.until_at END RETURNING attempts`,[key])).rows[0];if(r.attempts>10)throw fail('Too many attempts. Try again in 15 minutes.',429);
+    until_at=CASE WHEN rf_platform_attempts.until_at<=now() THEN now()+interval '15 minutes' ELSE rf_platform_attempts.until_at END RETURNING attempts,until_at::text AS window`,[key])).rows[0];if(r.attempts>10)throw fail('Too many attempts. Try again in 15 minutes.',429);return {key,window:r.window};
  }
  async function issue(res,passwordHash,normalEntry=false){const token=crypto.randomBytes(32).toString('base64url');await pool.query('DELETE FROM rf_platform_sessions WHERE expires_at<=now()');await pool.query("INSERT INTO rf_platform_sessions(token_hash,expires_at,password_hash) VALUES($1,now()+interval '8 hours',$2)",[hash(token),passwordHash]);res.cookie(cookieName,token,{...cookieOpts,maxAge:8*60*60*1000});res.json(normalEntry?{ok:true,platformOwner:true,redirect:'/platform-control'}:{ok:true});}
  async function authorize(req){const token=cookie(req);if(!token)throw fail('Sign in to Platform Control.',401);const x=await pool.query('SELECT 1 FROM rf_platform_sessions s JOIN rf_platform_owner o ON o.singleton AND o.password_hash=s.password_hash WHERE s.token_hash=$1 AND s.expires_at>now() AND o.email=$2',[hash(token),ownerEmail]);if(!x.rowCount)throw fail('Sign in to Platform Control.',401);}
@@ -86,8 +86,15 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   if(!ownerEmail||email!==ownerEmail)return false;
   if(req.headers.origin&&new URL(req.headers.origin).host!==req.get('host'))throw fail('Invalid request origin.',403);
   const o=await getOwner();if(!o||o.email!==ownerEmail)return false;
-  await rate(req,'login');if(typeof password!=='string'||Buffer.byteLength(password)>72||!await bcrypt.compare(password,o.password_hash))return false;
+  const attempt=await rate(req,'login');if(typeof password!=='string'||Buffer.byteLength(password)>72||!await bcrypt.compare(password,o.password_hash)){req.rfOwnerProbe=attempt;return false;}
   await clearRate(req,'login');require('./device-sessions').clear(res,'admin');await issue(res,o.password_hash,true);return true;
+ };
+ // A successful ordinary school password is not a failed owner guess.
+ // Undo only this request's probe (never reset unrelated failures).
+ app.locals.undoOrdinaryOwnerProbe=async req=>{
+  const p=req.rfOwnerProbe;if(!p)return;
+  req.rfOwnerProbe=null;
+  await pool.query('UPDATE rf_platform_attempts SET attempts=GREATEST(0,attempts-1) WHERE attempt_key=$1 AND until_at=$2::timestamptz AND until_at>now()',[p.key,p.window]);
  };
  app.get('/api/platform-control/status',wrap(async(req,res)=>{const o=await getOwner();res.json({setupRequired:!o,configured:true});}));
  app.post('/api/platform-control/setup',wrap(async(req,res)=>{

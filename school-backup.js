@@ -46,6 +46,29 @@ const tables = {
 };
 const owner = (t) => (t === 'user_settings' ? 'email' : 'user_email');
 const invalid = (msg) => Object.assign(new Error(msg), { status: 400 });
+// A manual income converted into a student receipt is one cash movement,
+// represented exactly once even when an older signed backup is merged later.
+const conversionSource = row => /^report-conversion:([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i
+    .exec(String(row.request_key || ''))?.[1]?.toLowerCase();
+async function conversionConflict(c,email,table,row){
+    if(table==='report_entries'){
+        const converted = await c.query(
+            'SELECT receipt_no FROM fee_ledger_payments WHERE user_email=$1 AND lower(request_key)=$2 LIMIT 1',
+            [email,'report-conversion:'+String(row.id).toLowerCase()]);
+        if(converted.rowCount)return 'report_entries '+row.id+' (already converted to a fee receipt; manual income not restored)';
+    }else if(table==='fee_ledger_payments'){
+        const source=conversionSource(row);
+        if(!source)return null;
+        if((await c.query('SELECT 1 FROM report_entries WHERE user_email=$1 AND id=$2',[email,source])).rowCount)
+            return 'fee_ledger_payments '+row.receipt_no+' (original manual income still exists; convert it from View Report instead)';
+        const prior=await c.query(
+            'SELECT receipt_no FROM fee_ledger_payments WHERE user_email=$1 AND lower(request_key)=$2 LIMIT 1',
+            [email,'report-conversion:'+source]);
+        if(prior.rowCount&&String(prior.rows[0].receipt_no||'').toLowerCase()!==String(row.receipt_no||'').toLowerCase())
+            return 'fee_ledger_payments '+row.receipt_no+' (original income was already converted to another receipt)';
+    }
+    return null;
+}
 module.exports = (route, secret, audit) => {
     // Match the original v2 JSON.stringify signature byte-for-byte, but
     // serialize large table arrays one row at a time instead of duplicating the
@@ -84,9 +107,21 @@ module.exports = (route, secret, audit) => {
         return { archive, signature: sign(archive) };
     });
     const restore = async (c, email, { archive, signature } = {}, req) => {
+        // Apply the same owner locks to direct and chunked restore inside the
+        // school transaction. A lock can be added after an upload starts.
+        const platform = require('./platform-control');
+        const featureLocks = await platform.locks(c, email);
+        if (featureLocks.size) throw platform.lockedError([...featureLocks][0]);
         if (archive?.version !== 2 || archive.email !== email || sign(archive) !== signature)
             throw invalid('Use an unmodified backup from this school.');
         await c.query("SET LOCAL app.audit_suppress = 'on'");
+        // A merge can skip a changed supporting payout while restoring its
+        // historical refund. Check the final merged ledger, including all
+        // restored wage settings, before committing any changes.
+        const refunds = require('./salary-refunds');
+        const incomingRefund = Array.isArray(archive.data?.report_entries) &&
+            archive.data.report_entries.some(r => ['refund','advance-refund'].includes(r?.pay_kind));
+        const refundBefore = await refunds.readRefundState(c,email,incomingRefund);
         const archiveReceiptConflicts=collectBackupReceiptConflicts(archive.data);
         let added = 0,
             skipped = 0;
@@ -108,6 +143,8 @@ module.exports = (route, secret, audit) => {
             for (const savedRow of rows) {
                 const row=t==='report_entries'?{...savedRow,salary_excluded:savedRow.salary_excluded??false}:t==='extra_fee_payments'?{...savedRow,material_category:savedRow.material_category??null,material_item:savedRow.material_item??null}:t==='fee_ledger_years'?{...savedRow,opening_balance_source:savedRow.opening_balance_source??null}:t==='fee_ledger_payments'?{...savedRow,payment_component:savedRow.payment_component??'regular'}:t==='transport_route_rates'?{...savedRow,annual_split_months:savedRow.annual_split_months??null}:t==='transport_ledger_years'?{...savedRow,billing_months:savedRow.billing_months??null,opening_balance_source:savedRow.opening_balance_source??null,route_auto_split:savedRow.route_auto_split??false}:t==='staff_attendance_workdays'?{...savedRow,automatic:savedRow.automatic??false}:t==='staff_attendance_days'?{...savedRow,entry_at:savedRow.entry_at??null,departure_at:savedRow.departure_at??null,departure_method:savedRow.departure_method??null,shift_rules:savedRow.shift_rules??null,day_override:savedRow.day_override??null}:savedRow;
                 if (row[owner(t)] !== email) throw invalid('School mismatch.');
+                const converted = await conversionConflict(c,email,t,row);
+                if(converted){conflicts.push(converted);skipped++;continue;}
                 const receiptMatch=await reconcileBackupReceipt(c,email,t,row,archiveReceiptConflicts);
                 if(receiptMatch){
                     if(receiptMatch.conflict)conflicts.push(receiptMatch.conflict);
@@ -199,6 +236,8 @@ module.exports = (route, secret, audit) => {
                 added++;
             }
         }
+        if (refundBefore)
+            refunds.assertNoNewRefundDeficit(refundBefore, await refunds.readRefundState(c,email,true));
         if (added)
             await audit(
                 req,

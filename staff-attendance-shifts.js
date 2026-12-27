@@ -17,7 +17,7 @@ const nextDay=date=>new Date(Date.parse(date+'T00:00:00Z')+86400000).toISOString
 const label=time=>new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',minute:'2-digit'}).format(at('2026-01-01',time));
 function decorate(record,now){
  if(!record)return null;
- const r={...record};if(r.status!=='Present'){r.day_result=r.status;r.late=false;return r;}
+ const r={...record};if(r.status!=='Present'){r.day_result=r.status;r.late=false;r.entry_at=null;r.departure_at=null;r.departure_method=null;return r;}
  const schedule=r.shift_rules;
  r.late=!!(schedule&&r.entry_at&&Date.parse(r.entry_at)>+at(r.attendance_date,schedule.opening));
  if(r.day_override){r.day_result=r.day_override;return r;}

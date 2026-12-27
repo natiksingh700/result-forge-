@@ -1,0 +1,31 @@
+'use strict';
+const assert=require('node:assert/strict'),{randomUUID}=require('node:crypto'),jpeg=require('jpeg-js');
+assert.equal(process.env.RF_DISPOSABLE,'yes');
+const base='http://127.0.0.1:'+(process.env.PORT||5134)+'/',photo='data:image/jpeg;base64,'+jpeg.encode({width:100,height:100,data:Buffer.alloc(40000,220)},80).data.toString('base64');
+(async()=>{
+ let token='';const email=randomUUID()+'@example.invalid',pass=randomUUID();
+ async function api(path,method='GET',body,status=200){const r=await fetch(base+'api/'+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const d=await r.json();assert.equal(r.status,status,path+' '+JSON.stringify(d));return d;}
+ await api('auth/signup','POST',{email,pass,inviteCode:process.env.SIGNUP_CODE});token=(await api('auth/login','POST',{email,pass})).token;
+ const p=await api('staff-attendance/staff','POST',{name:'Manual QA',code:'MANUAL',role:'Teacher',photo,consent:true,embedding:Array(1024).fill(.5),model:'human-3.3.6-faceres'});
+ const today=(await api('staff-attendance')).today,date=new Date(Date.parse(today)-86400000).toISOString().slice(0,10);
+ const record={staffId:p.id,date,status:'Present',note:'Recorded from paper register',entryTime:'08:30',departureTime:'15:10'};
+ const original=await api('staff-attendance/manual','PUT',record);assert(original.record.entry_at&&original.record.departure_at);
+ const correction=await api('staff-attendance/manual','PUT',{staffId:p.id,date,status:'Absent',note:'Incorrect punch; staff absent'});
+ console.log('Absent correction:',JSON.stringify({status:correction.record.status,entry_at:correction.record.entry_at,departure_at:correction.record.departure_at}));
+ assert.equal(correction.record.entry_at,null);
+ assert.equal(correction.record.departure_at,null);
+ assert.equal(correction.record.departure_method,null);assert.equal(correction.record.shift_rules,null);
+ const reread=(await api('staff-attendance?date='+date)).records.find(r=>r.staff_id===p.id&&r.attendance_date===date);
+ assert.equal(reread.entry_at,null);assert.equal(reread.departure_at,null);assert.equal(reread.status,'Absent');
+ const audit=(await api('audit-events?limit=100')).events.find(x=>String(x.summary).includes('Incorrect punch')||String(x.summary).includes('entry 08:30 → —'));
+ assert(audit&&audit.summary.includes('departure 15:10 → —'));
+ const fresh=await api('staff-attendance/manual','PUT',{staffId:p.id,date,status:'Present',note:'Revised attendance'});
+ assert.equal(fresh.record.entry_at,null);assert.equal(fresh.record.departure_at,null);
+ const present=await api('staff-attendance/manual','PUT',record);
+ assert(present.record.entry_at&&present.record.departure_at);
+ const timeEdit=await api('staff-attendance/manual','PUT',{staffId:p.id,date,status:'Present',note:'Entry corrected',entryTime:'08:40'});
+ assert.equal(timeEdit.record.departure_at,present.record.departure_at);
+ const leave=await api('staff-attendance/manual','PUT',{staffId:p.id,date,status:'Leave',note:'Approved leave correction'});
+ assert.equal(leave.record.entry_at,null);assert.equal(leave.record.departure_at,null);
+ console.log('PASS manual absence/leave correction clears invalid punches, history audit keeps original times, re-marking does not revive stale punches, and Present time correction preserves unchanged departure.');
+})().catch(e=>{console.error(e);process.exitCode=1;});

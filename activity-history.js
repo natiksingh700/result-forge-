@@ -73,7 +73,7 @@ async function api(){
  const token=sessionStorage.getItem('authToken');if(!token)throw Error('Please log in again to view this page.');
  const all=[];let offset=0,total=0;
  do{
-  const r=await fetch('/api/audit-events?limit=1000&offset='+offset,{headers:{Authorization:'Bearer '+token}});
+  const r=await fetch('/api/audit-events?hideSettings=1&limit=1000&offset='+offset,{headers:{Authorization:'Bearer '+token}});
   const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'Could not load activity.');
   const batch=Array.isArray(d.events)?d.events:[];all.push(...batch);total=Number(d.total)||0;offset+=batch.length;
   if(!batch.length)break;
@@ -146,7 +146,7 @@ async function refresh(silent=false){
 }
 async function refreshBadge(){
  const token=sessionStorage.getItem('authToken');const btn=$('navShowActivityHistoryBtn');const badge=$('activityHistoryBadge');if(!token||!btn)return;
- try{const r=await fetch('/api/audit-events?limit=1',{headers:{Authorization:'Bearer '+token}});if(!r.ok)return;const d=await r.json();loadSeen();const hasNew=Number(d.events?.[0]?.id||0)>Number(seen.page||0);btn.classList.toggle('audit-nav-unread',hasNew);if(badge)badge.classList.toggle('hidden',!hasNew);}catch(_){}
+ try{const r=await fetch('/api/audit-events?hideSettings=1&limit=1',{headers:{Authorization:'Bearer '+token}});if(!r.ok)return;const d=await r.json();loadSeen();const hasNew=Number(d.events?.[0]?.id||0)>Number(seen.page||0);btn.classList.toggle('audit-nav-unread',hasNew);if(badge)badge.classList.toggle('hidden',!hasNew);}catch(_){}
 }
 window.openActivityHistory=async()=>{loadSeen();level='categories';category='';studentKey='';searchText='';await refresh();saveSeen();refreshBadge();};
 window.refreshActivityHistory=refresh;

@@ -59,13 +59,19 @@ function monthlyBalances(year,plan,payments=[],discounts=[]){
  for(const p of payments){const m=String(p.month||p.payment_date||'').slice(0,7);received.set(m,(received.get(m)||0)+cents(p.amount));}
  for(const d of discounts){const m=String(d.month||'').slice(-2);discountMap.set(m,(discountMap.get(m)||0)+cents(d.amount));}
  const byMonth=new Map((Array.isArray(plan)?plan:[]).map(p=>[p.month,p]));
- let credit=0,unknownCredit=0;
+ let credit=0,unknownCredit=0,discountCredit=0;
  const result=months.map(month=>{
-  const p=byMonth.get(month),actual=received.get(month)||0,discount=discountMap.get(month.slice(-2))||0;
-  if(!p||!p.configured||p.amount==null){unknownCredit+=actual;return {month,route:p?.route||'',routeKey:p?.routeKey||'',configured:false,amount:null,discount:discount/100,net:null,received:actual/100,paid:actual/100,due:null};}
-  const fee=cents(p.amount),net=Math.max(0,fee-discount),paid=Math.min(actual,net);
-  credit+=actual-paid;return {...p,month,amount:fee/100,discount:discount/100,net:net/100,received:actual/100,paid:paid/100,due:(net-paid)/100};
+  const p=byMonth.get(month),actual=received.get(month)||0,recordedDiscount=discountMap.get(month.slice(-2))||0;
+  if(!p||!p.configured||p.amount==null){unknownCredit+=actual;return {month,route:p?.route||'',routeKey:p?.routeKey||'',configured:false,amount:null,discount:recordedDiscount/100,recordedDiscount:recordedDiscount/100,net:null,received:actual/100,paid:actual/100,due:null};}
+  const fee=cents(p.amount),applied=Math.min(fee,recordedDiscount);
+  discountCredit+=recordedDiscount-applied;
+  return {...p,month,amount:fee/100,discount:applied/100,recordedDiscount:recordedDiscount/100,net:(fee-applied)/100,received:actual/100,paid:0,due:(fee-applied)/100};
  });
+ // Session totals subtract the whole recorded waiver, capped at the fee.
+ // Apply a waiver larger than its own installment to known unpaid charges,
+ // oldest first. This is a fee reduction, never an additional cash receipt.
+ for(const r of result){if(!r.configured||discountCredit<=0)continue;const applied=Math.min(discountCredit,cents(r.net));discountCredit-=applied;r.discount=(cents(r.discount)+applied)/100;r.net=(cents(r.net)-applied)/100;r.due=r.net;}
+ for(const r of result){if(!r.configured)continue;const actual=cents(r.received),net=cents(r.net),paid=Math.min(actual,net);r.paid=paid/100;r.due=(net-paid)/100;credit+=actual-paid;}
  for(const [m,amount] of received)if(!months.includes(m)){if(m>months[11])credit+=amount;else unknownCredit+=amount;}
  for(const r of result){if(!r.configured||credit<=0)continue;const applied=Math.min(credit,cents(r.due));credit-=applied;r.paid=(cents(r.paid)+applied)/100;r.due=(cents(r.due)-applied)/100;}
  return {months:result,unallocatedCredit:(credit+unknownCredit)/100};

@@ -543,16 +543,20 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  });
  memberRoute('post','/homework/batch',async(i,req)=>{
   if(i.role!=='staff')throw fail('Staff access required.',403);
-  const classKey=norm(req.body?.classKey),entries=req.body?.entries,requestId=clean(req.body?.requestId),yr=academic.yearForDate();
+  const classKey=norm(req.body?.classKey),entries=req.body?.entries,requestId=clean(req.body?.requestId);
   if(!classKey||!Array.isArray(entries)||entries.length<1||entries.length>20||!/^[-a-zA-Z0-9]{16,80}$/.test(requestId))throw fail('Choose a class and add between 1 and 20 subjects.');
   const seen=new Set();
   const cleanEntries=entries.map((e,index)=>{
    if(!e||typeof e.subject!=='string'||typeof e.details!=='string'||typeof e.dueDate!=='string')throw fail('Enter subject and homework details in row '+(index+1)+'.');
    const subject=clean(e.subject),details=clean(e.details),title=clean(e.title)||subject+' homework',due=clean(e.dueDate),key=norm(subject);
-   if(!subject||subject.length>80||!details||details.length>4000||title.length>150||!school.dateOK(due)||due<school.todayInIndia()||due>String(yr+1)+'-03-31')throw fail('Enter a valid subject, homework and due date in row '+(index+1)+'.');
+   if(!subject||subject.length>80||!details||details.length>4000||title.length>150||[subject,title,details].some(x=>x.includes('\0'))||!school.dateOK(due))throw fail('Enter a valid subject, homework and due date in row '+(index+1)+'.');
    if(seen.has(key))throw fail('Each subject should appear only once in this batch. Combine its homework in one row.');
    seen.add(key);return {subject,key,title,details,due};
   });
+  // Valid homework never extends beyond its publication academic session.
+  // Derive that session from the saved due date for the request hash so
+  // an identical committed request remains replayable even after midnight or April 1.
+  const yr=Number(school.academicYearForDate(cleanEntries[0].due).slice(0,4));
   const payloadHash=crypto.createHash('sha256').update(JSON.stringify({classKey,yr,entries:cleanEntries})).digest('hex');
   return school.transaction(pool,async c=>{
    // Single transaction: all subjects save together, or no subject saves.
@@ -562,6 +566,9 @@ function install(app,{pool,dbReady,requireAuth,secret}){
    if(!session)throw fail('Sign in again.',401);
    const prior=(await c.query('SELECT payload_hash,entry_count FROM portal_homework_batches WHERE user_email=$1 AND staff_id=$2 AND request_id=$3',[i.user_email,i.member_id,requestId])).rows[0];
    if(prior){if(prior.payload_hash!==payloadHash)throw fail('This request was already used for different homework.',409);return {saved:prior.entry_count,already:true};}
+   const today=school.todayInIndia(),activeYear=Number(school.academicYearForDate(today).slice(0,4));
+   if(yr!==activeYear||cleanEntries.some(e=>e.due<today||e.due>String(activeYear+1)+'-03-31'))
+    throw fail('Homework due dates must be today or later in the current academic session.');
    if(!(await classes(i.user_email,c)).includes(classKey))throw fail('Choose a valid class for your school.',400);
    const allowedSubjects=new Map((await subjectsFor(i.user_email,classKey,c)).map(x=>[norm(x),x]));
    for(const item of cleanEntries){if(!allowedSubjects.has(item.key))throw fail('Subject '+item.subject+' is not set for '+classKey+' in Generate Results. Refresh the class subject list.');item.subject=allowedSubjects.get(item.key);}
@@ -572,7 +579,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  });
  memberRoute('post','/homework',async(i,req)=>{
   if(i.role!=='staff')throw fail('Staff access required.',403);const {assignmentId}=req.body||{},title=clean(req.body?.title),details=clean(req.body?.details),due=clean(req.body?.dueDate),yr=academic.yearForDate();
-  if(!title||title.length>150||!details||details.length>4000||!school.dateOK(due)||due<school.todayInIndia()||Number(due.slice(0,4))>yr+1)throw fail('Enter a valid homework title, details and due date.');
+  if(!title||title.length>150||!details||details.length>4000||!school.dateOK(due)||due<school.todayInIndia()||due>String(yr+1)+'-03-31')throw fail('Enter a valid homework title, details and due date.');
   const result=await pool.query(`INSERT INTO portal_homework(user_email,id,staff_id,session_year,class_key,subject_key,subject_name,teacher_name,title,details,due_date)
    SELECT a.user_email,$4,a.staff_id,a.session_year,a.class_key,a.subject_key,a.subject_name,p.name,$5,$6,$7 FROM portal_assignments a JOIN staff_attendance_people p ON p.user_email=a.user_email AND p.id=a.staff_id AND NOT p.archived
    WHERE a.user_email=$1 AND a.staff_id=$2 AND a.id=$3 AND a.session_year=$8 RETURNING id`,[i.user_email,i.member_id,assignmentId,crypto.randomUUID(),title,details,due,yr]);
