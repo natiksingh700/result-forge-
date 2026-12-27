@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ResultForge | School Portal</title>
     <meta name="rf-app-release" content="__RF_APP_RELEASE__">
+    <script src="session-startup.js?v=1"></script>
     <script src="android-app.js?v=1"></script>
     <link rel="stylesheet" href="jk.caa.css?v=13">
     <link rel="stylesheet" href="money-report.css?v=11">
@@ -21,6 +22,7 @@
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 </head>
 <body>
+    <div id="rfSessionSplash" role="status" aria-live="polite"><div class="rf-session-panel"><img src="/school-mark.svg" alt="" width="68" height="68"><strong>ResultForge</strong><span class="rf-session-spinner" aria-hidden="true"></span><small id="rfSessionMessage">Opening your school workspace…</small><button type="button" id="rfSessionRetry" hidden>Try again</button></div></div>
     <div id="authWrapper">
         <div class="welcome-panel">
             <div class="welcome-brands">
@@ -1474,7 +1476,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
     <script src="school-state.js?v=2"></script><script src="results.js"></script>
-    <script src="document.js?v=2.65"></script>
+    <script src="document.js?v=2.66"></script>
     <script src="fee-request.js?v=2"></script>
     <script src="fee-ledger.js?v=1.19"></script>
     <script src="transport-register.js?v=11"></script>
