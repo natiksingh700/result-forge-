@@ -280,6 +280,28 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   const [assignments,homework,schoolClasses]=await Promise.all([pool.query('SELECT id,class_key,subject_name FROM portal_assignments WHERE user_email=$1 AND staff_id=$2 AND session_year=$3 ORDER BY class_key,subject_name',[i.user_email,i.member_id,yr]),pool.query('SELECT id,class_key,subject_name,title,details,due_date,created_at FROM portal_homework WHERE user_email=$1 AND staff_id=$2 AND session_year=$3 ORDER BY created_at DESC LIMIT 500',[i.user_email,i.member_id,yr]),classes(i.user_email)]);
   return {role:i.role,profile,member,classes:schoolClasses,today:school.todayInIndia(),photo:await staffPhoto(i.user_email,i.member_id),year:academic.yearLabel(yr),assignments:assignments.rows,homework:homework.rows};
  });
+ // Read-only student payments; never accept another student's identifier.
+ // The same live payment rows power the school's Fee Management registers.
+ memberRoute('get','/fees',async(i,req)=>{
+  if(i.role!=='student')throw fail('Student access required.',403);
+  if(Object.keys(req.query||{}).length)throw fail('Payment history is available only for your own account.',400);
+  const params=[i.user_email,i.member_id];
+  const [payments,transport]=await Promise.all([
+   pool.query(`SELECT 'regular' AS category,CAST(id AS text) AS id,academic_year,payment_date,payment_time,amount,payment_mode,receipt_no,
+        NULL::text AS item,created_at FROM fee_ledger_payments WHERE user_email=$1 AND student_id=$2
+     UNION ALL SELECT 'transport',CAST(id AS text),academic_year,payment_date,payment_time,amount,payment_mode,receipt_no,
+        NULL::text,created_at FROM transport_ledger_payments WHERE user_email=$1 AND student_id=$2
+     UNION ALL SELECT fee_type,CAST(id AS text),academic_year,payment_date,payment_time,amount,payment_mode,receipt_no,
+        CASE fee_type WHEN 'uniform' THEN concat('Size ',uniform_size,' · Qty ',quantity)
+        WHEN 'material' THEN concat_ws(' · ',material_category,material_item,concat('Qty ',quantity))
+        WHEN 'exam' THEN CASE exam_term WHEN 'half-yearly' THEN 'Half Yearly' WHEN 'yearly' THEN 'Yearly' END END,created_at
+        FROM extra_fee_payments WHERE user_email=$1 AND student_id=$2
+     ORDER BY payment_date DESC,payment_time DESC,created_at DESC,id DESC`,params),
+   pool.query(`SELECT COALESCE("resultData"::jsonb->>'usesTransport','false')='true' AS enabled
+     FROM students WHERE user_email=$1 AND id=$2`,params)
+  ]);
+  return {transportEnabled:!!transport.rows[0]?.enabled,payments:payments.rows.map(({created_at,...row})=>row),asOf:new Date().toISOString()};
+ });
  memberRoute('get','/subjects',async(i,req)=>{
   if(i.role!=='staff')throw fail('Staff access required.',403);
   const classKey=norm(req.query.classKey);if(!(await classes(i.user_email)).includes(classKey))throw fail('Choose a valid class.',400);
