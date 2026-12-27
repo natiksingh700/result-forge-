@@ -770,20 +770,19 @@
             const info = element('span', '');
             const title = join([caption(row), classLabel(row), row.admission]);
             info.append(element('b', title), element('small', join([dateLabel(row.date), timeLabel(row.time)])));
-            const line = element('small', '');
-            line.append(
-                element('em', row.source === 'fee' ? (row.purpose||'School fee') : row.purpose),
-                ' · ' +
-                    join([
-                        payLabels[row.payKind] === row.purpose ? '' : payLabels[row.payKind],
-                        row.period,
-                        expenseTransaction(row)?expenseName(row):'',
-                        row.mode,
-                        row.receipt || row.reference,
-                        row.notes,
-                    ]),
-            );
-            info.append(line);
+            const purpose = clean(row.purpose) || (row.source === 'fee' ? 'School fee' : 'Other transaction');
+            // Give the purpose its own line so it stays prominent even with long receipt IDs.
+            const label = element('span', purpose, 'mr-purpose');
+            info.append(label);
+            const metadata = join([
+                payLabels[row.payKind] === row.purpose ? '' : payLabels[row.payKind],
+                row.period,
+                expenseTransaction(row)?expenseName(row):'',
+                row.mode,
+                row.receipt || row.reference,
+                row.notes,
+            ]);
+            if (metadata) info.append(element('small', metadata));
             const amount = rupees(row.amount);
             button.setAttribute(
                 'aria-label',
