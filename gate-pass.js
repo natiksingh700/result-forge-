@@ -40,15 +40,19 @@
         <h3>Pass details</h3>
         <label>School name<input id="gpSchool" maxlength="160" placeholder="Set your school name in Institute Details"></label>
         <label>Location / tagline<input id="gpLocation" maxlength="160"></label>
-        <label>Print for<select id="gpMode"><option value="blank">Blank passes · fill by hand</option><option value="students">Choose students</option></select></label>
+        <label>Print for<select id="gpMode"><option value="manual">Enter student details</option><option value="students">Choose students</option></select></label>
+        <div id="gpManual">
+          <label>Student name<input id="gpName" maxlength="120" required autocomplete="off" placeholder="Enter student name"></label>
+          <label>Class / Section<input id="gpClass" maxlength="60" required autocomplete="off" placeholder="e.g. 5th A"></label>
+        </div>
         <div id="gpPicker" hidden>
           <input id="gpSearch" aria-label="Find students" placeholder="Search name, class or admission no." type="search">
           <div class="gpBar"><button id="gpAll">Select matches</button><button id="gpNone">Clear selection</button></div>
           <div id="gpPeople"></div>
         </div>
-        <label><span id="gpQtyLabel">Number of passes</span><input type="number" id="gpQty" min="1" step="1" max="300" value="1"></label>
-        <label>Date (optional)<input id="gpDate" type="date" min="1000-01-01" max="9999-12-31"></label>
-        <label>Reason (optional)<input id="gpReason" maxlength="110" placeholder="Leave empty for handwriting"></label>
+        <label><span id="gpQtyLabel">Copies of this pass</span><input type="number" id="gpQty" min="1" step="1" max="300" value="1"></label>
+        <label>Date<input id="gpDate" type="date" min="1000-01-01" max="9999-12-31" required></label>
+        <label>Reason<input id="gpReason" maxlength="110" required placeholder="e.g. Early pickup"></label>
         <small>School details come from Institute Details. Edits here apply only to this print job.</small>
       </div>
       <div class="gpPanel">
@@ -68,6 +72,14 @@
     let schoolKey, used, people, selected, pending, fetchState, generation=0;
     const positions = [0,1,2,3,4,5];
     const byStudent = () => $('Mode').value==='students';
+    const manualStudent = () => ({studentName:$('Name').value.trim(),classSection:$('Class').value.trim()});
+    const selectedStudents = () => [...selected].map(i=>people[i]).filter(Boolean);
+    const completeStudent = s => !!String(s?.studentName||'').trim() && !!String(s?.classSection||'').trim();
+    const todayInIndia = () => {
+        const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+        return ['year','month','day'].map(k=>parts.find(p=>p.type===k).value).join('-');
+    };
+
     const slots = positions.map(i=>{
         const button=document.createElement('button');
         button.onclick=()=>{
@@ -139,8 +151,8 @@
         text('GATE PASS',235,109,36,430,true);
         const row=(label,value,y)=>{
             text(label,16,y,17,133);
-            if(value) lines(value,155,y,17,298);
-            else svg.insertAdjacentHTML('beforeend','<path stroke="#788797" d="M155 '+(y+3)+'h296"/>');
+            // Incomplete details preview a prompt only; printing is disabled.
+            lines(value||'Required',155,y,17,298);
         };
         row('Name:',student?.studentName||'',144);
         row('Class / Section:',student?.classSection||'',183);
@@ -159,11 +171,15 @@
         if(!$('School').value.trim()) issue='Enter the school name.';
         else if(!free) issue='Sheet full. Select New sheet or free a position.';
         else if(!qty||!$('Qty').validity.valid||count>300) issue='Choose 1 to 300 passes in total.';
-        else if(!$('Date').validity.valid) issue='Choose a valid date.';
+        else if(!byStudent()&&!manualStudent().studentName) issue='Enter the student name.';
+        else if(!byStudent()&&!manualStudent().classSection) issue='Enter the class / section.';
         else if(!count) issue='Choose at least one student.';
-        const sample=pass(byStudent()?people[selected.values().next().value]:null);
+        else if(byStudent()&&selectedStudents().some(s=>!completeStudent(s))) issue='Every selected student needs a name and class / section. Update the student record or enter their details manually.';
+        else if(!$('Date').value||!$('Date').validity.valid) issue='Choose a valid date.';
+        else if(!$('Reason').value.trim()) issue='Enter the reason for the gate pass.';
+        const sample=pass(byStudent()?people[selected.values().next().value]:manualStudent());
         $('Preview').replaceChildren(sample);
-        if(sample.dataset.long) issue='Shorten the school details or reason to fit the pass.';
+        if(!issue&&sample.dataset.long) issue='Shorten the school details, student name, class or reason to fit the pass.';
         let available=0;
         slots.forEach((btn,i)=>{
             const taken=used.has(i), next=!taken&&!issue&&available++<count;
@@ -177,14 +193,16 @@
     }
     $('Mode').onchange=()=>{
         $('Picker').hidden=!byStudent();
-        $('QtyLabel').textContent=byStudent()?'Copies per student':'Number of passes';
+        $('Manual').hidden=byStudent();
+        $('Name').disabled=$('Class').disabled=byStudent();
+        $('QtyLabel').textContent=byStudent()?'Copies per student':'Copies of this pass';
         refresh();
     };
     $('Search').oninput=list;
     $('All').onclick=()=>{for(const tick of $('People').querySelectorAll('input'))selected.add(+tick.value);list();refresh();};
     $('None').onclick=()=>{selected.clear();list();refresh();};
     $('Reset').onclick=()=>{used.clear();remember();refresh();};
-    for(const id of ['School','Location','Date','Reason','Qty']) $(id).oninput=refresh;
+    for(const id of ['School','Location','Name','Class','Date','Reason','Qty']) $(id).oninput=refresh;
     function review(value){
         $('Body').hidden=$('Actions').hidden=value;
         $('Check').hidden=!value;
@@ -197,7 +215,7 @@
         remember();
         selected.clear();
         $('Qty').value=1;
-        $('Reason').value='';
+        $('Reason').value=$('Name').value=$('Class').value='';
         list();
         $('Cancel').click();
     };
@@ -210,9 +228,10 @@
         fetchState='Loading students…';
         $('School').value=localStorage.getItem('instName_'+account)||'';
         $('Location').value=localStorage.getItem('instTagline_'+account)||'';
-        $('Mode').value='blank';
+        $('Mode').value='manual';
         $('Qty').value=1;
-        $('Search').value=$('Reason').value=$('Date').value='';
+        $('Search').value=$('Reason').value=$('Name').value=$('Class').value='';
+        $('Date').value=todayInIndia();
         review(false);
         list();
         $('Mode').onchange();
@@ -232,10 +251,10 @@
     };
     $('Print').onclick=()=>{
         if(!refresh())return;
-        const batch=byStudent()?[...selected].map(i=>people[i]):[null];
+        const batch=byStudent()?selectedStudents():[manualStudent()];
         const cards=batch.map(pass);
         if(cards.some(card=>card.dataset.long)){
-            $('Status').textContent='A selected name or class is too long. Print a blank pass for that student.';
+            $('Status').textContent='A selected name or class is too long. Shorten it using Enter student details and try again.';
             return;
         }
         const win=window.open('','_blank');
