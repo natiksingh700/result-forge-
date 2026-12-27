@@ -159,6 +159,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             const expected=sessionStorage.getItem('currentUser');
             const r=await fetch('/api/auth/resume',{method:'POST',cache:'no-store'});
             if(r.status===401)return false;
+            if(r.status===423){const d=await r.json().catch(()=>({}));sessionStorage.removeItem('currentUser');sessionStorage.removeItem('authToken');if(localStorage.getItem('rfLastDeviceRole')==='admin')localStorage.removeItem('rfLastDeviceRole');if(d.error)sessionStorage.setItem('rfSchoolAccessMessage',d.error);return false;}
             if(!r.ok)throw Error('Session service temporarily unavailable.');
             const d=await r.json();
             if(localStorage.getItem(adminLogoutKey)||!d.email||!d.token||(expected&&expected!==d.email))return false;
@@ -242,6 +243,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     setInterval(renewAdmin,6*60*60*1000);
     // Check Auto-Login and Initialize Data
     const currentUser = sessionStorage.getItem('currentUser');
+    const blockedMessage=sessionStorage.getItem('rfSchoolAccessMessage');if(!currentUser&&blockedMessage){sessionStorage.removeItem('rfSchoolAccessMessage');setTimeout(()=>alert(blockedMessage),0);}
     if(currentUser && authWrapper && mainAppWrapper) {
         await window.rfFeatureAccess?.refresh();
         authWrapper.classList.add('hidden');
@@ -342,6 +344,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                 });
                 const data = await res.json().catch(() => ({}));
 
+                if(res.ok&&data.platformOwner===true&&data.redirect==='/platform-control'){
+                    sessionStorage.removeItem('currentUser');sessionStorage.removeItem('authToken');localStorage.removeItem(adminLogoutKey);localStorage.setItem('rfLastDeviceRole','owner');loginForm.reset();location.replace('/platform-control');return;
+                }
                 if (res.ok && data.email && data.token) {
                     localStorage.removeItem(adminLogoutKey);
                     localStorage.setItem('rfLastDeviceRole','admin');

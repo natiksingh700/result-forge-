@@ -1,5 +1,5 @@
 'use strict';
-const crypto=require('node:crypto'),bcrypt=require('bcrypt'),schoolDeletion=require('./school-deletion'),studentQuota=require('./student-quota');
+const crypto=require('node:crypto'),bcrypt=require('bcrypt'),schoolDeletion=require('./school-deletion'),studentQuota=require('./student-quota'),staffQuota=require('./staff-quota'),platformAccess=require('./platform-access'),platformActivity=require('./platform-activity');
 const features=Object.freeze({
  academics:'Student database, results & gate pass',admit_cards:'Admit cards',transfer_certificates:'Transfer certificates',
  student_attendance:'Student attendance',staff_management:'Staff database & staff attendance',staff_reports:'Staff daily reports',
@@ -68,14 +68,25 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   await fn(req,res);
  }catch(e){if(!e.status)console.error('Platform control error',e.code||e.message);res.status(e.status||503).json({error:e.status?e.message:'Platform control temporarily unavailable.'});}};
  const getOwner=async()=> (await pool.query('SELECT email,password_hash FROM rf_platform_owner WHERE singleton=true')).rows[0];
+ const rateKey=(req,type)=>hash(type+'|'+ownerEmail+'|'+(req.ip||'unknown'));
+ const clearRate=(req,type)=>pool.query('DELETE FROM rf_platform_attempts WHERE attempt_key=$1',[rateKey(req,type)]);
  async function rate(req,type){
-  const key=hash(type+'|'+ownerEmail+'|'+(req.ip||'unknown'));
+  const key=rateKey(req,type);
   const r=(await pool.query(`INSERT INTO rf_platform_attempts(attempt_key,attempts,until_at) VALUES($1,1,now()+interval '15 minutes')
     ON CONFLICT(attempt_key) DO UPDATE SET attempts=CASE WHEN rf_platform_attempts.until_at<=now() THEN 1 ELSE rf_platform_attempts.attempts+1 END,
     until_at=CASE WHEN rf_platform_attempts.until_at<=now() THEN now()+interval '15 minutes' ELSE rf_platform_attempts.until_at END RETURNING attempts`,[key])).rows[0];if(r.attempts>10)throw fail('Too many attempts. Try again in 15 minutes.',429);
  }
- async function issue(res,passwordHash){const token=crypto.randomBytes(32).toString('base64url');await pool.query('DELETE FROM rf_platform_sessions WHERE expires_at<=now()');await pool.query("INSERT INTO rf_platform_sessions(token_hash,expires_at,password_hash) VALUES($1,now()+interval '8 hours',$2)",[hash(token),passwordHash]);res.cookie(cookieName,token,{...cookieOpts,maxAge:8*60*60*1000});res.json({ok:true});}
+ async function issue(res,passwordHash,normalEntry=false){const token=crypto.randomBytes(32).toString('base64url');await pool.query('DELETE FROM rf_platform_sessions WHERE expires_at<=now()');await pool.query("INSERT INTO rf_platform_sessions(token_hash,expires_at,password_hash) VALUES($1,now()+interval '8 hours',$2)",[hash(token),passwordHash]);res.cookie(cookieName,token,{...cookieOpts,maxAge:8*60*60*1000});res.json(normalEntry?{ok:true,platformOwner:true,redirect:'/platform-control'}:{ok:true});}
  async function authorize(req){const token=cookie(req);if(!token)throw fail('Sign in to Platform Control.',401);const x=await pool.query('SELECT 1 FROM rf_platform_sessions s JOIN rf_platform_owner o ON o.singleton AND o.password_hash=s.password_hash WHERE s.token_hash=$1 AND s.expires_at>now() AND o.email=$2',[hash(token),ownerEmail]);if(!x.rowCount)throw fail('Sign in to Platform Control.',401);}
+ // The regular Admin form can authenticate the private owner, but only the
+ // verified owner password produces a separate owner cookie and redirect.
+ app.locals.tryPlatformOwnerLogin=async(req,res,email,password)=>{
+  if(!ownerEmail||email!==ownerEmail)return false;
+  if(req.headers.origin&&new URL(req.headers.origin).host!==req.get('host'))throw fail('Invalid request origin.',403);
+  const o=await getOwner();if(!o||o.email!==ownerEmail)return false;
+  await rate(req,'login');if(typeof password!=='string'||Buffer.byteLength(password)>72||!await bcrypt.compare(password,o.password_hash))return false;
+  await clearRate(req,'login');require('./device-sessions').clear(res,'admin');await issue(res,o.password_hash,true);return true;
+ };
  app.get('/api/platform-control/status',wrap(async(req,res)=>{const o=await getOwner();res.json({setupRequired:!o,configured:true});}));
  app.post('/api/platform-control/setup',wrap(async(req,res)=>{
   await rate(req,'setup');const {code,password,email}=req.body||{};
@@ -84,15 +95,17 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   if(typeof password!=='string'||password.length<14||Buffer.byteLength(password)>72)throw fail('Choose a password of at least 14 characters (maximum 72 bytes).');
   const p=await bcrypt.hash(password,12);const r=await pool.query('INSERT INTO rf_platform_owner(singleton,email,password_hash) VALUES(true,$1,$2) ON CONFLICT DO NOTHING',[ownerEmail,p]);if(!r.rowCount)throw fail('Platform owner is already set up. Sign in instead.',409);await issue(res,p);
  }));
- app.post('/api/platform-control/login',wrap(async(req,res)=>{await rate(req,'login');const {email,password}=req.body||{},o=await getOwner();if(!o||normalize(email)!==ownerEmail||o.email!==ownerEmail||typeof password!=='string'||Buffer.byteLength(password)>72||!await bcrypt.compare(password,o.password_hash))throw fail('Invalid email or password.',401);await issue(res,o.password_hash);}));
+ app.post('/api/platform-control/login',wrap(async(req,res)=>{await rate(req,'login');const {email,password}=req.body||{},o=await getOwner();if(!o||normalize(email)!==ownerEmail||o.email!==ownerEmail||typeof password!=='string'||Buffer.byteLength(password)>72||!await bcrypt.compare(password,o.password_hash))throw fail('Invalid email or password.',401);await clearRate(req,'login');await issue(res,o.password_hash);}));
  app.post('/api/platform-control/logout',wrap(async(req,res)=>{const t=cookie(req);if(t)await pool.query('DELETE FROM rf_platform_sessions WHERE token_hash=$1',[hash(t)]);res.clearCookie(cookieName,cookieOpts);res.json({ok:true});}));
  app.get('/api/platform-control/schools',wrap(async(req,res)=>{await authorize(req);const r=await pool.query(`SELECT u.id AS id,lower(u.email) AS email,coalesce(nullif(s.school_name,''),u.email) AS name,
  rf_active_student_count(lower(u.email)) AS student_count,(SELECT student_limit FROM rf_school_student_limits WHERE user_email=lower(u.email)) AS student_limit,
+ (SELECT staff_limit FROM rf_school_staff_limits WHERE user_email=lower(u.email)) AS staff_limit,
+ ${platformActivity.sqlColumns},${platformAccess.schoolColumns},
  coalesce((SELECT jsonb_agg(jsonb_build_object('feature',l.feature,'locked_at',l.locked_at) ORDER BY l.feature) FROM rf_school_feature_locks l WHERE l.user_email=lower(u.email)),'[]'::jsonb) AS locked
- FROM users u LEFT JOIN user_settings s ON lower(s.email)=lower(u.email) WHERE lower(u.email)<>'demo@school.com' ORDER BY name,email`);res.json({features,schools:r.rows});}));
+ FROM users u LEFT JOIN user_settings s ON lower(s.email)=lower(u.email) LEFT JOIN rf_school_access_policy p ON p.user_email=lower(u.email) WHERE lower(u.email)<>'demo@school.com' ORDER BY name,email`);res.json({features,schools:r.rows,plans:await platformAccess.plans(pool)});}));
  app.put('/api/platform-control/lock',wrap(async(req,res)=>{await authorize(req);const {email,feature,locked}=req.body||{},school=normalize(email);
   if(!Object.hasOwn(features,feature)||typeof locked!=='boolean'||!school||school==='demo@school.com')throw fail('Select a valid school and feature.');
-  const c=await pool.connect();try{await c.query('BEGIN');const exists=await c.query('SELECT 1 FROM users WHERE lower(email)=$1',[school]);if(!exists.rowCount)throw fail('School not found.',404);
+  const c=await pool.connect();try{await c.query('BEGIN');await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[school]);const exists=await c.query('SELECT 1 FROM users WHERE lower(email)=$1',[school]);if(!exists.rowCount)throw fail('School not found.',404);
    const result=locked?await c.query('INSERT INTO rf_school_feature_locks(user_email,feature) VALUES($1,$2) ON CONFLICT DO NOTHING',[school,feature]):await c.query('DELETE FROM rf_school_feature_locks WHERE user_email=$1 AND feature=$2',[school,feature]);
    if(result.rowCount)await c.query('INSERT INTO rf_platform_lock_history(user_email,feature,locked) VALUES($1,$2,$3)',[school,feature,locked]);
    await c.query('COMMIT');res.json({ok:true,locked});}catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
@@ -108,6 +121,14 @@ function install(app,{pool,dbReady,requireAuth,secret}){
    const quota=await studentQuota.usage(c,school);await c.query('COMMIT');res.json({ok:true,...quota});
   }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
  }));
+ app.put('/api/platform-control/staff-limit',wrap(async(req,res)=>{
+  await authorize(req);const {email,schoolId,staffLimit}=req.body||{};
+  if(!platformAccess.validLimit(staffLimit))throw fail('Choose a whole-number staff limit from 0 to 1,000,000, or Unlimited.');
+  res.json(await platformAccess.txn(pool,async c=>{const school=await platformAccess.target(c,email,schoolId);await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',['attendance:'+school]);await platformAccess.setLimit(c,school,'staff',staffLimit);return {ok:true,...await staffQuota.usage(c,school)};}));
+ }));
+ app.put('/api/platform-control/school-access',wrap(async(req,res)=>{await authorize(req);res.json(await platformAccess.updateAccess(pool,req.body));}));
+ app.put('/api/platform-control/plan-template',wrap(async(req,res)=>{await authorize(req);res.json(await platformAccess.saveTemplate(pool,req.body,features));}));
+ app.put('/api/platform-control/school-plan',wrap(async(req,res)=>{await authorize(req);res.json(await platformAccess.applyPlan(pool,req.body,features));}));
  app.delete('/api/platform-control/school',wrap(async(req,res)=>{
   await authorize(req);await rate(req,'school-delete');
   const {email,schoolId,confirmEmail,password,permanent}=req.body||{},target=normalize(email);
@@ -115,7 +136,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   const owner=await getOwner();if(!owner||typeof password!=='string'||Buffer.byteLength(password)>72||!await bcrypt.compare(password,owner.password_hash))throw fail('Incorrect Super Admin password.',403);
   res.json(await schoolDeletion.purge(pool,target,schoolId));
  }));
- app.get('/api/platform-control/history',wrap(async(req,res)=>{await authorize(req);res.json({history:(await pool.query('SELECT user_email,feature,locked,changed_at FROM rf_platform_lock_history ORDER BY id DESC LIMIT 200')).rows,limitHistory:(await pool.query('SELECT user_email,previous_limit,student_limit,changed_at FROM rf_school_student_limit_history ORDER BY id DESC LIMIT 200')).rows});}));
- app.get('/api/feature-access',requireAuth,async(req,res)=>{try{await dbReady;res.set('Cache-Control','no-store').json({locked:[...await locks(pool,req.user.email)],quota:await studentQuota.usage(pool,req.user.email)});}catch(e){res.status(503).json({error:'Feature access could not be checked.'});}});
+ app.get('/api/platform-control/history',wrap(async(req,res)=>{await authorize(req);res.json({history:(await pool.query('SELECT user_email,feature,locked,changed_at FROM rf_platform_lock_history ORDER BY id DESC LIMIT 200')).rows,limitHistory:(await pool.query('SELECT user_email,previous_limit,student_limit,changed_at FROM rf_school_student_limit_history ORDER BY id DESC LIMIT 200')).rows,staffLimitHistory:(await pool.query('SELECT user_email,previous_limit,staff_limit,changed_at FROM rf_school_staff_limit_history ORDER BY id DESC LIMIT 200')).rows,accessHistory:(await pool.query('SELECT user_email,action,details,changed_at FROM rf_school_access_history ORDER BY id DESC LIMIT 200')).rows});}));
+ app.get('/api/feature-access',requireAuth,async(req,res)=>{try{await dbReady;res.set('Cache-Control','no-store').json({locked:[...await locks(pool,req.user.email)],quota:await studentQuota.usage(pool,req.user.email),staffQuota:await staffQuota.usage(pool,req.user.email),access:await platformAccess.status(pool,req.user.email)});}catch(e){res.status(503).json({error:'Feature access could not be checked.'});}});
 }
 module.exports={features,feeFeatures,schema,locks,assertUnlocked,adminFeature,memberFeature,roleFeature,lockedError,checkSchoolRecordChange,install};

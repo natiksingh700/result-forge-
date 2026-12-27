@@ -42,7 +42,8 @@
  if(active)timer=setTimeout(()=>fail(),20000);
  // Native cold start initially opens the root URL. Route directly to the
  // last active member portal before rendering the administrator login.
- if(app&&!member&&!params.has('portal')&&['staff','student'].includes(last)&&!storage('localStorage','rfMemberLogoutPending:'+last)){
+ if(app&&!member&&!params.has('portal')&&last==='owner'){location.replace('/platform-control');}
+ else if(app&&!member&&!params.has('portal')&&['staff','student'].includes(last)&&!storage('localStorage','rfMemberLogoutPending:'+last)){
   location.replace('/role-portal.html?role='+encodeURIComponent(last));
  }
 })();
