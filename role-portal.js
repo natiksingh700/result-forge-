@@ -204,7 +204,27 @@ function initDailyReport(r){
 function renderMyReports(){
  const root=$('rpDailyReportList');root.replaceChildren();
  if(!dailyReports.length)root.append(el('p','No reports saved for this date.','rp-empty'));
- for(const report of dailyReports){const card=el('article',undefined,'rf-report-entry'),head=el('div',undefined,'rf-report-toolbar');head.append(el('strong',report.class_key+' · '+report.subject_name));const b=el('button','Edit');b.type='button';b.onclick=async()=>{dailyFields.classKey.value=report.class_key;await dailyLoadSubjects(report.subject_name);dailyFields.details.value=report.details;dailyForm.scrollIntoView({behavior:'smooth',block:'start'});};head.append(b);card.append(head,el('p',report.details),el('small','Updated '+new Date(report.updated_at).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'})+' IST'));root.append(card);}
+ for(const report of dailyReports){
+  const card=el('article',undefined,'rf-report-entry'),head=el('div',undefined,'rf-report-toolbar'),actions=el('div',undefined,'rp-report-actions');head.append(el('strong',report.class_key+' · '+report.subject_name));
+  const edit=el('button','Edit');edit.type='button';edit.onclick=async()=>{if(dailySaving)return;dailyFields.classKey.value=report.class_key;await dailyLoadSubjects(report.subject_name);dailyFields.details.value=report.details;dailyForm.scrollIntoView({behavior:'smooth',block:'start'});};
+  const remove=el('button','Delete','rp-report-delete');remove.type='button';remove.setAttribute('aria-label','Delete '+report.class_key+' '+report.subject_name+' report');remove.onclick=()=>deleteDailyReport(report);
+  actions.append(edit,remove);head.append(actions);card.append(head,el('p',report.details),el('small','Updated '+new Date(report.updated_at).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'})+' IST'));root.append(card);
+ }
+}
+async function deleteDailyReport(report){
+ if(dailySaving||!confirm('Delete the '+report.class_key+' · '+report.subject_name+' report for '+report.report_date+'? It will also be removed from your school admin’s reports.'))return;
+ const active=token;dailySaving=true;for(const control of dailyFields)control.disabled=true;
+ for(const control of $('rpDailyReportList').querySelectorAll('button'))control.disabled=true;
+ dailyMessage.textContent='Deleting report…';
+ try{
+  await api('/daily-reports','DELETE',{date:report.report_date,classKey:report.class_key,subject:report.subject_name});
+  if(token!==active)return;
+  if(dailyFields.date.value===report.report_date&&dailyFields.classKey.value===report.class_key&&dailyFields.subject.value===report.subject_name){
+   dailyFields.classKey.value='';dailyFields.subject.replaceChildren(new Option('Choose class first',''));dailyFields.details.value='';dailyButton.textContent='Save report';
+  }
+  await loadMyDailyReports();if(token===active)dailyMessage.textContent='Report deleted. Your school admin’s list has been updated.';
+ }catch(e){if(token===active)dailyMessage.textContent=e.message;}
+ finally{dailySaving=false;for(const control of dailyFields)control.disabled=false;dailyFields.subject.disabled=!dailyFields.classKey.value;dailyButton.disabled=!dailyFields.subject.value;for(const control of $('rpDailyReportList').querySelectorAll('button'))control.disabled=false;}
 }
 function selectDailyReport(){const existing=dailyReports.find(x=>x.class_key===dailyFields.classKey.value&&x.subject_name===dailyFields.subject.value);dailyFields.details.value=existing?.details||'';dailyButton.textContent=existing?'Update report':'Save report';dailyButton.disabled=dailySaving||!dailyFields.subject.value;}
 async function loadMyDailyReports(){

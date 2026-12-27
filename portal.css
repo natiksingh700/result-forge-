@@ -157,3 +157,7 @@ html:not(.rf-android-app) #rpDashboard[data-role=staff] #rpAccountCard{display:b
 .rf-android-app #rpDashboard[data-role=staff] #rpAppNav{grid-template-columns:repeat(5,minmax(0,1fr))}
 .rf-android-app #rpDashboard[data-rp-view=reports] #rpDailyReport{display:block!important;margin-bottom:14px}
 @media(max-width:620px){#rpDailyReportForm{grid-template-columns:1fr}.rf-report-toolbar{gap:8px}.rf-report-dropdown summary{padding:10px;gap:8px}.rf-report-count{font-size:11px}}
+
+.rp-report-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.rp-report-actions .rp-report-delete{background:#fff0f0;color:#a82330;border:1px solid #f0bfc4}
+.rp-report-actions .rp-report-delete:hover{background:#ffe0e3;color:#8b1721}

@@ -81,16 +81,17 @@ async function scanInput(canvas,live){if(canvas.width<64||canvas.height<64)throw
 function canvasFrom(source,w,h,max=640){if(!w||!h)throw Error('Image is not ready.');const ratio=Math.min(1,max/Math.max(w,h));const c=document.createElement('canvas');c.width=Math.round(w*ratio);c.height=Math.round(h*ratio);c.getContext('2d').drawImage(source,0,0,c.width,c.height);return c;}
 async function imageCanvas(file){if(!file||file.size>10*1024*1024||!(/^image\/(jpeg|png|webp)$/.test(file.type)||(!file.type&&/\.(jpe?g|png|webp)$/i.test(file.name))))throw Error('Choose a JPG, PNG or WebP photo under 10 MB.');try{if(typeof createImageBitmap==='function'){const img=await createImageBitmap(file);try{return canvasFrom(img,img.width,img.height)}finally{img.close()}}}catch{}const url=URL.createObjectURL(file);try{const img=new Image();await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error('This photo cannot be opened. Choose a JPG, PNG or WebP image.'));img.src=url;});return canvasFrom(img,img.naturalWidth,img.naturalHeight);}finally{URL.revokeObjectURL(url)}}
 async function photoPayload(file,consent){if(!consent)throw Error('Confirm the staff member has consented.');const canvas=await imageCanvas(file),face=await scanInput(canvas,false);return {photo:canvas.toDataURL('image/jpeg',0.83),embedding:face.embedding,consent:true,model};}
-let reportSerial=0;
+let reportSerial=0,reportPending=false,reportSnapshot="";
 const reportEl=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
-async function loadDailyReports(){
+async function loadDailyReports(quiet=false){
  const dateInput=$('#staffReportDate'),date=dateInput.value,serial=++reportSerial,root=$('#staffReportList'),message=$('#staffReportStatus');
- if(!date)return;const open=new Set([...root.querySelectorAll('details[open]')].map(x=>x.dataset.staffId));root.replaceChildren();message.textContent='Loading reports…';
+ if(!date)return;reportPending=true;if(!quiet){reportSnapshot='';message.textContent='Loading reports…';}
  try{
   const response=await api('/api/portal-admin/daily-reports?date='+encodeURIComponent(date),{cache:'no-store'}),r=await response.json();
   if(serial!==reportSerial||!isOpen()||pageMode!=='reports')return;
   if(!response.ok)throw Error(r.error||'Could not load reports.');
-  dateInput.max=r.today;message.textContent=r.staff.filter(p=>p.reports.length).length+' of '+r.staff.length+' staff submitted reports.';
+  const snapshot=JSON.stringify([date,r.staff]);if(quiet&&snapshot===reportSnapshot)return;reportSnapshot=snapshot;
+  const open=new Set([...root.querySelectorAll('details[open]')].map(x=>x.dataset.staffId));root.replaceChildren();dateInput.max=r.today;message.textContent=r.staff.filter(p=>p.reports.length).length+' of '+r.staff.length+' staff submitted reports.';
   for(const p of r.staff){
    const details=reportEl('details',null,'rf-report-dropdown');details.dataset.staffId=p.id;details.open=open.has(p.id);
    const summary=reportEl('summary'),name=reportEl('span',null,'rf-report-name');name.append(reportEl('strong',p.name),reportEl('small',[p.staff_code,p.archived?'Archived':''].filter(Boolean).join(' · ')));
@@ -101,10 +102,11 @@ async function loadDailyReports(){
    details.append(list);root.append(details);
   }
   if(!r.staff.length)root.append(reportEl('p','No staff records or reports for this date.'));
- }catch(e){if(serial===reportSerial&&isOpen()&&pageMode==='reports')message.textContent=e.message;}
+ }catch(e){if(!quiet&&serial===reportSerial&&isOpen()&&pageMode==='reports')message.textContent=e.message;}finally{if(serial===reportSerial)reportPending=false;}
 }
-function openDailyReports(){const date=$('#staffReportDate');date.max=india();date.value=india();loadDailyReports();}
-$('#staffReportDate').addEventListener('change',loadDailyReports);$('#staffReportRefresh').addEventListener('click',loadDailyReports);
+function openDailyReports(){const date=$('#staffReportDate');date.max=india();date.value=india();$('#staffReportList').replaceChildren();loadDailyReports();}
+$('#staffReportDate').addEventListener('change',()=>{$('#staffReportList').replaceChildren();loadDailyReports();});$('#staffReportRefresh').addEventListener('click',()=>loadDailyReports());
+setInterval(()=>{if(api&&isOpen()&&pageMode==='reports'&&!document.hidden&&!reportPending)loadDailyReports(true);},15000);
 const staffMode=mode=>['rules','attendance','database','reports'].includes(mode)?mode:'database';
 function setStaffPage(mode){closeTimeEdit();pageMode=staffMode(mode);$('#staffReportsPage').hidden=pageMode!=='reports';$('#staffRulesPage').hidden=pageMode!=='rules';$('#staffDatabasePage').hidden=pageMode!=='database';$('#staffAttendancePage').hidden=pageMode!=='attendance';$('#staffPageTitle').textContent=pageMode==='rules'?'Attendance Rules & School Timings':pageMode==='database'?'Staff Database':pageMode==='reports'?'Staff Reports':'Staff Attendance';$('#staffPageDescription').textContent=pageMode==='rules'?'Configure school-specific opening, closing and full-day / half-day conditions. All times are IST.':pageMode==='database'?'Add and manage staff members and their face enrollment.':pageMode==='reports'?'Review daily class and subject teaching reports.':'Mark attendance, make supervised corrections and view daily and monthly registers. All times are IST.';}
 function openAddForm(scroll=true){stop();$('#staffAddForm').hidden=false;$('#staffEnrollForm').hidden=true;syncControls();if(scroll)$('#staffAddForm').scrollIntoView({behavior:'smooth',block:'start'});}

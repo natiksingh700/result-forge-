@@ -392,6 +392,21 @@ function install(app,{pool,dbReady,requireAuth,secret}){
    return {report:r.rows[0]};
   });
  });
+ memberRoute('delete','/daily-reports',async(i,req)=>{
+  if(i.role!=='staff')throw fail('Staff access required.',403);
+  const b=req.body||{};
+  if(typeof b.date!=='string'||!b.date||typeof b.classKey!=='string'||typeof b.subject!=='string'||Object.keys(b).some(k=>!['date','classKey','subject'].includes(k)))throw fail('Choose a specific saved report.');
+  const date=reportDate(b.date),classKey=norm(b.classKey),subjectKey=norm(b.subject);
+  if(!classKey||classKey.length>80||!subjectKey||subjectKey.length>80||classKey.includes('\0')||subjectKey.includes('\0'))throw fail('Choose a specific saved report.');
+  // Ownership comes exclusively from the authenticated staff session. Historical
+  // reports remain deletable even if the class or its subjects were renamed.
+  return school.transaction(pool,async c=>{
+   const session=await c.query("SELECT 1 FROM portal_sessions s JOIN portal_credentials p USING(user_email,role,member_id) WHERE s.token_hash=$1 AND s.user_email=$2 AND s.member_id=$3 AND s.role='staff' AND s.expires_at>now() AND NOT p.must_change",[i.tokenHash,i.user_email,i.member_id]);
+   if(!session.rowCount||!await getMember(c,i.user_email,'staff',i.member_id))throw fail('Sign in again.',401);
+   const result=await c.query('DELETE FROM portal_daily_reports WHERE user_email=$1 AND staff_id=$2 AND report_date=$3 AND class_key=$4 AND subject_key=$5',[i.user_email,i.member_id,date,classKey,subjectKey]);
+   return {deleted:result.rowCount>0};
+  });
+ });
  memberRoute('post','/homework/batch',async(i,req)=>{
   if(i.role!=='staff')throw fail('Staff access required.',403);
   const classKey=norm(req.body?.classKey),entries=req.body?.entries,requestId=clean(req.body?.requestId),yr=academic.yearForDate();
