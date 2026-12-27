@@ -27,6 +27,10 @@ CREATE TABLE IF NOT EXISTS portal_homework(
  subject_key text NOT NULL,subject_name text NOT NULL,teacher_name text NOT NULL,title text NOT NULL,details text NOT NULL,due_date date NOT NULL,
  created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now(),PRIMARY KEY(user_email,id));
 CREATE INDEX IF NOT EXISTS portal_homework_class ON portal_homework(user_email,session_year,class_key,due_date);
+CREATE TABLE IF NOT EXISTS portal_homework_batches(
+ user_email text NOT NULL,staff_id text NOT NULL,request_id text NOT NULL,payload_hash text NOT NULL,entry_count integer NOT NULL,
+ PRIMARY KEY(user_email,staff_id,request_id));
+
 CREATE OR REPLACE FUNCTION rf_portal_roll(p_email text,p_role text,p_id text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE v_roll text;
 BEGIN
@@ -78,7 +82,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  const getMember=async(db,email,role,id)=>{
   if(role==='staff')return (await db.query(`SELECT p.id,p.name,p.staff_code,p.role AS designation,r.roll_number FROM staff_attendance_people p JOIN portal_roll_numbers r ON r.user_email=p.user_email AND r.role='staff' AND r.member_id=p.id WHERE p.user_email=$1 AND p.id=$2 AND NOT p.archived`,[email,id])).rows[0];
   return (await db.query(`SELECT s.id,s."studentName" AS name,s."fatherName" AS father,s."motherName" AS mother,s."classSection" AS class_section,s.dob,s.address,
-   coalesce(s."resultData"::jsonb->>'mobileNumber','') AS phone,coalesce(s."resultData"::jsonb->>'admitCardNo','') AS admission,p.start_year
+   coalesce(NULLIF(btrim(s."resultData"::jsonb->>'mobileNumber'),''),NULLIF(btrim(s."resultData"::jsonb->>'mobile'),''),NULLIF(btrim(s."resultData"::jsonb->>'mobileNo'),''),NULLIF(btrim(s."resultData"::jsonb->>'phone'),''),NULLIF(btrim(s."resultData"::jsonb->>'phoneNumber'),''),NULLIF(btrim(s."resultData"::jsonb->>'contactNumber'),''),NULLIF(btrim(s."resultData"::jsonb->>'parentMobileNumber'),''),'') AS phone,coalesce(s."resultData"::jsonb->>'admitCardNo','') AS admission,p.start_year
    FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND s.id=$2 AND NOT p.completed`,[email,id])).rows[0];
  };
  async function staffPhoto(email,id){const r=(await pool.query('SELECT encrypted_data FROM staff_attendance_faces WHERE user_email=$1 AND staff_id=$2',[email,id])).rows[0];if(!r)return null;try{const photo=biometric.open(r.encrypted_data,email+':'+id).photo;return typeof photo==='string'&&photo.startsWith('data:image/jpeg;base64,')?photo:null;}catch{return null;}}
@@ -99,7 +103,13 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  const admin=(method,path,handler)=>app[method]('/api/portal-admin'+path,requireAuth,respond(async(req,res)=>{
   const email=req.user.email;if(method!=='get'&&email==='demo@school.com')throw fail('Demo portal management is read-only.',403);return handler(email,req,res);
  }));
- const classes=async(email)=>(await pool.query(`SELECT DISTINCT upper(regexp_replace(btrim(s."classSection"),'\\s+',' ','g')) AS class_key FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND NOT p.completed AND btrim(coalesce(s."classSection",''))<>'' ORDER BY 1`,[email])).rows.map(r=>r.class_key);
+ const standardClasses=['PG','LKG','UKG','1ST','2ND','3RD','4TH','5TH','6TH','7TH','8TH','9TH','10TH','11TH','12TH'];
+ const classes=async(email,db=pool)=>{
+  const [roster,settings]=await Promise.all([db.query(`SELECT DISTINCT s."classSection" AS class_key FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND NOT p.completed AND btrim(coalesce(s."classSection",''))<>''`,[email]),db.query('SELECT payload FROM school_records WHERE user_email=$1',[email])]);
+  const configured=settings.rows[0]?.payload?.classes;
+  const extra=[...roster.rows.map(r=>r.class_key),...(Array.isArray(configured)?configured:[])].map(norm).filter(x=>x&&x.length<=80);
+  return [...new Set([...standardClasses,...extra.sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}))])];
+ };
  admin('get','',async email=>{
   await rollSync(email);await ensureExisting(email);
   const [staff,students,assignments,qr,cls]=await Promise.all([
@@ -165,6 +175,32 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   if(await bcrypt.compare(p,i.password_hash))throw fail('Choose a different password.');
   const hash=await bcrypt.hash(p,10);await school.transaction(pool,async c=>{const r=await c.query('UPDATE portal_credentials SET password_hash=$4,must_change=false,temporary_password=NULL,updated_at=now() WHERE user_email=$1 AND role=$2 AND member_id=$3 AND password_hash=$5',[i.user_email,i.role,i.member_id,hash,i.password_hash]);if(!r.rowCount)throw fail('Credentials changed. Sign in again.',401);await c.query('DELETE FROM portal_sessions WHERE user_email=$1 AND role=$2 AND member_id=$3 AND token_hash<>$4',[i.user_email,i.role,i.member_id,i.tokenHash]);});return {ok:true};
  },true);
+ memberRoute('patch','/profile',async(i,req)=>{
+  if(i.role!=='student')throw fail('Student access required.',403);
+  const input=req.body;if(!input||typeof input!=='object'||Array.isArray(input))throw fail('Enter missing profile details.');
+  const allowed=['motherName','mobileNumber','dob','address'],keys=Object.keys(input);
+  if(!keys.length||keys.some(k=>!allowed.includes(k)))throw fail('Only blank contact, mother name and date of birth fields may be filled.',403);
+  const limits={motherName:100,mobileNumber:30,dob:10,address:500},values={};
+  for(const k of keys){if(typeof input[k]!=='string')throw fail('Enter valid profile details.');const v=input[k].trim();if(!v||v.length>limits[k]||v.includes('\0'))throw fail('Enter a valid '+k+'.');values[k]=v;}
+  if([values.motherName,values.address].some(v=>v&&/^[=+@-]/.test(v)))throw fail('Enter plain text for your name and address.');
+  if(values.mobileNumber&&(!/^\+?[0-9 ()-]+$/.test(values.mobileNumber)||values.mobileNumber.replace(/\D/g,'').length<7||values.mobileNumber.replace(/\D/g,'').length>15))throw fail('Enter a valid mobile number.');
+  if(values.dob&&(!school.dateOK(values.dob)||values.dob>school.todayInIndia()))throw fail('Enter a valid date of birth, not a future date.');
+  return school.transaction(pool,async c=>{
+   await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[i.user_email]);await academic.ensure(c,i.user_email);
+   const currentSession=await c.query("SELECT 1 FROM portal_sessions WHERE token_hash=$1 AND user_email=$2 AND role='student' AND member_id=$3 AND expires_at>now()",[i.tokenHash,i.user_email,i.member_id]);if(!currentSession.rowCount)throw fail('Sign in again.',401);
+   const old=(await c.query('SELECT s.*,p.start_year,p.completed FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND s.id=$2 AND NOT p.completed FOR UPDATE OF s',[i.user_email,i.member_id])).rows[0];
+   if(!old)throw fail('Student record is no longer active.',404);
+   const meta=JSON.parse(old.resultData||'{}')||{},currentMobile=['mobileNumber','mobile','mobileNo','phone','phoneNumber','contactNumber','parentMobileNumber'].map(k=>clean(meta[k])).find(Boolean)||'';
+   for(const k of keys){const prior=k==='mobileNumber'?currentMobile:clean(old[k]);if(prior)throw fail('A submitted field is already filled. Refresh and ask your school admin to change it.',409);}
+   const next={...old,motherName:values.motherName??old.motherName,dob:values.dob??old.dob,address:values.address??old.address,resultData:JSON.stringify({...meta,...(values.mobileNumber?{mobileNumber:values.mobileNumber}:{})})};
+   if(values.motherName){const previous=new Map((await c.query('SELECT id,"studentName","classSection","fatherName","motherName","resultData" FROM students WHERE user_email=$1',[i.user_email])).rows.map(r=>[r.id,r]));try{require('./student-validation').validateRoster([...previous.values()].map(r=>r.id===old.id?next:r),previous,{strictId:old.id});}catch(e){throw fail(e.message);}}
+   await c.query("SET LOCAL app.audit_suppress = 'on'");
+   await c.query('UPDATE students SET "motherName"=$3,dob=$4,address=$5,"resultData"=$6 WHERE user_email=$1 AND id=$2',[i.user_email,i.member_id,next.motherName,next.dob,next.address,next.resultData]);
+   if(values.address)await require('./transport-data').recordRouteChange(c,i.user_email,old,next,old.start_year);
+   await c.query("INSERT INTO audit_events(user_email,actor_email,category,action,entity_type,entity_id,student_id,student_name,class_section,summary) VALUES($1,$2,'student','edited','student_profile',$3,$3,$4,$5,$6)",[i.user_email,'student-portal:'+old.id,old.id,old.studentName,old.classSection,'Student filled previously blank profile fields: '+keys.join(', ')]);
+   return {saved:keys};
+  });
+ });
  memberRoute('get','/dashboard',async i=>{
   await rollSync(i.user_email);const member=await getMember(pool,i.user_email,i.role,i.member_id);if(!member)throw fail('Account no longer active.',401);
   const yr=academic.yearForDate(),profile=(await pool.query('SELECT school_name,school_address,school_phone,school_contact_email FROM user_settings WHERE email=$1',[i.user_email])).rows[0]||{};
@@ -172,8 +208,35 @@ function install(app,{pool,dbReady,requireAuth,secret}){
    const [homework,qr]=await Promise.all([pool.query('SELECT id,subject_name,title,details,due_date,teacher_name,created_at FROM portal_homework WHERE user_email=$1 AND session_year=$2 AND class_key=$3 ORDER BY due_date DESC,created_at DESC LIMIT 500',[i.user_email,yr,norm(member.class_section)]),pool.query('SELECT qr_image FROM portal_school_config WHERE user_email=$1',[i.user_email])]);
    return {role:i.role,profile,member,year:academic.yearLabel(yr),homework:homework.rows,qr:qr.rows[0]?.qr_image||null};
   }
-  const [assignments,homework]=await Promise.all([pool.query('SELECT id,class_key,subject_name FROM portal_assignments WHERE user_email=$1 AND staff_id=$2 AND session_year=$3 ORDER BY class_key,subject_name',[i.user_email,i.member_id,yr]),pool.query('SELECT id,class_key,subject_name,title,details,due_date,created_at FROM portal_homework WHERE user_email=$1 AND staff_id=$2 AND session_year=$3 ORDER BY created_at DESC LIMIT 500',[i.user_email,i.member_id,yr])]);
-  return {role:i.role,profile,member,photo:await staffPhoto(i.user_email,i.member_id),year:academic.yearLabel(yr),assignments:assignments.rows,homework:homework.rows};
+  const [assignments,homework,schoolClasses]=await Promise.all([pool.query('SELECT id,class_key,subject_name FROM portal_assignments WHERE user_email=$1 AND staff_id=$2 AND session_year=$3 ORDER BY class_key,subject_name',[i.user_email,i.member_id,yr]),pool.query('SELECT id,class_key,subject_name,title,details,due_date,created_at FROM portal_homework WHERE user_email=$1 AND staff_id=$2 AND session_year=$3 ORDER BY created_at DESC LIMIT 500',[i.user_email,i.member_id,yr]),classes(i.user_email)]);
+  return {role:i.role,profile,member,classes:schoolClasses,today:school.todayInIndia(),photo:await staffPhoto(i.user_email,i.member_id),year:academic.yearLabel(yr),assignments:assignments.rows,homework:homework.rows};
+ });
+ memberRoute('post','/homework/batch',async(i,req)=>{
+  if(i.role!=='staff')throw fail('Staff access required.',403);
+  const classKey=norm(req.body?.classKey),entries=req.body?.entries,requestId=clean(req.body?.requestId),yr=academic.yearForDate();
+  if(!classKey||!Array.isArray(entries)||entries.length<1||entries.length>20||!/^[-a-zA-Z0-9]{16,80}$/.test(requestId))throw fail('Choose a class and add between 1 and 20 subjects.');
+  const seen=new Set();
+  const cleanEntries=entries.map((e,index)=>{
+   if(!e||typeof e.subject!=='string'||typeof e.details!=='string'||typeof e.dueDate!=='string')throw fail('Enter subject and homework details in row '+(index+1)+'.');
+   const subject=clean(e.subject),details=clean(e.details),title=clean(e.title)||subject+' homework',due=clean(e.dueDate),key=norm(subject);
+   if(!subject||subject.length>80||!details||details.length>4000||title.length>150||!school.dateOK(due)||due<school.todayInIndia()||due>String(yr+1)+'-03-31')throw fail('Enter a valid subject, homework and due date in row '+(index+1)+'.');
+   if(seen.has(key))throw fail('Each subject should appear only once in this batch. Combine its homework in one row.');
+   seen.add(key);return {subject,key,title,details,due};
+  });
+  const payloadHash=crypto.createHash('sha256').update(JSON.stringify({classKey,yr,entries:cleanEntries})).digest('hex');
+  return school.transaction(pool,async c=>{
+   // Single transaction: all subjects save together, or no subject saves.
+   await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',['portal-homework:'+i.user_email+':'+i.member_id]);
+   const current=await getMember(c,i.user_email,'staff',i.member_id);if(!current)throw fail('Staff account no longer active.',401);
+   const session=(await c.query(`SELECT 1 FROM portal_sessions s JOIN portal_credentials p USING(user_email,role,member_id) WHERE s.token_hash=$1 AND s.user_email=$2 AND s.member_id=$3 AND s.role='staff' AND s.expires_at>now() AND NOT p.must_change`,[i.tokenHash,i.user_email,i.member_id])).rowCount;
+   if(!session)throw fail('Sign in again.',401);
+   const prior=(await c.query('SELECT payload_hash,entry_count FROM portal_homework_batches WHERE user_email=$1 AND staff_id=$2 AND request_id=$3',[i.user_email,i.member_id,requestId])).rows[0];
+   if(prior){if(prior.payload_hash!==payloadHash)throw fail('This request was already used for different homework.',409);return {saved:prior.entry_count,already:true};}
+   if(!(await classes(i.user_email,c)).includes(classKey))throw fail('Choose a valid class for your school.',400);
+   for(const item of cleanEntries)await c.query('INSERT INTO portal_homework(user_email,id,staff_id,session_year,class_key,subject_key,subject_name,teacher_name,title,details,due_date) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[i.user_email,crypto.randomUUID(),i.member_id,yr,classKey,item.key,item.subject,current.name,item.title,item.details,item.due]);
+   await c.query('INSERT INTO portal_homework_batches(user_email,staff_id,request_id,payload_hash,entry_count) VALUES($1,$2,$3,$4,$5)',[i.user_email,i.member_id,requestId,payloadHash,cleanEntries.length]);
+   return {saved:cleanEntries.length,already:false};
+  });
  });
  memberRoute('post','/homework',async(i,req)=>{
   if(i.role!=='staff')throw fail('Staff access required.',403);const {assignmentId}=req.body||{},title=clean(req.body?.title),details=clean(req.body?.details),due=clean(req.body?.dueDate),yr=academic.yearForDate();
