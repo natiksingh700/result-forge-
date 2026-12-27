@@ -156,6 +156,7 @@ async function validateAdmissionChange(c,email,id,previous,next){
  ), discounts AS (
    SELECT academic_year,month FROM fee_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 AND amount>0
    UNION ALL SELECT academic_year,month FROM transport_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 AND amount>0
+   UNION ALL SELECT academic_year,month FROM transport_ledger_month_charges WHERE user_email=$1 AND student_id=$2 AND amount>0
  ), allocated AS (
    SELECT academic_year FROM receipts UNION ALL SELECT academic_year FROM discounts
    UNION ALL SELECT academic_year FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2 AND opening_balance>0

@@ -103,6 +103,21 @@
   }
   if(!people.length){const row=node('tr'),cell=node('td','No receipts were issued for this route in the selected period.');cell.colSpan=4;row.append(cell);tbody.append(row);}
  }
+ function editMonthlyFee(r,billed){
+  if(!billingMonth||r.archived)return;
+  const existing=$('transportMonthlyFeeDialog');if(existing?.open)return;existing?.remove();
+  const dialog=node('dialog');dialog.id='transportMonthlyFeeDialog';dialog.className='rf-portal-dialog';
+  const title=node('h2','Edit Monthly Transport Fee'),desc=node('p',r.studentName+' · '+monthLabel(billingMonth));
+  const form=node('form');const label=node('label','Monthly fee (₹)'),input=node('input');input.id='transportMonthlyFeeInput';input.inputMode='decimal';input.required=true;input.value=billed?.configured?String(billed.amount):'';label.append(input);
+  const note=node('p','This sets only the selected student and month. Other routes, monthly fees and actual payment receipts are unchanged.'),status=node('p');status.id='transportMonthlyFeeStatus';status.setAttribute('role','status');
+  const save=node('button','Save Monthly Fee','btn-primary'),cancel=node('button','Cancel','btn-secondary');save.type='submit';cancel.type='button';form.append(label,note,status,save,cancel);dialog.append(title,desc,form);document.body.append(dialog);
+  let busy=false;const y=year,m=billingMonth;cancel.onclick=()=>{if(!busy)dialog.close();};dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  form.onsubmit=async e=>{e.preventDefault();if(busy)return;const amount=input.value.trim().replace(/,/g,'');if(!/^\d{1,10}(\.\d{1,2})?$/.test(amount)){status.textContent='Enter a valid monthly fee.';return;}
+   busy=true;save.disabled=cancel.disabled=input.disabled=true;status.textContent='Saving…';
+   try{await request(encodeURIComponent(r.id)+'/monthly-fee/'+y+'-'+(y+1)+'/'+m.slice(5),{method:'PUT',body:JSON.stringify({amount})});busy=false;dialog.close();await load(true);set('transportRouteStatus','Monthly fee saved. Paid and due updated.');window.dispatchEvent(new Event('resultForge:activity-updated'));}
+   catch(e){status.textContent=e.message;busy=false;save.disabled=cancel.disabled=input.disabled=false;}
+  };dialog.showModal();input.focus();input.select();
+ }
  function renderRows(g){
   const query=$('transportSearch').value.trim().toLowerCase(),body=$('transportTableBody');body.replaceChildren();
   const rows=g.rows.filter(r=>[r.studentName,r.fatherName,r.classSection,r.admitCardNo].some(v=>String(v||'').toLowerCase().includes(query))).sort((a,b)=>String(a.studentName).localeCompare(String(b.studentName)));
@@ -122,6 +137,9 @@
    due.append(node('span',dueText,b.configured&&b.due&&!future?'rf-fee-due-pulse':b.due?'fee-status-due':'fee-status-paid'));
    const fee=node('td',billingMonth?m?.configured?money(m.amount):'Not set':r.configured?money(r.feeAmount):'Not set');
    if(billingMonth&&m?.route&&m.route!==r.routeName)fee.append(node('small',' · Billed route: '+m.route));
+   if(billingMonth&&m?.manual)fee.append(node('small',' · Manually set'));
+   if(billingMonth&&!r.archived){const edit=node('button','Edit Monthly Fee','btn-secondary');edit.type='button';edit.dataset.editTransportMonth=r.id;edit.style.cssText='display:block;margin-top:6px;padding:5px 8px;font-size:12px';edit.onclick=()=>editMonthlyFee(r,m);fee.append(edit);}
+
    const paidCell=node('td',money(b.paid/100));if(billingMonth&&m&&cents(m.received)!==b.paid){const note=node('small','Actual receipts in month: '+money(m.received));note.style.display='block';paidCell.append(note);}
    tr.append(node('td',r.admitCardNo||'—'),name,fee,d,paidCell,due);body.append(tr);
   }

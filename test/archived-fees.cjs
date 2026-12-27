@@ -52,7 +52,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
   if(!(await p.locator('#transportTableBody tr[data-student-id="'+id+'"]').count())){
    await p.click('#backTransportRoutes');await group.last().click();
   }
-  await p.locator('#transportTableBody tr[data-student-id="'+id+'"] button').click();await p.waitForSelector('#feeLedgerView [data-year]');
+  await p.locator('#transportTableBody tr[data-student-id="'+id+'"]').getByRole('button',{name:'Payment History'}).click();await p.waitForSelector('#feeLedgerView [data-year]');
   assert(!(await p.isVisible('#createLedgerYear')));await p.click('#feeLedgerView [data-year="'+ay+'"]');await p.click('#feeLedgerView [data-month="04"]');assert(!(await p.isVisible('#ledgerPaymentForm')));
   for(const nav of ['#navShowUniformBtn','#navShowExamBtn','#navShowMaterialBtn']){
    await p.click(nav);if(nav==='#navShowMaterialBtn')await p.click('[data-material-class="5TH"]');await p.locator('#extraFeeRows [data-extra-student="'+id+'"] button').click();await p.waitForSelector('#extraFeeHistory [data-extra-receipt]');assert(!(await p.isVisible('#extraFeeForm')));assert(await p.locator('#extraFeeHistory button').filter({hasText:'Delete'}).isDisabled());await p.locator('#extraFeeHistory select').selectOption('Card');

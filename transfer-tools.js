@@ -464,6 +464,7 @@
                             {
                                 type: scope==='transport'?'result-forge-transport-ledger':'result-forge-fee-ledger',
                                 discounts: payload.discounts,
+                                ...(scope==='transport'?{charges:payload.charges||[]}:{}),
                                 student: {
                                     id,
                                     studentName: student?.studentName,
@@ -481,6 +482,7 @@
                     if (payments.some((p) => p.voucher_data?.length > 32000))
                         throw Error('Use JSON for large vouchers to preserve the attachment.');
                     const rows = [
+                        ...(scope==='transport'?(payload.charges||[]).map(c=>({recordType:'MONTHLY_FEE',academicYear:c.academic_year,month:c.month,amount:c.amount})):[]),
                         ...payload.discounts.map((d) => ({
                             recordType: 'DISCOUNT',
                             academicYear: d.academic_year,
@@ -779,7 +781,7 @@
                     (!rows.length &&
                         !(
                             parsed.format === 'json' &&
-                            (parsed.data.years?.length || parsed.data.discounts?.length)
+                            (parsed.data.years?.length || parsed.data.discounts?.length || parsed.data.charges?.length)
                         ))
                 )
                     throw Error('No fee transactions or opening balances found in the selected file.');
@@ -826,6 +828,7 @@
                         : rows
                               .filter((r) => r.recordType === 'DISCOUNT')
                               .map((r) => ({ ...r, month: String(r.month).padStart(2, '0') }));
+                const charges=scope==='transport'?(parsed.format==='json'?parsed.data.charges||[]:rows.filter(r=>r.recordType==='MONTHLY_FEE').map(r=>({...r,month:String(r.month).padStart(2,'0')}))):[];
                 const paymentRows = rows.filter(
                     (r) => String(r.recordType || r['Record Type'] || 'PAYMENT').toUpperCase() === 'PAYMENT',
                 );
@@ -886,7 +889,7 @@
                             'Content-Type': 'application/json',
                             ...(token ? { Authorization: 'Bearer ' + token } : {}),
                         },
-                        body: JSON.stringify({ payments: mapped, years, discounts, feeType: parsed.format==='json'?parsed.data.feeType:undefined,fee_type:parsed.format==='json'?parsed.data.fee_type:undefined }),
+                        body: JSON.stringify({ payments: mapped, years, discounts, ...(scope==='transport'?{charges}:{}), feeType: parsed.format==='json'?parsed.data.feeType:undefined,fee_type:parsed.format==='json'?parsed.data.fee_type:undefined }),
                     }),
                     result = await resp.json();
                 if (!resp.ok && !result.errors) throw Error(result.error || 'Fee import failed.');
