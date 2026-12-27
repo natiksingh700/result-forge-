@@ -348,7 +348,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
                     .status(method === 'post' ? 201 : 200)
                     .json(out);
             } catch (e) {
-                if(require('./student-quota').isQuotaError(e))return res.status(409).json({error:e.message});
+                if(require('./student-quota').isQuotaError(e)||require('./staff-quota').isQuotaError(e))return res.status(409).json({error:e.message});
                 if (!e.status) console.error('School operation failed', e.code || e.message);
                 res.status(e.status || 500).json({
                     error: e.status ? e.message : 'Operation failed. No changes committed.',

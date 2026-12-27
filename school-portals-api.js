@@ -7,6 +7,7 @@ const roleOK=r=>r==='staff'||r==='student';
 const sessionHash=t=>crypto.createHash('sha256').update(t).digest('hex');
 const randomPass=()=>crypto.randomBytes(15).toString('base64url');
 const platform=require('./platform-control');
+const platformAccess=require('./platform-access'),platformActivity=require('./platform-activity');
 const schema=`
 CREATE TABLE IF NOT EXISTS portal_roll_numbers(
  user_email text NOT NULL,role text NOT NULL CHECK(role IN ('staff','student')),member_id text NOT NULL,
@@ -125,7 +126,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  async function ensureStaff(email,id){if(email==='demo@school.com')return;await dbReady;await credential(pool,email,'staff',id);}
  async function ensureExisting(email){if(email==='demo@school.com')return;const rows=(await pool.query(`SELECT p.id FROM staff_attendance_people p LEFT JOIN portal_credentials c ON c.user_email=p.user_email AND c.role='staff' AND c.member_id=p.id WHERE p.user_email=$1 AND NOT p.archived AND c.member_id IS NULL AND EXISTS(SELECT 1 FROM portal_roll_numbers r WHERE r.user_email=p.user_email AND r.role='staff' AND r.member_id=p.id AND NOT r.login_disabled)`,[email])).rows;for(const r of rows)await ensureStaff(email,r.id);}
  app.locals.portalEnsureStaff=ensureStaff; app.locals.portalEnsureExistingStaff=ensureExisting;
- const respond=(handler)=>async(req,res)=>{res.set('Cache-Control','no-store');try{await dbReady;res.json(await handler(req,res));}catch(e){if(!e.status)console.error('Portal error:',e.code||e.message);res.status(e.status||500).json({error:e.status?e.message:'Portal service unavailable. Try again.'});}};
+ const respond=(handler)=>async(req,res)=>{res.set('Cache-Control','no-store');try{await dbReady;res.json(await handler(req,res));}catch(e){if(!e.status)console.error('Portal error:',e.code||e.message);res.status(e.status||500).json({error:e.status?e.message:'Portal service unavailable. Try again.',code:e.code==='SCHOOL_ACCESS_BLOCKED'?e.code:undefined});}};
  const admin=(method,path,handler)=>app[method]('/api/portal-admin'+path,requireAuth,respond(async(req,res)=>{
   const email=req.user.email;if(method!=='get'&&email==='demo@school.com')throw fail('Demo portal management is read-only.',403);return handler(email,req,res);
  }));
@@ -315,17 +316,19 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   if(role==='staff'){const roll=clean(req.body.rollNumber);if(!/^\d{12}$/.test(roll))throw fail('Invalid login details.',401);row=(await pool.query(`SELECT c.* FROM portal_roll_numbers r JOIN portal_credentials c USING(user_email,role,member_id) WHERE r.role='staff' AND r.roll_number=$1`,[roll])).rows[0];}
   else row=(await pool.query("SELECT * FROM portal_credentials WHERE role='student' AND student_lookup=$1",[lookup(password)])).rows[0];
   if(!row||row.user_email==='demo@school.com'||!await bcrypt.compare(password,row.password_hash))throw fail('Invalid login details.',401);
+  await platformAccess.assertActive(pool,row.user_email);
   await platform.assertUnlocked(pool,row.user_email,platform.roleFeature(role));
   await rollSync(row.user_email);const member=await getMember(pool,row.user_email,role,row.member_id);
   if(!member||role==='student'&&(norm(member.name)!==norm(req.body.studentName)||norm(member.father)!==norm(req.body.fatherName)))throw fail('Invalid login details.',401);
   const token=crypto.randomBytes(32).toString('base64url');
-  await school.transaction(pool,async c=>{const current=(await c.query('SELECT password_hash FROM portal_credentials WHERE user_email=$1 AND role=$2 AND member_id=$3 FOR UPDATE',[row.user_email,role,row.member_id])).rows[0];if(current?.password_hash!==row.password_hash)throw fail('Credentials changed. Try again.',401);await c.query('UPDATE portal_credentials SET temporary_password=NULL WHERE user_email=$1 AND role=$2 AND member_id=$3',[row.user_email,role,row.member_id]);await c.query("DELETE FROM portal_sessions WHERE expires_at<=now()");await c.query("INSERT INTO portal_sessions(token_hash,user_email,role,member_id,expires_at) VALUES($1,$2,$3,$4,now()+interval '365 days')",[sessionHash(token),row.user_email,role,row.member_id]);});
+  await school.transaction(pool,async c=>{await platformAccess.assertActive(c,row.user_email);const current=(await c.query('SELECT password_hash FROM portal_credentials WHERE user_email=$1 AND role=$2 AND member_id=$3 FOR UPDATE',[row.user_email,role,row.member_id])).rows[0];if(current?.password_hash!==row.password_hash)throw fail('Credentials changed. Try again.',401);await c.query('UPDATE portal_credentials SET temporary_password=NULL WHERE user_email=$1 AND role=$2 AND member_id=$3',[row.user_email,role,row.member_id]);await c.query("DELETE FROM portal_sessions WHERE expires_at<=now()");await c.query("INSERT INTO portal_sessions(token_hash,user_email,role,member_id,expires_at) VALUES($1,$2,$3,$4,now()+interval '365 days')",[sessionHash(token),row.user_email,role,row.member_id]);await platformActivity.recordLogin(c,row.user_email,role);});
   const previous=devices.read(req,role);if(previous)await pool.query('DELETE FROM portal_sessions WHERE token_hash=$1 AND role=$2',[sessionHash(previous),role]);
   devices.set(res,role,token);return {token,role,mustChange:row.must_change};
  }));
  async function identity(req){
   const token=String(req.headers.authorization||'').replace(/^Bearer /,'');if(!/^[A-Za-z0-9_-]{43}$/.test(token))throw fail('Sign in again.',401);
   const r=(await pool.query(`SELECT s.user_email,s.role,s.member_id,c.must_change,c.password_hash FROM portal_sessions s JOIN portal_credentials c USING(user_email,role,member_id) WHERE s.token_hash=$1 AND s.expires_at>now()`,[sessionHash(token)])).rows[0];if(!r)throw fail('Sign in again.',401);
+  await platformAccess.assertActive(pool,r.user_email);
   await platform.assertUnlocked(pool,r.user_email,platform.roleFeature(r.role));
   const member=await getMember(pool,r.user_email,r.role,r.member_id);if(!member)throw fail('Account is no longer active.',401);
   return {...r,member,tokenHash:sessionHash(token)};
@@ -334,7 +337,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  app.post('/api/portal/resume',respond(async(req,res)=>{
   const role=req.body?.role;if(!roleOK(role))throw fail('Invalid portal role.');
   const token=devices.read(req,role);if(!token)throw fail('No saved session.',401);
-  let i;try{i=await identity({headers:{authorization:'Bearer '+token}});if(i.role!==role)throw fail('Sign in again.',401);}catch(e){if(e.status===401)devices.clear(res,role);throw e;}
+  let i;try{i=await identity({headers:{authorization:'Bearer '+token}});if(i.role!==role)throw fail('Sign in again.',401);}catch(e){if(e.status===401||e.code==='SCHOOL_ACCESS_BLOCKED')devices.clear(res,role);throw e;}
   const result=await pool.query("UPDATE portal_sessions SET expires_at=now()+interval '365 days' WHERE token_hash=$1 AND expires_at>now()",[i.tokenHash]);
   if(!result.rowCount)throw fail('Sign in again.',401);
   devices.set(res,role,token);return {token,role,mustChange:i.must_change};

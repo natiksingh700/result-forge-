@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ResultForge | School Portal</title>
     <meta name="rf-app-release" content="__RF_APP_RELEASE__">
-    <script src="session-startup.js?v=1"></script>
+    <script src="session-startup.js?v=2"></script>
     <script src="android-app.js?v=1"></script>
     <link rel="stylesheet" href="jk.caa.css?v=13">
     <link rel="stylesheet" href="money-report.css?v=11">
@@ -294,7 +294,7 @@
   </section>
   <section id="staffDatabasePage" hidden>
    <div class="staffPageBar"><div><h3>Staff directory</h3><p>Manage staff details and face enrollment. Attendance records are in Staff Attendance.</p></div><button type="button" id="staffAddOpen" class="btn-primary">+ Add staff</button></div>
-   <div id="staffDatabaseSummary" class="staffSummary staffDatabaseSummary"></div>
+   <p id="rfStaffQuota" class="rf-student-quota" role="status" hidden></p><div id="staffDatabaseSummary" class="staffSummary staffDatabaseSummary"></div>
    <div class="staffTable"><table><thead><tr><th>Staff / ID</th><th>Staff Roll Number / Portal</th><th>Designation</th><th>Face enrollment</th><th>Attendance records</th><th>Actions</th></tr></thead><tbody id="staffDirectory"></tbody></table></div>
    <div id="staffDatabaseWrite" class="staffManageForm" hidden>
   <form id="staffAddForm" class="staffPanel"><h3>Add staff + photo</h3><p class="staffHint">All staff details and a verified face photo are saved together. No incomplete records.</p><label>Full name <input name="name" required maxlength="100" placeholder="e.g. Neha Sharma"></label><label>Staff ID <input name="code" required maxlength="30" placeholder="e.g. T-001" pattern="[A-Za-z0-9_\-]+"></label><label>Designation <input name="role" maxlength="100" placeholder="Teacher"></label><label>Staff photo (required) <input id="staffAddPhoto" type="file" accept="image/jpeg,image/png,image/webp" required></label><img id="staffAddPreview" class="staffPhotoPreview" alt="Selected photo preview" hidden><label class="staffCheck"><input id="staffAddConsent" type="checkbox" required> The staff member has agreed to face enrollment and may opt out.</label><p id="staffAddMessage" class="staffInlineMessage" role="status" aria-live="polite"></p><button class="btn-primary" id="staffAddSave" type="submit" disabled>Save staff and photo</button></form>
@@ -1511,8 +1511,8 @@
         </div>
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-    <script src="feature-access.js?v=3"></script><script src="school-state.js?v=2"></script><script src="results.js"></script>
-    <script src="document.js?v=2.66.3"></script>
+    <script src="feature-access.js?v=4"></script><script src="school-state.js?v=2"></script><script src="results.js"></script>
+    <script src="document.js?v=2.66.4"></script>
     <script src="fee-request.js?v=2"></script>
     <script src="fee-ledger.js?v=1.19"></script>
     <script src="transport-register.js?v=11"></script>

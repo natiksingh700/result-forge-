@@ -32,7 +32,7 @@ const order=[
  'transport_ledger_month_charges','transport_ledger_month_discounts','transport_ledger_payments','transport_ledger_years','transport_route_changes','transport_route_rates',
  'exam_fee_amounts','extra_fee_payments','material_fee_balances','material_fee_catalog','report_cashbook_names','report_entries','report_folder_archives','school_salaries',
  'school_payment_preferences','school_records','staff_attendance_rules','staff_attendance_schedules','staff_attendance_workdays','transfer_certificates',
- 'rf_school_feature_locks','rf_platform_lock_history','rf_school_student_limits','rf_school_student_limit_history','admin_device_sessions','password_resets','user_settings','audit_events','users'
+ 'rf_school_feature_locks','rf_platform_lock_history','rf_school_student_limits','rf_school_student_limit_history','rf_school_staff_limits','rf_school_staff_limit_history','rf_school_access_policy','rf_school_access_history','rf_school_login_activity','admin_device_sessions','password_resets','user_settings','audit_events','users'
 ];
 const emailColumn=t=>['users','user_settings','password_resets'].includes(t)?'email':'user_email';
 const fail=(message,status=400)=>Object.assign(Error(message),{status});

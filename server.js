@@ -18,6 +18,9 @@ const academic = require('./academic-session');
 const platform = require('./platform-control');
 const schoolDeletion = require('./school-deletion');
 const studentQuota = require('./student-quota');
+const staffQuota = require('./staff-quota');
+const platformAccess = require('./platform-access');
+const platformActivity = require('./platform-activity');
 const app = express();
 const staffAttendance = require('./staff-attendance-api');
 require('pg').types.setTypeParser(1082, value => value);
@@ -305,6 +308,9 @@ async function initDb() {
         await portals.setupTriggers(migration);
         await paymentSettings.setup(migration);
         await studentQuota.setup(migration);
+        await staffQuota.setup(migration);
+        await migration.query(platformAccess.schema);
+        await migration.query(platformActivity.schema);
         await schoolDeletion.setup(migration);
         await migration.query('COMMIT');
     } catch (error) {
@@ -838,9 +844,10 @@ async function requireAuth(req, res, next) {
         }
         const feature=platform.adminFeature(decodeURIComponent(req.path),req.method);
         try{
+            await platformAccess.assertActive(pool,req.user.email);
             if(feature){await dbReady;await platform.assertUnlocked(pool,req.user.email,feature);}
             if(/^\/api\/(school-restore|migrate)\/?$/i.test(decodeURIComponent(req.path))&&req.method==='POST'){await dbReady;const l=await platform.locks(pool,req.user.email);if(l.size)throw platform.lockedError([...l][0]);}
-        }catch(e){return res.status(e.status||503).json({error:e.status?e.message:'Feature access temporarily unavailable.'});}
+        }catch(e){return res.status(e.status||503).json({error:e.status?e.message:'Feature access temporarily unavailable.',code:e.code==='SCHOOL_ACCESS_BLOCKED'?e.code:undefined});}
         if(req.method==='GET'&&(req.path==='/api/students'||req.path.startsWith('/api/fee-ledger/')||req.path==='/api/school-backup')){
             // Render can sleep through April 1. The first relevant authenticated read
             // applies each missed session exactly once before returning the roster.
@@ -904,6 +911,7 @@ app.post('/api/auth/login', async (req, res) => {
     try {
         // Wait for first-start database setup and demo-account seeding to finish.
         await dbReady;
+        if(await app.locals.tryPlatformOwnerLogin?.(req,res,email,pass))return;
         const result = await pool.query(
             `SELECT * FROM users WHERE LOWER(BTRIM(email)) = $1 LIMIT 1`,
             [email]
@@ -917,14 +925,18 @@ app.post('/api/auth/login', async (req, res) => {
 
         const device=devices.create(), sid=devices.hash(device), old=devices.read(req,'admin');
         const account=String(user.email).trim().toLowerCase();
+        await platformAccess.assertActive(pool,account);
         await school.transaction(pool,async c=>{
+            await platformAccess.assertActive(c,account);
             if(old)await c.query('DELETE FROM admin_device_sessions WHERE token_hash=$1',[devices.hash(old)]);
             await c.query('DELETE FROM admin_device_sessions WHERE expires_at<=now()');
             await c.query("INSERT INTO admin_device_sessions(token_hash,user_email,password_hash,expires_at) VALUES($1,$2,$3,now()+interval '365 days')",[sid,account,user.password_hash]);
+            await platformActivity.recordLogin(c,account,'admin');
         });
         devices.set(res,'admin',device);
         res.set('Cache-Control','no-store').json({message:"Login successful",email:account,token:createAuthToken(account,sid)});
     } catch (err) {
+        if(err.status)return res.status(err.status).json({error:err.message,code:err.code==='SCHOOL_ACCESS_BLOCKED'?err.code:undefined});
         console.error("Login error:", err);
         res.status(503).json({ error: "Login service is temporarily unavailable. Please try again in a moment." });
     }
@@ -941,9 +953,10 @@ app.post('/api/auth/resume',async(req,res)=>{
             FROM users u WHERE s.token_hash=$1 AND s.user_email=LOWER(u.email) AND s.password_hash=u.password_hash
             AND s.expires_at>now() RETURNING s.user_email`,[sid]);
         if(!result.rowCount){devices.clear(res,'admin');return res.status(401).json({error:'Session ended. Please sign in again.'});}
+        await platformAccess.assertActive(pool,result.rows[0].user_email);
         devices.set(res,'admin',device);
         return res.json({email:result.rows[0].user_email,token:createAuthToken(result.rows[0].user_email,sid)});
-    }catch(e){console.error('Resume error:',e.code||e.message);return res.status(503).json({error:'Session service temporarily unavailable.'});}
+    }catch(e){if(e.code==='SCHOOL_ACCESS_BLOCKED'){devices.clear(res,'admin');return res.status(423).json({error:e.message,code:e.code});}console.error('Resume error:',e.code||e.message);return res.status(503).json({error:'Session service temporarily unavailable.'});}
 });
 app.post('/api/auth/logout',async(req,res)=>{
     res.set('Cache-Control','no-store');
