@@ -155,7 +155,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                 UNION ALL
                 SELECT 'fee', CAST(p.id AS TEXT), 'in',
                        COALESCE(NULLIF(p.student_snapshot->>'name',''),NULLIF(s."studentName", ''), 'Student ' || p.student_id),
-                       'School fee', p.amount, to_char(p.payment_date, 'YYYY-MM-DD'), p.payment_time,
+                       CASE WHEN p.payment_component='late_fee' THEN 'Late fee' ELSE 'School fee' END, p.amount, to_char(p.payment_date, 'YYYY-MM-DD'), p.payment_time,
                        p.payment_mode, COALESCE(rf_fee_class(p.user_email,p.student_id,p.academic_year,p.student_snapshot->>'class'),'Unknown historical class'), COALESCE(p.transaction_id, ''),
                        COALESCE(p.remarks, ''), '', '', '', NULL, NULL, NULL, FALSE, COALESCE(p.receipt_no, ''),
                        p.academic_year, p.student_id, COALESCE(p.student_snapshot->>'admission',s."resultData"::jsonb->>'admitCardNo',''), p.created_at

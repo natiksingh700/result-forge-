@@ -1009,8 +1009,8 @@
         const url='/api/'+path+'/'+encodeURIComponent(values.studentId)+(converting?'/convert-report':'/payments');
         const payYear=values.feeAllocationStart?Number(values.feeAllocationStart):null;
         const academicYear=payYear?payYear+'-'+(payYear+1):undefined;
-        const payload=converting?{reportEntryId:selected.id,version:selected.version,academicYear}:{
-            requestId:selected.id,academicYear,paymentDate:values.date,paymentTime:values.time,amount:values.amount,paymentMode:values.mode,transactionId:values.reference,remarks:values.notes,uniformSize:values.uniformSize,quantity:values.quantity,examTerm:values.examTerm,materialCategory:$('reportMaterialCategory').value==='__custom__'?values.materialCustomCategory:$('reportMaterialCategory').value,materialItem:values.materialItem
+        const payload=converting?{reportEntryId:selected.id,version:selected.version,academicYear,paymentComponent:values.paymentComponent}:{
+            requestId:selected.id,academicYear,paymentComponent:values.paymentComponent,paymentDate:values.date,paymentTime:values.time,amount:values.amount,paymentMode:values.mode,transactionId:values.reference,remarks:values.notes,uniformSize:values.uniformSize,quantity:values.quantity,examTerm:values.examTerm,materialCategory:$('reportMaterialCategory').value==='__custom__'?values.materialCustomCategory:$('reportMaterialCategory').value,materialItem:values.materialItem
         };
         return (async()=>{
             try {
@@ -1152,6 +1152,8 @@
         for(const [id,field,show] of [['reportUniformSizeLabel','uniformSize',uniform],['reportUniformQtyLabel','quantity',uniform||material],['reportMaterialItemLabel','materialItem',material],['reportExamTermLabel','examTerm',exam]]){
             $(id).hidden=!show;form.elements[field].disabled=!show;form.elements[field].required=show;
         }
+        const regular=student&&form.elements.feeType.value==='school';
+        $('reportRegularComponentLabel').hidden=!regular;form.elements.paymentComponent.disabled=!regular;
         const allocation=student&&!uniform&&!material;
         $('reportFeeAllocationLabel').hidden=!allocation;
         form.elements.feeAllocationStart.disabled=!allocation;

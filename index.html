@@ -1070,6 +1070,7 @@
                     <div id="reportStudentPicker" hidden>
                         <p class="mr-hint">Student fees are saved in Fee Management and appear here as income. No separate student folder is created.</p>
                         <label>Fee type<select name="feeType" id="reportFeeType"><option value="school">School Fee</option><option value="transport">Transportation Fee</option><option value="uniform">Uniform Fee</option><option value="exam">Examination Fee</option><option value="material">Material Fee</option></select></label>
+                        <label id="reportRegularComponentLabel" hidden>School fee payment type<select name="paymentComponent"><option value="regular">Regular Fee</option><option value="late_fee">Late Fee</option></select></label>
                         <label id="reportUniformSizeLabel" hidden>Clothing size (numeric)<input name="uniformSize" type="number" min=".01" max="9999.99" step=".01" placeholder="28, 30, 32…"></label>
                         <label id="reportMaterialCategoryLabel" hidden>Material category<select id="reportMaterialCategory"><option>Books</option></select></label>
                         <label id="reportMaterialCustomLabel" hidden>New material category<input name="materialCustomCategory" maxlength="120" placeholder="e.g. Stationery"></label>

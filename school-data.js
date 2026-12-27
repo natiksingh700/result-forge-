@@ -210,12 +210,14 @@ async function addPayment(c, email, sid, row, importing, occurrences) {
         row = {...row, academicYear:await ensureAcademicYear(c,email,sid,year)};
     }
     const values = normalize(row);
+    const component=row.paymentComponent??row.payment_component??'regular';
+    if(!['regular','late_fee'].includes(component))throw bad('Choose Regular Fee or Late Fee.');
     const snapshot=importing?importedStudentSnapshot(row,sid):null;
     let receipt = importing ? receiptIdentity.importedReceiptNumber(row,'school') : '';
     let key = null;
     if (importing && !receipt) {
         // Occurrence count preserves two identical rows in the same legacy file.
-        const base = hash([sid, ...values]);
+        const base = hash(component==='regular'?[sid,...values]:[sid,...values,component]);
         const n = (occurrences.get(base) || 0) + 1;
         occurrences.set(base, n);
         receipt = 'LEG-' + base + '-' + n;
@@ -226,12 +228,13 @@ async function addPayment(c, email, sid, row, importing, occurrences) {
         ? await receiptIdentity.findImportedReceipt(c,email,'school',receipt)
         : key ? (await c.query('SELECT * FROM fee_ledger_payments WHERE user_email=$1 AND student_id=$2 AND request_key=$3',[email,sid,key])).rows[0] : null;
     if (prior) {
-        if (prior.student_id !== sid || JSON.stringify(normalize(prior)) !== JSON.stringify(values))
+        if (prior.student_id !== sid || (prior.payment_component||'regular')!==component || JSON.stringify(normalize(prior)) !== JSON.stringify(values))
             throw bad('That receipt already exists with different details.');
         return { payment: prior, skipped: true };
     }
     await validateStudentReceipt(c, email, sid, values[1], values[0]);
     require('./payment-datetime').assertActualPaymentTime(values[1],values[2]);
+    if(!importing)await require('./regular-late-fee').enforcePayment(c,email,sid,values[0],values[1],values[3],component);
     if (!receipt) receipt = 'RF-' + values[1].slice(0, 4) + '-' + crypto.randomUUID().toUpperCase();
     if (importing)
         await c.query(
@@ -242,9 +245,9 @@ async function addPayment(c, email, sid, row, importing, occurrences) {
     const payment = (
         await c.query(
             `INSERT INTO fee_ledger_payments
-        (user_email,student_id,academic_year,payment_date,payment_time,amount,payment_mode,transaction_id,remarks,voucher_data,receipt_no,request_key,student_snapshot)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
-            [email, sid, ...values, receipt, key,snapshot],
+        (user_email,student_id,academic_year,payment_date,payment_time,amount,payment_mode,transaction_id,remarks,voucher_data,receipt_no,request_key,student_snapshot,payment_component)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+            [email, sid, ...values, receipt, key,snapshot,component],
         )
     ).rows[0];
     return { payment };
@@ -424,7 +427,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
         if(old.direction!=='in'||old.pay_kind) throw bad('Only general received entries can be converted into student fees.');
         const remarks=[old.purpose,old.notes].filter(Boolean).join(' · ');
         if(remarks.length>500) throw bad('The original purpose and notes exceed the fee remarks limit. Shorten them before converting.');
-        const payment=await addPayment(c,email,sid,{requestId, academicYear:body.academicYear, paymentDate:String(old.entry_date).slice(0,10),paymentTime:old.entry_time,amount:old.amount,paymentMode:old.mode,transactionId:old.reference,remarks},false);
+        const payment=await addPayment(c,email,sid,{requestId, academicYear:body.academicYear, paymentDate:String(old.entry_date).slice(0,10),paymentTime:old.entry_time,amount:old.amount,paymentMode:old.mode,transactionId:old.reference,remarks,paymentComponent:body.paymentComponent},false);
         await c.query('DELETE FROM report_entries WHERE user_email=$1 AND id=$2',[email,id]);
         await writeAuditEvent(req,{category:'report',action:'deleted',entityType:'report_entry',entityId:id, studentId:sid,studentName:student.studentName,classSection:student.classSection,summary:'Manual income converted to fee receipt '+payment.payment.receipt_no,beforeData:old,afterData:{receipt_no:payment.payment.receipt_no,student_id:sid}},c);
         return {success:true,...payment};
