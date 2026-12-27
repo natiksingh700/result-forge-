@@ -433,6 +433,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const savedView = document.getElementById('savedView');
 
     function setActiveSidebarNav(activeId) {
+        if(activeId!=='navStaffAttendanceBtn'){document.getElementById('staffAttendanceView')?.classList.add('hidden');window.closeStaffAttendance?.();}
         if (activeId !== 'navShowActivityHistoryBtn') document.getElementById('activityHistoryView')?.classList.add('hidden');
         if (['navShowFeeManagerBtn','navShowTransportBtn','navShowUniformBtn','navShowExamBtn','navShowMaterialBtn'].includes(activeId)) document.getElementById('feeLedgerView')?.classList.add('hidden');
         document.getElementById('moneyReportView')?.classList.toggle('hidden', activeId !== 'navShowReportBtn');
@@ -449,7 +450,7 @@ document.addEventListener('DOMContentLoaded', () => {
             document.getElementById('feeSubnav').hidden=false;
             document.getElementById('navFeeSectionBtn').setAttribute('aria-expanded','true');
         }
-        ['tabManageBtn', 'tabGenerateBtn', 'navShowAdmitCardBtn', 'navShowFeeManagerBtn', 'navShowTransportBtn', 'navShowUniformBtn', 'navShowExamBtn', 'navShowMaterialBtn', 'navShowReportBtn', 'navShowProfitLossBtn', 'navShowSavedResultsBtn', 'navShowSavedAdmitsBtn', 'navShowActivityHistoryBtn'].forEach(id => {
+        ['navStaffAttendanceBtn', 'tabManageBtn', 'tabGenerateBtn', 'navShowAdmitCardBtn', 'navShowFeeManagerBtn', 'navShowTransportBtn', 'navShowUniformBtn', 'navShowExamBtn', 'navShowMaterialBtn', 'navShowReportBtn', 'navShowProfitLossBtn', 'navShowSavedResultsBtn', 'navShowSavedAdmitsBtn', 'navShowActivityHistoryBtn'].forEach(id => {
             const el = document.getElementById(id);
             if (!el) return;
             const isActive = id === activeId;
@@ -483,6 +484,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (appContainer) appContainer.classList.remove('has-results');
         }
 
+        document.getElementById('navStaffAttendanceBtn')?.addEventListener('click',()=>{resetTabs();document.getElementById('feeLedgerView')?.classList.add('hidden');document.getElementById('transportRegisterView')?.classList.add('hidden');document.getElementById('extraFeeView')?.classList.add('hidden');document.getElementById('staffAttendanceView').classList.remove('hidden');setActiveSidebarNav('navStaffAttendanceBtn');window.openStaffAttendance(apiFetch);window.scrollTo(0,0);});
         tabGenerateBtn.addEventListener('click', () => {
             resetTabs();
             generateView.classList.remove('hidden');
