@@ -433,6 +433,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const savedView = document.getElementById('savedView');
 
     function setActiveSidebarNav(activeId) {
+        document.getElementById('rfAccountSettings')?.classList.toggle('hidden', activeId !== 'userProfileWidget');
         const staffActive=['navStaffRulesBtn','navStaffAttendanceBtn','navStaffDatabaseBtn'].includes(activeId);
         if(!staffActive){document.getElementById('staffAttendanceView')?.classList.add('hidden');window.closeStaffAttendance?.();}
         document.getElementById('navStaffSectionBtn')?.classList.toggle('account-active',staffActive);
@@ -453,7 +454,7 @@ document.addEventListener('DOMContentLoaded', () => {
             document.getElementById('feeSubnav').hidden=false;
             document.getElementById('navFeeSectionBtn').setAttribute('aria-expanded','true');
         }
-        ['navStaffRulesBtn','navStaffDatabaseBtn','navStaffAttendanceBtn', 'tabManageBtn', 'tabGenerateBtn', 'navShowAdmitCardBtn', 'navShowFeeManagerBtn', 'navShowTransportBtn', 'navShowUniformBtn', 'navShowExamBtn', 'navShowMaterialBtn', 'navShowReportBtn', 'navShowProfitLossBtn', 'navShowSavedResultsBtn', 'navShowSavedAdmitsBtn', 'navShowActivityHistoryBtn'].forEach(id => {
+        ['userProfileWidget','navStaffRulesBtn','navStaffDatabaseBtn','navStaffAttendanceBtn', 'tabManageBtn', 'tabGenerateBtn', 'navShowAdmitCardBtn', 'navShowFeeManagerBtn', 'navShowTransportBtn', 'navShowUniformBtn', 'navShowExamBtn', 'navShowMaterialBtn', 'navShowReportBtn', 'navShowProfitLossBtn', 'navShowSavedResultsBtn', 'navShowSavedAdmitsBtn', 'navShowActivityHistoryBtn'].forEach(id => {
             const el = document.getElementById(id);
             if (!el) return;
             const isActive = id === activeId;
@@ -498,6 +499,21 @@ document.addEventListener('DOMContentLoaded', () => {
             manageView.classList.remove('hidden');
             setActiveSidebarNav('tabManageBtn');
             renderDbTable();
+        });
+        let previousSettingsTab = tabManageBtn;
+        document.getElementById('userProfileWidget')?.addEventListener('click', () => {
+            if (!sessionStorage.getItem('authToken')) return;
+            const current = document.querySelector('#portalNav [aria-current="page"]');
+            if (current && current.id !== 'userProfileWidget') previousSettingsTab = current;
+            resetTabs();
+            setActiveSidebarNav('userProfileWidget');
+            if (document.getElementById('mainAppWrapper').classList.contains('drawer-open')) document.getElementById('closeNav')?.click();
+            window.loadPaymentSettings?.();
+            window.scrollTo(0,0);
+        });
+        document.getElementById('rfAccountSettingsClose')?.addEventListener('click', () => {
+            if (document.documentElement.classList.contains('rf-android-app')) window.RFAndroidBack?.();
+            else previousSettingsTab.click();
         });
         let previousTab = tabManageBtn;
         const reportBtn = document.getElementById('navShowReportBtn');
