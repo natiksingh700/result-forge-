@@ -52,7 +52,21 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
  await p.click('#reportBack');await p.click('[data-fee-type="transport"]');await p.click('#reportAdd');await p.waitForFunction(()=>reportStudent.options.length===2);await p.selectOption('#reportStudent',sid);await p.fill('#reportForm [name=amount]','450');await p.fill('#reportForm [name=date]',date);await p.click('#reportForm button[type=submit]');await p.waitForFunction(()=>reportIn.textContent==='₹450');
  assert.equal((await a.api('transport-ledger/'+sid)).payments.length,1);
  assert.equal((await a.api(path)).payments.length,3);assert.equal((await a.api('extra-fees/exam/'+sid2)).payments.length,1);
- await p.click('#reportBack');await p.click('[data-payment-mode="Cash"]');await p.waitForFunction(()=>reportIn.textContent==='₹6,200');await p.click('#reportBack');
+ await p.click('#reportBack');await p.click('[data-payment-mode="Cash"]');await p.waitForFunction(()=>reportIn.textContent==='₹6,200');
+ for(const width of [1366,390,320]){
+  await p.setViewportSize({width,height:900});
+  for(const label of ['Uniform fee','Examination fee','Transportation fee']){
+   const badges=p.locator('#reportRows .mr-purpose').filter({hasText:label});
+   assert(await badges.first().isVisible(),label+' badge');
+   const style=await badges.first().evaluate(e=>{const c=getComputedStyle(e);return {size:parseFloat(c.fontSize),weight:Number(c.fontWeight),bg:c.backgroundColor,wrap:c.whiteSpace,overflow:e.scrollWidth>e.clientWidth+1}});
+   assert(style.size>=15&&style.weight>=800&&style.bg!=='rgba(0, 0, 0, 0)'&&style.wrap==='normal'&&!style.overflow,JSON.stringify(style));
+  }
+ }
+ await p.setViewportSize({width:1366,height:900});
+ await p.locator('#reportRows .mr-entry').filter({has:p.locator('.mr-purpose',{hasText:'Uniform fee'})}).first().click();
+ assert(await p.locator('#reportDialog').isVisible());await p.click('#reportClose');
+ console.log('PASS persistent prominent fee labels on desktop and mobile with details still functional');
+ await p.click('#reportBack');
  await p.setViewportSize({width:390,height:844});await p.waitForFunction(()=>feeTypeFolders.scrollWidth<=feeTypeFolders.clientWidth+1);await p.click('#openNav');await p.click('#navShowUniformBtn');await p.waitForSelector('[data-extra-student="'+sid+'"]');
  assert(await p.isVisible('#extraFeeView'));assert(!(await p.isVisible('#feeFoldersView')));assert.deepEqual(errors,[]);
  console.log('PASS desktop/mobile sidebar, class filter, multiple uniform sizes, exam terms, all three report folders and direct entry sync without double counting');
