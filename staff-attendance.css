@@ -51,3 +51,15 @@
 #staffAttendanceView .staffWorkdayChoices>button{box-sizing:border-box;align-self:stretch;justify-self:stretch;margin:0!important;width:100%!important;height:100%;min-height:40px;display:flex;align-items:center;justify-content:center;text-align:center}
 #staffAttendanceView .staffWorkdayBar .staffWorkdayChoices{flex:0 1 300px;width:100%;min-width:0}
 @media(max-width:360px){#staffAttendanceView .staffWorkdayChoices>button{font-size:.74rem!important;padding:6px 4px!important}}
+
+#staffAttendanceView .staffRulesPanel{margin:12px 0;box-shadow:none}
+#staffAttendanceView .staffRulesGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:12px}
+#staffAttendanceView .staffRulesGrid label{min-width:0;font-size:.85rem}
+#staffAttendanceView .staffPunchStatus{border:1px solid var(--line,#d9e1eb);padding:12px;border-radius:10px;font-size:.88rem;line-height:1.55;background:var(--paper)}
+#staffAttendanceView .staffTag{display:inline-block;font-weight:700;white-space:normal}
+#staffAttendanceView .staffTag.half,#staffAttendanceView .staffTag.review{color:#854d0e;background:#fef3c7}
+#staffAttendanceView .staffTag.absent{color:#991b1b;background:#fee2e2}
+#staffAttendanceView .staffDepartureBtn:not(:disabled){background:#0d766e!important;color:#fff!important}
+#staffAttendanceView .staffH{color:#9a6700;font-weight:800}#staffAttendanceView .staffR{color:#b42318;font-weight:800}
+#staffAttendanceView #staffSummary{grid-template-columns:repeat(auto-fit,minmax(min(105px,100%),1fr))}
+@media(max-width:500px){#staffAttendanceView .staffRulesGrid{grid-template-columns:1fr}#staffAttendanceView .staffActions{gap:8px}#staffAttendanceView .staffActions button{flex:1 1 44%}#staffAttendanceView #staffSummary{grid-template-columns:repeat(2,minmax(0,1fr))}}

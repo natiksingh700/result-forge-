@@ -31,7 +31,7 @@ async function request(path,method='GET',body){const r=await fetch(base+'api/'+p
   p.once('dialog',d=>d.accept());await working.click();await p.waitForFunction(()=>document.querySelector('#staffMarkWorking').getAttribute('aria-pressed')==='true'&&!document.querySelector('#staffMarkHoliday').disabled);await selected(true);assert.equal(writes,2);assert.equal((await request('staff-attendance?date='+day)).workdays[day],true);
   for(const width of [320,390,1366]){await p.setViewportSize({width,height:844});await p.waitForTimeout(100);const [a,b]=await p.evaluate(()=>['#staffMarkWorking','#staffMarkHoliday'].map(sel=>{const r=document.querySelector(sel).getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};}));assert(Math.abs(a.y-b.y)<2);assert(a.x+a.width<=b.x+1);assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
   assert.equal(await p.locator('#staffPlanDate, #staffPlanWorking, #staffPlanHoliday, .staffPlanBox').count(),0);
-  assert(await p.getByText('Automatic school day status at 2:30 PM IST:',{exact:false}).isVisible());
+  assert(await p.getByText('At the configured entry cutoff:',{exact:false}).isVisible());
   assert.equal(await p.locator('#staffManualDate').getAttribute('max'),today);assert.equal(await p.locator('#staffDate').getAttribute('max'),today);
   assert.equal(await p.locator('#staffDate').inputValue(),day);
   console.log('PASS removed future scheduling controls, automatic decision explained, manual dates bounded to today');
