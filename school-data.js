@@ -374,6 +374,9 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
             || (data.joined && (!dateOK(data.joined) || data.joined > data.left))
             || (data.dob && (!dateOK(data.dob) || data.dob >= (data.joined || data.left))))
             throw bad('Check the birth, admission, leaving and issue dates. Future issue dates are not allowed.');
+        // Snapshot the trusted, school-scoped settings image, not client-supplied data.
+        const signature = (await c.query('SELECT principal_sig_img FROM user_settings WHERE email=$1',[email])).rows[0]?.principal_sig_img;
+        data.principalSignature = /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(signature) ? signature : null;
         const row = (await c.query(
             `INSERT INTO transfer_certificates(user_email,serial,student_id,certificate)
              SELECT $1,COALESCE(MAX(serial),0)+1,$2,$3 FROM transfer_certificates WHERE user_email=$1
