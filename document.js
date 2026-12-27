@@ -465,6 +465,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     function setActiveSidebarNav(activeId) {
         document.getElementById('rfAccountSettings')?.classList.toggle('hidden', activeId !== 'userProfileWidget');
+        const studentActive=['tabManageBtn','navStudentAttendanceBtn'].includes(activeId);
+        document.getElementById('navStudentSectionBtn')?.classList.toggle('account-active',studentActive);
+        if(studentActive){document.getElementById('studentSubnav').hidden=false;document.getElementById('navStudentSectionBtn').setAttribute('aria-expanded','true');}
+        document.getElementById('studentAttendanceView')?.classList.toggle('hidden',activeId!=='navStudentAttendanceBtn');
+        if(activeId!=='navStudentAttendanceBtn')window.closeStudentAttendance?.();
         const staffActive=['navStaffRulesBtn','navStaffAttendanceBtn','navStaffDatabaseBtn','navStaffReportsBtn'].includes(activeId);
         if(!staffActive){document.getElementById('staffAttendanceView')?.classList.add('hidden');window.closeStaffAttendance?.();}
         document.getElementById('navStaffSectionBtn')?.classList.toggle('account-active',staffActive);
@@ -485,7 +490,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             document.getElementById('feeSubnav').hidden=false;
             document.getElementById('navFeeSectionBtn').setAttribute('aria-expanded','true');
         }
-        ['userProfileWidget','navStaffRulesBtn','navStaffDatabaseBtn','navStaffAttendanceBtn','navStaffReportsBtn', 'tabManageBtn', 'tabGenerateBtn', 'navShowAdmitCardBtn', 'navShowFeeManagerBtn', 'navShowTransportBtn', 'navShowUniformBtn', 'navShowExamBtn', 'navShowMaterialBtn', 'navShowReportBtn', 'navShowProfitLossBtn', 'navShowSavedResultsBtn', 'navShowSavedAdmitsBtn', 'navShowActivityHistoryBtn'].forEach(id => {
+        ['userProfileWidget','navStaffRulesBtn','navStaffDatabaseBtn','navStaffAttendanceBtn','navStaffReportsBtn', 'navStudentAttendanceBtn', 'tabManageBtn', 'tabGenerateBtn', 'navShowAdmitCardBtn', 'navShowFeeManagerBtn', 'navShowTransportBtn', 'navShowUniformBtn', 'navShowExamBtn', 'navShowMaterialBtn', 'navShowReportBtn', 'navShowProfitLossBtn', 'navShowSavedResultsBtn', 'navShowSavedAdmitsBtn', 'navShowActivityHistoryBtn'].forEach(id => {
             const el = document.getElementById(id);
             if (!el) return;
             const isActive = id === activeId;
@@ -531,6 +536,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             setActiveSidebarNav('tabManageBtn');
             renderDbTable();fetchRoster().then(()=>{if(!manageView.classList.contains('hidden'))renderDbTable();}).catch(()=>{});
         });
+        document.getElementById('navStudentAttendanceBtn')?.addEventListener('click', () => {
+            resetTabs();
+            setActiveSidebarNav('navStudentAttendanceBtn');
+            window.openStudentAttendance?.(apiFetch);
+            window.scrollTo(0,0);
+        });
         let previousSettingsTab = tabManageBtn;
         document.getElementById('userProfileWidget')?.addEventListener('click', () => {
             if (!sessionStorage.getItem('authToken')) return;
@@ -556,9 +567,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             window.openMoneyReport(apiFetch, normalizeClassValue);
             window.scrollTo(0, 0);
         });
-        for(const [buttonId,subnavId] of [['navAccountSectionBtn','accountSubnav'],['navFeeSectionBtn','feeSubnav'],['navStaffSectionBtn','staffSubnav']]){
+        for(const [buttonId,subnavId] of [['navStudentSectionBtn','studentSubnav'],['navAccountSectionBtn','accountSubnav'],['navFeeSectionBtn','feeSubnav'],['navStaffSectionBtn','staffSubnav']]){
             const button=document.getElementById(buttonId);
-            button?.addEventListener('click',()=>{
+            button?.addEventListener('click',event=>{
+                if(buttonId==='navStudentSectionBtn')event.stopPropagation(); // Keep the mobile drawer open while expanding Students.
                 const subnav=document.getElementById(subnavId);
                 subnav.hidden=!subnav.hidden;
                 button.setAttribute('aria-expanded',String(!subnav.hidden));

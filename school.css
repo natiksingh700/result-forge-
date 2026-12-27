@@ -889,12 +889,12 @@
 }
 
 /* Expandable finance groups, not separate workspaces. */
-#portalNav :is(#accountSubnav,#feeSubnav):not([hidden]) {display:flex;flex-direction:column;gap:3px;margin-left:13px;padding-left:7px;border-left:1px solid #ffffff30}
-#portalNav :is(#accountSubnav,#feeSubnav)[hidden] {display:none!important}
-#portalNav :is(#accountSubnav,#feeSubnav) .sidebar-item {font-size:12px!important;min-width:0;width:100%!important}
-#portalNav :is(#navAccountSectionBtn,#navFeeSectionBtn) .account-chevron {margin-left:auto;transition:transform .15s}
-#portalNav :is(#navAccountSectionBtn,#navFeeSectionBtn)[aria-expanded="true"] .account-chevron {transform:rotate(180deg)}
-#portalNav :is(#navAccountSectionBtn,#navFeeSectionBtn).account-active {color:#fff!important;background:#ffffff14!important}
+#portalNav :is(#accountSubnav,#feeSubnav,#studentSubnav):not([hidden]) {display:flex;flex-direction:column;gap:3px;margin-left:13px;padding-left:7px;border-left:1px solid #ffffff30}
+#portalNav :is(#accountSubnav,#feeSubnav,#studentSubnav)[hidden] {display:none!important}
+#portalNav :is(#accountSubnav,#feeSubnav,#studentSubnav) .sidebar-item {font-size:12px!important;min-width:0;width:100%!important}
+#portalNav :is(#navAccountSectionBtn,#navFeeSectionBtn,#navStudentSectionBtn) .account-chevron {margin-left:auto;transition:transform .15s}
+#portalNav :is(#navAccountSectionBtn,#navFeeSectionBtn,#navStudentSectionBtn)[aria-expanded="true"] .account-chevron {transform:rotate(180deg)}
+#portalNav :is(#navAccountSectionBtn,#navFeeSectionBtn,#navStudentSectionBtn).account-active {color:#fff!important;background:#ffffff14!important}
 
 /* Clear, keyboard-accessible yes/no transport choices. */
 #studentDialog .student-transport {border:1px solid var(--line);border-radius:10px;margin:0 0 15px;padding:10px 12px;color:var(--ink);min-width:0}
@@ -1116,3 +1116,23 @@
  #mainAppWrapper #feeLedgerView .ledger-month-card .ledger-balance-cell{padding:4px}
  #mainAppWrapper #feeLedgerView .ledger-month-card .ledger-balance-cell strong{font-size:12px}
 }
+
+/* Student attendance (admin) */
+.rf-student-attendance-card{margin-top:16px}
+.rf-student-attendance-toolbar{display:flex;gap:12px;align-items:end;flex-wrap:wrap}
+.rf-student-attendance-toolbar label{min-width:0;flex:1 1 160px;font-weight:650;font-size:14px;display:grid;gap:6px}
+.rf-student-attendance-toolbar input,.rf-student-attendance-toolbar select{box-sizing:border-box;width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line,#c6d3e1);border-radius:9px;background:var(--paper,#fff);color:var(--ink,inherit);font:inherit}
+.rf-student-attendance-toolbar button{min-height:44px}
+.rf-student-attendance-caption{display:grid;gap:4px;padding-top:12px;border-top:1px solid var(--line,#d9e4ed)}
+.rf-student-attendance-caption small{color:var(--text-muted,#64748b)}
+.rf-student-attendance-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}
+.rf-student-attendance-stats>div{display:grid;gap:5px;padding:12px;border:1px solid var(--line,#d9e4ed);border-radius:10px;background:var(--wash,#f4f8fb);min-width:0}
+.rf-student-attendance-stats span{font-size:12px;color:var(--text-muted,#64748b)}
+.rf-student-attendance-stats strong{font-size:24px}
+.rf-student-attendance-table{overflow-x:auto;border:1px solid var(--line,#d9e4ed);border-radius:10px}
+.rf-student-attendance-table table{width:100%;min-width:540px}
+.rf-student-attendance-badge{display:inline-flex;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
+.rf-student-attendance-badge[data-status="Present"]{background:#d1fae5;color:#065f46}
+.rf-student-attendance-badge[data-status="Absent"]{background:#fee2e2;color:#991b1b}
+.rf-student-attendance-badge[data-status="Not marked"]{background:#e2e8f0;color:#475569}
+@media(max-width:760px){.rf-student-attendance-toolbar label{flex-basis:135px}.rf-student-attendance-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.rf-student-attendance-table table{min-width:0}.rf-student-attendance-table thead{display:none}.rf-student-attendance-table tbody{display:grid;gap:8px;padding:8px}.rf-student-attendance-table tr{display:grid;border:1px solid var(--line,#d9e4ed);border-radius:10px;padding:7px}.rf-student-attendance-table td{display:flex;justify-content:space-between;align-items:center;gap:12px;border:0!important;padding:7px!important;overflow-wrap:anywhere;text-align:right}.rf-student-attendance-table td:before{content:attr(data-attendance-label);font-weight:650;color:var(--text-muted,#64748b);text-align:left}.rf-student-attendance-table td[colspan]{display:block;text-align:center}.rf-student-attendance-table td[colspan]:before{content:none}}

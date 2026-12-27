@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="jk.caa.css?v=13">
     <link rel="stylesheet" href="money-report.css?v=11">
     <link rel="icon" href="school-mark.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="school.css?v=10.2">
+    <link rel="stylesheet" href="school.css?v=10.3">
     <link rel="stylesheet" href="staff-attendance.css?v=14">
     <link rel="stylesheet" href="profit-loss.css?v=1">
     <link rel="stylesheet" href="app-layout.css?v=1">
@@ -128,7 +128,11 @@
 
             <div class="sidebar-nav-section">
                 <span class="sidebar-section-label">Academics</span>
-                <button class="btn-primary tab-btn sidebar-item active-nav" id="tabManageBtn" aria-current="page"><i class="ph ph-users-three"></i><span>Student Database</span></button>
+                <button type="button" class="btn-secondary tab-btn sidebar-item account-active" id="navStudentSectionBtn" aria-expanded="true" aria-controls="studentSubnav"><i class="ph ph-users-three"></i><span>Student Database</span><span class="account-chevron" aria-hidden="true">▾</span></button>
+                <div id="studentSubnav">
+                    <button type="button" class="btn-primary tab-btn sidebar-item active-nav" id="tabManageBtn" aria-current="page"><i class="ph ph-users"></i><span>Student Database</span></button>
+                    <button type="button" class="btn-secondary tab-btn sidebar-item" id="navStudentAttendanceBtn"><i class="ph ph-calendar-check"></i><span>Student Attendance</span></button>
+                </div>
                 <button type="button" class="btn-secondary tab-btn sidebar-item" id="tabGenerateBtn"><i class="ph ph-file-text"></i><span>Generate Results</span></button>
                 <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowAdmitCardBtn"><i class="ph ph-identification-card"></i><span>Generate Admit Card</span></button>
                 <button type="button" class="btn-secondary tab-btn sidebar-item" id="tcOpen"><i class="ph ph-file-text"></i><span>Transfer Certificate</span></button>
@@ -216,10 +220,10 @@
       </form>
       <p id="rfSchoolProfileStatus" role="status"></p><small>PAN is school account information only, not a student PAN/PEN or a printed document field.</small></section>
       <details class="rf-account-card" id="rfPortalAdmin"><summary>Student &amp; Staff Portal Access</summary>
-       <p>Manage optional teacher subject presets, student and staff logins, and your school's common QR.</p><p id="rfPortalAdminStatus" role="status"></p>
+       <p>Assign class teachers for student attendance, manage student and staff logins, and set your school's common QR.</p><p id="rfPortalAdminStatus" role="status"></p>
        <form id="rfQrAdminForm"><label>School payment QR (PNG/JPEG, max 1 MB)<input type="file" name="qr" accept="image/png,image/jpeg"></label><button class="btn-primary" type="submit">Save school QR</button><button id="rfQrRemove" type="button" class="btn-secondary">Remove QR</button></form>
        <img id="rfQrAdminPreview" alt="School payment QR" class="rf-portal-qr" hidden><small>Manual payment only. This does not verify payments or create receipts.</small>
-       <h3>Teacher subject presets (optional)</h3><form id="rfPortalAssignmentForm"><label>Staff<select name="staffId" required></select></label><label>Class<select name="classKey" required></select></label><label>Subject<input name="subject" required maxlength="80" placeholder="Mathematics"></label><button type="submit" class="btn-primary">Assign subject</button></form><div id="rfPortalAssignments"></div>
+       <h3>Class Teacher Assignments</h3><p>One class teacher per class can mark student attendance. Changing the teacher keeps earlier attendance records unchanged.</p><form id="rfPortalAssignmentForm"><label>Class<select name="classKey" required></select></label><label>Class teacher<select name="staffId" required></select></label><button type="submit" class="btn-primary">Assign class teacher</button></form><div id="rfPortalAssignments" aria-label="Assigned class teachers"></div>
        <section class="rf-account-directory" aria-label="Portal login accounts">
         <h3>Login accounts</h3>
         <div class="rf-account-tabs" role="tablist" aria-label="Choose account type">
@@ -232,6 +236,31 @@
        </section>
       </details>
     </section>
+            <section id="studentAttendanceView" class="hidden no-print">
+                <header class="page-title"><h2>Student Attendance</h2><p>Review attendance by class and date. Class teachers mark attendance from their staff portal.</p></header>
+                <div class="rf-account-card rf-student-attendance-card">
+                    <div class="rf-student-attendance-toolbar">
+                        <label>Class<select id="rfStudentAttendanceClass" aria-label="Attendance class"><option value="">Choose class</option></select></label>
+                        <label>Month &amp; year<input type="month" id="rfStudentAttendanceMonth" aria-label="Attendance month and year"></label>
+                        <label>Date<input type="date" id="rfStudentAttendanceDate" aria-label="Attendance date"></label>
+                        <button type="button" class="btn-secondary" id="rfStudentAttendanceToday">Today</button>
+                        <button type="button" class="btn-primary" id="rfStudentAttendanceRefresh"><i class="ph ph-arrows-clockwise"></i> Refresh</button>
+                    </div>
+                    <p id="rfStudentAttendanceStatus" role="status" aria-live="polite"></p>
+                    <div id="rfStudentAttendanceContent" hidden>
+                        <div class="rf-student-attendance-caption"><strong id="rfStudentAttendanceCaption"></strong><small id="rfStudentAttendanceTeacher"></small></div>
+                        <div class="rf-student-attendance-stats">
+                            <div><span>Total students</span><strong id="rfStudentAttendanceTotal">0</strong></div>
+                            <div><span>Present</span><strong id="rfStudentAttendancePresent">0</strong></div>
+                            <div><span>Absent</span><strong id="rfStudentAttendanceAbsent">0</strong></div>
+                            <div><span>Not marked</span><strong id="rfStudentAttendanceUnmarked">0</strong></div>
+                        </div>
+                        <div class="rf-student-attendance-table" role="region" aria-label="Student attendance records" tabindex="0">
+                            <table class="fee-table"><thead><tr><th>Student</th><th>Attendance</th><th>Recorded by</th><th>Last updated</th></tr></thead><tbody id="rfStudentAttendanceRows"></tbody></table>
+                        </div>
+                    </div>
+                </div>
+            </section>
             <section id="staffAttendanceView" class="hidden no-print">
  <header class="page-title"><h2 id="staffPageTitle">Staff Database</h2><p id="staffPageDescription">Manage staff and their enrolled face photos.</p></header>
  <p id="staffMessage" role="status" aria-live="polite"></p>
@@ -1483,7 +1512,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
     <script src="school-state.js?v=2"></script><script src="results.js"></script>
-    <script src="document.js?v=2.66.1"></script>
+    <script src="document.js?v=2.66.2"></script>
     <script src="fee-request.js?v=2"></script>
     <script src="fee-ledger.js?v=1.19"></script>
     <script src="transport-register.js?v=11"></script>
@@ -1497,8 +1526,8 @@
     <script src="transfer-certificate.js?v=4"></script>
     <script src="school.js?v=4"></script>
     <script src="payment-settings.js?v=3"></script>
-    <script defer src="portal-admin.js?v=5"></script>
-    <script src="app-layout.js?v=6"></script>
+    <script defer src="portal-admin.js?v=6"></script>
+    <script src="app-layout.js?v=7"></script>
     <script src="app-update.js?v=2"></script>
 <dialog id="rfPortalDialog" class="rf-portal-dialog"><header><h2 id="rfPortalDialogTitle"></h2><button type="button" id="rfPortalDialogClose" class="btn-secondary">Close</button></header><div id="rfPortalDialogBody"></div></dialog>
 </body>
