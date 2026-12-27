@@ -1,0 +1,72 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {chromium}=require('playwright-core');
+assert.equal(process.env.RF_DISPOSABLE,'yes');
+(async()=>{
+    const browser=await chromium.launch({executablePath:process.env.CHROME,args:['--no-sandbox','--disable-gpu']});
+    try {
+        const ctx=await browser.newContext({viewport:{width:1366,height:900}});
+        const base='http://127.0.0.1:5091/';
+        await ctx.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
+        await ctx.addInitScript(()=>{window.print=()=>{};});
+        const p=await ctx.newPage();
+        const errors=[];
+        p.on('pageerror',e=>errors.push(e.message));
+        p.setDefaultTimeout(6000);
+        await p.goto(base);
+        await p.click('#demoLoginBtn');
+        await p.waitForSelector('#newStudent');
+        await p.waitForFunction(()=>document.querySelector('#statTotalStudents').textContent==='10');
+        await p.evaluate(()=>{
+            localStorage.setItem('instName_'+sessionStorage.currentUser,'Oak Public School');
+            localStorage.setItem('instTagline_'+sessionStorage.currentUser,'Agra, Uttar Pradesh');
+        });
+        const click=id=>p.click('#gp'+id);
+        async function print(tag,n,sheets){
+            const [w]=await Promise.all([p.waitForEvent('popup'),click('Print')]);
+            await w.waitForSelector('section svg');
+            assert.equal(await w.locator('svg').count(),n);
+            assert.equal(await w.locator('section').count(),sheets);
+            assert((await w.textContent('body')).includes('Oak Public School'));
+            const size=await w.locator('svg').first().boundingBox();
+            assert(Math.abs(size.width-94*96/25.4)<1 && Math.abs(size.height-71*96/25.4)<1);
+            const pdf=await w.pdf({preferCSSPageSize:true,path:process.env.GATE_PDF?process.env.GATE_PDF+tag+'.pdf':undefined});
+            assert.equal((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length,sheets);
+            const data=await w.locator('svg').evaluateAll(nodes=>nodes.map(x=>[x.style.left,x.style.top,x.textContent]));
+            await w.close();
+            console.log('PASS',tag,n,sheets);
+            return data;
+        }
+        await p.click('#gateOpen');
+        assert.deepEqual((await print('one',1,1))[0].slice(0,2),['9mm','12mm']);
+        await click('Cancel');
+        assert.equal(await p.locator('#gpSlots .next').first().textContent(),'1 · Print');
+        await print('again',1,1);
+        await click('Done');
+        await click('Close');
+        await p.click('#gateOpen');
+        assert.equal(await p.locator('#gpSlots .next').first().textContent(),'2 · Print');
+        await p.locator('#gpSlots button').nth(2).click();
+        await p.fill('#gpQty','5');
+        const jobs=await print('partial',5,2);
+        assert.deepEqual(jobs.map(x=>x.slice(0,2)),[['107mm','12mm'],['107mm','87mm'],['9mm','162mm'],['107mm','162mm'],['9mm','12mm']]);
+        await click('Done');
+        await click('Reset');
+        await p.fill('#gpQty','6');
+        await print('six',6,1);
+        await click('Done');
+        await p.selectOption('#gpMode','students');
+        await p.waitForSelector('#gpPeople input');
+        await click('All');
+        await p.fill('#gpReason','Early pickup');
+        await p.fill('#gpDate','2026-12-27');
+        const all=await print('class',10,2);
+        assert(all.every(x=>x[2].includes('Early pickup')&&x[2].includes('27/12/2026')));
+        assert.equal(new Set(all.map(r=>r[2])).size,10);
+        await click('Cancel');
+        await p.setViewportSize({width:320,height:780});
+        assert(await p.evaluate(()=>gateDesk.scrollWidth<=gateDesk.clientWidth+1));
+        assert.deepEqual(errors,[]);
+        console.log('PASS mobile, confirmation, cancel, reuse and separate students');
+    } finally {await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1});
