@@ -1085,3 +1085,14 @@
 .extra-exam-due-summary{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px}
 .extra-exam-due-summary>div{display:flex;flex-direction:column;align-items:flex-start;padding:9px 12px;border:1px solid var(--line);border-radius:10px;min-width:125px}
 @media(prefers-reduced-motion:reduce){.rf-fee-due-pulse{animation:none;background:#fff1e8}}
+
+
+/* Fee folders: cash receipts, yearly opening and monthly charges separate. */
+.ledger-balance-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:8px 0}
+.ledger-balance-cell{display:flex;flex-direction:column;min-width:0;padding:8px;border:1px solid var(--line,#d7e4ee);border-radius:9px;background:var(--soft-blue,#edf5ff);color:var(--text,#173654)}
+.ledger-balance-cell small{font-size:11px;font-weight:650;line-height:1.25;overflow-wrap:anywhere}
+.ledger-balance-cell strong{font-size:16px;font-weight:800;line-height:1.4;overflow-wrap:anywhere}
+.ledger-balance-cell.opening{background:#edf5ff;color:#193f77}
+.ledger-balance-cell.paid{background:#eaf8f2;color:#17674f}
+.ledger-balance-cell.due{background:#fff2e4;color:#9d4915}
+.ledger-opening-banner{padding:12px 14px;border:1px solid var(--line,#d7e4ee);border-radius:10px;margin:10px 0;color:var(--text,#173654);background:var(--soft-blue,#edf5ff)}
