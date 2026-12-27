@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="money-report.css?v=10">
     <link rel="icon" href="school-mark.svg" type="image/svg+xml">
     <link rel="stylesheet" href="school.css?v=8">
-    <link rel="stylesheet" href="staff-attendance.css?v=1">
+    <link rel="stylesheet" href="staff-attendance.css?v=2">
     <link rel="stylesheet" href="profit-loss.css?v=1">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
@@ -188,9 +188,9 @@
  <p id="staffDemo" class="staffNotice" hidden>Shared demo: enrollment and attendance changes are disabled to protect staff privacy. Sign in to a private school account to try them.</p>
  <div class="staffToolbar"><label>Attendance date <input id="staffDate" type="date" required></label><button id="staffExport" class="btn-secondary" type="button">Download monthly CSV</button></div>
  <div id="staffSummary" class="staffSummary"></div>
- <div id="staffWriteArea" class="staffGrid">
-  <form id="staffAddForm" class="staffPanel"><h3>1. Add staff member</h3><label>Full name <input name="name" required maxlength="100" placeholder="e.g. Neha Sharma"></label><label>Staff ID <input name="code" required maxlength="30" placeholder="e.g. T-001" pattern="[A-Za-z0-9_-]+"></label><label>Designation <input name="role" maxlength="100" placeholder="Teacher"></label><button class="btn-primary" type="submit">Add staff</button></form>
-  <form id="staffEnrollForm" class="staffPanel"><h3>2. Enroll photo</h3><label>Staff member <select id="staffEnrollPerson" required></select></label><label>Clear front-facing photo <input id="staffPhoto" type="file" accept="image/jpeg,image/png,image/webp" required></label><label class="staffCheck"><input id="staffConsent" type="checkbox" required> The staff member has agreed to face enrollment and may opt out.</label><small>Encrypted face photo and template stay in the school database. Live camera images are not retained. Manual attendance is always available.</small><button class="btn-primary" type="submit">Save face enrollment</button></form>
+ <div id="staffWriteArea" class="staffGrid" hidden>
+  <form id="staffAddForm" class="staffPanel"><h3>1. Add staff + photo</h3><p class="staffHint">All staff details and a verified face photo are saved together. No incomplete records.</p><label>Full name <input name="name" required maxlength="100" placeholder="e.g. Neha Sharma"></label><label>Staff ID <input name="code" required maxlength="30" placeholder="e.g. T-001" pattern="[A-Za-z0-9_\-]+"></label><label>Designation <input name="role" maxlength="100" placeholder="Teacher"></label><label>Staff photo (required) <input id="staffAddPhoto" type="file" accept="image/jpeg,image/png,image/webp" required></label><img id="staffAddPreview" class="staffPhotoPreview" alt="Selected photo preview" hidden><label class="staffCheck"><input id="staffAddConsent" type="checkbox" required> The staff member has agreed to face enrollment and may opt out.</label><p id="staffAddMessage" class="staffInlineMessage" role="status" aria-live="polite"></p><button class="btn-primary" id="staffAddSave" type="submit" disabled>Save staff and photo</button></form>
+  <form id="staffEnrollForm" class="staffPanel"><h3>2. Replace / restore staff photo</h3><label>Existing staff member <select id="staffEnrollPerson" required></select></label><label>Clear front-facing photo <input id="staffPhoto" type="file" accept="image/jpeg,image/png,image/webp" required disabled></label><img id="staffEnrollPreview" class="staffPhotoPreview" alt="Selected replacement photo" hidden><label class="staffCheck"><input id="staffConsent" type="checkbox" required disabled> The staff member has agreed to face enrollment and may opt out.</label><small>Encrypted face photo and template stay in the school database. Live camera images are not retained. Manual attendance is always available.</small><p id="staffEnrollMessage" class="staffInlineMessage" role="status" aria-live="polite"></p><button class="btn-primary" id="staffEnrollSave" type="submit" disabled>Save replacement photo</button></form>
   <section class="staffPanel"><h3>3. Daily camera attendance</h3><label>Confirm staff identity <select id="staffScanPerson"></select></label><video id="staffCamera" muted playsinline hidden></video><div class="staffActions"><button class="btn-secondary" id="staffStartCamera" type="button">Start camera</button><button class="btn-primary" id="staffScan" type="button" disabled>Mark present</button><button class="btn-secondary" id="staffStopCamera" type="button">Stop</button></div><small>Use under staff/admin supervision. Face and live-image checks can make mistakes. Do not use as the sole basis for pay or disciplinary decisions.</small></section>
   <form id="staffManualForm" class="staffPanel"><h3>Manual attendance / correction</h3><label>Staff <select id="staffManualPerson" name="staffId" required></select></label><label>Date <input id="staffManualDate" name="date" type="date" required></label><label>Status <select name="status"><option>Present</option><option>Absent</option><option>Leave</option></select></label><label>Reason <input id="staffManualReason" name="note" maxlength="500" required placeholder="Reason for manual entry"></label><button class="btn-secondary" type="submit">Save attendance</button></form>
  </div>
@@ -1380,7 +1380,7 @@
     <script src="profit-loss.js?v=4"></script>
     <script src="transfer-tools.js?v=1.9"></script>
     <script src="gate-pass.js?v=2"></script>
-    <script src="staff-attendance.js?v=1"></script>
+    <script src="staff-attendance.js?v=2"></script>
     <script src="transfer-certificate.js?v=3"></script>
     <script src="school.js?v=3"></script>
 </body>
