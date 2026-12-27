@@ -372,9 +372,23 @@ module.exports = async ({ school, base, pass, randomUUID }) => {
                 'base64',
             ),
         });
+        // Hold the post-save reconciliation request. The receipt must be shown
+        // before the network read completes, and a new draft must survive it.
+        let unblock,readStarted;
+        const waitRead=new Promise(resolve=>readStarted=resolve);
+        const gate=new Promise(resolve=>unblock=resolve);
+        const compactRoute=/\/api\/fee-ledger\/[^/?]+\?compact=1$/;
+        await p.route(compactRoute,async r=>{readStarted(); await gate;await r.continue();});
         const [receipt] = await Promise.all([p.waitForEvent('popup'), click('#ledgerPaymentForm [type=submit]')]);
         await receipt.waitForFunction(() => document.body.innerText.includes('RF-'));
         await receipt.close();
+        await waitRead;
+        await wait('#feeLedgerView','5,000.25');
+        await fill('#ledgerPaymentForm [name=amount]','42');
+        const reconciled=p.waitForResponse(r=>compactRoute.test(r.url()));
+        unblock();await reconciled;await p.waitForTimeout(250);await p.unroute(compactRoute);
+        assert.equal(await p.inputValue('#ledgerPaymentForm [name=amount]'),'42');
+        console.log('PASS receipt shown before delayed history load; new draft preserved');
         const [voucher] = await Promise.all([p.waitForEvent('popup'), click('[data-voucher]')]);
         assert((await voucher.locator('iframe').getAttribute('src')).startsWith('data:image/png'));
         await voucher.close();

@@ -51,10 +51,20 @@ async function run() {
         transactionId: '0009',
         remarks: 'instalment',
         requestId: randomUUID(),
-        voucherData: 'data:image/png;base64,AAAA',
+        voucherData: 'data:image/png;base64,' + 'A'.repeat(512*1024),
     };
     await a(fee + '/payments', 'POST', { ...payment, paymentDate: '2027-02-30' }, 400);
-    const { payment: p } = await a(fee + '/payments', 'POST', payment);
+    const { payment: p } = await a(fee + '/payments?compact=1', 'POST', payment);
+    assert(p.hasVoucher && !Object.hasOwn(p,'voucher_data'));
+    const compact=await a(fee+'?compact=1'),full=await a(fee);
+    assert(compact.payments[0].hasVoucher && !Object.hasOwn(compact.payments[0],'voucher_data'));
+    assert(JSON.stringify(full).length>100*JSON.stringify(compact).length);
+    assert.equal(full.payments[0].voucher_data,payment.voucherData);
+    assert.equal((await a(fee+'/payments/'+p.id+'/voucher')).voucher,payment.voucherData);
+    await b(fee+'/payments/'+p.id+'/voucher','GET',undefined,404);
+    assert((await a(fee+'/payments?compact=1','POST',payment)).skipped);
+    console.log('PASS compact receipt responses and on-demand voucher isolation',JSON.stringify(full).length,JSON.stringify(compact).length);
+
     assert((await a(fee + '/payments', 'POST', payment)).skipped);
     const audit = async () =>
         (await a('audit-events?limit=200')).events.filter((e) => e.entity_type === 'payment');

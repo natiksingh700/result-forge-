@@ -400,7 +400,10 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
                 ).rowCount
             )
                 throw Object.assign(bad('Student not found.'), { status: 404 });
-            return action === 'import' ? importFees(c, email, sid, body) : addPayment(c, email, sid, body, false);
+            if(action==='import')return importFees(c,email,sid,body);
+            const result=await addPayment(c,email,sid,body,false);
+            if(req.query.compact==='1'){const {voucher_data,...payment}=result.payment;return {...result,payment:{...payment,hasVoucher:!!voucher_data}};}
+            return result;
         });
     // Correct an existing manually recorded student fee without counting it twice.
     route('post','fee-ledger/:studentId/convert-report',async(c,email,body,req)=>{

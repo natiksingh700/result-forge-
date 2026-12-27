@@ -24,8 +24,9 @@ app.use((req,res,next)=>{
 });
 app.use(express.static(__dirname, {
     setHeaders: (res, filePath) => {
-        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-        res.setHeader('Pragma', 'no-cache');
+        // Revalidate static assets by ETag instead of redownloading every script.
+        // HTML must always receive the current asset versions; APIs stay separate.
+        res.setHeader('Cache-Control', filePath.endsWith('.html') ? 'no-store' : 'public, no-cache, must-revalidate');
         res.setHeader('Expires', '0');
     }
 }));
@@ -1465,7 +1466,7 @@ app.get('/api/fee-ledger/class-summary', requireAuth, async (req, res) => {
     const year=req.query.year==null?null:Number(req.query.year);
     if(year!==null&&(!Number.isInteger(year)||year<1000||year>current))return res.status(400).json({error:'Choose a valid academic year.'});
     try {
-        const result = await pool.query(`
+        const [result,archivedResult,historyResult] = await Promise.all([pool.query(`
             SELECT s.id AS student_id,s."classSection" AS current_class,p.start_year,p.admission_year,p.completed,
                 (SELECT COALESCE(SUM(y.opening_balance), 0) FROM fee_ledger_years y
                  WHERE y.user_email=s.user_email AND y.student_id=s.id AND ($2::text IS NULL OR left(y.academic_year,4)=$2)) AS opening_balance_total,
@@ -1491,10 +1492,10 @@ app.get('/api/fee-ledger/class-summary', requireAuth, async (req, res) => {
               OR ($3<p.start_year AND (EXISTS(SELECT 1 FROM fee_ledger_years y WHERE y.user_email=s.user_email AND y.student_id=s.id AND left(y.academic_year,4)=$2)
                 OR EXISTS(SELECT 1 FROM fee_ledger_payments y WHERE y.user_email=s.user_email AND y.student_id=s.id AND left(y.academic_year,4)=$2)
                 OR EXISTS(SELECT 1 FROM fee_ledger_month_discounts y WHERE y.user_email=s.user_email AND y.student_id=s.id AND left(y.academic_year,4)=$2))))
-        `, [email,year===null?null:String(year),year]);
+        `, [email,year===null?null:String(year),year]),
         // Financial history survives removal from the live roster. Only the
         // student's own school can discover these archived ledger IDs.
-        const archived=(await pool.query(`
+        pool.query(`
           WITH ids AS (
             SELECT student_id FROM fee_ledger_years WHERE user_email=$1 AND ($2::text IS NULL OR left(academic_year,4)=$2)
             UNION SELECT student_id FROM fee_ledger_payments WHERE user_email=$1 AND ($2::text IS NULL OR left(academic_year,4)=$2)
@@ -1511,12 +1512,13 @@ app.get('/api/fee-ledger/class-summary', requireAuth, async (req, res) => {
           LEFT JOIN student_session_history h ON h.user_email=$1 AND h.student_id=ids.student_id AND h.start_year=$3
           WHERE NOT EXISTS(SELECT 1 FROM students s WHERE s.user_email=$1 AND s.id=ids.student_id)
           ORDER BY name,ids.student_id
-        `,[email,year===null?null:String(year),year])).rows;
-        const history=(await pool.query(`SELECT start_year FROM student_session_history WHERE user_email=$1
+        `,[email,year===null?null:String(year),year]),
+        pool.query(`SELECT start_year FROM student_session_history WHERE user_email=$1
           UNION SELECT left(academic_year,4)::integer FROM fee_ledger_years WHERE user_email=$1
           UNION SELECT left(academic_year,4)::integer FROM fee_ledger_payments WHERE user_email=$1
           UNION SELECT left(academic_year,4)::integer FROM fee_ledger_month_discounts WHERE user_email=$1
-          ORDER BY 1 DESC`,[email])).rows.map(x=>x.start_year);
+          ORDER BY 1 DESC`,[email])]);
+        const archived=archivedResult.rows,history=historyResult.rows.map(x=>x.start_year);
         res.json({students:result.rows,archived,currentYear:current,years:[current,...history.filter(y=>y>=1000&&y<current)]});
     }catch(err){console.error('Fee ledger class summary error:',err);res.status(500).json({error:'Unable to refresh class fee totals.'});}
 });
@@ -1538,21 +1540,38 @@ app.get('/api/fee-ledger/student-picker', requireAuth, async (req,res)=>{
     } catch(err){console.error('Fee student picker error:',err);res.status(500).json({error:'Unable to load students.'});}
 });
 
+// Fetch a single voucher on demand, scoped to the authenticated school and receipt.
+for(const [routeName,table] of [['fee-ledger','fee_ledger_payments'],['transport-ledger','transport_ledger_payments']]) {
+    app.get('/api/'+routeName+'/:studentId/payments/:paymentId/voucher', requireAuth, async (req,res)=>{
+        if(!/^\d+$/.test(req.params.paymentId))return res.status(400).json({error:'Invalid payment ID.'});
+        try {
+            const result=await pool.query('SELECT voucher_data FROM '+table+' WHERE user_email=$1 AND student_id=$2 AND id=$3',[req.user.email,req.params.studentId,req.params.paymentId]);
+            const voucher=result.rows[0]?.voucher_data;
+            if(!voucher)return res.status(404).json({error:'Voucher not found.'});
+            res.set('Cache-Control','no-store').json({voucher});
+        }catch(err){console.error('Voucher fetch error:',err);res.status(500).json({error:'Unable to load voucher.'});}
+    });
+}
 app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
     const email = req.user.email;
     const studentId = String(req.params.studentId || '');
     try {
-        const owned = await pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
-        const [years, payments, discounts] = await Promise.all([
+        // Screen requests omit large attachment bodies; full exports remain unchanged.
+        const voucherField = req.query.compact === '1' ? `voucher_data IS NOT NULL AND voucher_data <> '' AS "hasVoucher"` : 'voucher_data';
+        const [owned, years, payments, discounts, profileResult, historiesResult, settingsResult] = await Promise.all([
+            pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]),
             pool.query('SELECT academic_year, opening_balance, created_at FROM fee_ledger_years WHERE user_email = $1 AND student_id = $2 ORDER BY created_at DESC', [email, studentId]),
-            pool.query(`SELECT id, student_id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, voucher_data, receipt_no, student_snapshot, created_at,rf_fee_class(user_email,student_id,academic_year,student_snapshot->>'class') AS resolved_class FROM fee_ledger_payments WHERE user_email = $1 AND student_id = $2 ORDER BY payment_date DESC, payment_time DESC, id DESC`, [email, studentId]),
-            pool.query('SELECT academic_year, month, amount, updated_at FROM fee_ledger_month_discounts WHERE user_email = $1 AND student_id = $2 ORDER BY academic_year DESC, month', [email, studentId])
+            pool.query(`SELECT id, student_id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, ${voucherField}, receipt_no, student_snapshot, created_at,rf_fee_class(user_email,student_id,academic_year,student_snapshot->>'class') AS resolved_class FROM fee_ledger_payments WHERE user_email = $1 AND student_id = $2 ORDER BY payment_date DESC, payment_time DESC, id DESC`, [email, studentId]),
+            pool.query('SELECT academic_year, month, amount, updated_at FROM fee_ledger_month_discounts WHERE user_email = $1 AND student_id = $2 ORDER BY academic_year DESC, month', [email, studentId]),
+            pool.query(`SELECT p.*,s."classSection",jsonb_build_object('feeAmount',s."resultData"::jsonb->'feeAmount','feeDiscount',s."resultData"::jsonb->'feeDiscount')::text AS "resultData" FROM student_session_profiles p JOIN students s ON s.user_email=p.user_email AND s.id=p.student_id WHERE p.user_email=$1 AND p.student_id=$2`,[email,studentId]),
+            pool.query('SELECT * FROM student_session_history WHERE user_email=$1 AND student_id=$2 ORDER BY start_year DESC',[email,studentId]),
+            pool.query(`SELECT jsonb_build_object('fees',payload->'fees','admissionFees',payload->'admissionFees') AS payload FROM school_records WHERE user_email=$1`,[email])
         ]);
         const archived=!owned.rows.length;
         if(archived&&!years.rowCount&&!payments.rowCount&&!discounts.rowCount)return res.status(404).json({error:'Student fee history not found in this account.'});
         const current=school.currentAcademicYear();
-        const profile=(await pool.query('SELECT p.*,s."classSection",s."resultData" FROM student_session_profiles p JOIN students s ON s.user_email=p.user_email AND s.id=p.student_id WHERE p.user_email=$1 AND p.student_id=$2',[email,studentId])).rows[0];
-        const histories=(await pool.query('SELECT * FROM student_session_history WHERE user_email=$1 AND student_id=$2 ORDER BY start_year DESC',[email,studentId])).rows;
+        const profile=profileResult.rows[0];
+        const histories=historiesResult.rows;
         for(const h of histories){
             let y=years.rows.find(r=>Number(r.academic_year.slice(0,4))===h.start_year);
             if(!y){y={academic_year:academic.yearLabel(h.start_year),opening_balance:0,automatic:true};years.rows.push(y);}
@@ -1570,7 +1589,7 @@ app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
         if(profile&&!profile.completed){
             let y=years.rows.find(r=>r.academic_year.slice(0,4)===current.slice(0,4));
             if(!y){y={academic_year:current,opening_balance:0,created_at:null,automatic:true};years.rows.unshift(y);}
-            const settings=(await pool.query('SELECT payload FROM school_records WHERE user_email=$1',[email])).rows[0]?.payload||{};
+            const settings=settingsResult.rows[0]?.payload||{};
             const isNew=profile.admission_year===profile.start_year,f=academic.feeFor(profile.classSection,JSON.parse(profile.resultData||'{}'),settings,isNew);
             Object.assign(y,{class_section:profile.classSection,base_fee:f.base,admission_fee:f.admission,new_admission:isNew});
         }

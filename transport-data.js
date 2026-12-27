@@ -235,9 +235,10 @@ function install(route,writeAuditEvent){
  route('get','transport-ledger/:studentId',async(c,email,body,req)=>{
   await academic.ensure(c,email);
   const s=await owned(c,email,req.params.studentId,true);
+  const fields=req.query.compact==='1'?`id,user_email,student_id,academic_year,payment_date,payment_time,amount,payment_mode,transaction_id,remarks,receipt_no,request_key,student_snapshot,created_at,voucher_data IS NOT NULL AND voucher_data <> '' AS "hasVoucher"`:'*';
   const [ys,ps,ds]=await Promise.all([
    c.query(`SELECT *,rf_fee_class(user_email,student_id,academic_year,class_section) AS resolved_class FROM transport_ledger_years WHERE user_email=$1 AND student_id=$2 ORDER BY academic_year DESC`,[email,s.id]),
-   c.query(`SELECT *,rf_fee_class(user_email,student_id,academic_year,student_snapshot->>'class') AS resolved_class FROM transport_ledger_payments WHERE user_email=$1 AND student_id=$2 ORDER BY payment_date DESC,payment_time DESC,id DESC`,[email,s.id]),
+   c.query(`SELECT ${fields},rf_fee_class(user_email,student_id,academic_year,student_snapshot->>'class') AS resolved_class FROM transport_ledger_payments WHERE user_email=$1 AND student_id=$2 ORDER BY payment_date DESC,payment_time DESC,id DESC`,[email,s.id]),
    c.query('SELECT * FROM transport_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 ORDER BY academic_year DESC,month',[email,s.id])]);
   const years=ys.rows.map(y=>({...y,class_section:y.resolved_class||''}));
   if(isTransport(s)){
@@ -320,7 +321,11 @@ function install(route,writeAuditEvent){
   const {voucher_data,...safe}=payment;await audit(req,c,s,'added','transport_payment',payment.id,'Receipt '+no+' · ₹'+payment.amount,null,safe);
   return {payment};
  }
- route('post','transport-ledger/:studentId/payments',async(c,email,body,req)=>add(c,email,await owned(c,email,req.params.studentId),body,req));
+ route('post','transport-ledger/:studentId/payments',async(c,email,body,req)=>{
+  const result=await add(c,email,await owned(c,email,req.params.studentId),body,req);
+  if(req.query.compact==='1'){const {voucher_data,...payment}=result.payment;return {...result,payment:{...payment,hasVoucher:!!voucher_data}};}
+  return result;
+ });
  route('post','transport-ledger/:studentId/import',async(c,email,body,req)=>{
   receiptIdentity.assertFeeType(body,'transport');
   const s=await owned(c,email,req.params.studentId),{years=[],discounts=[],payments=[]}=body;

@@ -32,11 +32,11 @@
         const t = sessionStorage.getItem('authToken');
         if (t) h.Authorization = 'Bearer ' + t;
         let receiptRequest=false;
-        if(opts.method==='POST'&&url.endsWith('/payments'))try{receiptRequest=!!JSON.parse(opts.body).requestId;}catch(_){}
+        if(opts.method==='POST'&&url.split('?')[0].endsWith('/payments'))try{receiptRequest=!!JSON.parse(opts.body).requestId;}catch(_){}
         return window.rfFeeRequest(url,{...opts,headers:h},{idempotent:receiptRequest||['PUT','PATCH'].includes(opts.method)});
     };
     let root = null,
-        student = null, ledgerType='school', openVersion=0,
+        student = null, ledgerType='school', openVersion=0, loadVersion=0,
         data = { years: [], payments: [], discounts: [] },
         year = null,
         month = null;
@@ -74,10 +74,24 @@
         return forYear(y).reduce((s, p) => s + Number(p.amount || 0), 0);
     }
     async function load() {
-        const version=openVersion;const loaded=await api(ledgerPath() + encodeURIComponent(student.id));
-        if(version!==openVersion)return;data=loaded;
+        const version=openVersion, read=++loadVersion;
+        const loaded=await api(ledgerPath() + encodeURIComponent(student.id)+'?compact=1');
+        if(version!==openVersion||read!==loadVersion)return false;data=loaded;
         student.archived=!!data.archived;
         data.discounts = Array.isArray(data.discounts) ? data.discounts : [];
+        return true;
+    }
+    // Reconcile server totals without blocking the saved receipt or erasing a new draft.
+    function reconcileMonth() {
+        const version=openVersion, panel=root.querySelector('#ledgerPaymentForm');
+        let dirty=false;
+        const changed=()=>{dirty=true;};
+        root.addEventListener('input',changed);root.addEventListener('change',changed);
+        load().then(updated=>{
+            if(updated&&version===openVersion&&panel&&root.contains(panel)&&!dirty&&!panel.dataset.busy)renderMonth();
+        }).catch(()=>{}).finally(()=>{
+            root.removeEventListener('input',changed);root.removeEventListener('change',changed);
+        });
     }
     function renderYears() {
         year = null;
@@ -340,7 +354,7 @@
                     '</div>'+(ledgerType==='transport'?'<div style="font-size:12px;color:var(--text-muted);">Receipt route: '+esc(p.student_snapshot?.route||'Not recorded')+'</div>':'')+'</td><td><button class="btn-secondary" data-receipt="' +
                     p.id +
                     '">Receipt</button></td><td>' +
-                    (p.voucher_data
+                    ((p.hasVoucher||p.voucher_data)
                         ? '<button class="btn-secondary" data-voucher="' + p.id + '">View</button>'
                         : '—') +
                     '</td><td><button type="button" class="btn-secondary" data-delete-payment="' +
@@ -404,6 +418,10 @@
             const amount = Number(new FormData(e.currentTarget).get('discount'));
             if (!Number.isFinite(amount) || amount < 0 || amount > 100000000)
                 return alert('Enter a valid non-negative discount.');
+            const form=e.currentTarget,button=form.querySelector('button[type=submit]');
+            if(form.dataset.busy)return;
+            const version=openVersion;
+            form.dataset.busy='1';button.disabled=true;button.textContent='Saving…';++loadVersion;
             try {
                 const result = await api(
                     ledgerPath() +
@@ -418,15 +436,20 @@
                         body: JSON.stringify({ amount }),
                     },
                 );
-                year=result.discount.academic_year;
-                await load();
-                renderMonth();
+                if(version===openVersion&&root.contains(form)){
+                    const oldYear=year;year=result.discount.academic_year;
+                    const existing=data.years.find(y=>y.academic_year===oldYear);
+                    if(existing)existing.academic_year=year;
+                    data.discounts=data.discounts.filter(x=>!(x.academic_year===year&&x.month===result.discount.month));
+                    data.discounts.push(result.discount);
+                    renderMonth();reconcileMonth();
+                }
                 notifyActivity();
                 refreshRegister();
                 alert('Monthly discount saved successfully.');
             } catch (err) {
                 alert(err.message || 'Unable to save monthly discount.');
-            }
+            } finally {delete form.dataset.busy;button.disabled=false;button.textContent='Save Monthly Discount';}
         };
         root.querySelectorAll('[data-receipt]').forEach(
             (b) =>
@@ -435,21 +458,21 @@
                     if (p) printReceipt(p);
                 }),
         );
-        root.querySelectorAll('[data-voucher]').forEach(
-            (b) =>
-                (b.onclick = () => {
-                    const p = entries.find((x) => String(x.id) === b.dataset.voucher);
-                    if (p && p.voucher_data) {
-                        const w = window.open();
-                        if (w) {
-                            const f = w.document.createElement('iframe');
-                            f.src = p.voucher_data;
-                            f.style.cssText = 'border:0;width:100%;height:100vh';
-                            w.document.body.appendChild(f);
-                        }
-                    }
-                }),
-        );
+        root.querySelectorAll('[data-voucher]').forEach(b => b.onclick=async()=>{
+            const p=entries.find(x=>String(x.id)===b.dataset.voucher);
+            if(!p)return;
+            const w=window.open();
+            if(!w)return alert('Allow pop-ups to view the voucher.');
+            w.document.body.textContent='Loading voucher…';
+            try {
+                const voucher=p.voucher_data||(await api(ledgerPath()+encodeURIComponent(student.id)+'/payments/'+encodeURIComponent(p.id)+'/voucher')).voucher;
+                if(!voucher)throw Error('Voucher not found.');
+                if(w.closed)return;
+                const f=w.document.createElement('iframe');
+                f.src=voucher;f.style.cssText='border:0;width:100%;height:100vh';
+                w.document.body.replaceChildren(f);
+            }catch(e){if(!w.closed)w.document.body.textContent=e.message;}
+        });
         root.querySelectorAll('[data-delete-payment]').forEach(
             (b) => (b.onclick = () => deletePayment(b.dataset.deletePayment)),
         );
@@ -462,7 +485,7 @@
         if (!payment || !['Cash', 'UPI', 'Bank Transfer', 'Cheque', 'Card', 'Other'].includes(mode)) return;
         const previous = payment.payment_mode;
         if (previous === mode) return;
-        control.disabled = true;
+        control.disabled = true; ++loadVersion;
         try {
             const result = await api(
                 ledgerPath() +
@@ -501,6 +524,7 @@
             )
         )
             return;
+        ++loadVersion;
         try {
             await api(
                 ledgerPath() + encodeURIComponent(student.id) + '/payments/' + encodeURIComponent(paymentId),
@@ -547,6 +571,9 @@
             return alert('Only PNG, JPG, WEBP or PDF files are supported.');
         if (f.dataset.busy) return;
         f.dataset.busy = '1';
+        const version=openVersion, activeYear=year, activeMonth=month, id=student.id, path=ledgerPath();
+        const button=f.querySelector('button[type=submit]');
+        button.disabled=true;button.textContent='Saving payment…';++loadVersion;
         try {
             const voucherData = file
                 ? await new Promise((resolve, reject) => {
@@ -558,7 +585,7 @@
                 : null;
             const payload = {
                 requestId: (f.dataset.requestId ||= crypto.randomUUID()),
-                academicYear: year,
+                academicYear: activeYear,
                 paymentDate: d.get('paymentDate'),
                 paymentTime: d.get('paymentTime'),
                 amount,
@@ -567,28 +594,32 @@
                 remarks: d.get('remarks'),
                 voucherData,
             };
-            const result = await api(ledgerPath() + encodeURIComponent(student.id) + '/payments', {
+            const result = await api(path + encodeURIComponent(id) + '/payments?compact=1', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload),
             });
-            year=result.payment.academic_year;
-            await load();
-            if (!data.payments.some((p) => p.id === result.payment.id)) data.payments.push(result.payment);
-            data.payments.sort((a, b) =>
-                (day(b.payment_date) + String(b.payment_time || '')).localeCompare(
-                    day(a.payment_date) + String(a.payment_time || ''),
-                ),
-            );
-            renderMonth();
+            // A successful POST is the authoritative confirmation. Do not
+            // download all historical payments again before showing the receipt.
+            if(version===openVersion && root.contains(f) && month===activeMonth){
+                year=result.payment.academic_year;
+                const old=data.years.find(y=>y.academic_year===activeYear);
+                if(old)old.academic_year=year;
+                const {voucher_data,...record}=result.payment;
+                record.hasVoucher=!!(record.hasVoucher||voucher_data);
+                data.payments=data.payments.filter(p=>String(p.id)!==String(record.id));data.payments.push(record);
+                renderMonth();
+                printReceipt(result.payment);
+                reconcileMonth();
+            }
             notifyActivity();
             refreshRegister();
-            printReceipt(result.payment);
             alert('Payment saved successfully. Receipt ' + result.payment.receipt_no + ' has been generated.');
         } catch (err) {
             alert(err.message);
         } finally {
             delete f.dataset.busy;
+            button.disabled=false;button.textContent='Save Payment & Generate Receipt';
         }
     }
     function printReceipt(p) {
