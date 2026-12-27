@@ -286,7 +286,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   if(i.role!=='student')throw fail('Student access required.',403);
   if(Object.keys(req.query||{}).length)throw fail('Payment history is available only for your own account.',400);
   const params=[i.user_email,i.member_id];
-  const [payments,transport]=await Promise.all([
+  const [payments,transport,examFees]=await Promise.all([
    pool.query(`SELECT 'regular' AS category,CAST(id AS text) AS id,academic_year,payment_date,payment_time,amount,payment_mode,receipt_no,
         NULL::text AS item,created_at FROM fee_ledger_payments WHERE user_email=$1 AND student_id=$2
      UNION ALL SELECT 'transport',CAST(id AS text),academic_year,payment_date,payment_time,amount,payment_mode,receipt_no,
@@ -298,9 +298,15 @@ function install(app,{pool,dbReady,requireAuth,secret}){
         FROM extra_fee_payments WHERE user_email=$1 AND student_id=$2
      ORDER BY payment_date DESC,payment_time DESC,created_at DESC,id DESC`,params),
    pool.query(`SELECT COALESCE("resultData"::jsonb->>'usesTransport','false')='true' AS enabled
-     FROM students WHERE user_email=$1 AND id=$2`,params)
+     FROM students WHERE user_email=$1 AND id=$2`,params),
+   pool.query(`SELECT f.academic_year,f.exam_term,f.amount,
+      COALESCE(SUM(p.amount),0) AS paid,GREATEST(f.amount-COALESCE(SUM(p.amount),0),0) AS due
+      FROM exam_fee_amounts f LEFT JOIN extra_fee_payments p ON p.user_email=f.user_email AND p.student_id=f.student_id
+      AND p.fee_type='exam' AND p.academic_year=f.academic_year AND p.exam_term=f.exam_term
+      WHERE f.user_email=$1 AND f.student_id=$2 GROUP BY f.academic_year,f.exam_term,f.amount
+      ORDER BY f.academic_year DESC,f.exam_term`,params)
   ]);
-  return {transportEnabled:!!transport.rows[0]?.enabled,payments:payments.rows.map(({created_at,...row})=>row),asOf:new Date().toISOString()};
+  return {transportEnabled:!!transport.rows[0]?.enabled,payments:payments.rows.map(({created_at,...row})=>row),examFees:examFees.rows,asOf:new Date().toISOString()};
  });
  memberRoute('get','/subjects',async(i,req)=>{
   if(i.role!=='staff')throw fail('Staff access required.',403);

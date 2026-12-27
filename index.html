@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="jk.caa.css?v=13">
     <link rel="stylesheet" href="money-report.css?v=11">
     <link rel="icon" href="school-mark.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="school.css?v=9">
+    <link rel="stylesheet" href="school.css?v=10">
     <link rel="stylesheet" href="staff-attendance.css?v=14">
     <link rel="stylesheet" href="profit-loss.css?v=1">
     <link rel="stylesheet" href="app-layout.css?v=1">
@@ -1147,13 +1147,13 @@
                         <button type="button" id="materialSaveItem" class="btn-secondary">Save Item</button>
                     </div><p id="materialCatalogStatus" role="status"></p>
                 </section>
-                <div class="extra-controls"><label>Academic session<select id="extraFeeYear"></select></label><label>Class filter<select id="extraFeeClass"><option value="">All classes</option></select></label><label>Search student<input id="extraFeeSearch" type="search" placeholder="Name, class or ID"></label></div>
-                <div class="stats-grid" style="margin:12px 0;"><div class="stat-card"><div class="stat-details"><span class="stat-label">Students shown</span><strong class="stat-value" id="extraStudentCount">0</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Collected</span><strong class="stat-value" id="extraFeeCollected">₹0</strong></div></div></div>
+                <div class="extra-controls"><label>Academic session<select id="extraFeeYear"></select></label><label id="extraExamEarlierSession" class="hidden">Other session (starting year)<div style="display:flex;gap:6px;"><input id="extraExamSessionInput" type="number" min="1000" step="1" placeholder="e.g. 2025"><button type="button" id="extraExamSessionGo" class="btn-secondary">Open</button></div></label><label>Class filter<select id="extraFeeClass"><option value="">All classes</option></select></label><label>Search student<input id="extraFeeSearch" type="search" placeholder="Name, class or ID"></label></div>
+                <div class="stats-grid" style="margin:12px 0;"><div class="stat-card"><div class="stat-details"><span class="stat-label">Students shown</span><strong class="stat-value" id="extraStudentCount">0</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Collected</span><strong class="stat-value" id="extraFeeCollected">₹0</strong></div></div><div id="extraExamDueCard" class="stat-card hidden"><div class="stat-details"><span class="stat-label">Examination Fee Due</span><strong class="stat-value" id="extraExamDueTotal">₹0</strong></div></div></div>
                 <p id="extraFeeStatus" role="status"></p>
                 <div id="extraFeeTableBox" class="extra-table-wrap"><table class="fee-table extra-fee-table"><thead id="extraFeeHead"></thead><tbody id="extraFeeRows"></tbody></table></div>
                 <section id="extraFeeDetail" class="option-card hidden" style="padding:16px;margin:16px 0;">
                     <header class="extra-detail-head"><div><h3 id="extraFeeStudent"></h3><p id="extraFeeStudentMeta"></p></div><div><button type="button" class="btn-secondary" id="extraFeeStudentTransfer">Import / Export</button> <button type="button" class="btn-secondary" id="extraFeeClose">← All students</button></div></header>
-                    <div id="extraExamAmounts" class="hidden"><h4>Examination fee for this session</h4><div class="extra-controls"><label>Half Yearly fee (₹)<input id="extraHalfAmount" type="text" inputmode="decimal" placeholder="Not set"></label><label>Yearly fee (₹)<input id="extraYearAmount" type="text" inputmode="decimal" placeholder="Not set"></label><button type="button" id="extraSaveAmounts" class="btn-secondary">Save Fees</button></div><p class="mr-hint">Set each term separately, if required. Payments and balances remain independent.</p></div>
+                    <div id="extraExamAmounts" class="hidden"><h4>Examination fee for <span id="extraExamSessionLabel">this session</span></h4><div id="extraExamStudentDue" class="extra-exam-due-summary"></div><div class="extra-controls"><label>Half Yearly fee (₹)<input id="extraHalfAmount" type="text" inputmode="decimal" placeholder="Not set"></label><label>Yearly fee (₹)<input id="extraYearAmount" type="text" inputmode="decimal" placeholder="Not set"></label><button type="button" id="extraSaveAmounts" class="btn-secondary">Save Fees</button></div><p class="mr-hint">Set each term separately, if required. Payments and balances remain independent.</p></div>
                     <h4 id="extraFeeFormTitle">Record payment</h4>
                     <form id="extraFeeForm"><div class="extra-controls">
                         <label id="extraSizeLabel">Clothing size (numeric)<input name="uniformSize" type="number" min="0.01" max="9999.99" step=".01" placeholder="28, 30, 32…"></label>
@@ -1314,6 +1314,7 @@
                                 <th>Discount (₹)</th>
                                 <th>Fee Paid (₹)</th>
                                 <th>Remaining (₹)</th>
+                                <th>Opening Balance (₹)</th>
                             </tr>
                         </thead>
                         <tbody id="feeTableBody"></tbody>
@@ -1466,11 +1467,11 @@
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
     <script src="school-state.js?v=2"></script><script src="results.js"></script>
-    <script src="document.js?v=2.60"></script>
+    <script src="document.js?v=2.61"></script>
     <script src="fee-request.js?v=2"></script>
-    <script src="fee-ledger.js?v=1.13"></script>
+    <script src="fee-ledger.js?v=1.14"></script>
     <script src="transport-register.js?v=6"></script>
-    <script src="extra-fee-register.js?v=7"></script>
+    <script src="extra-fee-register.js?v=8"></script>
     <script src="activity-history.js?v=1.1"></script>
     <script src="money-report.js?v=23"></script>
     <script src="profit-loss.js?v=4"></script>

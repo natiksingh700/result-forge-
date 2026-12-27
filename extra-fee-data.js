@@ -200,7 +200,7 @@ function install(route,audit){
   const category=type==='material'&&req.query.category?normalizeMaterial(req.query.category).toLowerCase():null;
   const [roster,paid,charges,history]=await Promise.all([
    c.query(`SELECT s.id,s."studentName" AS name,s."fatherName" AS father,s."resultData"::jsonb->>'admitCardNo' AS admission,
-      rf_fee_class(s.user_email,s.id,$2::text||'-'||($2::integer+1)::text,NULL) AS class,p.completed,h.start_year AS historical
+      rf_fee_class(s.user_email,s.id,$2::text||'-'||($2::integer+1)::text,NULL) AS class,p.completed,p.start_year,p.admission_year,p.admission_date,h.start_year AS historical
       FROM students s LEFT JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id
       LEFT JOIN student_session_history h ON h.user_email=s.user_email AND h.student_id=s.id AND h.start_year=$2 WHERE s.user_email=$1`,[email,Number(year.slice(0,4))]),
    c.query(`SELECT student_id,exam_term,SUM(amount) AS paid,COUNT(*) AS count,SUM(quantity) AS quantity,
@@ -213,8 +213,17 @@ function install(route,audit){
   ]);
   const rows=new Map();
   const make=(id,name,cls,admission,father,former=false,archived=false)=>({id,name,class:cls,admission,father,former,archived,paid:0,count:0,quantity:0,terms:{'half-yearly':{paid:0,amount:null},yearly:{paid:0,amount:null}}});
-  for(const s of roster.rows)if((year===yearLabel(now())&&!s.completed)||s.historical||paid.rows.some(p=>p.student_id===s.id)||charges.rows.some(p=>p.student_id===s.id))
+  const sessionStart=Number(year.slice(0,4));
+  for(const s of roster.rows){
+   // A continuing pupil with a known/current roster and no prior admission
+   // restriction may have exam fees to configure in an earlier session even
+   // when there is no existing receipt. Never include pre-admission pupils.
+   const eligibleEarlier=type==='exam'&&!s.completed&&sessionStart<now()&&
+     (s.admission_year==null||sessionStart>=Number(s.admission_year))&&
+     (!s.admission_date||sessionStart>=Number(school.academicYearForDate(String(s.admission_date).slice(0,10)).slice(0,4)));
+   if((year===yearLabel(now())&&!s.completed)||s.historical||eligibleEarlier||paid.rows.some(p=>p.student_id===s.id)||charges.rows.some(p=>p.student_id===s.id))
     rows.set(s.id,make(s.id,s.name,s.class,s.admission,s.father,!!s.completed));
+  }
   for(const p of paid.rows){
    if(!rows.has(p.student_id)){const s=p.snapshot;rows.set(p.student_id,make(p.student_id,s.name,p.resolved_class,s.admission,'',true,true));}
    const row=rows.get(p.student_id);row.paid+=Number(p.paid);row.count+=Number(p.count);row.quantity+=Number(p.quantity||0);
@@ -224,7 +233,7 @@ function install(route,audit){
    if(!rows.has(p.student_id))rows.set(p.student_id,make(p.student_id,'Deleted student · '+p.student_id,'','','',true,true));
    rows.get(p.student_id).terms[p.exam_term].amount=Number(p.amount);
   }
-  return {year,currentYear:now(),years:[...new Set([yearLabel(now()),year,...history.rows.map(r=>r.academic_year)])].sort().reverse(),students:[...rows.values()].sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''))||String(a.class||'').localeCompare(String(b.class||'')))};
+  return {year,currentYear:now(),years:[...new Set([yearLabel(now()),...(type==='exam'?[yearLabel(now()-1)]:[]),year,...history.rows.map(r=>r.academic_year)])].sort().reverse(),students:[...rows.values()].sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''))||String(a.class||'').localeCompare(String(b.class||'')))};
  });
  route('get','extra-fees/:type/:studentId',async(c,email,b,req)=>{
   const type=validType(req.params.type),id=req.params.studentId;
@@ -236,15 +245,26 @@ function install(route,audit){
   }
   return {payments:rows,archived:!active};
  });
- route('put','extra-fees/exam/:studentId/amount',async(c,email,b,req)=>{
-  await academic.ensure(c,email);const s=await owned(c,email,req.params.studentId),y=validateYear(b.academicYear),term=validTerm(b.examTerm);
-  if(!school.money(b.amount))throw bad('Enter a valid non-negative examination fee.');
-  const args=[email,s.id,y,term],old=(await c.query('SELECT * FROM exam_fee_amounts WHERE user_email=$1 AND student_id=$2 AND academic_year=$3 AND exam_term=$4',args)).rows[0];
-  if(!old||(Number(b.amount)!==0&&Number(old.amount)!==Number(b.amount)))await school.validateFeeAllocation(c,email,s.id,y);
-  const saved=(await c.query('INSERT INTO exam_fee_amounts(user_email,student_id,academic_year,exam_term,amount) VALUES($1,$2,$3,$4,$5) ON CONFLICT(user_email,student_id,academic_year,exam_term) DO UPDATE SET amount=excluded.amount RETURNING *',[...args,b.amount])).rows[0];
-  if(!old||Number(old.amount)!==Number(saved.amount))await log(req,c,s,'exam',old?'edited':'added',s.id,'Fee set · '+term+' · '+y,old,saved);
-  return {fee:saved};
- });
+ async function saveExaminationAmounts(c,email,b,req,items){
+  await academic.ensure(c,email);const s=await owned(c,email,req.params.studentId),y=validateYear(b.academicYear);
+  if(!Array.isArray(items)||items.length<1||items.length>2)throw bad('Enter one or both examination term fees.');
+  const fees=items.map(item=>{
+   const term=validTerm(item?.examTerm),raw=item?.amount;
+   if(!['string','number'].includes(typeof raw)||!school.money(raw))throw bad('Enter a valid non-negative examination fee.');
+   return {term,amount:Number(raw)};
+  });
+  if(new Set(fees.map(f=>f.term)).size!==fees.length)throw bad('Choose each exam term only once.');
+  const olds=(await c.query('SELECT * FROM exam_fee_amounts WHERE user_email=$1 AND student_id=$2 AND academic_year=$3 AND exam_term=ANY($4::text[])',[email,s.id,y,fees.map(f=>f.term)])).rows;
+  const previous=new Map(olds.map(row=>[row.exam_term,row]));
+  if(fees.some(f=>!previous.has(f.term)||(f.amount!==0&&f.amount!==Number(previous.get(f.term).amount))))await school.validateFeeAllocation(c,email,s.id,y);
+  const saved=(await c.query(`INSERT INTO exam_fee_amounts(user_email,student_id,academic_year,exam_term,amount)
+   SELECT $1,$2,$3,x.term,x.amount FROM unnest($4::text[],$5::numeric[]) AS x(term,amount)
+   ON CONFLICT(user_email,student_id,academic_year,exam_term) DO UPDATE SET amount=excluded.amount RETURNING *`,[email,s.id,y,fees.map(f=>f.term),fees.map(f=>f.amount)])).rows;
+  for(const row of saved){const old=previous.get(row.exam_term);if(!old||Number(old.amount)!==Number(row.amount))await log(req,c,s,'exam',old?'edited':'added',s.id,'Fee set · '+row.exam_term+' · '+y,old,row);}
+  return saved;
+ }
+ route('put','extra-fees/exam/:studentId/amount',async(c,email,b,req)=>({fee:(await saveExaminationAmounts(c,email,b,req,[b]))[0]}));
+ route('put','extra-fees/exam/:studentId/amounts',async(c,email,b,req)=>({fees:await saveExaminationAmounts(c,email,b,req,b.amounts)}));
  route('post','extra-fees/:type/:studentId/payments',async(c,email,b,req)=>{
   const type=validType(req.params.type);receiptIdentity.assertFeeType(b,type);await academic.ensure(c,email);const s=await owned(c,email,req.params.studentId);
   const year=validateYear(type==='exam'&&b.academicYear?b.academicYear:school.academicYearForDate(b.paymentDate));
