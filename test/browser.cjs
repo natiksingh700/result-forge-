@@ -116,25 +116,45 @@ module.exports = async ({ school, base, pass, randomUUID }) => {
         await click('#addStudentForm [type=submit]');
         await wait('#statTotalClasses', '1');
         console.log('PASS browser student + empty class creation/removal');
+        await p.evaluate(()=>{
+            const canvas=document.createElement('canvas');
+            canvas.width=canvas.height=100;
+            const ctx=canvas.getContext('2d');
+            ctx.fillStyle='#163968';
+            ctx.beginPath(); ctx.arc(50,50,48,0,2*Math.PI); ctx.fill();
+            ctx.fillStyle='white'; ctx.font='bold 26px serif';ctx.fillText('OAK',19,59);
+            localStorage.setItem('logoImg_'+sessionStorage.currentUser,canvas.toDataURL());
+        });
         await click('#tcOpen');
         await p.waitForSelector('#tcStudent option:nth-child(2)',{state:'attached'});
         await p.selectOption('#tcStudent',{index:1});
         assert.equal(await p.inputValue('#tcForm [name=name]'),'Kiran');
         await fill('#tcForm [name=school]','Oak School');
+        for (const [key,value] of Object.entries({phone:'0123456789',email:'office@example.invalid',
+            address:'School Road, Agra',board:'Affiliated to Example Board',remarks:'The student participated in school activities and maintained good academic performance.'}))
+            await fill('#tcForm [name='+key+']',value);
+        await fill('#tcForm [name=pen]','001234');
+        await fill('#tcForm [name=attendance]','Total working days: 180 | Days attended: 175');
+        await fill('#tcForm [name=subjects]','Mathematics, Science, English, Hindi, Social Studies');
         await fill('#tcForm [name=reason]','Family relocation');
         await click('#tcForm button');
         await wait('.tcPaper','Family relocation');
         await click('#tcIssue');
-        await wait('.tcPaper','TC-1');
+        await wait('.tcPaper','TC-000001');
+        await wait('.tcPaper','001234');
+        assert.equal(await p.locator('.tcLine').count(),33);
         const [certificate] = await Promise.all([p.waitForEvent('popup'), click('#tcPrint')]);
         await certificate.waitForFunction(()=>document.body.innerText.includes('Kiran'));
-        assert((await certificate.pdf({preferCSSPageSize:true})).length>1000);
+        await certificate.waitForFunction(()=>document.querySelector('.tcHead img')?.naturalWidth>0);
+        assert((await certificate.pdf({preferCSSPageSize:true,path:process.env.TC_PDF})).length>1000);
         await certificate.close();
         await click('#tcClose');
         await click('#tcOpen');
         await click('#tcSaved');
         await click('#tcList button');
-        await wait('.tcPaper','TC-1');
+        await wait('.tcPaper','TC-000001');
+        await wait('.tcPaper','001234');
+        assert.equal(await p.locator('.tcLine').count(),33);
         await p.setViewportSize({width:320,height:740});
         assert(await p.evaluate(()=>tcDesk.scrollWidth<=tcDesk.clientWidth+1));
         await p.setViewportSize({width:1366,height:920});

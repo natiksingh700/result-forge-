@@ -361,8 +361,8 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
             `SELECT "studentName","classSection" FROM students WHERE user_email=$1 AND id=$2 FOR SHARE`,[email,id]
         )).rows[0];
         if (!student) throw bad('Student not found in this school.');
-        const data = {};
-        for (const key of ['school','address','name','father','mother','admission','dob','joined','firstClass','lastClass','result','conduct','reason','left','issued','remarks']) {
+        const data = {layout:2};
+        for (const key of ['school','address','phone','email','board','pen','apaar','guardian','nationality','religion','category','birthplace','subjects','failed','attendance','boardExam','dues','outstanding','discipline','activities','sports','medium','migration','character','name','father','mother','admission','dob','joined','firstClass','lastClass','result','conduct','reason','left','issued','remarks']) {
             const value = body[key] ?? '';
             if (typeof value !== 'string' || value.includes('\0') || value.length > 160) throw bad('Check the certificate fields.');
             data[key] = tidy(value);
@@ -382,7 +382,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
         if (!row) throw Object.assign(bad('A TC already exists. Open Saved TCs to reprint it.'),{status:409});
         await writeAuditEvent(req,{category:'student',action:'added',entityType:'transfer_certificate',
             entityId:String(row.serial),studentId:id,studentName:data.name,classSection:data.lastClass,
-            summary:'Transfer certificate issued · TC-'+row.serial+' · '+data.name,afterData:{issued:data.issued,left:data.left}},c);
+            summary:'Transfer certificate issued · TC-'+String(row.serial).padStart(6,'0')+' · '+data.name,afterData:{issued:data.issued,left:data.left}},c);
         return row;
     });
     for (const action of ['import', 'payments'])
