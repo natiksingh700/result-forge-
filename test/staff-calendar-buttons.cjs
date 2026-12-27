@@ -30,22 +30,12 @@ async function request(path,method='GET',body){const r=await fetch(base+'api/'+p
   await holiday.evaluate(b=>b.click());assert.equal(writes,1);
   p.once('dialog',d=>d.accept());await working.click();await p.waitForFunction(()=>document.querySelector('#staffMarkWorking').getAttribute('aria-pressed')==='true'&&!document.querySelector('#staffMarkHoliday').disabled);await selected(true);assert.equal(writes,2);assert.equal((await request('staff-attendance?date='+day)).workdays[day],true);
   for(const width of [320,390,1366]){await p.setViewportSize({width,height:844});await p.waitForTimeout(100);const [a,b]=await p.evaluate(()=>['#staffMarkWorking','#staffMarkHoliday'].map(sel=>{const r=document.querySelector(sel).getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};}));assert(Math.abs(a.y-b.y)<2);assert(a.x+a.width<=b.x+1);assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
-  const dateObj=new Date(today+'T12:00:00Z');do{dateObj.setUTCDate(dateObj.getUTCDate()+1);}while(dateObj.getUTCDay()===0);const future=dateObj.toISOString().slice(0,10);
-  await p.fill('#staffPlanDate',future);await p.waitForFunction(()=>!document.querySelector('#staffPlanHoliday').disabled);
-  assert.equal(await p.locator('#staffPlanWorking').getAttribute('aria-pressed'),'false');assert(await p.locator('#staffPlanWorking').isEnabled());assert.equal(await p.locator('#staffManualDate').getAttribute('max'),today);assert.equal(await p.locator('#staffDate').getAttribute('max'),today);
-  p.once('dialog',d=>d.accept());await p.click('#staffPlanHoliday');await p.waitForFunction(f=>document.querySelector('#staffPlannedDays').textContent.includes(f+' (holiday)'),future);
-  assert.equal((await request('staff-attendance?date='+future)).workdays[future],false);assert.equal((await request('staff-attendance?date='+future)).records.filter(r=>r.attendance_date===future).length,0);
+  assert.equal(await p.locator('#staffPlanDate, #staffPlanWorking, #staffPlanHoliday, .staffPlanBox').count(),0);
+  assert(await p.getByText('Automatic school day status at 2:30 PM IST:',{exact:false}).isVisible());
+  assert.equal(await p.locator('#staffManualDate').getAttribute('max'),today);assert.equal(await p.locator('#staffDate').getAttribute('max'),today);
   assert.equal(await p.locator('#staffDate').inputValue(),day);
-  p.once('dialog',d=>d.accept());await p.click('#staffPlanWorking');await p.waitForFunction(f=>document.querySelector('#staffPlannedDays').textContent.includes(f+' (working day)'),future);
-  p.once('dialog',d=>d.accept());await p.click('#staffPlanHoliday');await p.waitForFunction(f=>document.querySelector('#staffPlannedDays').textContent.includes(f+' (holiday)'),future);
-  // Real cutoff backfill honors the saved future holiday instead of marking all absent.
-  const {Pool}=require('pg'),db=new Pool({connectionString:process.env.DATABASE_URL});const sid=randomUUID();
-  try{await db.query('INSERT INTO staff_attendance_people(user_email,id,name,staff_code,created_at) VALUES($1,$2,$3,$4,$5)',[email,sid,'Planned holiday QA','PLAN-'+sid, today+'T08:00:00+05:30']);
-   await db.query('INSERT INTO staff_attendance_rules(user_email,effective_from,finalized_through) VALUES($1,$2::date,$2::date-1) ON CONFLICT(user_email) DO UPDATE SET effective_from=excluded.effective_from,finalized_through=excluded.finalized_through',[email,today]);
-   await db.query('SELECT rf_staff_finalize($1,$2)',[email,future+'T15:00:00+05:30']);assert.equal((await db.query('SELECT 1 FROM staff_attendance_days WHERE user_email=$1 AND staff_id=$2 AND attendance_date=$3',[email,sid,future])).rowCount,0);
-  }finally{await db.end();}
-  console.log('PASS future date planning, persisted future holiday/working override, no future attendance, unchanged attendance dates, cutoff honors scheduled holiday');
-  const demo=await browser.newContext({viewport:{width:390,height:844}});await demo.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());const d=await demo.newPage();await d.goto(base);await d.click('#demoLoginBtn');await open(d);await d.click('#staffMonthlyDetails summary');assert(await d.locator('#staffMarkWorking').isVisible());assert(await d.locator('#staffMarkHoliday').isVisible());assert(await d.locator('#staffMarkWorking').isDisabled());assert(await d.locator('#staffMarkHoliday').isDisabled());assert(await d.locator('#staffPlanDate').isDisabled());assert(await d.locator('#staffPlanWorking').isDisabled());assert(await d.locator('#staffPlanHoliday').isDisabled());
+  console.log('PASS removed future scheduling controls, automatic decision explained, manual dates bounded to today');
+  const demo=await browser.newContext({viewport:{width:390,height:844}});await demo.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());const d=await demo.newPage();await d.goto(base);await d.click('#demoLoginBtn');await open(d);await d.click('#staffMonthlyDetails summary');assert(await d.locator('#staffMarkWorking').isVisible());assert(await d.locator('#staffMarkHoliday').isVisible());assert(await d.locator('#staffMarkWorking').isDisabled());assert(await d.locator('#staffMarkHoliday').isDisabled());assert.equal(await d.locator('#staffPlanDate, #staffPlanWorking, #staffPlanHoliday').count(),0);
   console.log('PASS both visible, selected state, no duplicate/cancelled write, confirmed holiday/working update, 320/390/1366 responsive, demo read-only');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
