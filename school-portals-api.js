@@ -45,9 +45,11 @@ CREATE TABLE IF NOT EXISTS portal_class_teachers(
 CREATE INDEX IF NOT EXISTS portal_class_teachers_staff ON portal_class_teachers(user_email,staff_id);
 CREATE TABLE IF NOT EXISTS portal_student_attendance(
  user_email text NOT NULL,student_id text NOT NULL,attendance_date date NOT NULL,class_key text NOT NULL,
- student_name text NOT NULL,staff_id text NOT NULL,teacher_name text NOT NULL,status text NOT NULL CHECK(status IN ('Present','Absent')),
+ student_name text NOT NULL,staff_id text NOT NULL,teacher_name text NOT NULL,status text NOT NULL CHECK(status IN ('Present','Absent','Not marked')),
  created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now(),
  PRIMARY KEY(user_email,student_id,attendance_date));
+ALTER TABLE portal_student_attendance DROP CONSTRAINT IF EXISTS portal_student_attendance_status_check;
+ALTER TABLE portal_student_attendance ADD CONSTRAINT portal_student_attendance_status_check CHECK(status IN ('Present','Absent','Not marked'));
 CREATE INDEX IF NOT EXISTS portal_student_attendance_class_date ON portal_student_attendance(user_email,class_key,attendance_date);
 
 CREATE OR REPLACE FUNCTION rf_portal_roll(p_email text,p_role text,p_id text) RETURNS text LANGUAGE plpgsql AS $$
@@ -355,15 +357,16 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  });
  memberRoute('get','/class-attendance',async(i,req)=>{
   if(i.role!=='staff')throw fail('Staff access required.',403);
-  await rollSync(i.user_email);const date=school.todayInIndia(),classKey=norm(req.query.classKey);
+  await rollSync(i.user_email);const date=attendanceDate(req.query.date),classKey=norm(req.query.classKey);
   if(!(await teacherClasses(i.user_email,i.member_id)).includes(classKey))throw fail('You are not assigned as class teacher for this class.',403);
-  return {date,classKey,students:await attendanceRows(i.user_email,classKey,date,pool,false)};
+  return {date,classKey,today:school.todayInIndia(),students:await attendanceRows(i.user_email,classKey,date,pool,date!==school.todayInIndia())};
  });
  memberRoute('post','/class-attendance',async(i,req)=>{
   if(i.role!=='staff')throw fail('Staff access required.',403);
   const {date,entries}=req.body||{},classKey=norm(req.body?.classKey),today=school.todayInIndia();
-  if(date!==today||!classKey||classKey.length>80||!Array.isArray(entries)||entries.length<1||entries.length>1000)throw fail('Mark attendance for today and choose the students to save.');
-  const seen=new Set();for(const e of entries){if(!e||typeof e.studentId!=='string'||!e.studentId||e.studentId.length>256||!['Present','Absent'].includes(e.status)||seen.has(e.studentId))throw fail('Choose a valid Present or Absent status for each student.');seen.add(e.studentId);}
+  if(!date||attendanceDate(date)!==date||!classKey||classKey.length>80||!Array.isArray(entries)||entries.length<1||entries.length>1000)throw fail('Choose a valid date and the students to save.');
+  if(date!==today&&req.body?.editPast!==true)throw fail('Enable Past Attendance Changes before editing a previous date.',403);
+  const seen=new Set();for(const e of entries){if(!e||typeof e.studentId!=='string'||!e.studentId||e.studentId.length>256||!['Present','Absent','Not marked'].includes(e.status)||seen.has(e.studentId))throw fail('Choose Present, Absent or Not marked for each student.');seen.add(e.studentId);}
   await rollSync(i.user_email);
   return school.transaction(pool,async c=>{
    await classTeacherLock(c,i.user_email);
@@ -371,14 +374,19 @@ function install(app,{pool,dbReady,requireAuth,secret}){
    const current=await getMember(c,i.user_email,'staff',i.member_id);
    if(!session.rowCount||!current)throw fail('Sign in again.',401);
    if(!(await teacherClasses(i.user_email,i.member_id,c)).includes(classKey))throw fail('You are not assigned as class teacher for this class.',403);
-   const roster=new Map((await classRoster(i.user_email,classKey,date,c)).map(x=>[x.id,x.name]));
+   const roster=new Map((date===today?await classRoster(i.user_email,classKey,date,c):await attendanceRows(i.user_email,classKey,date,c,true)).map(x=>[x.id,x.name]));
    if(entries.some(e=>!roster.has(e.studentId)))throw fail('A student is not in your assigned class. Refresh the roster.',403);
    const previous=(await c.query('SELECT student_id,class_key FROM portal_student_attendance WHERE user_email=$1 AND attendance_date=$2 AND student_id=ANY($3::text[])',[i.user_email,date,[...seen]])).rows;
-   if(previous.some(x=>x.class_key!==classKey))throw fail('A student already has attendance recorded for another class today. Contact the school admin.',409);
+   if(previous.some(x=>x.class_key!==classKey))throw fail('A student already has attendance recorded for another class on that date. Contact the school admin.',409);
    const result=await c.query(`INSERT INTO portal_student_attendance(user_email,student_id,attendance_date,class_key,student_name,staff_id,teacher_name,status)
     SELECT $1,x.id,$2,$3,x.name,$4,$5,x.status FROM unnest($6::text[],$7::text[],$8::text[]) x(id,name,status)
     ON CONFLICT(user_email,student_id,attendance_date) DO UPDATE SET status=excluded.status,staff_id=excluded.staff_id,teacher_name=excluded.teacher_name,updated_at=now()
     WHERE portal_student_attendance.class_key=excluded.class_key`,[i.user_email,date,classKey,i.member_id,current.name,entries.map(x=>x.studentId),entries.map(x=>roster.get(x.studentId)),entries.map(x=>x.status)]);
+   // Preserve the whole roster for historical corrections, including pupils
+   // who were left unmarked. Do not overwrite existing records or another class.
+   if(date===today&&roster.size)await c.query(`INSERT INTO portal_student_attendance(user_email,student_id,attendance_date,class_key,student_name,staff_id,teacher_name,status)
+    SELECT $1,x.id,$2,$3,x.name,$4,$5,'Not marked' FROM unnest($6::text[],$7::text[]) x(id,name)
+    ON CONFLICT(user_email,student_id,attendance_date) DO NOTHING`,[i.user_email,date,classKey,i.member_id,current.name,[...roster.keys()],[...roster.values()]]);
    return {saved:result.rowCount};
   });
  });

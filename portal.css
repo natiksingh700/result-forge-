@@ -205,3 +205,12 @@ html.rf-android-app #rpAppNav[data-tab-count="6"] button>span{max-width:100%;min
 html.rf-android-app #rpAppNav[data-tab-count="6"] svg{width:20px;height:20px}
 @media(max-width:760px){#rpDashboard[data-role=student] .rp-dashboard-grid{grid-template-areas:"homework" "academic" "qr" "feeDetails" "attendance"}}
 @media(max-width:420px){.rp-attendance-row{padding:10px;gap:8px}.rp-attendance-buttons{width:100%;flex:1 1 100%}.rp-attendance-counts{gap:5px}.rp-at-count{padding:8px 6px}.rp-at-count small{font-size:10px}.rp-attendance-calendar{gap:3px}.rp-calendar-weekday{font-size:9px}.rp-calendar-day,.rp-calendar-blank{min-height:40px}.rp-calendar-day strong{font-size:12px}.rp-calendar-day small{font-size:9px}}
+
+.rp-attendance-buttons{grid-template-columns:repeat(3,minmax(0,1fr))}
+.rp-attendance-choice.unmarked[aria-pressed=true]{background:#526a83;color:#fff;border-color:#526a83}
+.rp-past-toggle{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:10px 12px;border:1px solid #dbe6f3;border-radius:10px;background:#f9fbff;color:#173b61;font-size:13px;font-weight:700}
+.rp-past-toggle input{appearance:none;width:42px;height:24px;border-radius:20px;background:#a7b6c6;position:relative;cursor:pointer;flex:none;margin:0}
+.rp-past-toggle input:before{content:"";position:absolute;width:18px;height:18px;border-radius:50%;background:white;top:3px;left:3px;transition:transform .15s}
+.rp-past-toggle input:checked{background:#205cca}.rp-past-toggle input:checked:before{transform:translateX(18px)}
+.rp-past-toggle small{font-size:11px;color:#647b96;font-weight:500;flex-basis:100%}
+@media(max-width:420px){.rp-attendance-choice{padding:9px 5px;font-size:11px}}
