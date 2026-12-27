@@ -41,12 +41,6 @@
 #staffAttendanceView .staffWorkdayChoices #staffMarkHoliday[aria-pressed="true"]{background:#fef3c7;border-color:#b45309;color:#78350f}
 @media(max-width:480px){#staffAttendanceView .staffWorkdayChoices{width:100%}}
 
-#staffAttendanceView .staffPlanBox{border-top:1px solid var(--line,#d9e1eb);margin-top:14px;padding-top:14px}
-#staffAttendanceView .staffPlanBox h4{margin:0 0 6px}
-#staffAttendanceView .staffPlanBox p,#staffAttendanceView #staffPlanStatus,#staffAttendanceView #staffPlannedDays{font-size:.82rem;color:var(--muted,#64748b);margin:6px 0}
-#staffAttendanceView .staffPlanBox label{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
-#staffAttendanceView .staffPlanBox .staffWorkdayChoices{max-width:340px}
-#staffAttendanceView .staffWorkdayChoices #staffPlanHoliday[aria-pressed="true"]{background:#fef3c7;border-color:#b45309;color:#78350f}
 
 #staffAttendanceView .staffRegisterDetails{border:1px solid var(--line,#d9e1eb);border-radius:12px;background:var(--paper);margin:14px 0;padding:0 12px}
 #staffAttendanceView .staffRegisterDetails summary{cursor:pointer;font-weight:750;color:var(--ink);padding:14px 0;list-style-position:inside}
