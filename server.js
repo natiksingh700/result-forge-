@@ -17,6 +17,7 @@ const devices=require('./device-sessions');
 const academic = require('./academic-session');
 const platform = require('./platform-control');
 const schoolDeletion = require('./school-deletion');
+const studentQuota = require('./student-quota');
 const app = express();
 const staffAttendance = require('./staff-attendance-api');
 require('pg').types.setTypeParser(1082, value => value);
@@ -303,6 +304,7 @@ async function initDb() {
         await staffAttendance.setup(migration);
         await portals.setupTriggers(migration);
         await paymentSettings.setup(migration);
+        await studentQuota.setup(migration);
         await schoolDeletion.setup(migration);
         await migration.query('COMMIT');
     } catch (error) {
@@ -1524,7 +1526,7 @@ app.post('/api/students', requireAuth, async (req, res) => {
         await client.query('ROLLBACK');
         if(err.rosterConflict)return res.status(409).json({error:err.message,rosterConflict:true});
         if(err.transportBillingConflict)return res.status(409).json({error:err.message});
-        res.status(err.status|| (err.studentValidation?400:500)).json({ error: err.message });
+        res.status(studentQuota.isQuotaError(err)?409:err.status||(err.studentValidation?400:500)).json({ error: err.message });
     } finally {
         client.release();
     }
@@ -1585,6 +1587,7 @@ app.post('/api/migrate', requireAuth, async (req, res) => {
         });
         res.json({message:'Migration completed',migrated});
     } catch(err) {
+        if(studentQuota.isQuotaError(err))return res.status(409).json({error:err.message});
         if(err.studentValidation)return res.status(400).json({error:err.message});
         res.status(500).json({error:err.message});
     }
