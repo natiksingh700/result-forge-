@@ -43,4 +43,10 @@ slug="$(cat "$work/slug")"
 (cd "$work" && bash build-apk.sh)
 mkdir -p releases/branded
 cp "$work/releases/ResultForge.apk" "releases/branded/$slug.apk"
-echo "Signed school APK: android/releases/branded/$slug.apk"
+python3 - "$config" "$work/AndroidManifest.xml" "releases/branded/$slug.apk" <<'PYMETA'
+import sys,json,pathlib,hashlib,xml.etree.ElementTree as ET
+cfg=json.load(open(sys.argv[1])); manifest=ET.parse(sys.argv[2]).getroot(); apk=pathlib.Path(sys.argv[3])
+meta={'schoolId':int(cfg['packageId'].rsplit('.s',1)[1]),'slug':cfg['slug'],'packageId':cfg['packageId'],'version':manifest.get('{http://schemas.android.com/apk/res/android}versionName'),'sha256':hashlib.sha256(apk.read_bytes()).hexdigest()}
+apk.with_suffix('.json').write_text(json.dumps(meta,indent=2)+'\n')
+PYMETA
+echo "Signed school APK: android/releases/branded/$slug.apk (publish the matching JSON descriptor too)"

@@ -43,7 +43,7 @@ async function school(label){
  assert(!html.includes('class="rf-brand-app-card no-print"'));await req(prefix+'/download/android.apk','GET',undefined,'',404);
  const apkURL='https://downloads.example.com/alpha-release.apk',betaURL='https://downloads.example.com/beta-release.apk';
  await control('branding','PUT',{...settings,apkDownloadUrl:'javascript:alert(1)'},400);
- await control('branding','PUT',{...settings,apkDownloadUrl:'https://result-forge.onrender.com/download/resultforge.apk'},400);
+ await control('branding','PUT',{...settings,apkDownloadUrl:'https://result-forge.onrender.com/download/resultforge.apk'},400);await control('branding','PUT',{...settings,apkDownloadUrl:'https://result-forge.onrender.com/staschool.in'},400);
  await control('branding','PUT',{...settings,apkDownloadUrl:apkURL,apkVersion:'2.0.1'});
  await control('branding','PUT',{...settings,email:b.email,schoolId:B.id,slug:'beta-school',displayName:'Beta Academy',customDomain:'beta.school.example.com',apkDownloadUrl:betaURL});
  assert.equal((await req(prefix+'/download/android.apk','GET',undefined,'',302)).r.headers.get('location'),apkURL);
@@ -82,6 +82,17 @@ async function school(label){
    await q.goto(base+prefix+'/role-portal.html?role=staff');await q.fill('#rpRollNumber',a.staff.rollNumber);await q.fill('#rpPassword',a.staff.password);await q.click('#rpLoginForm button[type=submit]');await q.waitForSelector('#rpMain:not([hidden])');assert((await q.locator('.rp-brand').innerText()).includes('Alpha Academy'));
   }finally{await browser.close();}
  }
- await control('branding','PUT',{...settings,apkDownloadUrl:''});await req(prefix+'/download/android.apk','GET',undefined,'',404);assert(!(await req(prefix+'/')).data.includes('class="rf-brand-app-card no-print"'));assert.equal((await req(prefix+'/api/app-version')).data.apkVersion,'0.0.0');await control('branding','PUT',{...settings,apkDownloadUrl:apkURL,enabled:false});await req(prefix+'/download/android.apk','GET',undefined,'',404);await req(prefix+'/','GET',undefined,'',404);await req(prefix+'/api/students','GET',undefined,a.token,404);assert((await req('/api/students','GET',undefined,a.token)).data.length===1);
+ await control('branding','PUT',{...settings,apkDownloadUrl:''});await req(prefix+'/download/android.apk','GET',undefined,'',404);assert(!(await req(prefix+'/')).data.includes('class="rf-brand-app-card no-print"'));assert.equal((await req(prefix+'/api/app-version')).data.apkVersion,'0.0.0');// A published installer is automatically activated without typing an external URL.
+ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),artifact=path.join(__dirname,'../android/releases/branded/alpha-school.apk'),descriptor=artifact.replace(/\.apk$/,'.json'),bytes=fs.readFileSync(path.join(__dirname,'../android/releases/ResultForge.apk')),sha256=crypto.createHash('sha256').update(bytes).digest('hex');
+ // Use an isolated fixture slug and verify only the tenant-matching release can be served.
+ assert(!fs.existsSync(artifact)&&!fs.existsSync(descriptor));
+ try{fs.mkdirSync(path.dirname(artifact),{recursive:true});fs.writeFileSync(artifact,bytes);fs.writeFileSync(descriptor,JSON.stringify({schoolId:B.id,slug:'alpha-school',packageId:'com.resultforge.school.s'+B.id,version:'3.2.1',sha256}));
+ await req(prefix+'/download/android.apk','GET',undefined,'',404);
+ fs.writeFileSync(descriptor,JSON.stringify({schoolId:A.id,slug:'alpha-school',packageId:'com.resultforge.school.s'+A.id,version:'3.2.1',sha256}));
+ const download=await fetch(base+prefix+'/download/android.apk');assert.equal(download.status,200);assert.equal(download.headers.get('content-type'),'application/vnd.android.package-archive');assert(Buffer.from(await download.arrayBuffer()).equals(bytes));
+ assert.equal((await req(prefix+'/api/app-version')).data.apkVersion,'3.2.1');const brand=(await control('schools')).schools.find(x=>x.id===A.id).branding;assert(brand.apk_hosted&&brand.apk_ready);assert((await req(prefix+'/')).data.includes('class="rf-brand-app-card no-print"'));
+ fs.writeFileSync(artifact,Buffer.from('corrupt'));await req(prefix+'/download/android.apk','GET',undefined,'',503);
+ }finally{fs.rmSync(artifact,{force:true});fs.rmSync(descriptor,{force:true});}
+ await control('branding','PUT',{...settings,apkDownloadUrl:apkURL,enabled:false});await req(prefix+'/download/android.apk','GET',undefined,'',404);await req(prefix+'/','GET',undefined,'',404);await req(prefix+'/api/students','GET',undefined,a.token,404);assert((await req('/api/students','GET',undefined,a.token)).data.length===1);
  console.log('PASS owner-only branding, unique paths/domains, logo and manifest, host/path isolation, three role login and resume, owner UI, mobile/desktop branding and disable without data changes');
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -64,10 +64,10 @@ function renderBranding(s){
  if(!s)return;
  const b=s.branding;brandSchool=s.email;brandPendingLogo=undefined;$('brandLogo').value='';$('brandRemoveLogo').checked=false;
  $('brandEnabled').checked=!!b?.enabled;$('brandName').value=b?.display_name||s.name;
- $('brandSlug').value=b?.slug||('school-'+s.id);$('brandSlug').readOnly=!!b;
- $('brandPrimary').value=b?.primary_color||'#15365f';$('brandAccent').value=b?.accent_color||'#235fe2';$('brandDomain').value=b?.custom_domain||'';$('brandAPKUrl').value=b?.apk_download_url||'';$('brandAPKVersion').value=b?.apk_version||'';
+ $('brandSlug').value=b?.slug||((s.name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,34).replace(/-$/,'')||'school')+'-'+s.id);$('brandSlug').readOnly=!!b;
+ $('brandPrimary').value=b?.primary_color||'#15365f';$('brandAccent').value=b?.accent_color||'#235fe2';$('brandDomain').value=b?.custom_domain||'';$('brandAPKUrl').value=b?.apk_download_url&&!b.apk_download_url.startsWith('https://result-forge.onrender.com/')?b.apk_download_url:'';$('brandAPKVersion').value=b?.apk_version||'';
  const link=location.origin+'/school/'+(b?.slug||'')+'/';$('brandPreviewLogo').src=b?.enabled&&b?.has_logo?link+'brand-logo':'/school-mark.svg';
- $('brandLinks').hidden=!b?.enabled;$('brandAPKLinks').hidden=!(b?.enabled&&b?.apk_download_url);$('brandAPKLink').href=link+'download/android.apk';$('brandAPKLink').textContent=link+'download/android.apk';$('brandPortalLink').href=link;$('brandPortalLink').textContent=link;
+ $('brandLinks').hidden=!b?.enabled;$('brandAPKLinks').hidden=!b?.enabled;$('brandAPKStatus').textContent=b?.apk_ready?(b.apk_hosted?'Published · Hosted by ResultForge · Version ':'Published · External download · Version ')+b.published_apk_version:'Not published yet · The link will activate when the signed school APK is ready.';$('brandAPKLink').href=b?.apk_ready?link+'download/android.apk':'#';$('brandAPKLink').textContent=link+'download/android.apk';$('brandAPKLink').setAttribute('aria-disabled',String(!b?.apk_ready));$('copyBrandAPK').disabled=!b?.apk_ready;$('brandPortalLink').href=link;$('brandPortalLink').textContent=link;
  $('brandDomainHint').textContent=b?.custom_domain?'Configured hostname: '+b.custom_domain+' (DNS/TLS must be set up separately).':'No custom domain required for this link.';
  $('saveBranding').disabled=busy;brandPreview();
 }

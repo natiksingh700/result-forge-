@@ -104,7 +104,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  ${platformActivity.sqlColumns},${platformAccess.schoolColumns},
  (SELECT jsonb_build_object('enabled',b.enabled,'slug',b.slug,'display_name',b.display_name,'primary_color',b.primary_color,'accent_color',b.accent_color,'custom_domain',b.custom_domain,'has_logo',b.logo IS NOT NULL,'apk_download_url',b.apk_download_url,'apk_version',b.apk_version) FROM rf_school_branding b WHERE b.user_email=lower(u.email)) AS branding,
  coalesce((SELECT jsonb_agg(jsonb_build_object('feature',l.feature,'locked_at',l.locked_at) ORDER BY l.feature) FROM rf_school_feature_locks l WHERE l.user_email=lower(u.email)),'[]'::jsonb) AS locked
- FROM users u LEFT JOIN user_settings s ON lower(s.email)=lower(u.email) LEFT JOIN rf_school_access_policy p ON p.user_email=lower(u.email) WHERE lower(u.email)<>'demo@school.com' ORDER BY name,email`);res.json({features,schools:r.rows,plans:await platformAccess.plans(pool)});}));
+ FROM users u LEFT JOIN user_settings s ON lower(s.email)=lower(u.email) LEFT JOIN rf_school_access_policy p ON p.user_email=lower(u.email) WHERE lower(u.email)<>'demo@school.com' ORDER BY name,email`);res.json({features,schools:r.rows.map(whiteLabel.ownerSummary),plans:await platformAccess.plans(pool)});}));
  app.put('/api/platform-control/branding',wrap(async(req,res)=>{await authorize(req);res.json(await whiteLabel.save(pool,req.body));}));
  app.put('/api/platform-control/lock',wrap(async(req,res)=>{await authorize(req);const {email,feature,locked}=req.body||{},school=normalize(email);
   if(!Object.hasOwn(features,feature)||typeof locked!=='boolean'||!school||school==='demo@school.com')throw fail('Select a valid school and feature.');
