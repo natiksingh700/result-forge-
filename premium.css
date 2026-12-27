@@ -124,3 +124,9 @@
 #authWrapper .welcome-brands .hrn-logo,.rf-android-app #authWrapper .welcome-brands .hrn-logo{filter:drop-shadow(0 1px 1px #163b68) drop-shadow(0 0 .7px #1f436f)}
 @media(max-width:760px){.rf-member-hero{padding-bottom:126px!important}.rf-member-hero::after{height:116px}}
 }
+
+@media screen{
+.rf-android-app #rpDashboard[data-role=student] #rpAppNav{grid-template-columns:repeat(5,minmax(0,1fr))!important}
+.rf-android-app #rpDashboard[data-role=student][data-rp-view=feeDetails] #rpFeeDetails{display:block!important;margin-bottom:14px}
+.rf-android-app #rpFeeDetails #rpOpenFeeDetails{display:none}
+}

@@ -69,13 +69,14 @@
 #rpHomeworkForm textarea{resize:vertical;min-height:120px}#rpHomeworkForm .rf-primary{height:44px;background:linear-gradient(100deg,#255de6,#1750a2)}
 @media(max-width:760px){.rf-member-main{margin:18px auto;padding:0 12px}.rf-member-top{position:relative;gap:12px}.rf-member-top nav{justify-content:flex-start;gap:10px;width:100%}.rf-member-top nav a{font-size:11px}.rf-member-top nav button{margin-left:auto;font-size:11px}.rp-dashboard-grid{grid-template-columns:1fr;gap:13px}.rp-dashboard-grid>.rf-member-card{grid-column:1;padding:17px}.rf-member-hero{padding:19px 15px;gap:12px}.rp-avatar-wrap .rf-portal-avatar,.rp-initials{width:64px;height:64px;border-radius:17px;font-size:21px}.rp-hero-copy h2{font-size:25px}.rp-section-heading h2{font-size:18px}.rp-icon{width:39px;height:39px}.rp-count{font-size:10px;padding:5px 8px}.rf-profile-grid{grid-template-columns:repeat(auto-fit,minmax(125px,1fr))}#rpHomeworkForm{grid-template-columns:1fr}.rp-dashboard-title{align-items:flex-start}.rp-dashboard-title p{font-size:12px}.rf-member-hero button{margin-left:0}.rp-refresh{padding:8px!important}}
 @media(max-width:350px){#loginView .rf-role-pick a,#loginView .rf-role-pick span{font-size:11px;padding:9px 3px}.rp-section-heading{gap:8px}.rp-count{white-space:normal;text-align:center}}
-#rpDashboard[data-role=student] .rp-dashboard-grid{grid-template-columns:minmax(0,1.35fr) minmax(280px,1fr);grid-template-areas:"homework academic" "homework qr"}
+#rpDashboard[data-role=student] .rp-dashboard-grid{grid-template-columns:minmax(0,1.35fr) minmax(280px,1fr);grid-template-areas:"homework academic" "feeDetails qr"}
 #rpDashboard[data-role=student] #rpHomeworkCard{grid-area:homework}
 #rpDashboard[data-role=student] #rpAcademic{grid-area:academic}
 #rpDashboard[data-role=student] #rpQr{grid-area:qr}
+#rpDashboard[data-role=student] #rpFeeDetails{grid-area:feeDetails}
 #rpDashboard[data-role=student] .rf-profile-grid{grid-template-columns:repeat(auto-fit,minmax(128px,1fr))}
 #rpDashboard[data-role=student] #rpHomework{grid-template-columns:1fr}
-@media(max-width:760px){#rpDashboard[data-role=student] .rp-dashboard-grid{grid-template-columns:1fr;grid-template-areas:"homework" "academic" "qr"}}
+@media(max-width:760px){#rpDashboard[data-role=student] .rp-dashboard-grid{grid-template-columns:1fr;grid-template-areas:"homework" "academic" "qr" "feeDetails"}}
 
 .rp-subject-row{padding:16px;background:#f8fbff;border:1px solid #dbe7f6;border-radius:13px;margin:0 0 12px}.rp-subject-row header{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;color:#244b77}.rp-subject-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.rp-subject-row .rp-remove-subject{font-size:12px;padding:6px 10px;color:#ac3f50;background:#fff;border-color:#e9d4dd}.rp-subject-row textarea{min-height:92px!important}#rpPresetDetails{margin-top:20px;font-size:13px;color:#526b86}#rpPresetDetails summary{cursor:pointer;font-weight:650;margin-bottom:9px}@media(max-width:760px){.rp-subject-fields{grid-template-columns:1fr}.rp-subject-row{padding:12px}}
 /* Carry the Admin campus illustration into the signed-in member dashboards. */
@@ -113,3 +114,18 @@ html:not(.rf-android-app) #rpDashboard[data-role=staff] #rpAccountCard{display:b
 .rf-account-bulk strong,.rf-account-bulk small{display:block;color:#193b69}.rf-account-bulk small{color:#557497;font-size:12px;margin-top:3px}
 .rf-account-bulk button{white-space:normal}
 @media(max-width:480px){.rf-account-bulk button{width:100%}}
+
+/* Student fee history: category cards and readable, responsive payment rows. */
+#rpFeeDetails #rpOpenFeeDetails{display:block;width:100%;margin:0 0 12px}
+.rp-fee-toolbar{display:flex;align-items:end;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:12px 0}
+.rp-fee-toolbar label{display:flex;flex:1 1 150px;flex-direction:column;gap:6px;color:#426181;font-size:12px;font-weight:650}
+.rp-fee-toolbar select{box-sizing:border-box;width:100%;min-width:0;padding:10px;border:1px solid #d5e2f1;border-radius:10px;background:#fff;color:#16385f}
+.rp-fee-status,.rp-fee-note{font-size:12px;color:#657d98;line-height:1.5;margin:8px 0}
+.rp-fee-categories{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:8px;margin:12px 0}
+.rp-fee-categories button{display:flex;flex-direction:column;text-align:left;gap:5px;min-width:0;border:1px solid #dbe6f5;background:#f7faff;border-radius:12px;padding:12px 10px;color:#25486e}
+.rp-fee-categories button[aria-pressed=true]{background:#e5efff;border-color:#4b85e0;color:#184fba}
+.rp-fee-categories button strong{font-size:14px;overflow-wrap:anywhere}.rp-fee-categories button span{font-size:16px;font-weight:750}.rp-fee-categories button small{font-size:11px;color:#6683a1}
+.rp-fee-history h3{font-size:16px;color:#1b3b61;margin:18px 0 10px}
+.rp-fee-payment{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:start;gap:6px;border:1px solid #dce7f5;background:#fbfdff;border-left:4px solid #4c86dd;border-radius:12px;padding:12px;margin-bottom:8px}
+.rp-fee-payment>div{flex:1 1 160px;min-width:0}.rp-fee-payment strong,.rp-fee-payment small{display:block;overflow-wrap:anywhere}.rp-fee-payment strong{color:#15395f;font-size:14px}.rp-fee-payment small{font-size:11px;color:#66809c;line-height:1.5;margin-top:4px}.rp-fee-payment .rp-fee-amount{font-size:16px;font-weight:800;color:#187648}
+@media(max-width:480px){.rp-fee-categories{grid-template-columns:repeat(2,minmax(0,1fr))}.rp-fee-payment>div{flex-basis:125px}}

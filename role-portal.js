@@ -3,12 +3,13 @@
 const $=id=>document.getElementById(id),role=new URLSearchParams(location.search).get('role')==='staff'?'staff':'student',key='rfMemberSession:'+role;
 const logoutKey='rfMemberLogoutPending:'+role;
 let token=localStorage.getItem(logoutKey)?'':sessionStorage.getItem(key)||'',dash,appView='home';
+let feeData=null,feeOpen=false,feeLoading=false,feeCategory='regular',feeGeneration=0;
 const inApp=document.documentElement.classList.contains('rf-android-app');
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const msg=t=>{$('rpMessage').textContent=t;$('rpAuthMessage').textContent=t;};
 function page(name){for(const k of ['Login','Change','Dashboard'])$('rp'+k).hidden=k!==name;const inDashboard=name==='Dashboard';$('authWrapper').hidden=inDashboard;$('rpTop').hidden=!inDashboard;$('rpMain').hidden=!inDashboard;$('rpLogout').hidden=!inDashboard;}
-function signout(){if(localStorage.getItem('rfLastDeviceRole')===role)localStorage.removeItem('rfLastDeviceRole');sessionStorage.removeItem(key);token='';dash=null;appView='home';subjectOptions=[];subjectClass='';subjectRequest++;$('rpLoginForm').reset();$('rpChangeForm').reset();for(const b of document.querySelectorAll('[data-password-toggle]')){$(b.dataset.passwordToggle).type='password';b.setAttribute('aria-label','Show password');b.setAttribute('aria-pressed','false');}$('rpMissingFields').replaceChildren();$('rpStaffProfile').replaceChildren();$('rpProfileMessage').textContent='';$('rpHomeworkRows').replaceChildren();$('rpDashboard').querySelectorAll('img').forEach(x=>{x.removeAttribute('src');x.hidden=true;});page('Login');}
-async function api(path,method='GET',body){const result=await fetch('/api/portal'+path,{method,cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await result.json();if(!result.ok){if(result.status===401)signout();throw Object.assign(Error(data.error||'Portal request failed.'),{status:result.status});}return data;}
+function signout(){if(localStorage.getItem('rfLastDeviceRole')===role)localStorage.removeItem('rfLastDeviceRole');sessionStorage.removeItem(key);token='';dash=null;appView='home';resetFeeDetails();subjectOptions=[];subjectClass='';subjectRequest++;$('rpLoginForm').reset();$('rpChangeForm').reset();for(const b of document.querySelectorAll('[data-password-toggle]')){$(b.dataset.passwordToggle).type='password';b.setAttribute('aria-label','Show password');b.setAttribute('aria-pressed','false');}$('rpMissingFields').replaceChildren();$('rpStaffProfile').replaceChildren();$('rpProfileMessage').textContent='';$('rpHomeworkRows').replaceChildren();$('rpDashboard').querySelectorAll('img').forEach(x=>{x.removeAttribute('src');x.hidden=true;});page('Login');}
+async function api(path,method='GET',body){const active=token,result=await fetch('/api/portal'+path,{method,cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await result.json();if(!result.ok){if(result.status===401&&token===active)signout();throw Object.assign(Error(data.error||'Portal request failed.'),{status:result.status});}return data;}
 $('rpTitle').textContent=role==='staff'?'Staff Login':'Student Login';
 $('rpRoleLabel').textContent=role==='staff'?'Teacher & staff portal':'Student & parent portal';
 $('rpHeroBadge').textContent=role==='staff'?'STAFF WORKSPACE':'STUDENT WORKSPACE';
@@ -25,12 +26,12 @@ $('rpLogout').onclick=async()=>{const old=token;localStorage.setItem(logoutKey,'
 $('rpAuthLogout').onclick=$('rpLogout').onclick;$('rpAppSignout').onclick=$('rpLogout').onclick;
 $('rpChangePassword').onclick=()=>page('Change');
 $('rpChangeForm').onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,p=f.elements.password.value;if(p!==f.elements.confirm.value){msg('Passwords do not match.');return;}try{await api('/password','POST',{password:p});f.reset();await load();msg('Password updated.');}catch(err){msg(err.message);}};
-const appIcons={home:'<path d="m3 10 9-7 9 7v11h-6v-7H9v7H3z"/>',homework:'<path d="M3 4h7l2 3 2-3h7v16h-7l-2 2-2-2H3zM12 7v14"/>',profile:'<circle cx="12" cy="8" r="3"/><path d="M5 21v-3a7 7 0 0 1 14 0v3"/>',fees:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18m-5 6h3"/>',publish:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8m-8 4h8m-8 4h5"/>',account:'<circle cx="12" cy="8" r="3"/><path d="M5 21v-3a7 7 0 0 1 14 0v3"/>'};
-const appTabs=role==='staff'?[['home','Home'],['homework','Homework'],['publish','Publish'],['account','Account']]:[['home','Home'],['homework','Homework'],['profile','Profile'],['fees','Fee QR']];
+const appIcons={home:'<path d="m3 10 9-7 9 7v11h-6v-7H9v7H3z"/>',homework:'<path d="M3 4h7l2 3 2-3h7v16h-7l-2 2-2-2H3zM12 7v14"/>',profile:'<circle cx="12" cy="8" r="3"/><path d="M5 21v-3a7 7 0 0 1 14 0v3"/>',fees:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18m-5 6h3"/>',feeDetails:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',publish:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8m-8 4h8m-8 4h5"/>',account:'<circle cx="12" cy="8" r="3"/><path d="M5 21v-3a7 7 0 0 1 14 0v3"/>'};
+const appTabs=role==='staff'?[['home','Home'],['homework','Homework'],['publish','Publish'],['account','Account']]:[['home','Home'],['homework','Homework'],['profile','Profile'],['fees','Fee QR'],['feeDetails','Fee Details']];
 function appGlyph(k){const span=el('span');span.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+appIcons[k]+'</svg>';return span;}
-function chooseAppView(view,scroll=true){if(!inApp||!appTabs.some(x=>x[0]===view))return;appView=view;$('rpDashboard').dataset.rpView=view;for(const b of $('rpAppNav').querySelectorAll('button')){if(b.dataset.view===view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}if(dash){const label=appTabs.find(x=>x[0]===view)[1];$('rpDashboardHeading').textContent=view==='home'?(role==='staff'?'Teaching dashboard':'My student dashboard'):label==='Fee QR'?'School fee QR':label;$('rpDashboardDescription').textContent=view==='home'?(role==='staff'?'Your classes, teaching and homework.':'Your academics, homework and school information.'):'Your school workspace';}if(scroll)window.scrollTo(0,0);}
+function chooseAppView(view,scroll=true){if(!inApp||!appTabs.some(x=>x[0]===view))return;appView=view;$('rpDashboard').dataset.rpView=view;for(const b of $('rpAppNav').querySelectorAll('button')){if(b.dataset.view===view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}if(dash){const label=appTabs.find(x=>x[0]===view)[1];$('rpDashboardHeading').textContent=view==='home'?(role==='staff'?'Teaching dashboard':'My student dashboard'):label==='Fee QR'?'School fee QR':label;$('rpDashboardDescription').textContent=view==='home'?(role==='staff'?'Your classes, teaching and homework.':'Your academics, homework and school information.'):'Your school workspace';}if(role==='student'&&view==='feeDetails'){ $('rpFeeContents').hidden=false; if(scroll||!feeData)loadFeeHistory(); }if(scroll)window.scrollTo(0,0);}
 function renderAppNavigation(r){if(!inApp)return;const nav=$('rpAppNav');if(!nav.children.length)for(const [key,label] of appTabs){const b=el('button');b.type='button';b.dataset.view=key;b.append(appGlyph(key),el('span',label));b.onclick=()=>chooseAppView(key);nav.append(b);}
- const cards=$('rpAppQuick');cards.replaceChildren();const labels=role==='staff'?[['publish','Post homework','Select class and subjects'],['homework','My homework',r.homework.length+' published assignments'],['account','My account','Profile and password']]:[['homework','Class homework',r.homework.length+' assignments'],['profile','My profile','Academic and contact details'],['fees','School fee QR',r.qr?'View school QR':'QR not uploaded yet']];
+ const cards=$('rpAppQuick');cards.replaceChildren();const labels=role==='staff'?[['publish','Post homework','Select class and subjects'],['homework','My homework',r.homework.length+' published assignments'],['account','My account','Profile and password']]:[['homework','Class homework',r.homework.length+' assignments'],['profile','My profile','Academic and contact details'],['fees','School fee QR',r.qr?'View school QR':'QR not uploaded yet'],['feeDetails','Fee details','Payments and transaction history']];
  for(const [key,title,desc] of labels){const b=el('button');b.type='button';b.append(appGlyph(key),el('strong',title),el('small',desc));b.onclick=()=>chooseAppView(key);cards.append(b);}
  $('rpAppIntro').textContent=role==='staff'?'Publish homework for multiple subjects in one class. Your school’s students will see their class assignments.':'Homework and school information are automatically updated by your school.';
  chooseAppView(appView,false);
@@ -46,7 +47,7 @@ function render(r){
  $('rpInitials').hidden=!!r.photo;$('rpHomeworkCount').textContent=r.homework.length+' assignment'+(r.homework.length===1?'':'s');
  $('rpSchool').textContent=r.profile.school_name||'Your school';$('rpName').textContent=m.name;$('rpYear').textContent='Academic session '+r.year;$('rpDetails').textContent=r.role==='staff'?'Staff ID '+m.staff_code+' · Roll Number '+m.roll_number+' · '+(m.designation||'Staff'):[m.class_section,m.admission].filter(Boolean).join(' · ');
  $('rpPhoto').hidden=!r.photo;if(r.photo)$('rpPhoto').src=r.photo;else $('rpPhoto').removeAttribute('src');
- $('rpChangePassword').hidden=r.role!=='staff';$('rpAcademic').hidden=r.role!=='student';$('rpStaffWork').hidden=r.role!=='staff';$('rpQr').hidden=!(r.qr||(inApp&&role==='student'));$('rpQrEmpty').hidden=!!r.qr;const qr=$('rpQrImage');qr.hidden=!r.qr;if(r.qr)qr.src=r.qr;else qr.removeAttribute('src');
+ $('rpChangePassword').hidden=r.role!=='staff';$('rpAcademic').hidden=r.role!=='student';$('rpStaffWork').hidden=r.role!=='staff';$('rpQr').hidden=r.role!=='student';$('rpFeeDetails').hidden=r.role!=='student';$('rpQrEmpty').hidden=!!r.qr;const qr=$('rpQrImage');qr.hidden=!r.qr;if(r.qr)qr.src=r.qr;else qr.removeAttribute('src');
  const p=$('rpProfile');p.replaceChildren();if(r.role==='student')for(const [label,value] of [['Class',m.class_section],['Father',m.father],['Mother',m.mother],['Mobile number',m.phone],['Date of birth',m.dob],['Address',m.address],['Admission number',m.admission]]){const item=el('div');item.append(el('small',label),el('strong',value||'—'));p.append(item);}
  const staffProfile=$('rpStaffProfile');staffProfile.replaceChildren();
  if(r.role==='staff')for(const [label,value] of [['Full name',m.name],['Staff ID',m.staff_code],['Staff roll number',m.roll_number],['Designation',m.designation],['School',r.profile.school_name||'Your school'],['Academic session',r.year]]){const item=el('div');item.append(el('small',label),el('strong',value||'—'));staffProfile.append(item);}
@@ -56,6 +57,50 @@ function render(r){
  renderAppNavigation(r);page('Dashboard');
 }
 async function load(){const active=token;if(!active)return;try{const r=await api('/dashboard');if(token!==active)return;if(r.role!==role){signout();return;}render(r);msg('');}catch(err){if(token!==active)return;if(err.status===403&&role==='staff'){page('Change');msg(err.message);}else msg(err.message);}}
+const feeTypes=[['regular','Regular Fee'],['uniform','Uniform Fee'],['transport','Transport Fee'],['material','Material Fee'],['exam','Exam Fee']];
+const feeCurrency=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2});
+function feeDetailsVisible(){return role==='student'&&!!token&&!!dash&&!$('rpMain').hidden&&(inApp?appView==='feeDetails':feeOpen);}
+function resetFeeDetails(){
+ feeGeneration++;feeLoading=false;feeData=null;feeOpen=false;feeCategory='regular';
+ $('rpFeeContents').hidden=true;$('rpOpenFeeDetails').textContent='View fee details →';$('rpOpenFeeDetails').setAttribute('aria-expanded','false');
+ $('rpFeeCategories').replaceChildren();$('rpFeeHistory').replaceChildren();$('rpFeeStatus').textContent='';$('rpFeeYear').replaceChildren(new Option('All academic years',''));$('rpFeeRefresh').disabled=false;
+}
+const feeDate=d=>{const x=new Date(String(d).slice(0,10)+'T00:00:00Z');return Number.isNaN(x.valueOf())?String(d||'Date not recorded'):x.toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});};
+function feeTime(t){const m=String(t||'').match(/^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/);if(!m)return 'Time not recorded';const h=+m[1];return (h%12||12)+':'+m[2]+(m[3]&&m[3]!=='00'?':'+m[3]:'')+' '+(h>=12?'PM':'AM')+' IST';}
+function renderFees(){
+ if(!feeData)return;
+ const root=$('rpFeeCategories'),history=$('rpFeeHistory'),yearSelect=$('rpFeeYear'),oldYear=yearSelect.value;
+ const all=feeData.payments||[],years=[...new Set(all.map(p=>p.academic_year).filter(Boolean))].sort().reverse();
+ if(JSON.stringify([...yearSelect.options].map(o=>o.value))!==JSON.stringify(['',...years]))yearSelect.replaceChildren(new Option('All academic years',''),...years.map(y=>new Option(y,y)));
+ yearSelect.value=years.includes(oldYear)?oldYear:'';
+ const activeRows=all.filter(p=>!yearSelect.value||p.academic_year===yearSelect.value);
+ const categories=feeTypes.filter(([type])=>type!=='transport'||feeData.transportEnabled||all.some(p=>p.category==='transport'));
+ if(!categories.some(([type])=>type===feeCategory))feeCategory='regular';
+ root.replaceChildren();
+ for(const [type,label] of categories){
+  const rows=activeRows.filter(p=>p.category===type),total=rows.reduce((sum,p)=>sum+Math.round(Number(p.amount)*100),0)/100;
+  const card=el('button');card.type='button';card.dataset.feeType=type;card.setAttribute('aria-pressed',String(type===feeCategory));card.append(el('strong',label),el('span',feeCurrency.format(total)),el('small',rows.length+' payment'+(rows.length===1?'':'s')+' recorded'));
+  card.onclick=()=>{feeCategory=type;renderFees();root.querySelector('[data-fee-type="'+type+'"]')?.focus();};root.append(card);
+ }
+ const name=categories.find(([k])=>k===feeCategory)?.[1]||'Fee',visible=activeRows.filter(p=>p.category===feeCategory);
+ history.replaceChildren(el('h3',name+' · payment history'));
+ if(!visible.length){const empty=el('div',undefined,'rp-empty');empty.append(el('strong','No payments recorded'),el('p','Payments will appear here when your school records them.'));history.append(empty);return;}
+ for(const p of visible){const row=el('article',undefined,'rp-fee-payment'),details=el('div');details.append(el('strong',feeDate(p.payment_date)+' · '+feeTime(p.payment_time)),el('small',[p.payment_mode,p.academic_year].filter(Boolean).join(' · ')));if(p.item)details.append(el('small',p.item));if(p.receipt_no)details.append(el('small','Receipt: '+p.receipt_no));row.append(details,el('span',feeCurrency.format(Number(p.amount)),'rp-fee-amount'));history.append(row);}
+}
+async function loadFeeHistory(){
+ if(role!=='student'||!token||feeLoading)return;
+ const active=token,version=feeGeneration;feeLoading=true;$('rpFeeRefresh').disabled=true;if(!feeData)$('rpFeeStatus').textContent='Loading payments…';
+ try{
+  const r=await api('/fees');
+  if(token!==active||version!==feeGeneration)return;
+  const dirty=!feeData||JSON.stringify([feeData.transportEnabled,feeData.payments])!==JSON.stringify([r.transportEnabled,r.payments]);feeData=r;
+  if(dirty)renderFees();
+  $('rpFeeStatus').textContent='Synced with school · '+new Date(r.asOf).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',minute:'2-digit'})+' IST';
+ }catch(e){if(token===active&&version===feeGeneration)$('rpFeeStatus').textContent=(feeData?'Could not refresh. Showing last synced records. ': '')+e.message;}
+ finally{if(version===feeGeneration){feeLoading=false;$('rpFeeRefresh').disabled=false;}}
+}
+$('rpOpenFeeDetails').onclick=()=>{feeOpen=!feeOpen;$('rpFeeContents').hidden=!feeOpen;$('rpOpenFeeDetails').setAttribute('aria-expanded',String(feeOpen));$('rpOpenFeeDetails').textContent=feeOpen?'Hide fee details':'View fee details →';if(feeOpen)loadFeeHistory();};
+$('rpFeeYear').onchange=renderFees;$('rpFeeRefresh').onclick=loadFeeHistory;
 let profileSaving=false;
 function renderProfileEditor(m){
  const form=$('rpProfileForm'),root=$('rpMissingFields'),existing=Object.fromEntries([...root.querySelectorAll('input,textarea')].map(x=>[x.name,x.value]));
@@ -91,7 +136,7 @@ $('rpHomeworkForm').onsubmit=async e=>{e.preventDefault();if(savingHomework||!su
  catch(err){msg(err.message);}
  finally{savingHomework=false;for(const control of f.elements)control.disabled=false;btn.disabled=!subjectOptions.length;btn.textContent='Publish all homework →';for(const select of rows.querySelectorAll('[name=subject]'))renderSubjectOptions(select);updateRows();}
 };
-$('rpRefresh').onclick=()=>load();
+$('rpRefresh').onclick=()=>{load();if(feeDetailsVisible())loadFeeHistory();};
 async function resumeMember(){
  if(localStorage.getItem(logoutKey))return false;
  const r=await fetch('/api/portal/resume',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({role})});
@@ -105,5 +150,6 @@ async function resumeMember(){
  else resumeMember().catch(()=>{});
  if(token)await load();
 })();
-window.addEventListener('focus',()=>{if(token)resumeMember().catch(()=>{});if(role==='student'&&token&&dash&&!$('rpDashboard').hidden)load();});setInterval(()=>{if(role==='student'&&token&&dash&&!document.hidden&&!$('rpDashboard').hidden)load();},30000);
+window.addEventListener('focus',()=>{if(token)resumeMember().catch(()=>{});if(role==='student'&&token&&dash&&!$('rpDashboard').hidden)load();if(feeDetailsVisible())loadFeeHistory();});setInterval(()=>{if(role==='student'&&token&&dash&&!document.hidden&&!$('rpDashboard').hidden)load();},30000);
+setInterval(()=>{if(!document.hidden&&feeDetailsVisible())loadFeeHistory();},15000);
 })();
