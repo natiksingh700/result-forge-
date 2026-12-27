@@ -166,14 +166,25 @@ function install(app,{pool,dbReady,requireAuth,secret}){
        LEFT JOIN portal_credentials pcreds ON pcreds.user_email=s.user_email AND pcreds.role='student' AND pcreds.member_id=s.id
        WHERE s.user_email=$1 AND NOT p.completed AND s.id>$2 ORDER BY s.id LIMIT 21`,[email,after])).rows;
    const batch=rows.slice(0,20),counts={generated:0,converted:0,already:0,disabled:0,missingFather:0,processed:batch.length};
+   const changes=[];
    for(const row of batch){
     if(row.login_disabled){counts.disabled++;continue;}
     if(!clean(row.father)){counts.missingFather++;continue;}
-    if(row.credential_id&&row.student_lookup===lookup(row.roll_number)&&!row.must_change){counts.already++;continue;}
-    await credential(c,email,'student',row.id,!!row.credential_id);
-    // The roll number is already shown in the school roster; no separate reveal needed.
-    await c.query("UPDATE portal_credentials SET temporary_password=NULL WHERE user_email=$1 AND role='student' AND member_id=$2",[email,row.id]);
+    const fingerprint=lookup(row.roll_number);
+    if(row.credential_id&&row.student_lookup===fingerprint&&!row.must_change){counts.already++;continue;}
+    changes.push({...row,fingerprint});
     if(row.credential_id)counts.converted++;else counts.generated++;
+   }
+   if(changes.length){
+    // Preserve bcrypt work factor while hashing in the worker pool. A single
+    // parameterised write and one revocation replace per-student DB round trips.
+    const hashes=await Promise.all(changes.map(row=>bcrypt.hash(row.roll_number,10)));
+    const ids=changes.map(row=>row.id),fingerprints=changes.map(row=>row.fingerprint);
+    await c.query(`INSERT INTO portal_credentials(user_email,role,member_id,password_hash,student_lookup,temporary_password,must_change)
+     SELECT $1,'student',x.id,x.hash,x.fingerprint,NULL,false FROM unnest($2::text[],$3::text[],$4::text[]) AS x(id,hash,fingerprint)
+     ON CONFLICT(user_email,role,member_id) DO UPDATE SET password_hash=excluded.password_hash,
+      student_lookup=excluded.student_lookup,temporary_password=NULL,must_change=false,updated_at=now()`,[email,ids,hashes,fingerprints]);
+    await c.query("DELETE FROM portal_sessions WHERE user_email=$1 AND role='student' AND member_id=ANY($2::text[])",[email,ids]);
    }
    return {...counts,next:rows.length>20?batch[batch.length-1].id:null};
   });

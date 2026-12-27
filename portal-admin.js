@@ -28,7 +28,7 @@ bulkButton.onclick=async()=>{
  if(!confirm('Generate roll-number passwords for all active students? Old random student passwords will be replaced and their sessions signed out. Already correct passwords and disabled logins will be left unchanged.'))return;
  requesting=true;bulkButton.disabled=true;
  const modalBody=modal('Bulk Generate Student Passwords'),progress=element('p','Preparing student accounts…'),note=element('p','Passwords are the existing 12-digit student roll numbers. Keep this window open until the operation finishes.','rf-portal-muted');
- modalBody.append(progress,note);$('rfPortalDialogClose').disabled=true;
+ progress.setAttribute('role','status');modalBody.append(progress,note);$('rfPortalDialogClose').disabled=true;
  const onCancel=e=>e.preventDefault();dialog.addEventListener('cancel',onCancel);
  const totals={generated:0,converted:0,already:0,disabled:0,missingFather:0,processed:0};
  let after='',failed=false;
@@ -41,12 +41,12 @@ bulkButton.onclick=async()=>{
   }while(after);
  }catch(e){failed=true;note.textContent=e.message+' You can safely run Bulk Generate again to finish.';}
  finally{
-  try{await window.rfStudents?.fetchRoster();window.rfStudents?.renderDbTable();refreshRows('student');}catch{}
   progress.textContent=(failed?'Partially completed':'Completed')+' · '+totals.processed+' students checked';
   const grid=element('div',undefined,'rf-profile-grid');
   for(const [label,value] of [['New passwords',totals.generated],['Old passwords converted',totals.converted],['Already correct',totals.already],['Disabled logins skipped',totals.disabled],['Missing father name',totals.missingFather]]){const item=element('div');item.append(element('small',label),element('strong',String(value)));grid.append(item);}
   modalBody.append(grid);if(!failed)note.textContent='Students can sign in with their name, father name and roll number. Existing correct passwords were not reset.';
   dialog.removeEventListener('cancel',onCancel);$('rfPortalDialogClose').disabled=false;bulkButton.disabled=false;requesting=false;
+  refreshRows('student');window.rfStudents?.fetchRoster().then(()=>window.rfStudents?.renderDbTable()).catch(()=>{});
  }
 };
 function homeworkRows(target,list){target.replaceChildren();if(!list.length){target.append(element('p','No homework yet.','rf-portal-muted'));return;}for(const h of list){const card=element('article',undefined,'rf-portal-entry');card.append(element('strong',h.subject_name+' · '+(h.class_key||'')),element('h3',h.title),element('p',h.details),element('small','Due '+h.due_date));target.append(card);}}
@@ -74,7 +74,7 @@ for(const role of ['student','staff']){
 }
 accountSearch.oninput=()=>renderAccounts();
 function renderAccounts(){
- if(!snapshot)return;const r=snapshot,role=accountRole;
+ if(!snapshot)return;const r=snapshot,role=accountRole;bulkButton.disabled=!!r.demo||requesting;
  $('rfStudentAccountCount').textContent=r.students.length;$('rfStaffAccountCount').textContent=r.staff.length;
  const target=$(role==='student'?'rfPortalStudents':'rfPortalStaff'),inactive=$(role==='student'?'rfPortalStaff':'rfPortalStudents');target.replaceChildren();inactive.replaceChildren();
  const q=accountSearch.value.trim().toLowerCase(),people=(role==='student'?r.students:r.staff).filter(p=>[p.name,p.father,p.class_section,p.staff_code,p.roll_number].some(v=>String(v||'').toLowerCase().includes(q)));

@@ -108,3 +108,8 @@ html:not(.rf-android-app) #rpDashboard[data-role=staff] #rpAccountCard{display:b
 .rf-account-search{display:flex;flex-direction:column;gap:6px;font-size:12px;color:#526d8b;font-weight:650;margin:14px 0}
 .rf-account-search input{width:100%;min-width:0;box-sizing:border-box;padding:11px 13px;border:1px solid #d5e2f1;border-radius:10px;background:#fff;color:#18395e}
 @media(max-width:480px){.rf-account-tabs button{font-size:12px;padding:10px 5px;gap:5px}.rf-account-count{padding:3px 6px}}
+
+.rf-account-bulk{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px;margin:0 0 10px;background:#eef5ff;border:1px solid #d7e6fb;border-radius:12px}
+.rf-account-bulk strong,.rf-account-bulk small{display:block;color:#193b69}.rf-account-bulk small{color:#557497;font-size:12px;margin-top:3px}
+.rf-account-bulk button{white-space:normal}
+@media(max-width:480px){.rf-account-bulk button{width:100%}}
