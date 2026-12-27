@@ -17,7 +17,7 @@ $('rpHeroTitle').innerHTML=role==='staff'?'Teach, connect,<br><span>inspire.</sp
 $('rpHeroDescription').textContent=role==='staff'?'Your classes, subject assignments and homework. All in one school workspace.':'Your classroom, homework and academic information. All in one school workspace.';
 $('rpWelcomeText').textContent=role==='staff'?'Use your staff roll number and password to access your school workspace.':'Use your name, father’s name and password to access your school workspace.';
 $(role==='staff'?'rpStaffTab':'rpStudentTab').setAttribute('aria-current','page');
-document.title=role==='staff'?'ResultForge | Staff Login':'ResultForge | Student Login';
+document.title=(window.rfBrand?.name||'ResultForge')+(role==='staff'?' | Staff Login':' | Student Login');
 for(const b of document.querySelectorAll('[data-password-toggle]'))b.addEventListener('click',()=>{const f=$(b.dataset.passwordToggle),on=f.type==='password';f.type=on?'text':'password';b.setAttribute('aria-label',on?'Hide password':'Show password');b.setAttribute('aria-pressed',String(on));});
 $('rpRollLabel').hidden=role!=='staff';$('rpStudentLabel').hidden=$('rpFatherLabel').hidden=role!=='student';
 const lf=$('rpLoginForm');lf.elements.rollNumber.required=role==='staff';lf.elements.studentName.required=lf.elements.fatherName.required=role==='student';

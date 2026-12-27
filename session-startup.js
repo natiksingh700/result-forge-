@@ -3,7 +3,7 @@
  // Runs in <head>, before any sign-in markup can be painted. A saved cookie
  // is never proof of authentication until the server has checked it.
  const root=document.documentElement,app=/\bResultForgeAndroid\//.test(navigator.userAgent);
- const member=location.pathname==='/role-portal.html',params=new URLSearchParams(location.search);
+ const member=(window.rfBrand?.path||location.pathname)==='/role-portal.html',params=new URLSearchParams(location.search);
  const role=member?(params.get('role')==='staff'?'staff':'student'):'admin';
  const storage=(store,key)=>{try{return window[store].getItem(key);}catch{return null;}};
  const last=storage('localStorage','rfLastDeviceRole'),pending=storage('localStorage',member?'rfMemberLogoutPending:'+role:'rfAdminLogoutPending');
@@ -42,8 +42,8 @@
  if(active)timer=setTimeout(()=>fail(),20000);
  // Native cold start initially opens the root URL. Route directly to the
  // last active member portal before rendering the administrator login.
- if(app&&!member&&!params.has('portal')&&last==='owner'){location.replace('/platform-control');}
+ if(!window.rfBrand&&app&&!member&&!params.has('portal')&&last==='owner'){location.replace('/platform-control');}
  else if(app&&!member&&!params.has('portal')&&['staff','student'].includes(last)&&!storage('localStorage','rfMemberLogoutPending:'+last)){
-  location.replace('/role-portal.html?role='+encodeURIComponent(last));
+  location.replace((window.rfBrand?.route||((x)=>x))('/role-portal.html?role='+encodeURIComponent(last)));
  }
 })();
