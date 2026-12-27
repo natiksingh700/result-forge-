@@ -11,6 +11,7 @@ const tables = {
     school_payment_preferences: ['user_email'],
     transfer_certificates: ['serial'],
     school_records: ['user_email'],
+    regular_late_fee_rules: ['student_id','start_year','effective_month'],
     fee_ledger_years: ['student_id', 'academic_year'],
     fee_ledger_month_discounts: ['student_id', 'academic_year', 'month'],
     fee_ledger_payments: ['receipt_no'],
@@ -94,7 +95,7 @@ module.exports = (route, secret, audit) => {
                 'transport_ledger_payments',
                 'audit_events',
             ].includes(t);
-            const rows = ['portal_roll_numbers','portal_school_config','portal_assignments','portal_homework','portal_homework_batches','school_payment_preferences','transfer_certificates','report_folder_archives','report_cashbook_names','student_session_profiles','student_session_history','transport_route_rates','transport_route_changes','transport_ledger_years','transport_ledger_month_discounts','transport_ledger_month_charges','transport_ledger_payments','extra_fee_payments','exam_fee_amounts','material_fee_catalog','material_fee_balances','staff_attendance_people','staff_attendance_days','staff_attendance_rules','staff_attendance_schedules','staff_attendance_workdays'].includes(t) && !Object.hasOwn(archive.data,t) ? [] : archive.data[t];
+            const rows = ['regular_late_fee_rules','portal_roll_numbers','portal_school_config','portal_assignments','portal_homework','portal_homework_batches','school_payment_preferences','transfer_certificates','report_folder_archives','report_cashbook_names','student_session_profiles','student_session_history','transport_route_rates','transport_route_changes','transport_ledger_years','transport_ledger_month_discounts','transport_ledger_month_charges','transport_ledger_payments','extra_fee_payments','exam_fee_amounts','material_fee_catalog','material_fee_balances','staff_attendance_people','staff_attendance_days','staff_attendance_rules','staff_attendance_schedules','staff_attendance_workdays'].includes(t) && !Object.hasOwn(archive.data,t) ? [] : archive.data[t];
             if (!Array.isArray(rows)) throw invalid('Incomplete backup.');
             const cols = (await c.query('SELECT * FROM ' + t + ' LIMIT 0')).fields
                 .map((x) => x.name)
