@@ -1,5 +1,6 @@
 'use strict';
 const crypto=require('node:crypto'),bcrypt=require('bcrypt'),academic=require('./academic-session'),school=require('./school-data');
+const devices=require('./device-sessions');
 const fail=(message,status=400)=>Object.assign(Error(message),{status});
 const clean=v=>String(v??'').trim(),norm=v=>clean(v).replace(/\s+/g,' ').toUpperCase();
 const roleOK=r=>r==='staff'||r==='student';
@@ -163,7 +164,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  admin('delete','/assignment/:id',async(email,req)=>{await pool.query('DELETE FROM portal_assignments WHERE user_email=$1 AND id=$2',[email,req.params.id]);return {deleted:true};});
  const attempts=new Map();
  function limit(req){const k=(req.ip||'unknown')+'|'+(req.body?.role==='staff'?clean(req.body?.rollNumber).slice(0,20):norm(req.body?.studentName).slice(0,100)+'|'+norm(req.body?.fatherName).slice(0,100)),now=Date.now();if(attempts.size>10000)for(const [id,v] of attempts)if(v.until<now)attempts.delete(id);const r=attempts.get(k);if(!r||r.until<now){if(attempts.size>20000)throw fail('Try again later.',429);attempts.set(k,{n:1,until:now+60000});}else if(++r.n>12)throw fail('Too many login attempts. Wait one minute.',429);}
- app.post('/api/portal/login',respond(async req=>{
+ app.post('/api/portal/login',respond(async(req,res)=>{
   limit(req);const {role,password}=req.body||{};if(!roleOK(role)||typeof password!=='string'||password.length<8||Buffer.byteLength(password)>72)throw fail('Invalid login details.',401);
   let row;
   if(role==='staff'){const roll=clean(req.body.rollNumber);if(!/^\d{12}$/.test(roll))throw fail('Invalid login details.',401);row=(await pool.query(`SELECT c.* FROM portal_roll_numbers r JOIN portal_credentials c USING(user_email,role,member_id) WHERE r.role='staff' AND r.roll_number=$1`,[roll])).rows[0];}
@@ -172,8 +173,9 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   await rollSync(row.user_email);const member=await getMember(pool,row.user_email,role,row.member_id);
   if(!member||role==='student'&&(norm(member.name)!==norm(req.body.studentName)||norm(member.father)!==norm(req.body.fatherName)))throw fail('Invalid login details.',401);
   const token=crypto.randomBytes(32).toString('base64url');
-  await school.transaction(pool,async c=>{const current=(await c.query('SELECT password_hash FROM portal_credentials WHERE user_email=$1 AND role=$2 AND member_id=$3 FOR UPDATE',[row.user_email,role,row.member_id])).rows[0];if(current?.password_hash!==row.password_hash)throw fail('Credentials changed. Try again.',401);await c.query('UPDATE portal_credentials SET temporary_password=NULL WHERE user_email=$1 AND role=$2 AND member_id=$3',[row.user_email,role,row.member_id]);await c.query("DELETE FROM portal_sessions WHERE expires_at<=now()");await c.query("INSERT INTO portal_sessions(token_hash,user_email,role,member_id,expires_at) VALUES($1,$2,$3,$4,now()+interval '7 days')",[sessionHash(token),row.user_email,role,row.member_id]);});
-  return {token,role,mustChange:row.must_change};
+  await school.transaction(pool,async c=>{const current=(await c.query('SELECT password_hash FROM portal_credentials WHERE user_email=$1 AND role=$2 AND member_id=$3 FOR UPDATE',[row.user_email,role,row.member_id])).rows[0];if(current?.password_hash!==row.password_hash)throw fail('Credentials changed. Try again.',401);await c.query('UPDATE portal_credentials SET temporary_password=NULL WHERE user_email=$1 AND role=$2 AND member_id=$3',[row.user_email,role,row.member_id]);await c.query("DELETE FROM portal_sessions WHERE expires_at<=now()");await c.query("INSERT INTO portal_sessions(token_hash,user_email,role,member_id,expires_at) VALUES($1,$2,$3,$4,now()+interval '365 days')",[sessionHash(token),row.user_email,role,row.member_id]);});
+  const previous=devices.read(req,role);if(previous)await pool.query('DELETE FROM portal_sessions WHERE token_hash=$1 AND role=$2',[sessionHash(previous),role]);
+  devices.set(res,role,token);return {token,role,mustChange:row.must_change};
  }));
  async function identity(req){
   const token=String(req.headers.authorization||'').replace(/^Bearer /,'');if(!/^[A-Za-z0-9_-]{43}$/.test(token))throw fail('Sign in again.',401);
@@ -182,7 +184,20 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   return {...r,member,tokenHash:sessionHash(token)};
  }
  const memberRoute=(method,path,handler,allowChange=false)=>app[method]('/api/portal'+path,respond(async req=>{const i=await identity(req);if(i.must_change&&!allowChange)throw fail('Change your temporary password first.',403);return handler(i,req);}));
- memberRoute('post','/logout',async i=>{await pool.query('DELETE FROM portal_sessions WHERE token_hash=$1',[i.tokenHash]);return {ok:true};},true);
+ app.post('/api/portal/resume',respond(async(req,res)=>{
+  const role=req.body?.role;if(!roleOK(role))throw fail('Invalid portal role.');
+  const token=devices.read(req,role);if(!token)throw fail('No saved session.',401);
+  let i;try{i=await identity({headers:{authorization:'Bearer '+token}});if(i.role!==role)throw fail('Sign in again.',401);}catch(e){if(e.status===401)devices.clear(res,role);throw e;}
+  const result=await pool.query("UPDATE portal_sessions SET expires_at=now()+interval '365 days' WHERE token_hash=$1 AND expires_at>now()",[i.tokenHash]);
+  if(!result.rowCount)throw fail('Sign in again.',401);
+  devices.set(res,role,token);return {token,role,mustChange:i.must_change};
+ }));
+ app.post('/api/portal/logout',respond(async(req,res)=>{
+  const role=req.body?.role, bearer=String(req.headers.authorization||'').replace(/^Bearer /,'');
+  if(roleOK(role)){const device=devices.read(req,role);for(const t of new Set([device,devices.valid(bearer)?bearer:null]))if(t)await pool.query('DELETE FROM portal_sessions WHERE token_hash=$1 AND role=$2',[sessionHash(t),role]);devices.clear(res,role);}
+  else if(devices.valid(bearer)){const r=await pool.query('DELETE FROM portal_sessions WHERE token_hash=$1 RETURNING role',[sessionHash(bearer)]);if(roleOK(r.rows[0]?.role))devices.clear(res,r.rows[0].role);}
+  return {ok:true};
+ }));
  memberRoute('post','/password',async(i,req)=>{
   if(i.role!=='staff')throw fail('Ask your school admin to reset your password.',403);const p=req.body?.password;if(typeof p!=='string'||p.length<12||Buffer.byteLength(p)>72||!/[A-Za-z]/.test(p)||!/[0-9]/.test(p))throw fail('New password must be at least 12 characters, with letters and numbers.');
   if(await bcrypt.compare(p,i.password_hash))throw fail('Choose a different password.');

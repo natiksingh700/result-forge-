@@ -1,4 +1,8 @@
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+    const lastRole=localStorage.getItem('rfLastDeviceRole');
+    if(document.documentElement.classList.contains('rf-android-app')&&!new URLSearchParams(location.search).has('portal')&&['staff','student'].includes(lastRole)&&!localStorage.getItem('rfMemberLogoutPending:'+lastRole)){
+        location.replace('/role-portal.html?role='+lastRole);return;
+    }
     // --- Theme Toggle Logic ---
     const themeToggleBtn = document.getElementById('themeToggleBtn');
     const themeIcon = document.getElementById('themeIcon');
@@ -146,29 +150,35 @@ document.addEventListener('DOMContentLoaded', () => {
         return romanClasses[raw] || raw;
     }
 
-    function apiFetch(url, options = {}) {
-        const token = sessionStorage.getItem('authToken');
-        const headers = { ...(options.headers || {}) };
-        if (token) headers.Authorization = 'Bearer ' + token;
-        return fetch(url, { ...options, headers }).then(async response => {
-            if (response.status === 401) {
-                // Do not silently reload: preserve the actual endpoint error so auth failures
-                // can be diagnosed instead of appearing as a failed login.
-                let detail = 'Your session is no longer valid. Please log in again.';
-                try {
-                    const payload = await response.clone().json();
-                    if (payload && payload.error) detail = payload.error;
-                } catch (_) {}
-                console.error('Authentication rejected by API:', url, response.status, detail);
-                sessionStorage.removeItem('currentUser');
-                sessionStorage.removeItem('authToken');
-                alert('Session verification failed (' + url + '): ' + detail + '\nPlease sign in again.');
+    const adminLogoutKey='rfAdminLogoutPending';
+    let adminResumePromise=null;
+    async function resumeAdmin(){
+        if(localStorage.getItem(adminLogoutKey))return false;
+        if(adminResumePromise)return adminResumePromise;
+        adminResumePromise=(async()=>{
+            const expected=sessionStorage.getItem('currentUser');
+            const r=await fetch('/api/auth/resume',{method:'POST',cache:'no-store'});
+            if(r.status===401)return false;
+            if(!r.ok)throw Error('Session service temporarily unavailable.');
+            const d=await r.json();
+            if(localStorage.getItem(adminLogoutKey)||!d.email||!d.token||(expected&&expected!==d.email))return false;
+            sessionStorage.setItem('currentUser',d.email);sessionStorage.setItem('authToken',d.token);localStorage.setItem('rfLastDeviceRole','admin');return true;
+        })().finally(()=>{adminResumePromise=null;});
+        return adminResumePromise;
+    }
+    async function apiFetch(url, options = {}) {
+        const request=()=>{const token=sessionStorage.getItem('authToken'),headers={...(options.headers||{})};if(token)headers.Authorization='Bearer '+token;return fetch(url,{...options,headers});};
+        let response=await request();
+        if(response.status===401){
+            try{if(await resumeAdmin())response=await request();}catch{return response;}
+            if(response.status===401){
+                sessionStorage.removeItem('currentUser');sessionStorage.removeItem('authToken');
                 window.location.reload();
             }
-            return response;
-        });
+        }
+        return response;
     }
-    
+
     async function loadSettingsFromServer(email) {
         try {
             const res = await apiFetch('/api/settings');
@@ -218,6 +228,18 @@ document.addEventListener('DOMContentLoaded', () => {
     if (sessionStorage.getItem('currentUser') && !sessionStorage.getItem('authToken')) {
         sessionStorage.removeItem('currentUser');
     }
+    // Restore the authenticated browser/app device on a fresh tab or app launch.
+    if(localStorage.getItem(adminLogoutKey)){
+        sessionStorage.removeItem('currentUser');sessionStorage.removeItem('authToken');
+        fetch('/api/auth/logout',{method:'POST',cache:'no-store'}).catch(()=>{});
+    }else if(!sessionStorage.getItem('authToken')){
+        try{await resumeAdmin();}catch(e){console.warn(e.message);}
+    }else{
+        resumeAdmin().catch(()=>{});
+    }
+    const renewAdmin=()=>{if(sessionStorage.getItem('currentUser'))resumeAdmin().catch(()=>{});};
+    window.addEventListener('focus',renewAdmin);
+    setInterval(renewAdmin,6*60*60*1000);
     // Check Auto-Login and Initialize Data
     const currentUser = sessionStorage.getItem('currentUser');
     if(currentUser && authWrapper && mainAppWrapper) {
@@ -317,6 +339,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 const data = await res.json().catch(() => ({}));
 
                 if (res.ok && data.email && data.token) {
+                    localStorage.removeItem(adminLogoutKey);
+                    localStorage.setItem('rfLastDeviceRole','admin');
                     sessionStorage.setItem('currentUser', data.email);
                     sessionStorage.setItem('authToken', data.token);
                     loginForm.reset();
@@ -411,6 +435,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const currentUser = sessionStorage.getItem('currentUser');
             
             try { await window.rfStudents.flush(); } catch { if(!confirm('Some changes are unsaved. Log out anyway?')) return; }
+            localStorage.setItem(adminLogoutKey,'1');
+            if(localStorage.getItem('rfLastDeviceRole')==='admin')localStorage.removeItem('rfLastDeviceRole');
+            try{await fetch('/api/auth/logout',{method:'POST',cache:'no-store'});}catch{}
             sessionStorage.removeItem('currentUser');
             sessionStorage.removeItem('authToken');
             // Reload to clear state and show login screen

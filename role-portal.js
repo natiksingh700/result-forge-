@@ -1,12 +1,13 @@
 (() => {
 'use strict';
 const $=id=>document.getElementById(id),role=new URLSearchParams(location.search).get('role')==='staff'?'staff':'student',key='rfMemberSession:'+role;
-let token=sessionStorage.getItem(key)||'',dash,appView='home';
+const logoutKey='rfMemberLogoutPending:'+role;
+let token=localStorage.getItem(logoutKey)?'':sessionStorage.getItem(key)||'',dash,appView='home';
 const inApp=document.documentElement.classList.contains('rf-android-app');
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const msg=t=>{$('rpMessage').textContent=t;$('rpAuthMessage').textContent=t;};
 function page(name){for(const k of ['Login','Change','Dashboard'])$('rp'+k).hidden=k!==name;const inDashboard=name==='Dashboard';$('authWrapper').hidden=inDashboard;$('rpTop').hidden=!inDashboard;$('rpMain').hidden=!inDashboard;$('rpLogout').hidden=!inDashboard;}
-function signout(){sessionStorage.removeItem(key);token='';dash=null;appView='home';subjectOptions=[];subjectClass='';subjectRequest++;$('rpLoginForm').reset();$('rpChangeForm').reset();for(const b of document.querySelectorAll('[data-password-toggle]')){$(b.dataset.passwordToggle).type='password';b.setAttribute('aria-label','Show password');b.setAttribute('aria-pressed','false');}$('rpMissingFields').replaceChildren();$('rpProfileMessage').textContent='';$('rpHomeworkRows').replaceChildren();$('rpDashboard').querySelectorAll('img').forEach(x=>{x.removeAttribute('src');x.hidden=true;});page('Login');}
+function signout(){if(localStorage.getItem('rfLastDeviceRole')===role)localStorage.removeItem('rfLastDeviceRole');sessionStorage.removeItem(key);token='';dash=null;appView='home';subjectOptions=[];subjectClass='';subjectRequest++;$('rpLoginForm').reset();$('rpChangeForm').reset();for(const b of document.querySelectorAll('[data-password-toggle]')){$(b.dataset.passwordToggle).type='password';b.setAttribute('aria-label','Show password');b.setAttribute('aria-pressed','false');}$('rpMissingFields').replaceChildren();$('rpStaffProfile').replaceChildren();$('rpProfileMessage').textContent='';$('rpHomeworkRows').replaceChildren();$('rpDashboard').querySelectorAll('img').forEach(x=>{x.removeAttribute('src');x.hidden=true;});page('Login');}
 async function api(path,method='GET',body){const result=await fetch('/api/portal'+path,{method,cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await result.json();if(!result.ok){if(result.status===401)signout();throw Object.assign(Error(data.error||'Portal request failed.'),{status:result.status});}return data;}
 $('rpTitle').textContent=role==='staff'?'Staff Login':'Student Login';
 $('rpRoleLabel').textContent=role==='staff'?'Teacher & staff portal':'Student & parent portal';
@@ -19,8 +20,8 @@ document.title=role==='staff'?'ResultForge | Staff Login':'ResultForge | Student
 for(const b of document.querySelectorAll('[data-password-toggle]'))b.addEventListener('click',()=>{const f=$(b.dataset.passwordToggle),on=f.type==='password';f.type=on?'text':'password';b.setAttribute('aria-label',on?'Hide password':'Show password');b.setAttribute('aria-pressed',String(on));});
 $('rpRollLabel').hidden=role!=='staff';$('rpStudentLabel').hidden=$('rpFatherLabel').hidden=role!=='student';
 const lf=$('rpLoginForm');lf.elements.rollNumber.required=role==='staff';lf.elements.studentName.required=lf.elements.fatherName.required=role==='student';
-lf.onsubmit=async e=>{e.preventDefault();try{msg('Signing in…');const payload=Object.fromEntries(new FormData(lf));const r=await api('/login','POST',{...payload,role});token=r.token;sessionStorage.setItem(key,token);lf.reset();lf.elements.password.type='password';document.querySelector('[data-password-toggle=rpPassword]').setAttribute('aria-label','Show password');msg('');if(r.mustChange){$('rpChangeForm').reset();page('Change');}else await load();}catch(err){msg(err.message);}};
-$('rpLogout').onclick=async()=>{const old=token;signout();msg('Signed out.');try{await fetch('/api/portal/logout',{method:'POST',cache:'no-store',headers:{Authorization:'Bearer '+old}});}catch{}};
+lf.onsubmit=async e=>{e.preventDefault();try{msg('Signing in…');const payload=Object.fromEntries(new FormData(lf));const r=await api('/login','POST',{...payload,role});token=r.token;localStorage.removeItem(logoutKey);sessionStorage.setItem(key,token);localStorage.setItem('rfLastDeviceRole',role);if(inApp){location.reload();return;}lf.reset();lf.elements.password.type='password';document.querySelector('[data-password-toggle=rpPassword]').setAttribute('aria-label','Show password');msg('');if(r.mustChange){$('rpChangeForm').reset();page('Change');}else await load();}catch(err){msg(err.message);}};
+$('rpLogout').onclick=async()=>{const old=token;localStorage.setItem(logoutKey,'1');signout();msg('Signed out.');try{await fetch('/api/portal/logout',{method:'POST',cache:'no-store',headers:{Authorization:'Bearer '+old,'Content-Type':'application/json'},body:JSON.stringify({role})});}catch{}};
 $('rpAuthLogout').onclick=$('rpLogout').onclick;$('rpAppSignout').onclick=$('rpLogout').onclick;
 $('rpChangePassword').onclick=()=>page('Change');
 $('rpChangeForm').onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,p=f.elements.password.value;if(p!==f.elements.confirm.value){msg('Passwords do not match.');return;}try{await api('/password','POST',{password:p});f.reset();await load();msg('Password updated.');}catch(err){msg(err.message);}};
@@ -47,6 +48,8 @@ function render(r){
  $('rpPhoto').hidden=!r.photo;if(r.photo)$('rpPhoto').src=r.photo;else $('rpPhoto').removeAttribute('src');
  $('rpChangePassword').hidden=r.role!=='staff';$('rpAcademic').hidden=r.role!=='student';$('rpStaffWork').hidden=r.role!=='staff';$('rpQr').hidden=!(r.qr||(inApp&&role==='student'));$('rpQrEmpty').hidden=!!r.qr;const qr=$('rpQrImage');qr.hidden=!r.qr;if(r.qr)qr.src=r.qr;else qr.removeAttribute('src');
  const p=$('rpProfile');p.replaceChildren();if(r.role==='student')for(const [label,value] of [['Class',m.class_section],['Father',m.father],['Mother',m.mother],['Mobile number',m.phone],['Date of birth',m.dob],['Address',m.address],['Admission number',m.admission]]){const item=el('div');item.append(el('small',label),el('strong',value||'—'));p.append(item);}
+ const staffProfile=$('rpStaffProfile');staffProfile.replaceChildren();
+ if(r.role==='staff')for(const [label,value] of [['Full name',m.name],['Staff ID',m.staff_code],['Staff roll number',m.roll_number],['Designation',m.designation],['School',r.profile.school_name||'Your school'],['Academic session',r.year]]){const item=el('div');item.append(el('small',label),el('strong',value||'—'));staffProfile.append(item);}
  if(r.role==='student')renderProfileEditor(m);
  if(r.role==='staff'){const list=$('rpAssignments');list.replaceChildren();$('rpPresetDetails').hidden=!r.assignments.length;for(const a of r.assignments)list.append(el('span',a.class_key+' · '+a.subject_name,'rf-portal-chip'));const select=$('rpHomeworkForm').elements.classKey,previous=select.value;select.replaceChildren(new Option('Choose class',''),...(r.classes||[]).map(c=>new Option(c,c)));if((r.classes||[]).includes(previous))select.value=previous;if(!$('rpHomeworkRows').children.length)addSubject(r.today);if(select.value!==subjectClass)loadClassSubjects(select.value);updateRows();}
  $('rpHomeworkTitle').textContent=r.role==='staff'?'My published homework':'Class homework (all subjects)';const list=$('rpHomework');list.replaceChildren();if(!r.homework.length){const empty=el('div',undefined,'rp-empty');empty.append(el('span','✓','rp-empty-icon'),el('strong','All caught up'),el('p',r.role==='staff'?'Published homework will appear here.':'Your teachers’ homework will appear here as soon as it is published.'));list.append(empty);}for(const h of r.homework){const card=el('article',undefined,'rf-portal-entry');const head=el('div',undefined,'rp-homework-meta');head.append(el('strong',h.subject_name+(h.class_key?' · '+h.class_key:''),'rf-portal-chip'),el('small','Due '+h.due_date,'rp-due'));card.append(head,el('h3',h.title),el('p',h.details));if(h.teacher_name)card.append(el('small','Teacher: '+h.teacher_name));if(r.role==='staff'){const b=el('button','Remove homework');b.type='button';b.onclick=async()=>{if(!confirm('Remove this homework?'))return;try{await api('/homework/'+encodeURIComponent(h.id),'DELETE');await load();}catch(e){msg(e.message);}};card.append(b);}list.append(card);}
@@ -89,5 +92,18 @@ $('rpHomeworkForm').onsubmit=async e=>{e.preventDefault();if(savingHomework||!su
  finally{savingHomework=false;for(const control of f.elements)control.disabled=false;btn.disabled=!subjectOptions.length;btn.textContent='Publish all homework →';for(const select of rows.querySelectorAll('[name=subject]'))renderSubjectOptions(select);updateRows();}
 };
 $('rpRefresh').onclick=()=>load();
-if(token)load();else page('Login');window.addEventListener('focus',()=>{if(role==='student'&&token&&dash&&!$('rpDashboard').hidden)load();});setInterval(()=>{if(role==='student'&&token&&dash&&!document.hidden&&!$('rpDashboard').hidden)load();},30000);
+async function resumeMember(){
+ if(localStorage.getItem(logoutKey))return false;
+ const r=await fetch('/api/portal/resume',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({role})});
+ if(r.status===401)return false;if(!r.ok)throw Error('Saved session is temporarily unavailable. Please retry.');
+ const data=await r.json();if(localStorage.getItem(logoutKey)||data.role!==role||!data.token||(token&&token!==data.token))return false;
+ token=data.token;sessionStorage.setItem(key,token);localStorage.setItem('rfLastDeviceRole',role);return true;
+}
+(async()=>{
+ if(localStorage.getItem(logoutKey)){signout();fetch('/api/portal/logout',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({role})}).catch(()=>{});return;}
+ if(!token){page('Login');try{await resumeMember();}catch(e){msg(e.message);}}
+ else resumeMember().catch(()=>{});
+ if(token)await load();
+})();
+window.addEventListener('focus',()=>{if(token)resumeMember().catch(()=>{});if(role==='student'&&token&&dash&&!$('rpDashboard').hidden)load();});setInterval(()=>{if(role==='student'&&token&&dash&&!document.hidden&&!$('rpDashboard').hidden)load();},30000);
 })();

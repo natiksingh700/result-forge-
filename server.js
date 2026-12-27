@@ -13,6 +13,7 @@ require('dotenv').config();
 const school = require('./school-data');
 const paymentSettings=require('./payment-settings-api');
 const portals=require('./school-portals-api');
+const devices=require('./device-sessions');
 const academic = require('./academic-session');
 const app = express();
 const staffAttendance = require('./staff-attendance-api');
@@ -81,6 +82,13 @@ async function initDb() {
             )
         `);
         
+        await migration.query(`
+            CREATE TABLE IF NOT EXISTS admin_device_sessions (
+                token_hash TEXT PRIMARY KEY, user_email TEXT NOT NULL, password_hash TEXT NOT NULL,
+                expires_at TIMESTAMPTZ NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS admin_device_email ON admin_device_sessions(user_email);
+        `);
         await migration.query(`
             CREATE TABLE IF NOT EXISTS students (
                 id TEXT PRIMARY KEY,
@@ -664,9 +672,9 @@ async function sendPasswordResetEmail({ from, to, subject, text, html }) {
 const AUTH_TOKEN_SECRET = process.env.AUTH_TOKEN_SECRET || process.env.DATABASE_URL || crypto.randomBytes(32).toString('hex');
 const AUTH_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60;
 
-function createAuthToken(email) {
+function createAuthToken(email, sid) {
     const payload = Buffer.from(JSON.stringify({
-        email,
+        email, sid,
         exp: Math.floor(Date.now() / 1000) + AUTH_TOKEN_TTL_SECONDS
     })).toString('base64url');
     const signature = crypto.createHmac('sha256', AUTH_TOKEN_SECRET).update(payload).digest('base64url');
@@ -785,7 +793,7 @@ app.get('/api/audit-events', requireAuth, async (req, res) => {
     }
 });
 
-function requireAuth(req, res, next) {
+async function requireAuth(req, res, next) {
     const header = req.headers.authorization || '';
     const token = header.startsWith('Bearer ') ? header.slice(7) : '';
     const parts = token.split('.');
@@ -805,7 +813,13 @@ function requireAuth(req, res, next) {
         if (!payload.email || !payload.exp || payload.exp <= Math.floor(Date.now() / 1000)) {
             return res.status(401).json({ error: 'Session expired. Please log in again.' });
         }
-        req.user = { email: String(payload.email).toLowerCase() };
+        req.user = { email: String(payload.email).toLowerCase(), sid: payload.sid };
+        if(payload.sid){
+            await dbReady;
+            const result=await pool.query(`SELECT 1 FROM admin_device_sessions s JOIN users u ON LOWER(u.email)=s.user_email
+              WHERE s.token_hash=$1 AND s.user_email=$2 AND s.expires_at>now() AND s.password_hash=u.password_hash`,[payload.sid,req.user.email]);
+            if(!result.rowCount)return res.status(401).json({error:'Session ended. Please sign in again.'});
+        }
         if(req.method==='GET'&&(req.path==='/api/students'||req.path.startsWith('/api/fee-ledger/')||req.path==='/api/school-backup')){
             // Render can sleep through April 1. The first relevant authenticated read
             // applies each missed session exactly once before returning the roster.
@@ -878,15 +892,42 @@ app.post('/api/auth/login', async (req, res) => {
         const match = await bcrypt.compare(pass, user.password_hash);
         if (!match) return res.status(401).json({ error: "Invalid email or password" });
 
-        res.json({
-            message: "Login successful",
-            email: String(user.email).trim().toLowerCase(),
-            token: createAuthToken(String(user.email).trim().toLowerCase())
+        const device=devices.create(), sid=devices.hash(device), old=devices.read(req,'admin');
+        const account=String(user.email).trim().toLowerCase();
+        await school.transaction(pool,async c=>{
+            if(old)await c.query('DELETE FROM admin_device_sessions WHERE token_hash=$1',[devices.hash(old)]);
+            await c.query('DELETE FROM admin_device_sessions WHERE expires_at<=now()');
+            await c.query("INSERT INTO admin_device_sessions(token_hash,user_email,password_hash,expires_at) VALUES($1,$2,$3,now()+interval '365 days')",[sid,account,user.password_hash]);
         });
+        devices.set(res,'admin',device);
+        res.set('Cache-Control','no-store').json({message:"Login successful",email:account,token:createAuthToken(account,sid)});
     } catch (err) {
         console.error("Login error:", err);
         res.status(503).json({ error: "Login service is temporarily unavailable. Please try again in a moment." });
     }
+});
+
+app.post('/api/auth/resume',async(req,res)=>{
+    res.set('Cache-Control','no-store');
+    const device=devices.read(req,'admin');
+    if(!device)return res.status(401).json({error:'No saved session.'});
+    try{
+        await dbReady;
+        const sid=devices.hash(device);
+        const result=await pool.query(`UPDATE admin_device_sessions s SET expires_at=now()+interval '365 days'
+            FROM users u WHERE s.token_hash=$1 AND s.user_email=LOWER(u.email) AND s.password_hash=u.password_hash
+            AND s.expires_at>now() RETURNING s.user_email`,[sid]);
+        if(!result.rowCount){devices.clear(res,'admin');return res.status(401).json({error:'Session ended. Please sign in again.'});}
+        devices.set(res,'admin',device);
+        return res.json({email:result.rows[0].user_email,token:createAuthToken(result.rows[0].user_email,sid)});
+    }catch(e){console.error('Resume error:',e.code||e.message);return res.status(503).json({error:'Session service temporarily unavailable.'});}
+});
+app.post('/api/auth/logout',async(req,res)=>{
+    res.set('Cache-Control','no-store');
+    const device=devices.read(req,'admin');
+    try{await dbReady;if(device)await pool.query('DELETE FROM admin_device_sessions WHERE token_hash=$1',[devices.hash(device)]);
+      devices.clear(res,'admin');res.json({ok:true});}
+    catch(e){res.status(503).json({error:'Logout service temporarily unavailable.'});}
 });
 
 app.post('/api/auth/forgot-password', async (req, res) => {
@@ -1021,6 +1062,7 @@ app.post('/api/auth/reset-password', async (req, res) => {
             return res.status(404).json({ error: "The account for this reset token no longer exists." });
         }
 
+        await pool.query('DELETE FROM admin_device_sessions WHERE user_email=LOWER($1)',[resetRecord.email]);
         // Consume this token only after the password update succeeds.
         await pool.query(`UPDATE password_resets SET used = TRUE WHERE id = $1`, [resetRecord.id]);
         
