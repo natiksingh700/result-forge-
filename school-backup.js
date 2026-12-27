@@ -25,6 +25,8 @@ const tables = {
     report_cashbook_names: ['user_email'],
     school_salaries: ['party', 'period'],
     staff_attendance_people: ['id'],
+    staff_attendance_rules: ['user_email'],
+    staff_attendance_workdays: ['work_date'],
     staff_attendance_days: ['staff_id','attendance_date'],
     audit_events: ['archive_key'],
 };
@@ -83,7 +85,7 @@ module.exports = (route, secret, audit) => {
                 'transport_ledger_payments',
                 'audit_events',
             ].includes(t);
-            const rows = ['transfer_certificates','report_folder_archives','report_cashbook_names','student_session_profiles','student_session_history','transport_route_rates','transport_route_changes','transport_ledger_years','transport_ledger_month_discounts','transport_ledger_payments','extra_fee_payments','exam_fee_amounts','material_fee_catalog','staff_attendance_people','staff_attendance_days'].includes(t) && !Object.hasOwn(archive.data,t) ? [] : archive.data[t];
+            const rows = ['transfer_certificates','report_folder_archives','report_cashbook_names','student_session_profiles','student_session_history','transport_route_rates','transport_route_changes','transport_ledger_years','transport_ledger_month_discounts','transport_ledger_payments','extra_fee_payments','exam_fee_amounts','material_fee_catalog','staff_attendance_people','staff_attendance_days','staff_attendance_rules','staff_attendance_workdays'].includes(t) && !Object.hasOwn(archive.data,t) ? [] : archive.data[t];
             if (!Array.isArray(rows)) throw invalid('Incomplete backup.');
             const cols = (await c.query('SELECT * FROM ' + t + ' LIMIT 0')).fields
                 .map((x) => x.name)
@@ -142,7 +144,7 @@ module.exports = (route, secret, audit) => {
                         !old.rows.some(({ item }) =>
                             cols.every((k) => {
                                 // Old signed archives predate optional expense metadata. Treat absence as null.
-                                if(t==='student_session_profiles'&&k==='admission_date'||t==='report_entries' && ['party_type','expense_category'].includes(k))
+                                if(t==='staff_attendance_people'&&k==='archived_at'||t==='student_session_profiles'&&k==='admission_date'||t==='report_entries' && ['party_type','expense_category'].includes(k))
                                     return (item[k]??null)===(row[k]??null);
                                 return JSON.stringify(item[k]) === JSON.stringify(row[k]);
                             }),
