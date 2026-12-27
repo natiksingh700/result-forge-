@@ -1,5 +1,5 @@
 'use strict';
-const crypto=require('node:crypto'),bcrypt=require('bcrypt');
+const crypto=require('node:crypto'),bcrypt=require('bcrypt'),schoolDeletion=require('./school-deletion');
 const features=Object.freeze({
  academics:'Student database, results & gate pass',admit_cards:'Admit cards',transfer_certificates:'Transfer certificates',
  student_attendance:'Student attendance',staff_management:'Staff database & staff attendance',staff_reports:'Staff daily reports',
@@ -86,7 +86,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  }));
  app.post('/api/platform-control/login',wrap(async(req,res)=>{await rate(req,'login');const {email,password}=req.body||{},o=await getOwner();if(!o||normalize(email)!==ownerEmail||o.email!==ownerEmail||typeof password!=='string'||Buffer.byteLength(password)>72||!await bcrypt.compare(password,o.password_hash))throw fail('Invalid email or password.',401);await issue(res,o.password_hash);}));
  app.post('/api/platform-control/logout',wrap(async(req,res)=>{const t=cookie(req);if(t)await pool.query('DELETE FROM rf_platform_sessions WHERE token_hash=$1',[hash(t)]);res.clearCookie(cookieName,cookieOpts);res.json({ok:true});}));
- app.get('/api/platform-control/schools',wrap(async(req,res)=>{await authorize(req);const r=await pool.query(`SELECT lower(u.email) AS email,coalesce(nullif(s.school_name,''),u.email) AS name,
+ app.get('/api/platform-control/schools',wrap(async(req,res)=>{await authorize(req);const r=await pool.query(`SELECT u.id AS id,lower(u.email) AS email,coalesce(nullif(s.school_name,''),u.email) AS name,
  coalesce((SELECT jsonb_agg(jsonb_build_object('feature',l.feature,'locked_at',l.locked_at) ORDER BY l.feature) FROM rf_school_feature_locks l WHERE l.user_email=lower(u.email)),'[]'::jsonb) AS locked
  FROM users u LEFT JOIN user_settings s ON lower(s.email)=lower(u.email) WHERE lower(u.email)<>'demo@school.com' ORDER BY name,email`);res.json({features,schools:r.rows});}));
  app.put('/api/platform-control/lock',wrap(async(req,res)=>{await authorize(req);const {email,feature,locked}=req.body||{},school=normalize(email);
@@ -95,6 +95,13 @@ function install(app,{pool,dbReady,requireAuth,secret}){
    const result=locked?await c.query('INSERT INTO rf_school_feature_locks(user_email,feature) VALUES($1,$2) ON CONFLICT DO NOTHING',[school,feature]):await c.query('DELETE FROM rf_school_feature_locks WHERE user_email=$1 AND feature=$2',[school,feature]);
    if(result.rowCount)await c.query('INSERT INTO rf_platform_lock_history(user_email,feature,locked) VALUES($1,$2,$3)',[school,feature,locked]);
    await c.query('COMMIT');res.json({ok:true,locked});}catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
+ }));
+ app.delete('/api/platform-control/school',wrap(async(req,res)=>{
+  await authorize(req);await rate(req,'school-delete');
+  const {email,schoolId,confirmEmail,password,permanent}=req.body||{},target=normalize(email);
+  if(!target||target==='demo@school.com'||confirmEmail!==target||permanent!==true||!Number.isSafeInteger(schoolId)||schoolId<1)throw fail('Type the exact school email and confirm permanent deletion.');
+  const owner=await getOwner();if(!owner||typeof password!=='string'||Buffer.byteLength(password)>72||!await bcrypt.compare(password,owner.password_hash))throw fail('Incorrect Super Admin password.',403);
+  res.json(await schoolDeletion.purge(pool,target,schoolId));
  }));
  app.get('/api/platform-control/history',wrap(async(req,res)=>{await authorize(req);res.json({history:(await pool.query('SELECT user_email,feature,locked,changed_at FROM rf_platform_lock_history ORDER BY id DESC LIMIT 200')).rows});}));
  app.get('/api/feature-access',requireAuth,async(req,res)=>{try{await dbReady;res.set('Cache-Control','no-store').json({locked:[...await locks(pool,req.user.email)]});}catch(e){res.status(503).json({error:'Feature access could not be checked.'});}});

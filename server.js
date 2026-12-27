@@ -16,6 +16,7 @@ const portals=require('./school-portals-api');
 const devices=require('./device-sessions');
 const academic = require('./academic-session');
 const platform = require('./platform-control');
+const schoolDeletion = require('./school-deletion');
 const app = express();
 const staffAttendance = require('./staff-attendance-api');
 require('pg').types.setTypeParser(1082, value => value);
@@ -302,6 +303,7 @@ async function initDb() {
         await staffAttendance.setup(migration);
         await portals.setupTriggers(migration);
         await paymentSettings.setup(migration);
+        await schoolDeletion.setup(migration);
         await migration.query('COMMIT');
     } catch (error) {
         await migration.query('ROLLBACK');
@@ -828,6 +830,9 @@ async function requireAuth(req, res, next) {
             const result=await pool.query(`SELECT 1 FROM admin_device_sessions s JOIN users u ON LOWER(u.email)=s.user_email
               WHERE s.token_hash=$1 AND s.user_email=$2 AND s.expires_at>now() AND s.password_hash=u.password_hash`,[payload.sid,req.user.email]);
             if(!result.rowCount)return res.status(401).json({error:'Session ended. Please sign in again.'});
+        }else{
+            await dbReady;const exists=await pool.query('SELECT 1 FROM users WHERE lower(btrim(email))=$1',[req.user.email]);
+            if(!exists.rowCount)return res.status(401).json({error:'School account is no longer active.'});
         }
         const feature=platform.adminFeature(decodeURIComponent(req.path),req.method);
         try{
@@ -870,6 +875,7 @@ app.post('/api/auth/signup', async (req, res) => {
     }
     
     try {
+        if(await schoolDeletion.isDeleted(pool,email))return res.status(403).json({error:'This school account was permanently deleted. Contact ResultForge Support.'});
         const hash = await bcrypt.hash(pass, 10);
         await pool.query(
             `INSERT INTO users (email, password_hash) VALUES ($1, $2)`,
@@ -877,6 +883,7 @@ app.post('/api/auth/signup', async (req, res) => {
         );
         res.json({ message: "Signup successful" });
     } catch(err) {
+        if(err.code==='55000')return res.status(403).json({error:'School account is not available. Contact ResultForge Support.'});
         if (err.code === '23505') { // PostgreSQL unique violation
             return res.status(400).json({ error: "Email already exists" });
         }
