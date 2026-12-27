@@ -193,10 +193,12 @@ $('rpProfileForm').onsubmit=async e=>{e.preventDefault();if(profileSaving)return
  try{await api('/profile','PATCH',payload);await load();msg('Your details were saved to the school database.');status.textContent='Saved.';}catch(err){status.textContent=err.message;}finally{profileSaving=false;button.textContent='Save my details';button.disabled=false;for(const x of $('rpMissingFields').querySelectorAll('input,textarea'))x.disabled=false;}
 };
 // Date-only attendance records are rendered on the school calendar (IST).
-let attendanceClasses=[],attendanceMember=null,attendanceDate='',attendanceRows=[],attendanceOriginal=new Map(),attendanceDraft=new Map(),attendanceLoading=false,attendanceRefreshing=false,attendanceSaving=false,attendanceRequest=0,attendanceLoadedClass='';
+let attendanceClasses=[],attendanceMember=null,attendanceDate='',attendanceToday='',attendanceRows=[],attendanceOriginal=new Map(),attendanceDraft=new Map(),attendanceLoading=false,attendanceRefreshing=false,attendanceSaving=false,attendanceRequest=0,attendanceLoadedClass='';
 let studentAttendanceRecords=[],studentAttendanceToday='',studentAttendanceRequest=0,studentAttendanceMonth='';
 const attendanceClass=$('rpAttendanceClass'),attendanceStatus=$('rpClassAttendanceStatus'),attendanceSave=$('rpSaveAttendance'),attendanceAll=$('rpMarkAllPresent'),attendanceMonth=$('rpAttendanceMonth');
 const validAttendance=status=>status==='Present'||status==='Absent';
+const attendanceDateInput=$('rpAttendanceDate'),pastAttendanceEdit=$('rpPastAttendanceEdit');
+const attendanceEditable=()=>attendanceDateInput.value===attendanceToday||pastAttendanceEdit.checked;
 const formatAttendanceDate=iso=>{const d=new Date(iso+'T00:00:00Z');return Number.isNaN(+d)?iso:new Intl.DateTimeFormat('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(d);};
 const attendanceDirty=()=>[...attendanceDraft].some(([id,status])=>status!==attendanceOriginal.get(id));
 function attendancePill(status){return el('span',validAttendance(status)?status:'Not marked','rp-at-pill '+(validAttendance(status)?status.toLowerCase():'unmarked'));}
@@ -206,7 +208,7 @@ function attendanceCounts(target,records){
  for(const [name,key] of [['Present','Present'],['Absent','Absent'],['Not marked','unmarked']]){const item=el('div',undefined,'rp-at-count '+key.toLowerCase());item.append(el('strong',String(counts[key])),el('small',name));target.append(item);}
 }
 function resetAttendance(){
- attendanceRequest++;studentAttendanceRequest++;attendanceClasses=[];attendanceMember=null;attendanceDate='';attendanceRows=[];attendanceOriginal.clear();attendanceDraft.clear();attendanceLoading=attendanceRefreshing=attendanceSaving=false;attendanceLoadedClass='';
+ attendanceRequest++;studentAttendanceRequest++;attendanceClasses=[];attendanceMember=null;attendanceDate='';attendanceToday='';attendanceDateInput.value='';pastAttendanceEdit.checked=false;attendanceRows=[];attendanceOriginal.clear();attendanceDraft.clear();attendanceLoading=attendanceRefreshing=attendanceSaving=false;attendanceLoadedClass='';
  studentAttendanceRecords=[];studentAttendanceToday='';studentAttendanceMonth='';attendanceMonth.value='';attendanceMonth.removeAttribute('max');attendanceClass.replaceChildren();
  for(const id of ['rpClassAttendanceRows','rpClassAttendanceCounts','rpStudentAttendanceCounts','rpAttendanceCalendar','rpAttendanceHistory','rpTodayAttendance'])$(id).replaceChildren();
  attendanceStatus.textContent=$('rpStudentAttendanceStatus').textContent='';attendanceSave.disabled=attendanceAll.disabled=true;$('rpClassAttendance').hidden=$('rpStudentAttendance').hidden=true;
@@ -216,8 +218,12 @@ function initAttendance(r){
  if(attendanceMember!==member){resetAttendance();attendanceMember=member;}
  if(r.role==='staff'){
   const classes=[...new Set((Array.isArray(r.classTeacherClasses)?r.classTeacherClasses:[]).filter(c=>typeof c==='string'&&c.trim()))];
-  const previous=attendanceClass.value,changedDate=attendanceDate&&attendanceDate!==r.today;
-  attendanceClasses=classes;attendanceDate=r.today||'';$('rpAttendanceDate').textContent=formatAttendanceDate(attendanceDate);
+  const previous=attendanceClass.value,oldToday=attendanceToday;
+  attendanceClasses=classes;attendanceToday=r.today||'';attendanceDateInput.max=attendanceToday;
+  if(!attendanceDateInput.value||(oldToday&&oldToday!==attendanceToday&&attendanceDateInput.value===oldToday&&!attendanceDirty())){
+   attendanceDateInput.value=attendanceToday;pastAttendanceEdit.checked=false;
+  }
+  const changedDate=!!attendanceDate&&attendanceDate!==attendanceDateInput.value;
   $('rpClassAttendance').hidden=!classes.length;
   attendanceClass.replaceChildren(...classes.map(c=>new Option(c,c)));
   if(classes.includes(previous))attendanceClass.value=previous;
@@ -241,8 +247,10 @@ function initAttendance(r){
 }
 function setAttendanceControls(){
  const enabled=!!attendanceLoadedClass&&attendanceLoadedClass===attendanceClass.value&&!attendanceLoading&&!attendanceSaving&&attendanceClasses.includes(attendanceLoadedClass);
- attendanceAll.disabled=!enabled||!attendanceRows.length;attendanceSave.disabled=!enabled||!attendanceDirty();attendanceClass.disabled=attendanceSaving||!attendanceClasses.length;
- for(const b of $('rpClassAttendanceRows').querySelectorAll('button'))b.disabled=!enabled;
+ const canEdit=enabled&&attendanceDate===attendanceDateInput.value&&attendanceEditable();
+ attendanceAll.disabled=!canEdit||!attendanceRows.length;attendanceSave.disabled=!canEdit||!attendanceDirty();attendanceClass.disabled=attendanceSaving||!attendanceClasses.length;
+ attendanceDateInput.disabled=attendanceSaving;pastAttendanceEdit.disabled=attendanceSaving;
+ for(const b of $('rpClassAttendanceRows').querySelectorAll('button'))b.disabled=!canEdit;
 }
 function renderClassAttendance(){
  const root=$('rpClassAttendanceRows');root.replaceChildren();
@@ -252,8 +260,8 @@ function renderClassAttendance(){
   info.append(el('strong',student.name||'Student'),attendancePill(selected));
   if(student.teacher_name&&attendanceOriginal.get(id)===selected)info.append(el('small','Last marked by '+student.teacher_name));
   const controls=el('div',undefined,'rp-attendance-buttons');
-  for(const status of ['Present','Absent']){
-   const b=el('button',status,'rp-attendance-choice '+status.toLowerCase());b.type='button';b.setAttribute('aria-label',status+' — '+(student.name||'Student'));b.setAttribute('aria-pressed',String(selected===status));b.onclick=()=>{
+  for(const status of ['Present','Absent','Not marked']){
+   const b=el('button',status,'rp-attendance-choice '+(validAttendance(status)?status.toLowerCase():'unmarked'));b.type='button';b.setAttribute('aria-label',status+' — '+(student.name||'Student'));b.setAttribute('aria-pressed',String((selected||'Not marked')===status));b.onclick=()=>{
     attendanceDraft.set(id,status);renderClassAttendance();
    };controls.append(b);
   }
@@ -263,45 +271,58 @@ function renderClassAttendance(){
  setAttendanceControls();
 }
 async function loadClassAttendance(quiet=false){
- const cls=attendanceClass.value,active=token;if(!cls||!attendanceClasses.includes(cls)||!active||attendanceSaving)return;
- const retaining=quiet&&attendanceLoadedClass===cls;
+ const cls=attendanceClass.value,requestedDate=attendanceDateInput.value,active=token;if(!requestedDate||requestedDate>attendanceToday||!cls||!attendanceClasses.includes(cls)||!active||attendanceSaving)return;
+ const retaining=quiet&&attendanceLoadedClass===cls&&attendanceDate===requestedDate;
  if(retaining&&(attendanceRefreshing||attendanceDirty()))return;
  const generation=++attendanceRequest;
  if(retaining)attendanceRefreshing=true;
  else{
   attendanceRefreshing=false;attendanceLoading=true;attendanceLoadedClass='';attendanceRows=[];attendanceDraft.clear();attendanceOriginal.clear();renderClassAttendance();
-  attendanceStatus.textContent='Loading today’s attendance…';
+  attendanceStatus.textContent='Loading attendance…';
  }
  try{
-  const result=await api('/class-attendance?classKey='+encodeURIComponent(cls));
-  if(generation!==attendanceRequest||token!==active||!attendanceClasses.includes(cls)||attendanceClass.value!==cls||attendanceSaving)return;
+  const result=await api('/class-attendance?classKey='+encodeURIComponent(cls)+'&date='+encodeURIComponent(requestedDate));
+  if(generation!==attendanceRequest||token!==active||!attendanceClasses.includes(cls)||attendanceClass.value!==cls||attendanceDateInput.value!==requestedDate||attendanceSaving)return;
   if(retaining&&attendanceDirty())return; // A selection made during polling is never discarded.
   const rows=Array.isArray(result.students)?result.students:[];
   if(retaining&&result.date===attendanceDate&&JSON.stringify(rows)===JSON.stringify(attendanceRows))return;
-  attendanceDate=result.date;attendanceLoadedClass=cls;$('rpAttendanceDate').textContent=formatAttendanceDate(attendanceDate);
+  attendanceDate=result.date;attendanceLoadedClass=cls;
   attendanceRows=rows;attendanceOriginal.clear();attendanceDraft.clear();
-  for(const student of attendanceRows){const status=validAttendance(student.status)?student.status:null;attendanceOriginal.set(String(student.id),status);attendanceDraft.set(String(student.id),status);}
-  attendanceStatus.textContent=attendanceRows.length?'Select Present or Absent, then save. Unmarked pupils remain unmarked.':'No students are enrolled in this class.';
+  for(const student of attendanceRows){const status=student.status||null;attendanceOriginal.set(String(student.id),status);attendanceDraft.set(String(student.id),status);}
+  attendanceStatus.textContent=attendanceRows.length?(attendanceEditable()?'Choose Present, Absent or Not marked, then save.':'Past attendance is read-only. Enable Past Attendance Changes to edit.'):(requestedDate===attendanceToday?'No students are enrolled in this class.':'No attendance roster was saved for this date.');
   if(retaining)renderClassAttendance();
  }catch(e){if(generation===attendanceRequest&&active===token&&!retaining)attendanceStatus.textContent=e.message;}
  finally{if(generation===attendanceRequest&&active===token){attendanceLoading=false;attendanceRefreshing=false;if(!retaining)renderClassAttendance();}}
 }
 attendanceClass.onchange=()=>{
  if(attendanceDirty()&&!confirm('Discard unsaved attendance changes for the previous class?')){attendanceClass.value=attendanceLoadedClass;return;}
- loadClassAttendance();
+ pastAttendanceEdit.checked=false;loadClassAttendance();
+};
+attendanceDateInput.onchange=()=>{
+ if(!attendanceDateInput.value||!attendanceDateInput.validity.valid||attendanceDateInput.value>attendanceToday){attendanceDateInput.value=attendanceDate||attendanceToday;return;}
+ if(attendanceDirty()&&!confirm('Discard unsaved attendance changes for the previous date?')){attendanceDateInput.value=attendanceDate;return;}
+ pastAttendanceEdit.checked=false;loadClassAttendance();
+};
+pastAttendanceEdit.onchange=()=>{
+ if(!pastAttendanceEdit.checked&&attendanceDate!==attendanceToday&&attendanceDirty()){
+  if(!confirm('Discard unsaved past attendance changes?')){pastAttendanceEdit.checked=true;return;}
+  attendanceDraft=new Map(attendanceOriginal);renderClassAttendance();
+ }
+ setAttendanceControls();
+ if(attendanceRows.length)attendanceStatus.textContent=attendanceEditable()?'Choose Present, Absent or Not marked, then save.':'Past attendance is read-only. Enable Past Attendance Changes to edit.';
 };
 attendanceAll.onclick=()=>{if(attendanceAll.disabled)return;for(const student of attendanceRows)attendanceDraft.set(String(student.id),'Present');renderClassAttendance();attendanceStatus.textContent='All pupils selected as Present. Make any corrections, then save.';};
 attendanceSave.onclick=async()=>{
  if(attendanceSave.disabled||attendanceSaving)return;
  const classKey=attendanceLoadedClass,date=attendanceDate,active=token,generation=++attendanceRequest;attendanceRefreshing=false;
- const entries=[...attendanceDraft].filter(([id,status])=>validAttendance(status)&&status!==attendanceOriginal.get(id)).map(([studentId,status])=>({studentId,status}));
+ const entries=[...attendanceDraft].filter(([id,status])=>status!==null&&status!==attendanceOriginal.get(id)).map(([studentId,status])=>({studentId,status}));
  if(!entries.length)return;
  attendanceSaving=true;setAttendanceControls();attendanceStatus.textContent='Saving attendance…';
  try{
-  await api('/class-attendance','POST',{classKey,date,entries});
+  await api('/class-attendance','POST',{classKey,date,entries,editPast:pastAttendanceEdit.checked});
   if(active!==token||generation!==attendanceRequest)return;
   attendanceSaving=false;await loadClassAttendance();
-  if(active===token&&attendanceClass.value===classKey)attendanceStatus.textContent='Attendance saved. You can correct today’s entry if needed.';
+  if(active===token&&attendanceClass.value===classKey)attendanceStatus.textContent='Attendance saved. All portals will sync automatically.';
  }catch(e){if(active===token&&generation===attendanceRequest)attendanceStatus.textContent=e.message;}
  finally{if(active===token&&generation===attendanceRequest){attendanceSaving=false;setAttendanceControls();}}
 };
@@ -323,7 +344,7 @@ function renderStudentAttendance(){
   if(!future)counts.push(status);
  }
  attendanceCounts($('rpStudentAttendanceCounts'),counts);
- const marked=studentAttendanceRecords.filter(r=>validAttendance(r.status)).sort((a,b)=>String(b.attendance_date).localeCompare(String(a.attendance_date)));
+ const marked=studentAttendanceRecords.filter(r=>validAttendance(r.status)||r.status==='Not marked').sort((a,b)=>String(b.attendance_date).localeCompare(String(a.attendance_date)));
  if(!marked.length){history.append(el('p','No attendance has been marked for this month.','rp-empty'));return;}
  history.append(el('h3','Recorded attendance'));
  for(const record of marked){
