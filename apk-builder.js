@@ -1,0 +1,81 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto'),{execFile}=require('node:child_process'),{promisify}=require('node:util'),access=require('./platform-access');
+const run=promisify(execFile);
+const schema=`
+CREATE TABLE IF NOT EXISTS rf_school_apk_builds (
+ user_email text PRIMARY KEY, school_id integer NOT NULL, status text NOT NULL DEFAULT 'idle',
+ job_id uuid, sealed_key text, apk bytea, sha256 text, version_code integer NOT NULL DEFAULT 0,
+ version_name text, package_id text, error text, updated_at timestamptz NOT NULL DEFAULT now()
+);
+`;
+const fail=(message,status=400)=>Object.assign(Error(message),{status});
+const sdk=()=>process.env.RF_APK_SDK_DIR||path.join(__dirname,'android','.builder-sdk');
+function master(){const v=process.env.RF_APK_SIGNING_MASTER_KEY||'';if(!/^[a-f0-9]{64}$/.test(v))throw fail('Android signing service is not configured.',503);return Buffer.from(v,'hex');}
+function ready(){try{master();const root=sdk();return (process.env.RF_DISPOSABLE==='yes'||fs.existsSync(path.join(root,'ready')))&&['tools/android-15/aapt2','tools/android-15/apksigner','platform/android-35/android.jar','ecj.jar'].every(x=>fs.existsSync(path.join(root,x)));}catch{return false;}}
+function seal(email,id,value){const iv=crypto.randomBytes(12),c=crypto.createCipheriv('aes-256-gcm',master(),iv);c.setAAD(Buffer.from(email+':'+id));return Buffer.concat([iv,c.update(JSON.stringify(value)),c.final(),c.getAuthTag()]).toString('base64');}
+function open(email,id,value){const b=Buffer.from(value,'base64'),d=crypto.createDecipheriv('aes-256-gcm',master(),b.subarray(0,12));d.setAAD(Buffer.from(email+':'+id));d.setAuthTag(b.subarray(-16));return JSON.parse(Buffer.concat([d.update(b.subarray(12,-16)),d.final()]));}
+const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
+const minEnv=(work,pass)=>{const root=sdk(),java=path.join(root,'java','bin');return {PATH:(fs.existsSync(java)?java+':':'')+(process.env.PATH||'/usr/bin:/bin'),HOME:work,TMPDIR:work,LANG:'C.UTF-8',JAVA_TOOL_OPTIONS:'-Xmx160m -XX:ActiveProcessorCount=1',RF_ANDROID_KEY_PASS:pass,RF_ANDROID_KEYSTORE:path.join(work,'key.p12'),ANDROID_BUILD_TOOLS:path.join(root,'tools/android-15'),ANDROID_PLATFORM_JAR:path.join(root,'platform/android-35/android.jar'),ECJ_JAR:path.join(root,'ecj.jar')};};
+const opts=(work,env)=>({cwd:work,env,timeout:240000,maxBuffer:1024*1024,killSignal:'SIGKILL'});
+async function build(c,brand,job){
+ let work;const email=brand.user_email,id=Number(brand.school_id);
+ try{
+  work=fs.mkdtempSync(path.join(os.tmpdir(),'rf-school-apk-'));fs.chmodSync(work,0o700);
+  const keypath=path.join(work,'key.p12');
+  let row=(await c.query('SELECT sealed_key,version_code FROM rf_school_apk_builds WHERE user_email=$1 AND job_id=$2',[email,job])).rows[0];
+  if(!row)throw fail('School account changed.');
+  let credentials;
+  if(row.sealed_key)credentials=open(email,id,row.sealed_key);
+  else{
+   // Never replace an existing published app's signing identity.
+   const existing=require('./white-label').release(brand);
+   if(existing)throw fail('Existing published app needs its original signing key before rebuilding.');
+   const pass=crypto.randomBytes(32).toString('hex'),env=minEnv(work,pass);
+   await run('keytool',['-genkeypair','-keystore',keypath,'-storetype','PKCS12','-storepass:env','RF_ANDROID_KEY_PASS','-keypass:env','RF_ANDROID_KEY_PASS','-alias','resultforge','-keyalg','RSA','-keysize','2048','-validity','10000','-dname','CN=ResultForge School '+id],opts(work,env));
+   credentials={pass,keystore:fs.readFileSync(keypath).toString('base64')};
+   // Persist the key before publishing anything, so later updates retain identity.
+   const saved=await c.query('UPDATE rf_school_apk_builds SET sealed_key=$3 WHERE user_email=$1 AND job_id=$2 AND sealed_key IS NULL',[email,job,seal(email,id,credentials)]);
+   if(!saved.rowCount)throw fail('School signing state changed. Try again.');
+  }
+  fs.writeFileSync(keypath,Buffer.from(credentials.keystore,'base64'),{mode:0o600});const env=minEnv(work,credentials.pass);
+  const template=path.join(__dirname,'android');
+  for(const name of ['AndroidManifest.xml','build-apk.sh','build-branded-apk.sh','res','src'])fs.cpSync(path.join(template,name),path.join(work,name),{recursive:true});
+  const code=Number(row.version_code||0)+1,version='1.0.'+(code-1),manifest=path.join(work,'AndroidManifest.xml');
+  fs.writeFileSync(manifest,fs.readFileSync(manifest,'utf8').replace(/android:versionCode="\d+"/,'android:versionCode="'+code+'"').replace(/android:versionName="[\d.]+"/,'android:versionName="'+version+'"'));
+  const cfg={name:brand.display_name,slug:brand.slug,packageId:'com.resultforge.school.s'+id,homeUrl:'https://result-forge.onrender.com/school/'+brand.slug+'/',primaryColor:brand.primary_color,accentColor:brand.accent_color,...(brand.logo?{logo:brand.logo}:{})};
+  const config=path.join(work,'branding.json');fs.writeFileSync(config,JSON.stringify(cfg),{mode:0o600});
+  await run('bash',['build-branded-apk.sh',config],opts(work,env));
+  const artifact=path.join(work,'releases','branded',brand.slug+'.apk'),bytes=fs.readFileSync(artifact);
+  if(bytes.length<1000||bytes.length>2*1024*1024)throw fail('Generated app size is invalid.');
+  // Check the school data and enabled state again. A concurrent edit or deletion
+  // must not publish an outdated installer or resurrect a deleted account.
+  const result=await c.query(`UPDATE rf_school_apk_builds a SET status='ready',apk=$4,sha256=$5,version_code=$6,version_name=$7,package_id=$8,error=NULL,updated_at=now()
+   WHERE a.user_email=$1 AND a.job_id=$2 AND a.school_id=$3 AND EXISTS(SELECT 1 FROM rf_school_branding b JOIN users u ON lower(u.email)=b.user_email WHERE b.user_email=a.user_email AND u.id=a.school_id AND b.enabled AND b.updated_at=$9::timestamptz)`,
+   [email,job,id,bytes,hash(bytes),code,version,cfg.packageId,brand.brand_revision]);
+  if(!result.rowCount)throw fail('School branding changed during the build. Save and generate again.');
+ }catch(e){const message=e.status?e.message:'Android build failed. Please try again after the builder is ready.';console.error('School APK build failed:',e.status?message:(e.code||'BUILD_FAILED'));try{await c.query("UPDATE rf_school_apk_builds SET status='failed',error=$3,updated_at=now() WHERE user_email=$1 AND job_id=$2",[email,job,message]);}catch{}}
+ finally{if(work)fs.rmSync(work,{recursive:true,force:true});try{await c.query("SELECT pg_advisory_unlock(hashtext('rf:apk-build'))");}catch{}c.release();}
+}
+async function start(pool,body){
+ if(!ready())throw fail('Android build tools are not ready. Please try later.',503);
+ const c=await pool.connect();let locked=false,handed=false;
+ try{
+  locked=(await c.query("SELECT pg_try_advisory_lock(hashtext('rf:apk-build')) AS ok")).rows[0].ok;
+  if(!locked)throw fail('Another school app is building. Please wait for it to finish.',409);
+  await c.query('BEGIN');
+  const email=await access.target(c,body?.email,body?.schoolId);
+  const brand=(await c.query('SELECT b.*,b.updated_at::text AS brand_revision,u.id AS school_id FROM rf_school_branding b JOIN users u ON lower(u.email)=b.user_email WHERE b.user_email=$1 AND b.enabled',[email])).rows[0];
+  if(!brand)throw fail('Enable and save the school branding first.');
+  const previous=(await c.query('SELECT sealed_key FROM rf_school_apk_builds WHERE user_email=$1',[email])).rows[0];
+  if(require('./white-label').release(brand)&&!previous?.sealed_key)throw fail('The published app needs its original signing key before rebuilding.',409);
+  const job=crypto.randomUUID();
+  await c.query(`INSERT INTO rf_school_apk_builds(user_email,school_id,status,job_id) VALUES($1,$2,'building',$3)
+   ON CONFLICT(user_email) DO UPDATE SET status='building',job_id=excluded.job_id,error=NULL,updated_at=now() WHERE rf_school_apk_builds.school_id=excluded.school_id`,[email,brand.school_id,job]);
+  await c.query('COMMIT');
+  handed=true;setImmediate(()=>{build(c,brand,job).catch(()=>{});});
+  return {ok:true,status:'building',jobId:job};
+ }catch(e){try{await c.query('ROLLBACK');}catch{}throw e;}
+ finally{if(!handed){if(locked)try{await c.query("SELECT pg_advisory_unlock(hashtext('rf:apk-build'))");}catch{}c.release();}}
+}
+const metadataSQL=(alias='b')=>`(SELECT jsonb_build_object('status',CASE WHEN a.status='building' AND a.updated_at<now()-interval '10 minutes' THEN 'failed' ELSE a.status END,'error',CASE WHEN a.status='building' AND a.updated_at<now()-interval '10 minutes' THEN 'Previous build interrupted. Generate again.' ELSE a.error END,'school_id',a.school_id,'version',a.version_name,'sha256',a.sha256,'has_apk',a.apk IS NOT NULL) FROM rf_school_apk_builds a WHERE a.user_email=${alias}.user_email)`;
+module.exports={schema,ready,start,seal,metadataSQL,hash};

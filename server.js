@@ -22,6 +22,7 @@ const staffQuota = require('./staff-quota');
 const platformAccess = require('./platform-access');
 const platformActivity = require('./platform-activity');
 const whiteLabel=require('./white-label');
+const apkBuilder=require('./apk-builder');
 const app = express();
 const staffAttendance = require('./staff-attendance-api');
 require('pg').types.setTypeParser(1082, value => value);
@@ -31,7 +32,7 @@ app.use(cors({exposedHeaders:['X-Roster-Version']}));
 app.use(express.json({ limit: '50mb' }));
 app.use(whiteLabel.middleware({query:(...args)=>pool.query(...args)},()=>dbReady));
 app.get('/brand-logo',whiteLabel.logo);
-app.get('/download/android.apk',whiteLabel.download);
+app.get('/download/android.apk',(req,res)=>whiteLabel.download(req,res,pool));
 app.get('/brand-manifest.json',whiteLabel.manifest);
 app.get('/school-brand-ui.js',(req,res)=>res.sendFile(path.join(__dirname,'school-brand-ui.js')));
 // Serve only the pinned on-device face model files, not the package tree.
@@ -43,6 +44,7 @@ const apkVersion=appManifest.match(/android:versionName="([0-9.]+)"/)?.[1]||'1.0
 const appRevision=crypto.createHash('sha256').update(process.env.RENDER_GIT_COMMIT||'local').update(
     ['index.html','role-portal.html','role-portal.js','portal.css','premium.css','assets/campus-premium.webp','app-layout.js','app-layout.css','app-update.js','android-app.js','session-startup.js','server.js'].map(file=>fs.readFileSync(path.join(__dirname,file))).reduce((a,b)=>Buffer.concat([a,b]),Buffer.alloc(0))
 ).digest('hex').slice(0,24);
+app.get('/api/app-builder-ready',(_req,res)=>res.set('Cache-Control','no-store').json({ready:apkBuilder.ready()}));
 app.get('/api/app-version',(req,res)=>{
     const release=req.schoolBrand?whiteLabel.release(req.schoolBrand):null;
     res.set('Cache-Control','no-store').json(req.schoolBrand?{revision:appRevision,apkVersion:release?.version||'0.0.0',apkDownloadPath:release?(req.brandPrefix||'')+'/download/android.apk':null}:{revision:appRevision,apkVersion});
@@ -55,7 +57,7 @@ app.get('/role-portal.html',(req,res)=>{
 });
 // The signed public Android installer is the only exposed file from android/.
 app.get('/download/resultforge.apk',(req,res)=>{
-    if(req.schoolBrand)return whiteLabel.download(req,res);
+    if(req.schoolBrand)return whiteLabel.download(req,res,pool);
     res.set('Content-Type','application/vnd.android.package-archive');
     res.set('Cache-Control','public, max-age=300');
     res.set('X-Content-Type-Options','nosniff');
@@ -320,6 +322,7 @@ async function initDb() {
         await migration.query(platformAccess.schema);
         await migration.query(platformActivity.schema);
         await migration.query(whiteLabel.schema);
+        await migration.query(apkBuilder.schema);
         await schoolDeletion.setup(migration);
         await migration.query('COMMIT');
     } catch (error) {

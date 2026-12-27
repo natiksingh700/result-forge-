@@ -5,7 +5,8 @@
   "main": "document.js",
   "scripts": {
     "test": "node --test test/*.test.js",
-    "start": "node server.js"
+    "start": "node server.js",
+    "postinstall": "bash android/setup-builder.sh || echo \"Android builder tools unavailable; school portal remains operational\""
   },
   "keywords": [],
   "author": "",
