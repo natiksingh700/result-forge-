@@ -108,7 +108,7 @@ async function studentMonthlyBalances(c,email,sid){
   const plan=year===current&&active?effectiveFee(year,events,s,rate,!!h?.route_auto_split).months:savedMonthlyPlan(year,h,rate,events);
   const resolved=billing.applyMonthlyOverrides(year,plan,overrides.rows.filter(r=>byStart(r.academic_year)===year));
   const balances=billing.monthlyBalances(year,resolved,payments.rows.filter(r=>byStart(r.academic_year)===year),discounts.rows.filter(r=>byStart(r.academic_year)===year));
-  result.push({academic_year:yearLabel(year),configured:!!resolved,...balances});
+  result.push({academic_year:yearLabel(year),opening_balance:Number(h?.opening_balance||0),configured:!!resolved,...balances});
  }
  return result;
 }
@@ -286,7 +286,7 @@ function install(route,writeAuditEvent){
    const events=changes.get(s.id)||[],charge=active?effectiveFee(year,events,s,r,!!h?.route_auto_split):{amount:Number(h.annual_fee),configured:!!h.fee_configured,months:savedMonthlyPlan(year,h,r,events),partial:h.billing_months?.some(m=>!m.configured)&&h.billing_months?.some(m=>m.configured)};
    const plan=billing.applyMonthlyOverrides(year,charge.months,overrideMap.get(s.id)||[]),total=billing.completePlanTotal(plan);
    rows.push({id:s.id,studentName:s.studentName,fatherName:s.fatherName,admitCardNo:JSON.parse(s.resultData||'{}').admitCardNo||'',classSection:active?s.classSection:h.resolved_class,
-    routeKey:key,routeName:name,historyOnly:year===now&&!active,
+    routeKey:key,routeName:name,historyOnly:year===now&&!active,openingBalance:Number(h?.opening_balance||0),
     feeAmount:total??charge.amount,configured:total!==null||charge.configured,billingSplit:!!plan,feePartial:!!charge.partial,
     paid:Number(p?.paid||0),latestPaymentId:p?.latest||null,discount:Number(d?.discount||0),discountMonths:d?.months||[],monthly:billing.monthlyBalances(year,plan,paymentMonths.get(s.id)||[],d?.months||[])});
   }
@@ -308,7 +308,7 @@ function install(route,writeAuditEvent){
    const plan=billing.applyMonthlyOverrides(year,savedMonthlyPlan(year,h,rateMap.get(h?.route_key),changes.get(a.student_id)||[]),overrideMap.get(a.student_id)||[]),total=billing.completePlanTotal(plan);
    rows.push({id:a.student_id,studentName:snap.name||'Deleted student · '+a.student_id,fatherName:'',admitCardNo:snap.admission||'',
     classSection:h?.resolved_class||a.resolved_class||'',routeKey:h?.route_key||routeKey(snap.route),routeName:h?.route_name||snap.route||'',
-    historyOnly:true,archived:true,feeAmount:total??Number(h?.annual_fee||0),configured:total!==null||!!h?.fee_configured,billingSplit:!!plan,feePartial:!!(h?.billing_months?.some(m=>!m.configured)&&h?.billing_months?.some(m=>m.configured)),paid:Number(p?.paid||0),latestPaymentId:p?.latest||null,
+    historyOnly:true,archived:true,openingBalance:Number(h?.opening_balance||0),feeAmount:total??Number(h?.annual_fee||0),configured:total!==null||!!h?.fee_configured,billingSplit:!!plan,feePartial:!!(h?.billing_months?.some(m=>!m.configured)&&h?.billing_months?.some(m=>m.configured)),paid:Number(p?.paid||0),latestPaymentId:p?.latest||null,
     discount:Number(d?.discount||0),discountMonths:d?.months||[],monthly:billing.monthlyBalances(year,plan,paymentMonths.get(a.student_id)||[],d?.months||[])});
   }
   const prior=(await c.query(`SELECT left(academic_year,4)::integer AS y FROM transport_ledger_years WHERE user_email=$1

@@ -4733,11 +4733,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         sortedKeys.forEach(clsKey => {
             const members = groups.get(clsKey);
             const classFee = getEffectiveClassFee(clsKey, studentsList, defaults);
-            let clsNet = 0, clsPaid = 0, clsRem = 0,clsUnknown=false;
+            let clsNet = 0, clsPaid = 0, clsRem = 0,clsOpening=0,clsUnknown=false;
             members.forEach(s => {
                 const v = getStudentFeeValues(s, classFee);
                 clsUnknown ||= !!v.unknownFee;
                 clsNet += v.net;
+                clsOpening += feeLedgerPaidTotals.get(String(s.id))?.openingBalance||0;
                 clsPaid += v.paid;
                 clsRem += v.remaining;
             });
@@ -4762,6 +4763,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 ${hasUnreadClassPayment ? '<span class="fee-payment-new-badge">NEW PAYMENT</span>' : ''}
                 <span class="fee-folder-meta">${members.length} student(s)</span>
                 <div class="fee-folder-summary">
+                    <span class="fee-folder-meta">Opening balance: ${formatRupee(clsOpening)}</span>
+                    <span class="fee-folder-meta">Yearly net fee: ${feeSummaryAmount(clsNet,clsUnknown)}</span>
                     <span class="fee-pill-paid">Paid: ${formatRupee(clsPaid)}</span>
                     <span class="fee-pill-due">Due: ${feeSummaryAmount(clsRem,clsUnknown)}</span>
                 </div>

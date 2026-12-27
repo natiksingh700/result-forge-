@@ -69,7 +69,7 @@
    const t=sums(g.rows),card=node('button','','option-card fee-folder-card');card.type='button';card.dataset.transportRoute=g.id;
    if(g.rows.some(unread))card.classList.add('fee-payment-unread');
    const top=node('div','','fee-folder-top');top.append(node('span','🚌','fee-folder-icon'),node('span',g.historyOnly?'Past records':routeBadge(g),'fee-badge'));
-   const summary=node('div','','fee-folder-summary');summary.append(node('span',(billingMonth?'Paid toward month: ':'Route collected: ')+(billingMonth?money(t.paid/100):money(g.collection.paid)),'fee-pill-paid'),node('span','Due: '+amountText(t.due,t.unknown),'fee-pill-due'));
+   const opening=g.rows.reduce((n,r)=>n+cents(r.openingBalance),0);const summary=node('div','','fee-folder-summary');summary.append(node('span','Opening balance: '+money(opening/100),'fee-folder-meta'),node('span',(billingMonth?'Monthly fee (net): ':'Session fee (net): ')+amountText(t.net,t.unknown),'fee-folder-meta'),node('span',(billingMonth?'Paid toward month: ':'Route collected: ')+(billingMonth?money(t.paid/100):money(g.collection.paid)),'fee-pill-paid'),node('span','Due: '+amountText(t.due,t.unknown),'fee-pill-due'));
    card.append(top,node('strong',(g.historyOnly?'Past records · ':'Route: ')+g.name,'fee-folder-title'),node('span',g.rows.length+' student(s) · All classes','fee-folder-meta'),summary);
    card.onclick=()=>{route=g.id;$('transportSearch').value='';render();};box.append(card);
   }
@@ -141,6 +141,7 @@
    if(billingMonth&&m?.manual)fee.append(node('small',' · Manually set'));
    if(billingMonth&&!r.archived){const edit=node('button','Edit Monthly Fee','btn-secondary');edit.type='button';edit.dataset.editTransportMonth=r.id;edit.style.cssText='display:block;margin-top:6px;padding:5px 8px;font-size:12px';edit.onclick=()=>editMonthlyFee(r,m);fee.append(edit);}
 
+   const opening=node('small','Opening balance: '+money(r.openingBalance));opening.style.cssText='display:block;font-weight:750;margin-top:6px;';fee.append(opening);
    const paidCell=node('td',money(b.paid/100));if(billingMonth&&m&&cents(m.received)!==b.paid){const note=node('small','Actual receipts in month: '+money(m.received));note.style.display='block';paidCell.append(note);}
    tr.append(node('td',r.admitCardNo||'—'),name,fee,d,paidCell,due);body.append(tr);
   }
