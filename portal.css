@@ -1,3 +1,78 @@
 .rf-role-pick{display:flex;gap:7px;flex-wrap:wrap;margin:12px 0 16px}.rf-role-pick a,.rf-role-pick span{flex:1 1 90px;font-size:12px;font-weight:700;text-align:center;padding:10px 5px;border:1px solid #c6d8ed;border-radius:9px;color:#154376;text-decoration:none}.rf-role-pick span{background:#144d85;color:white}.rf-portal-row-actions{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.rf-portal-row-button{display:block;margin:4px 0!important;min-width:110px;font-size:12px!important}.portal-student-cell small{white-space:nowrap}.rf-portal-admin-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 0;border-bottom:1px solid #c9d6e4}.rf-portal-admin-row div{flex:1;min-width:120px}.rf-portal-admin-row small{display:block}.rf-portal-dialog{width:min(92vw,590px);max-height:90dvh;overflow:auto;border:1px solid #d3e1ef;border-radius:18px;padding:20px;color:#163956;background:#fff;box-sizing:border-box}.rf-portal-dialog::backdrop{background:#0e233bb3}.rf-portal-dialog header{display:flex;justify-content:space-between;gap:12px}.rf-portal-dialog input{width:100%;font-size:18px;margin:8px 0;padding:10px;box-sizing:border-box}.rf-portal-qr{width:min(100%,230px);object-fit:contain;background:white;border:1px solid #d5e2f0;border-radius:12px;padding:8px}.rf-portal-avatar{width:84px;height:84px;border-radius:50%;object-fit:cover;border:3px solid #fff}
 .rf-member-body{margin:0;background:#f2f6fb;color:#1a334e;font:15px/1.55 system-ui,sans-serif}.rf-member-body *{box-sizing:border-box}.rf-member-body [hidden],.rf-portal-dialog [hidden]{display:none!important}.rf-member-top{background:#11375e;color:white;display:flex;flex-wrap:wrap;align-items:center;gap:18px;justify-content:space-between;padding:16px clamp(12px,4vw,40px)}.rf-member-top a{color:white;text-decoration:none;font-weight:650}.rf-member-top>a{display:flex;align-items:center;gap:10px;font-size:20px}.rf-member-top img{width:32px}.rf-member-top nav{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;align-items:center}.rf-member-main{max-width:1050px;margin:24px auto;padding:0 14px}.rf-member-card{border:1px solid #dfebf5;border-radius:18px;background:#fff;padding:clamp(16px,3vw,28px);margin-bottom:16px;box-shadow:0 4px 16px #173d6410}.rf-member-card h1,.rf-member-card h2,.rf-member-card h3{margin:0 0 9px;line-height:1.2}.rf-member-login{max-width:460px;margin:35px auto 15px}.rf-member-card form{display:grid;gap:12px}.rf-member-card label{display:grid;gap:5px;font-weight:650}.rf-member-card input,.rf-member-card textarea,.rf-member-card select{width:100%;padding:11px;border:1px solid #b7cadc;border-radius:9px;font:inherit;color:inherit;min-height:44px;background:white}.rf-member-body button{font:inherit;border:1px solid #b9cce2;color:#184f88;background:#edf4fb;border-radius:9px;cursor:pointer;padding:10px 14px}.rf-member-body .rf-primary{background:#155a99;color:white;font-weight:700;border:0}.rf-member-body button:disabled{opacity:.5}.rf-member-hero{display:flex;align-items:center;gap:16px;flex-wrap:wrap;background:#184d80;color:white}.rf-member-hero div{flex:1;min-width:125px}.rf-member-hero p{margin:3px 0}.rf-profile-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:13px}.rf-profile-grid>div,.rf-portal-entry{border:1px solid #dbe6f0;border-radius:11px;padding:13px;overflow-wrap:anywhere}.rf-profile-grid small,.rf-profile-grid strong{display:block}.rf-portal-entry{margin:9px 0}.rf-portal-entry h3{margin:7px 0}.rf-portal-entry p{white-space:pre-wrap;margin:6px 0 8px}.rf-portal-entry small{color:#54708b;display:block}.rf-portal-entry button{margin-top:9px}.rf-portal-chip{display:inline-block;padding:5px 10px;margin:4px;background:#e7f2ff;color:#1a548b;border-radius:8px}.rf-portal-muted{color:#64748b}.rf-portal-status:not(:empty){max-width:650px;margin:10px auto;padding:12px;background:#e8f2fc;border-radius:10px;color:#174878}.rf-member-body nav button{padding:6px 10px}
 #rfPortalAdmin [hidden],#rfPortalDialog [hidden]{display:none!important}
+
+/* Role logins share the main school's illustrated visual system. */
+.rf-role-auth .rf-role-pick{margin:0 0 27px;gap:6px;background:#f0f4fb;padding:5px;border:1px solid #e1e8f2;border-radius:12px}
+.rf-role-auth .rf-role-pick a{flex:1;min-width:0;background:transparent;border:0;color:#526986;padding:11px 6px;border-radius:8px;text-decoration:none;white-space:nowrap;font-size:12px;font-weight:700}
+.rf-role-auth .rf-role-pick a[aria-current=page]{background:#255de6;color:white;box-shadow:0 3px 7px #255de628}
+.rf-role-auth .rf-role-pick a:not([aria-current]):hover{background:#e2ebfd}
+.rf-role-auth .rf-role-eyebrow{font-size:12px;font-weight:800;letter-spacing:2px;color:#2b5d9b;margin-bottom:14px}
+.rf-role-auth .rf-role-label{font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:1.1px;color:#2564dd;margin:0 0 10px}
+.rf-role-auth .rf-field-icon{position:absolute;left:14px;top:50%;transform:translateY(-50%);width:19px;height:19px;color:#627a9a;pointer-events:none}
+.rf-role-auth svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.rf-role-auth .toggle-password-btn svg,.rf-role-auth .btn-primary svg{width:20px;height:20px}
+.rf-role-auth .rf-login-help{display:flex;gap:12px;padding:14px;background:#eff5ff;border:1px solid #dde9fc;border-radius:12px;margin-top:22px;align-items:flex-start}
+.rf-role-auth .rf-login-help svg{width:23px;height:23px;color:#255de6;flex:none;margin-top:2px}
+.rf-role-auth .rf-login-help p{font-size:12px;line-height:1.55;margin:0}
+.rf-role-auth .rf-login-help strong{color:#214a7f}
+.rf-role-auth .rf-auth-logout{margin-top:14px}
+.rf-role-auth .rf-portal-status:not(:empty){margin:14px 0 0;line-height:1.5}
+.rf-member-body{font-family:'Plus Jakarta Sans','Segoe UI',Arial,sans-serif}
+@media(min-width:761px){.rf-role-auth .welcome-copy h1{font-size:clamp(44px,4.3vw,78px)}}
+@media(max-width:760px){.rf-role-auth .rf-role-pick{margin-bottom:23px}.rf-role-auth .rf-role-signin{padding:28px 0 38px}.rf-role-auth .rf-role-label{margin-bottom:8px}.rf-role-auth .rf-login-help{margin-top:18px}}
+@media(max-width:350px){.rf-role-auth .rf-role-pick a{font-size:11px;padding:10px 3px}}
+@media(max-width:760px){.rf-role-auth .welcome-brands .hrn-logo{width:clamp(88px,27vw,132px)!important;height:auto!important;object-fit:contain;margin:0}}
+
+/* Consistent admin role chooser. */
+#loginView .rf-role-pick{gap:6px;background:#f0f4fb;padding:5px;border:1px solid #e1e8f2;border-radius:12px;margin:15px 0}
+#loginView .rf-role-pick a,#loginView .rf-role-pick span{flex:1;min-width:0;border:0;padding:10px 5px;white-space:nowrap;border-radius:8px;font-size:12px}
+#loginView .rf-role-pick span{background:#255de6;color:#fff;box-shadow:0 3px 7px #255de628}
+#loginView .rf-role-pick a{color:#526986}
+#loginView .rf-role-pick a:hover{background:#e2ebfd}
+.rf-member-top{background:linear-gradient(108deg,#102e55,#164f88);position:sticky;top:0;z-index:10;box-shadow:0 3px 14px #142b4d20;padding:14px clamp(14px,4vw,48px)}
+.rf-member-top .rp-brand{display:flex;align-items:center;gap:10px;font-size:22px;letter-spacing:-.055em;line-height:1.1}
+.rp-brand>span>span{color:#a9ccff}.rp-brand small{display:block;margin-top:4px;font-size:10px;color:#d8e9ff;letter-spacing:.05em;font-weight:500}
+.rf-member-top .rp-brand img{width:38px;height:38px}
+.rf-member-top nav a{color:#e4efff;font-size:12px}.rf-member-top nav button{display:flex;align-items:center;gap:7px;background:#ffffff17;border:1px solid #ffffff38;color:white;padding:8px 12px}.rf-member-top nav svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.rf-member-main{max-width:1160px;margin:26px auto;padding:0 20px}
+.rp-dashboard-title{display:flex;gap:12px;align-items:center;justify-content:space-between;margin:0 0 20px}
+.rp-dashboard-title h1{font-size:clamp(25px,3.2vw,36px);line-height:1.2;margin:3px 0 6px;letter-spacing:-.04em;color:#142f54}
+.rp-dashboard-title p{margin:0;color:#657b96;font-size:14px}.rp-dashboard-title .rp-kicker{font-size:11px;font-weight:800;letter-spacing:1.4px;color:#3466aa}
+.rf-member-body .rp-refresh{background:white;white-space:nowrap;color:#245da1;border:1px solid #d5e2f3;box-shadow:0 2px 5px #153c6110;font-size:13px;font-weight:650}
+.rf-member-hero{position:relative;overflow:hidden;background:linear-gradient(120deg,#123b72,#236bba);border:0;padding:28px 30px;box-shadow:0 10px 28px #174d8c24;gap:20px}
+.rf-member-hero::after{content:"";position:absolute;right:-35px;top:-100px;width:260px;height:260px;border:35px solid #ffffff0b;border-radius:50%;pointer-events:none}
+.rp-avatar-wrap{flex:none!important;min-width:auto!important;position:relative;z-index:1}
+.rp-avatar-wrap .rf-portal-avatar,.rp-initials{width:82px;height:82px;border-radius:22px;border:3px solid #ffffff80;object-fit:cover}
+.rp-avatar-wrap .rf-portal-avatar{display:block}.rp-initials{display:grid;place-items:center;font-size:27px;font-weight:800;background:#ffffff24;color:white}
+.rf-member-hero .rp-hero-copy{z-index:1}.rp-hero-copy h2{font-size:clamp(25px,3vw,35px);margin:2px 0 6px;letter-spacing:-.035em;color:white}
+.rp-school-name{font-size:12px;font-weight:650;letter-spacing:.04em;color:#d8eaff}.rp-hero-copy p{color:#e9f3ff;font-size:13px}
+.rp-session{display:inline-block;background:#ffffff1b;padding:5px 10px;border-radius:6px;color:#fff;font-size:11px;margin-top:8px}
+.rf-member-hero button{z-index:1;background:#ffffff18;color:white;border-color:#ffffff50;font-size:13px;font-weight:650}
+.rp-dashboard-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,.65fr);gap:18px;align-items:start}
+.rp-dashboard-grid>.rf-member-card{margin:0;min-width:0;padding:24px;border:1px solid #deE7F2;box-shadow:0 3px 10px #213f6909}
+#rpHomeworkCard,#rpStaffWork{grid-column:1/-1}#rpAcademic:has(+[hidden]+[hidden]){grid-column:1/-1}
+.rp-section-heading{display:flex;gap:12px;align-items:center;margin-bottom:20px}.rp-section-heading h2{font-size:20px;line-height:1.25;margin:0 0 3px;color:#173350;letter-spacing:-.025em}.rp-section-heading p{margin:0;font-size:12px;color:#647b96}
+.rp-icon{flex:none;width:43px;height:43px;border-radius:13px;background:#e9f1ff;color:#245de6;display:grid;place-items:center}.rp-icon svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.rp-icon-green{background:#e6f8ef;color:#168552}.rp-icon-indigo{background:#edf0ff;color:#5362c8}
+.rf-profile-grid{grid-template-columns:repeat(auto-fit,minmax(142px,1fr));gap:10px}.rf-profile-grid>div{background:#f7faff;border-color:#e7eef7;border-radius:10px;padding:13px}
+.rf-profile-grid small{font-size:11px;color:#6b7f95;letter-spacing:.025em;margin-bottom:4px}.rf-profile-grid strong{color:#1c3858;font-size:14px;font-weight:650}
+#rpQr .rf-portal-qr{display:block;margin:0 auto 14px;max-width:220px}#rpQr .rp-qr-note{font-size:12px;color:#60768f;text-align:center;margin:0}
+.rp-count{margin-left:auto;white-space:nowrap;font-size:11px;background:#e8f1ff;color:#235fa2;font-weight:700;border-radius:20px;padding:6px 10px}
+#rpHomework{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px}.rf-portal-entry{margin:0;background:#fbfdff;border:1px solid #dce7f5;border-left:4px solid #4783d3;padding:15px;border-radius:12px}
+.rp-homework-meta{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}.rp-homework-meta .rf-portal-chip{margin:0;font-size:11px}.rp-due{font-weight:650;background:#fff3de;color:#895707!important;padding:4px 8px;border-radius:6px}
+.rf-portal-entry h3{font-size:17px;color:#223f60;margin:11px 0 6px}.rf-portal-entry p{font-size:13px;line-height:1.65;color:#48607c}.rf-portal-entry small{font-size:11px}
+.rp-empty{grid-column:1/-1;padding:30px 15px;text-align:center;background:#f8fbff;border:1px dashed #c9d9ef;border-radius:12px;color:#49617d}.rp-empty-icon{display:grid;place-items:center;width:43px;height:43px;border-radius:50%;background:#e6f8ef;color:#208256;font-size:22px;margin:0 auto 10px}.rp-empty strong{font-size:16px;color:#173c60}.rp-empty p{margin:5px 0 0;font-size:13px}
+#rpStaffWork h3{font-size:15px;color:#25476b}#rpAssignments{display:flex;gap:7px;flex-wrap:wrap}#rpAssignments .rf-portal-chip{margin:0}
+.rp-post-heading{margin-top:24px!important;padding-top:18px;border-top:1px solid #e3ebf5}
+#rpHomeworkForm{grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:14px}#rpHomeworkForm .rp-wide-field{grid-column:1/-1}#rpHomeworkForm label{font-size:13px;color:#345677}
+#rpHomeworkForm textarea{resize:vertical;min-height:120px}#rpHomeworkForm .rf-primary{height:44px;background:linear-gradient(100deg,#255de6,#1750a2)}
+@media(max-width:760px){.rf-member-main{margin:18px auto;padding:0 12px}.rf-member-top{position:relative;gap:12px}.rf-member-top nav{justify-content:flex-start;gap:10px;width:100%}.rf-member-top nav a{font-size:11px}.rf-member-top nav button{margin-left:auto;font-size:11px}.rp-dashboard-grid{grid-template-columns:1fr;gap:13px}.rp-dashboard-grid>.rf-member-card{grid-column:1;padding:17px}.rf-member-hero{padding:19px 15px;gap:12px}.rp-avatar-wrap .rf-portal-avatar,.rp-initials{width:64px;height:64px;border-radius:17px;font-size:21px}.rp-hero-copy h2{font-size:25px}.rp-section-heading h2{font-size:18px}.rp-icon{width:39px;height:39px}.rp-count{font-size:10px;padding:5px 8px}.rf-profile-grid{grid-template-columns:repeat(auto-fit,minmax(125px,1fr))}#rpHomeworkForm{grid-template-columns:1fr}.rp-dashboard-title{align-items:flex-start}.rp-dashboard-title p{font-size:12px}.rf-member-hero button{margin-left:0}.rp-refresh{padding:8px!important}}
+@media(max-width:350px){#loginView .rf-role-pick a,#loginView .rf-role-pick span{font-size:11px;padding:9px 3px}.rp-section-heading{gap:8px}.rp-count{white-space:normal;text-align:center}}
+#rpDashboard[data-role=student] .rp-dashboard-grid{grid-template-columns:minmax(0,1.35fr) minmax(280px,1fr);grid-template-areas:"homework academic" "homework qr"}
+#rpDashboard[data-role=student] #rpHomeworkCard{grid-area:homework}
+#rpDashboard[data-role=student] #rpAcademic{grid-area:academic}
+#rpDashboard[data-role=student] #rpQr{grid-area:qr}
+#rpDashboard[data-role=student] .rf-profile-grid{grid-template-columns:repeat(auto-fit,minmax(128px,1fr))}
+#rpDashboard[data-role=student] #rpHomework{grid-template-columns:1fr}
+@media(max-width:760px){#rpDashboard[data-role=student] .rp-dashboard-grid{grid-template-columns:1fr;grid-template-areas:"homework" "academic" "qr"}}
