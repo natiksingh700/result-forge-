@@ -472,6 +472,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
             .rows[0];
         if ((before?.version || 0) !== version)
             throw Object.assign(bad('Records changed on another device. Refresh before saving.'), { status: 409 });
+        await require('./platform-control').checkSchoolRecordChange(c,email,before?.payload,payload);
         if (before && require('node:util').isDeepStrictEqual(before.payload, payload))
             return { version: before.version };
         const saved = await c.query(

@@ -243,6 +243,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Check Auto-Login and Initialize Data
     const currentUser = sessionStorage.getItem('currentUser');
     if(currentUser && authWrapper && mainAppWrapper) {
+        await window.rfFeatureAccess?.refresh();
         authWrapper.classList.add('hidden');
         mainAppWrapper.classList.remove('hidden');
         
@@ -1542,7 +1543,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (typeof ensureAllStudentsAdmitCardNumbers === 'function') {
             ensureAllStudentsAdmitCardNumbers(data, false);
         }
-        if (typeof ensureClassFeesOnStudents === 'function') {
+        if (typeof ensureClassFeesOnStudents === 'function'&&!window.rfFeatureAccess?.isLocked('regular_fee')) {
             ensureClassFeesOnStudents(data);
         }
         const previousState = currentDbState; // Save previous state for rollback

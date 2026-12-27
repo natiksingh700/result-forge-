@@ -15,6 +15,7 @@ const paymentSettings=require('./payment-settings-api');
 const portals=require('./school-portals-api');
 const devices=require('./device-sessions');
 const academic = require('./academic-session');
+const platform = require('./platform-control');
 const app = express();
 const staffAttendance = require('./staff-attendance-api');
 require('pg').types.setTypeParser(1082, value => value);
@@ -47,8 +48,13 @@ app.get('/download/resultforge.apk',(req,res)=>{
     res.set('X-Content-Type-Options','nosniff');
     res.download(path.join(__dirname,'android','releases','ResultForge.apk'),'ResultForge.apk');
 });
+// Private owner workspace: deliberately no links from any login screen.
+app.get('/platform-control',(req,res)=>res.set({'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}).sendFile(path.join(__dirname,'platform-owner.html')));
 // Only publish browser assets. Keep tests and server modules private.
 app.use((req,res,next)=>{
+    if(['/platform-owner.html','/platform-owner.js'].includes(req.path))return res.sendStatus(404);
+    if(req.path==='/platform-ui.js')return res.sendFile(path.join(__dirname,'platform-owner.js'));
+    if(req.path==='/feature-access.js')return res.sendFile(path.join(__dirname,'feature-access.js'));
     if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:portal-admin|role-portal|payment-settings|app-layout|app-update|android-app|session-startup|activity-history|document|fee-ledger|transport-register|extra-fee-register|fee-request|money-report|profit-loss|results|school|school-state|transfer-tools|transfer-certificate|gate-pass|staff-attendance|script)\.js)$/.test(req.path))return next();
     res.sendStatus(404);
 });
@@ -193,6 +199,7 @@ async function initDb() {
           id SERIAL PRIMARY KEY,email TEXT NOT NULL,token TEXT NOT NULL,expires_at TIMESTAMPTZ NOT NULL,used BOOLEAN DEFAULT FALSE)`);
         await migration.query(require('./report-api').schema);
         await migration.query(academic.schema);
+        await migration.query(platform.schema);
         await migration.query(school.migration);
         await migration.query(require('./transport-data').schema);
         await migration.query(require('./regular-late-fee').schema);
@@ -705,6 +712,7 @@ school.install(app,{pool,dbReady,requireAuth,writeAuditEvent,secret:AUTH_TOKEN_S
 require('./report-api')(app, { pool, dbReady, requireAuth, writeAuditEvent });
 staffAttendance.install(app,{pool,dbReady,requireAuth,secret:AUTH_TOKEN_SECRET,writeAuditEvent});
 portals.install(app,{pool,dbReady,requireAuth,secret:AUTH_TOKEN_SECRET});
+platform.install(app,{pool,dbReady,requireAuth,secret:AUTH_TOKEN_SECRET});
 // Payment collection was cancelled. Retain legacy preference table only for signed backup compatibility.
 app.all('/api/payment-settings',requireAuth,(_req,res)=>res.status(410).json({error:'Online payment settings are no longer available.'}));
 
@@ -821,6 +829,11 @@ async function requireAuth(req, res, next) {
               WHERE s.token_hash=$1 AND s.user_email=$2 AND s.expires_at>now() AND s.password_hash=u.password_hash`,[payload.sid,req.user.email]);
             if(!result.rowCount)return res.status(401).json({error:'Session ended. Please sign in again.'});
         }
+        const feature=platform.adminFeature(decodeURIComponent(req.path),req.method);
+        try{
+            if(feature){await dbReady;await platform.assertUnlocked(pool,req.user.email,feature);}
+            if(/^\/api\/(school-restore|migrate)\/?$/i.test(decodeURIComponent(req.path))&&req.method==='POST'){await dbReady;const l=await platform.locks(pool,req.user.email);if(l.size)throw platform.lockedError([...l][0]);}
+        }catch(e){return res.status(e.status||503).json({error:e.status?e.message:'Feature access temporarily unavailable.'});}
         if(req.method==='GET'&&(req.path==='/api/students'||req.path.startsWith('/api/fee-ledger/')||req.path==='/api/school-backup')){
             // Render can sleep through April 1. The first relevant authenticated read
             // applies each missed session exactly once before returning the roster.
@@ -1412,6 +1425,16 @@ app.post('/api/students', requireAuth, async (req, res) => {
             };
         });
 
+        // The ordinary roster API also stores legacy fee configuration.
+        // A school cannot change locked fee values by bypassing Fee Management.
+        const featureLocks=await platform.locks(client,user_email);
+        if(featureLocks.has('regular_fee')){
+            const feeKeys=['feeAmount','feeDiscount','feePaid','feeStructure','fee'],eq=require('node:util').isDeepStrictEqual;
+            for(const row of rows){
+                const old=JSON.parse(oldStudents.get(row.id)?.resultData||'{}'),next=JSON.parse(row.resultData||'{}');
+                if(feeKeys.some(key=>!eq(old[key],next[key])))throw platform.lockedError('regular_fee');
+            }
+        }
         try{studentValidation.validateRoster(appendOnly?[...oldStudents.values(),...rows]:rows,oldStudents);}
         catch(err){await client.query('ROLLBACK');return res.status(400).json({error:err.message});}
 
@@ -1494,7 +1517,7 @@ app.post('/api/students', requireAuth, async (req, res) => {
         await client.query('ROLLBACK');
         if(err.rosterConflict)return res.status(409).json({error:err.message,rosterConflict:true});
         if(err.transportBillingConflict)return res.status(409).json({error:err.message});
-        res.status(err.studentValidation?400:500).json({ error: err.message });
+        res.status(err.status|| (err.studentValidation?400:500)).json({ error: err.message });
     } finally {
         client.release();
     }

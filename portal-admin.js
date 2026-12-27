@@ -52,7 +52,7 @@ bulkButton.onclick=async()=>{
 function homeworkRows(target,list){target.replaceChildren();if(!list.length){target.append(element('p','No homework yet.','rf-portal-muted'));return;}for(const h of list){const card=element('article',undefined,'rf-portal-entry');card.append(element('strong',h.subject_name+' · '+(h.class_key||'')),element('h3',h.title),element('p',h.details),element('small','Due '+h.due_date));target.append(card);}}
 window.RFViewStaffPortal=async id=>{modal('Staff portal · Admin view').append(element('p','Loading…'));try{const r=await api('/staff-view/'+encodeURIComponent(id));if(!dialog.open)return;body.replaceChildren();if(r.photo){const img=element('img');img.className='rf-portal-avatar';img.alt='Staff photo';img.src=r.photo;body.append(img);}body.append(element('h3',r.member.name),element('p','Staff ID: '+r.member.staff_code+' · Roll Number '+r.member.roll_number),element('p','Read-only school admin view. Staff password is not used.'),element('h3','Class teacher for'));const classes=r.classTeacherClasses||[];body.append(element('p',classes.length?classes.join(', '):'No class teacher assignments.'));if(r.assignments?.length){body.append(element('h3','Previous subject presets'));for(const a of r.assignments)body.append(element('p',a.class_key+' · '+a.subject_name));}body.append(element('h3','Homework'));const list=element('div');homeworkRows(list,r.homework);body.append(list);}catch(e){if(dialog.open)body.replaceChildren(element('p',e.message));}};
 document.addEventListener('click',e=>{const b=e.target.closest('[data-portal-role]');if(b)window.RFPortalCredential(b.dataset.portalRole,b.dataset.portalMember,b.dataset.portalAction,b.dataset.portalName);const v=e.target.closest('[data-portal-view]');if(v)window.RFViewStaffPortal(v.dataset.portalView);});
-function render(){const r=snapshot,af=$('rfPortalAssignmentForm'),qf=$('rfQrAdminForm');for(const f of [af,qf])for(const e of f.elements)e.disabled=r.demo;
+function render(){const r=snapshot,af=$('rfPortalAssignmentForm'),qf=$('rfQrAdminForm'),locked=new Set(r.locked||[]);for(const e of af.elements)e.disabled=r.demo||locked.has('student_attendance');for(const e of qf.elements)e.disabled=r.demo||locked.has('fee_qr');$('rfQrRemove').disabled=r.demo||locked.has('fee_qr');
  const preview=$('rfQrAdminPreview');preview.hidden=!r.qr;if(r.qr)preview.src=r.qr;else preview.removeAttribute('src');
  const oldStaff=af.elements.staffId.value,oldClass=af.elements.classKey.value;
  af.elements.staffId.replaceChildren(new Option('Choose staff',''),...r.staff.map(p=>new Option(p.name+' · '+p.staff_code,p.id)));
@@ -61,7 +61,7 @@ function render(){const r=snapshot,af=$('rfPortalAssignmentForm'),qf=$('rfQrAdmi
  if([...af.elements.classKey.options].some(o=>o.value===oldClass))af.elements.classKey.value=oldClass;
  const assignment=$('rfPortalAssignments');assignment.replaceChildren();
  const teachers=Array.isArray(r.classTeachers)?r.classTeachers:[];
- if(!teachers.length)assignment.append(element('p','No class teachers assigned yet.','rf-portal-muted'));
+ if(!teachers.length)assignment.append(element('p',locked.has('student_attendance')?'Student attendance locked by ResultForge Support.':'No class teachers assigned yet.','rf-portal-muted'));
  for(const a of teachers){
   const item=element('div',undefined,'rf-portal-admin-row'),label=element('div');label.append(element('strong',a.class_key),element('small',a.teacher_name));item.append(label);
   if(!r.demo)item.append(button('Remove',async()=>{
@@ -88,12 +88,12 @@ for(const role of ['student','staff']){
 }
 accountSearch.oninput=()=>renderAccounts();
 function renderAccounts(){
- if(!snapshot)return;const r=snapshot,role=accountRole;bulkButton.disabled=!!r.demo||requesting;
+ if(!snapshot)return;const r=snapshot,role=accountRole;const roleLocked=(r.locked||[]).includes(role+'_portal');bulkButton.disabled=!!r.demo||requesting||(r.locked||[]).includes('student_portal');
  $('rfStudentAccountCount').textContent=r.students.length;$('rfStaffAccountCount').textContent=r.staff.length;
  const target=$(role==='student'?'rfPortalStudents':'rfPortalStaff'),inactive=$(role==='student'?'rfPortalStaff':'rfPortalStudents');target.replaceChildren();inactive.replaceChildren();
  const q=accountSearch.value.trim().toLowerCase(),people=(role==='student'?r.students:r.staff).filter(p=>[p.name,p.father,p.class_section,p.staff_code,p.roll_number].some(v=>String(v||'').toLowerCase().includes(q)));
  if(!people.length){target.append(element('p',q?'No matching accounts.':'No '+role+' login accounts yet.','rf-portal-muted'));return;}
- for(const p of people){const item=element('div',undefined,'rf-portal-admin-row');const label=element('div');label.append(element('strong',p.name),element('small',role==='staff'?'Staff ID '+p.staff_code+' · Roll '+p.roll_number:(p.class_section||'')+' · '+(p.father||'')+' · Roll '+p.roll_number));item.append(label);if(!r.demo){item.append(button(p.enabled?(p.initial_available?'Reveal password':'Reset password'):'Generate password',()=>window.RFPortalCredential(role,p.id,p.enabled?(p.initial_available?'reveal':'reset'):'issue',p.name)));if(role==='staff')item.append(button('View Portal',()=>window.RFViewStaffPortal(p.id)));if(p.enabled)item.append(button('Disable login',async()=>{if(!confirm('Disable '+p.name+'’s portal login?'))return;try{await api('/credential','POST',{role,memberId:p.id,action:'disable'});refresh();}catch(e){message(e.message);}}));}target.append(item);}
+ for(const p of people){const item=element('div',undefined,'rf-portal-admin-row');const label=element('div');label.append(element('strong',p.name),element('small',role==='staff'?'Staff ID '+p.staff_code+' · Roll '+p.roll_number:(p.class_section||'')+' · '+(p.father||'')+' · Roll '+p.roll_number));item.append(label);if(roleLocked)item.append(element('small','Login locked by ResultForge Support','rf-portal-muted'));else if(!r.demo){item.append(button(p.enabled?(p.initial_available?'Reveal password':'Reset password'):'Generate password',()=>window.RFPortalCredential(role,p.id,p.enabled?(p.initial_available?'reveal':'reset'):'issue',p.name)));if(role==='staff')item.append(button('View Portal',()=>window.RFViewStaffPortal(p.id)));if(p.enabled)item.append(button('Disable login',async()=>{if(!confirm('Disable '+p.name+'’s portal login?'))return;try{await api('/credential','POST',{role,memberId:p.id,action:'disable'});refresh();}catch(e){message(e.message);}}));}target.append(item);}
 }
 
 panel.addEventListener('toggle',()=>{if(panel.open)refresh();});
