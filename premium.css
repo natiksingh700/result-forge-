@@ -130,3 +130,5 @@
 .rf-android-app #rpDashboard[data-role=student][data-rp-view=feeDetails] #rpFeeDetails{display:block!important;margin-bottom:14px}
 .rf-android-app #rpFeeDetails #rpOpenFeeDetails{display:none}
 }
+
+.rf-android-app .rf-member-body #rpTop:not([hidden])~#rpMain:not([hidden]) #rpDashboard[data-role=staff] #rpAppNav{grid-template-columns:repeat(5,minmax(0,1fr))}
