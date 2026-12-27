@@ -10,5 +10,6 @@ window.fetch=(input,options)=>{
  if(typeof input==='string'){const u=new URL(input,location.origin);if(u.origin===location.origin&&u.pathname.startsWith('/api/'))input=route(u.pathname+u.search);}
  return native(input,options);
 };
+document.addEventListener('click',async e=>{const button=e.target.closest('.rf-brand-share');if(!button)return;const url=new URL(button.dataset.apkLink,location.origin).href,status=button.closest('.rf-brand-app-card').querySelector('.rf-brand-share-status');try{if(navigator.share){await navigator.share({title:name+' Android app',url});status.textContent='';}else await navigator.clipboard.writeText(url),status.textContent='App link copied.';}catch(err){if(err.name!=='AbortError')status.textContent=url;}});
 document.addEventListener('DOMContentLoaded',()=>{document.title=name+' | '+(location.pathname.endsWith('role-portal.html')?(new URLSearchParams(location.search).get('role')==='staff'?'Staff Portal':'Student Portal'):'School Portal');});
 })();

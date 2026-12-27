@@ -5,16 +5,18 @@ CREATE TABLE IF NOT EXISTS rf_school_branding(
  user_email text PRIMARY KEY, enabled boolean NOT NULL DEFAULT false,
  slug text NOT NULL UNIQUE, display_name text NOT NULL,
  primary_color text NOT NULL, accent_color text NOT NULL,
- custom_domain text UNIQUE, logo text, updated_at timestamptz NOT NULL DEFAULT now()
+ custom_domain text UNIQUE, logo text, apk_download_url text, apk_version text, updated_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE rf_school_branding ADD COLUMN IF NOT EXISTS apk_download_url text;
+ALTER TABLE rf_school_branding ADD COLUMN IF NOT EXISTS apk_version text;
 `;
 const fail=(message,status=400)=>Object.assign(Error(message),{status});
 const slugOK=s=>typeof s==='string'&&/^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/.test(s)&&!['admin','api','www','mail','platform-control','resultforge','demo'].includes(s);
 const domainOK=s=>typeof s==='string'&&s.length<=253&&/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$/.test(s)&&!s.endsWith('.onrender.com')&&!s.endsWith('.localhost')&&!s.endsWith('.invalid')&&!s.endsWith('.test');
 const colorOK=s=>typeof s==='string'&&/^#[0-9a-f]{6}$/i.test(s);
 const escape=s=>String(s).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
-const select='SELECT user_email,enabled,slug,display_name,primary_color,accent_color,custom_domain,logo FROM rf_school_branding';
-const publicBrand=r=>r?{enabled:r.enabled,slug:r.slug,display_name:r.display_name,primary_color:r.primary_color,accent_color:r.accent_color,custom_domain:r.custom_domain,has_logo:!!r.logo}:null;
+const select='SELECT user_email,enabled,slug,display_name,primary_color,accent_color,custom_domain,logo,apk_download_url,apk_version FROM rf_school_branding';
+const publicBrand=r=>r?{enabled:r.enabled,slug:r.slug,display_name:r.display_name,primary_color:r.primary_color,accent_color:r.accent_color,custom_domain:r.custom_domain,has_logo:!!r.logo,apk_download_url:r.apk_download_url,apk_version:r.apk_version}:null;
 async function settings(db,email){return publicBrand((await db.query(select+' WHERE user_email=$1',[email])).rows[0]);}
 function validLogo(value){
  if(value===null)return null;
@@ -25,15 +27,24 @@ function validLogo(value){
  else {try{const img=require('jpeg-js').decode(buf,{maxResolutionInMP:4,maxMemoryUsageInMB:32});if(img.width>2048||img.height>2048)throw Error();}catch{throw fail('Invalid JPEG or image larger than 2048 pixels.');}}
  return value;
 }
+function apkURL(raw){
+ if(raw===null||raw==='')return null;
+ if(typeof raw!=='string'||raw.length>2048||/[\x00-\x20\x7f]/.test(raw))throw fail('Enter a public HTTPS download URL for the signed school APK.');
+ let u;try{u=new URL(raw);}catch{throw fail('Enter a valid HTTPS APK download URL.');}
+ if(u.protocol!=='https:'||u.username||u.password||!u.hostname.includes('.')||u.hash||/\/download\/(?:android|resultforge)\.apk\/?$/i.test(u.pathname)&&u.hostname==='result-forge.onrender.com')throw fail('Use the hosted school APK URL, not the share link or the generic ResultForge installer.');
+ return u.href;
+}
+function apkVersion(raw){if(raw===null||raw==='')return null;if(typeof raw!=='string'||!/^\d{1,5}(?:\.\d{1,5}){1,3}$/.test(raw))throw fail('Enter a version such as 1.0.0 or leave it blank.');return raw;}
 async function save(pool,b){
  const {email,schoolId,enabled,slug,displayName,primaryColor,accentColor}=b||{},domain=String(b?.customDomain||'').trim().toLowerCase()||null;
  if(typeof enabled!=='boolean'||!slugOK(slug)||typeof displayName!=='string'||!displayName.trim()||displayName.trim().length>100||/[\x00-\x1f\x7f]/.test(displayName)||!colorOK(primaryColor)||!colorOK(accentColor)||domain&&!domainOK(domain))throw fail('Enter a school name, unique lowercase URL slug, valid colors and optional domain without https:// or a path.');
  const logo=b.logo===undefined?undefined:validLogo(b.logo);
+ const apk=b.apkDownloadUrl===undefined?undefined:apkURL(b.apkDownloadUrl),version=b.apkVersion===undefined?undefined:apkVersion(b.apkVersion);
  try{return await access.txn(pool,async c=>{const school=await access.target(c,email,schoolId);
  const old=(await c.query(select+' WHERE user_email=$1',[school])).rows[0];
  if(old&&old.slug!==slug)throw fail('The school link is permanent. Keep its saved URL slug.');
- await c.query(`INSERT INTO rf_school_branding(user_email,enabled,slug,display_name,primary_color,accent_color,custom_domain,logo) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
- ON CONFLICT(user_email) DO UPDATE SET enabled=excluded.enabled,display_name=excluded.display_name,primary_color=excluded.primary_color,accent_color=excluded.accent_color,custom_domain=excluded.custom_domain,logo=excluded.logo,updated_at=now()`,[school,enabled,slug,displayName.trim(),primaryColor,accentColor,domain,logo===undefined?old?.logo||null:logo]);
+ await c.query(`INSERT INTO rf_school_branding(user_email,enabled,slug,display_name,primary_color,accent_color,custom_domain,logo,apk_download_url,apk_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+ ON CONFLICT(user_email) DO UPDATE SET enabled=excluded.enabled,display_name=excluded.display_name,primary_color=excluded.primary_color,accent_color=excluded.accent_color,custom_domain=excluded.custom_domain,logo=excluded.logo,apk_download_url=excluded.apk_download_url,apk_version=excluded.apk_version,updated_at=now()`,[school,enabled,slug,displayName.trim(),primaryColor,accentColor,domain,logo===undefined?old?.logo||null:logo,apk===undefined?old?.apk_download_url||null:apk,(apk===null?null:version===undefined?old?.apk_version||null:version)]);
  await c.query('INSERT INTO rf_school_access_history(user_email,action,details) VALUES($1,$2,$3)',[school,'branding',enabled?'White Label branding enabled or updated':'White Label branding disabled']);
  return {ok:true,branding:await settings(c,school)};});}catch(e){if(e.code==='23505')throw fail('This school link or domain is already assigned to another school.',409);throw e;}
 }
@@ -62,15 +73,23 @@ function assertSchool(req,email){if(req.schoolBrand&&req.schoolBrand.user_email!
 function render(html,req){
  const r=req.schoolBrand;if(!r)return html;
  const prefix=req.brandPrefix||'',name=escape(r.display_name),logo=prefix+'/brand-logo';
- return html.replace('<head>',()=>'<head><base href="/"><meta name="rf-brand-prefix" content="'+escape(prefix)+'"><meta name="rf-brand-name" content="'+name+'"><meta name="rf-brand-logo" content="'+logo+'"><link rel="manifest" href="'+prefix+'/brand-manifest.json"><meta name="theme-color" content="'+r.primary_color+'"><script src="/school-brand-ui.js?v=1"></script>')
+ const apk=!!r.apk_download_url,download=prefix+'/download/android.apk';
+ const apkCard=apk?'<div class="rf-brand-app-card no-print"><strong>School Android app</strong><a class="rf-brand-apk-link" href="'+download+'" target="_blank" rel="noopener noreferrer">Download Android App (APK)</a><button type="button" class="rf-brand-share" data-apk-link="'+download+'">Share app link</button><small class="rf-brand-share-status" role="status"></small></div>':'';
+ return html.replace('<head>',()=>'<head><base href="/"><meta name="rf-brand-prefix" content="'+escape(prefix)+'"><meta name="rf-brand-name" content="'+name+'"><meta name="rf-brand-logo" content="'+logo+'"><link rel="manifest" href="'+prefix+'/brand-manifest.json"><meta name="theme-color" content="'+r.primary_color+'"><script src="/school-brand-ui.js?v=2"></script>')
  .replace(/<title>ResultForge/g,()=>'<title>'+name)
  .replace(/Result<span>Forge<\/span>/g,()=>name)
  .replace(/<strong>ResultForge<\/strong>/g,()=>'<strong>'+name+'</strong>')
  .replace(/(?:src|href)="\/?school-mark\.svg"/g,m=>m.split('=')[0]+'="'+logo+'"')
  .replace(/href="\/(\?portal=admin|role-portal\.html\?role=(?:staff|student))"/g,(_,p)=>'href="'+prefix+'/'+p+'"')
  .replace('<body','<body data-white-label="true"')
+ .replace(/class="rf-apk-download (rf-(?:login|sidebar)-download)" href="\/download\/resultforge\.apk" download="ResultForge\.apk"/g,(_,cls)=>apk?'class="rf-apk-download rf-brand-apk '+cls+'" href="'+download+'" target="_blank" rel="noopener noreferrer"':'class="rf-apk-download '+cls+'" href="#" hidden')
+ .replace('<div id="rpProfile" class="rf-profile-grid">',()=>apkCard+'<div id="rpProfile" class="rf-profile-grid">')
+ .replace('<div id="rpStaffProfile" class="rf-profile-grid">',()=>apkCard+'<div id="rpStaffProfile" class="rf-profile-grid">')
+ .replace('<p id="rpAuthMessage"',()=>apkCard+'<p id="rpAuthMessage"')
+ .replace(/(<header class="page-title"><div><h2 id="rfAccountSettingsTitle"[^]*?<\/header>)/,(_,header)=>header+apkCard)
  .replace('</head>','<style>:root{--brand-primary:'+r.primary_color+';--brand-accent:'+r.accent_color+';--action:var(--brand-primary);--action-ink:var(--brand-primary)}'+
- 'body[data-white-label] .hrn-logo,body[data-white-label] #demoLoginBtn,body[data-white-label] .login-divider,body[data-white-label] #showSignUpBtn,body[data-white-label] #signUpView,body[data-white-label] .rf-apk-download{display:none!important}'+
+ 'body[data-white-label] .hrn-logo,body[data-white-label] #demoLoginBtn,body[data-white-label] .login-divider,body[data-white-label] #showSignUpBtn,body[data-white-label] #signUpView,body[data-white-label] .rf-apk-download:not(.rf-brand-apk){display:none!important}'+
+ 'body[data-white-label] .rf-brand-app-card{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:16px 0;padding:14px;border:1px solid #dce6f4;border-radius:14px;background:var(--paper,#fff)}body[data-white-label] .rf-brand-app-card strong{width:100%}body[data-white-label] .rf-brand-app-card a,body[data-white-label] .rf-brand-app-card button{padding:10px 12px;border-radius:8px;background:var(--brand-primary);color:white;border:0;text-decoration:none;font:inherit;font-weight:700;cursor:pointer}body[data-white-label] .rf-brand-app-card small{width:100%;overflow-wrap:anywhere}'+
  'body[data-white-label] #loginForm>p:has(#showSignUpBtn){display:none!important}'+
  'body[data-white-label] .rf-brand,body[data-white-label] .rp-brand{white-space:normal!important;overflow-wrap:anywhere;min-width:0;line-height:1.15}'+
  'body[data-white-label] .rf-brand img,body[data-white-label] .rp-brand img{object-fit:contain;background:white;border-radius:10px;flex-shrink:0}'+
@@ -80,4 +99,5 @@ function render(html,req){
 }
 function logo(req,res){const r=req.schoolBrand;if(!r)return res.sendStatus(404);if(!r.logo)return res.sendFile(require('path').join(__dirname,'school-mark.svg'));const [,mime,data]=r.logo.match(/^data:image\/(png|jpeg);base64,(.*)$/);res.set('X-Content-Type-Options','nosniff').type('image/'+mime).send(Buffer.from(data,'base64'));}
 function manifest(req,res){const r=req.schoolBrand;if(!r)return res.sendStatus(404);const prefix=req.brandPrefix||'';res.type('application/manifest+json').json({id:prefix+'/',name:r.display_name,short_name:r.display_name.slice(0,32),start_url:prefix+'/',scope:prefix+'/',display:'standalone',background_color:'#ffffff',theme_color:r.primary_color,icons:[{src:prefix+'/brand-logo',sizes:'any',type:r.logo?.startsWith('data:image/png')?'image/png':r.logo?'image/jpeg':'image/svg+xml',purpose:'any'}]});}
-module.exports={schema,settings,save,middleware,assertSchool,render,logo,manifest};
+function download(req,res){const r=req.schoolBrand;if(!r?.apk_download_url)return res.status(404).send('This school has not published its Android app yet.');res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}).redirect(302,r.apk_download_url);}
+module.exports={schema,settings,save,middleware,assertSchool,render,logo,manifest,download};

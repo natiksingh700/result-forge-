@@ -31,6 +31,7 @@ app.use(cors({exposedHeaders:['X-Roster-Version']}));
 app.use(express.json({ limit: '50mb' }));
 app.use(whiteLabel.middleware({query:(...args)=>pool.query(...args)},()=>dbReady));
 app.get('/brand-logo',whiteLabel.logo);
+app.get('/download/android.apk',whiteLabel.download);
 app.get('/brand-manifest.json',whiteLabel.manifest);
 app.get('/school-brand-ui.js',(req,res)=>res.sendFile(path.join(__dirname,'school-brand-ui.js')));
 // Serve only the pinned on-device face model files, not the package tree.
@@ -43,7 +44,7 @@ const appRevision=crypto.createHash('sha256').update(process.env.RENDER_GIT_COMM
     ['index.html','role-portal.html','role-portal.js','portal.css','premium.css','assets/campus-premium.webp','app-layout.js','app-layout.css','app-update.js','android-app.js','session-startup.js','server.js'].map(file=>fs.readFileSync(path.join(__dirname,file))).reduce((a,b)=>Buffer.concat([a,b]),Buffer.alloc(0))
 ).digest('hex').slice(0,24);
 app.get('/api/app-version',(req,res)=>{
-    res.set('Cache-Control','no-store').json({revision:appRevision,apkVersion});
+    res.set('Cache-Control','no-store').json(req.schoolBrand?{revision:appRevision,apkVersion:req.schoolBrand.apk_download_url&&req.schoolBrand.apk_version||'0.0.0',apkDownloadPath:req.schoolBrand.apk_download_url?(req.brandPrefix||'')+'/download/android.apk':null}:{revision:appRevision,apkVersion});
 });
 app.get(['/', '/index.html'],(req,res)=>{
     res.set('Cache-Control','no-store').type('html').send(whiteLabel.render(fs.readFileSync(path.join(__dirname,'index.html'),'utf8').replace('__RF_APP_RELEASE__',appRevision),req));
@@ -53,6 +54,7 @@ app.get('/role-portal.html',(req,res)=>{
 });
 // The signed public Android installer is the only exposed file from android/.
 app.get('/download/resultforge.apk',(req,res)=>{
+    if(req.schoolBrand)return whiteLabel.download(req,res);
     res.set('Content-Type','application/vnd.android.package-archive');
     res.set('Cache-Control','public, max-age=300');
     res.set('X-Content-Type-Options','nosniff');
