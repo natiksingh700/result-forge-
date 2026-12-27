@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="money-report.css?v=11">
     <link rel="icon" href="school-mark.svg" type="image/svg+xml">
     <link rel="stylesheet" href="school.css?v=9">
-    <link rel="stylesheet" href="staff-attendance.css?v=12">
+    <link rel="stylesheet" href="staff-attendance.css?v=13">
     <link rel="stylesheet" href="profit-loss.css?v=1">
     <link rel="stylesheet" href="app-layout.css?v=1">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
@@ -133,6 +133,7 @@
                 <span class="sidebar-section-label">Staff</span>
                 <button type="button" class="btn-secondary tab-btn sidebar-item" id="navStaffSectionBtn" aria-expanded="false" aria-controls="staffSubnav"><i class="ph ph-identification-badge"></i><span>Staff Management</span><span class="account-chevron" aria-hidden="true">▾</span></button>
                 <div id="staffSubnav" hidden>
+                    <button type="button" class="btn-secondary tab-btn sidebar-item" id="navStaffRulesBtn"><i class="ph ph-clock"></i><span>Attendance Rules &amp; School Timings</span></button>
                     <button type="button" class="btn-secondary tab-btn sidebar-item" id="navStaffDatabaseBtn"><i class="ph ph-users"></i><span>Staff Database</span></button>
                     <button type="button" class="btn-secondary tab-btn sidebar-item" id="navStaffAttendanceBtn"><i class="ph ph-calendar-check"></i><span>Staff Attendance</span></button>
                 </div>
@@ -196,6 +197,26 @@
  <p id="staffMessage" role="status" aria-live="polite"></p>
  <p id="staffDemo" class="staffNotice" hidden>Shared demo: enrollment and attendance changes are disabled to protect staff privacy. Sign in to a private school account to try them.</p>
  <div id="staffWriteArea">
+  <section id="staffRulesPage" hidden>
+   <div class="staffRulesOverview"><h3>Current school rules (IST)</h3><p id="staffRulesCurrent" role="status"></p><p class="staffHint">Set the rules for this school only. Changes never alter past attendance.</p></div>
+   <form id="staffRulesForm" class="staffPanel staffRulesPanel">
+    <fieldset class="staffRuleGroup"><legend>1. School hours</legend><div class="staffRulesGrid">
+     <label>School opening <input name="opening" type="time" required value="09:00"></label>
+     <label>School closing <input name="closing" type="time" required value="15:00"></label>
+     <label>Entry cutoff / auto absence <input name="entryCutoff" type="time" required value="14:30"></label>
+    </div><p class="staffHint">At entry cutoff, a day with any Present staff is a working day; unmarked eligible staff are Absent. Zero Present means automatic holiday unless explicitly corrected.</p></fieldset>
+    <fieldset class="staffRuleGroup"><legend>2. Full Day / Half Day timings</legend><div class="staffRulesGrid">
+     <label>Half Day if entry after <input name="halfArrival" type="time" required value="10:00"></label>
+     <label>Full Day departure from <input id="staffFullDeparture" name="fullDeparture" type="time" required value="14:00"></label>
+     <div class="staffLinkedRule"><strong>Half Day if departure before</strong><output id="staffHalfDeparture" for="staffFullDeparture" aria-live="polite">2:00 pm</output><small>Automatically linked to Full Day departure time.</small></div>
+    </div><div class="staffRuleExamples" aria-live="polite">
+     <div class="staffRuleFull"><strong>Full Day</strong><p id="staffFullRulePreview"></p></div>
+     <div class="staffRuleHalf"><strong>Half Day</strong><p id="staffHalfRulePreview"></p></div>
+    </div><p class="staffHint">Arrivals after opening but no later than the half-day threshold are marked Late. Both Entry and Departure face scans are required for automatic day classification. Missing departure after closing is flagged for review.</p></fieldset>
+    <p class="staffHint">If attendance has already started or the day is finalized, changes take effect tomorrow. Departure after closing still counts when marked on the same calendar date.</p>
+    <button class="btn-primary" type="submit">Save attendance rules</button>
+   </form><p id="staffRulesMessage" role="status" class="staffInlineMessage"></p>
+  </section>
   <section id="staffDatabasePage" hidden>
    <div class="staffPageBar"><div><h3>Staff directory</h3><p>Manage staff details and face enrollment. Attendance records are in Staff Attendance.</p></div><button type="button" id="staffAddOpen" class="btn-primary">+ Add staff</button></div>
    <div id="staffDatabaseSummary" class="staffSummary staffDatabaseSummary"></div>
@@ -208,10 +229,6 @@
   </section>
   <section id="staffAttendancePage" hidden>
    <div class="staffToolbar"><label>Attendance date <input id="staffDate" type="date" required></label><button id="staffExport" class="btn-secondary" type="button">Download monthly CSV</button></div>
-   <details class="staffRegisterDetails" id="staffRulesDetails"><summary>Attendance rules &amp; school timings</summary>
-   <p class="staffHint" id="staffRulesCurrent"></p><form id="staffRulesForm" class="staffPanel staffRulesPanel"><div class="staffRulesGrid">
-    <label>School opening <input name="opening" type="time" required value="09:00"></label><label>Half day if entry after <input name="halfArrival" type="time" required value="10:00"></label><label>Full day departure from <input name="fullDeparture" type="time" required value="14:00"></label><label>School closing <input name="closing" type="time" required value="15:00"></label><label>Entry cutoff / auto absence <input name="entryCutoff" type="time" required value="14:30"></label></div>
-    <p class="staffHint">Arrivals after opening, but not after the half-day arrival time, are marked Late. Arrive after the half-day threshold or depart before the full-day departure time = Half Day. Departure after closing still counts if marked on the same date. If attendance has already started or the day is finalized, changes take effect tomorrow. Previous records keep their original rules.</p><button class="btn-primary" type="submit">Save attendance rules</button></form><p id="staffRulesMessage" role="status" class="staffInlineMessage"></p></details>
    <p id="staffCutoffNotice" class="staffNotice" role="status">Entry and departure attendance use your school's timings.</p><div id="staffSummary" class="staffSummary"></div>
    <div id="staffAttendanceWrite" class="staffGrid" hidden>
   <section class="staffPanel"><h3>Camera attendance</h3><label>Confirm staff identity <select id="staffScanPerson"></select></label><p class="staffHint">Keep your face centered, close to the camera, with good front lighting. Two live frames will be checked. Select Entry when arriving and Departure when leaving. A live face check is required for both.</p><div id="staffPunchStatus" class="staffPunchStatus" role="status">Choose a staff member to see today’s entry and departure.</div><video id="staffCamera" muted playsinline hidden></video><div class="staffActions"><button class="btn-secondary" id="staffStartCamera" type="button">Start camera</button><button class="btn-primary" id="staffScan" type="button" disabled>Mark Entry</button><button class="btn-primary staffDepartureBtn" id="staffScanDeparture" type="button" disabled>Mark Departure</button><button class="btn-secondary" id="staffStopCamera" type="button">Stop</button></div><p id="staffScanMessage" class="staffInlineMessage" role="status" aria-live="polite"></p><small>Use under staff/admin supervision. Face and live-image checks can make mistakes. Do not use as the sole basis for pay or disciplinary decisions.</small></section>
@@ -1403,7 +1420,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
     <script src="school-state.js?v=2"></script><script src="results.js"></script>
-    <script src="document.js?v=2.54"></script>
+    <script src="document.js?v=2.55"></script>
     <script src="fee-request.js?v=2"></script>
     <script src="fee-ledger.js?v=1.11"></script>
     <script src="transport-register.js?v=6"></script>
@@ -1413,10 +1430,10 @@
     <script src="profit-loss.js?v=4"></script>
     <script src="transfer-tools.js?v=1.9"></script>
     <script src="gate-pass.js?v=2"></script>
-    <script src="staff-attendance.js?v=14"></script>
+    <script src="staff-attendance.js?v=15"></script>
     <script src="transfer-certificate.js?v=3"></script>
     <script src="school.js?v=4"></script>
-    <script src="app-layout.js?v=1"></script>
+    <script src="app-layout.js?v=2"></script>
     <script src="app-update.js?v=1"></script>
 </body>
 </html>

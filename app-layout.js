@@ -47,6 +47,7 @@
    ['navShowProfitLossBtn','Loss & profit','Monthly and yearly financial performance','accounts']
   ]},
   staff:{title:'Staff',icon:'staff',description:'Manage staff and attendance',items:[
+   ['navStaffRulesBtn','Attendance rules & school timings','Opening, closing and full/half-day rules','attendance'],
    ['navStaffDatabaseBtn','Staff database','Staff details and face enrollment','staff'],
    ['navStaffAttendanceBtn','Staff attendance','Camera attendance, calendar and history','attendance']
   ]},
