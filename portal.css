@@ -90,3 +90,10 @@
 @media(min-width:761px) and (max-width:950px){.rf-member-hero{padding-right:250px;grid-template-columns:66px minmax(0,1fr)}.rf-member-hero::after{width:40%}.rf-member-hero .rp-avatar-wrap .rf-portal-avatar,.rf-member-hero .rp-initials{width:66px;height:66px}}
 
 #rpProfileForm{margin-top:17px;padding-top:17px;border-top:1px solid #dfe8f2}#rpProfileForm h3{margin:0;font-size:16px;color:#244970}#rpProfileForm .rp-profile-hint{margin:0;color:#637b95;font-size:12px}#rpProfileForm #rpMissingFields{grid-template-columns:1fr}#rpProfileForm #rpMissingFields label{font-size:13px;color:#284e75}#rpProfileForm #rpMissingFields textarea{resize:vertical}#rpProfileMessage{margin:0;color:#345c86;font-size:12px}
+
+/* Staff account: structured, read-only details from the authenticated school record. */
+#rpStaffProfile{margin:14px 0;min-width:0}#rpStaffProfile strong{overflow-wrap:anywhere}
+.rp-account-actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;border-top:1px solid #e3ebf5;padding-top:15px;margin-top:19px}
+.rp-account-actions p{font-size:12px;line-height:1.6;max-width:70%;margin:0;color:#647b96}
+html:not(.rf-android-app) #rpDashboard[data-role=staff] #rpAccountCard{display:block;margin-top:18px}
+@media(max-width:480px){#rpStaffProfile{grid-template-columns:repeat(2,minmax(0,1fr))}.rp-account-actions p{max-width:100%}}
