@@ -11,6 +11,7 @@ if (typeof dns.setDefaultResultOrder === 'function') dns.setDefaultResultOrder('
 require('dotenv').config();
 
 const school = require('./school-data');
+const paymentSettings=require('./payment-settings-api');
 const academic = require('./academic-session');
 const app = express();
 const staffAttendance = require('./staff-attendance-api');
@@ -43,7 +44,7 @@ app.get('/download/resultforge.apk',(req,res)=>{
 });
 // Only publish browser assets. Keep tests and server modules private.
 app.use((req,res,next)=>{
-    if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:app-layout|app-update|android-app|activity-history|document|fee-ledger|transport-register|extra-fee-register|fee-request|money-report|profit-loss|results|school|school-state|transfer-tools|transfer-certificate|gate-pass|staff-attendance|script)\.js)$/.test(req.path))return next();
+    if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:payment-settings|app-layout|app-update|android-app|activity-history|document|fee-ledger|transport-register|extra-fee-register|fee-request|money-report|profit-loss|results|school|school-state|transfer-tools|transfer-certificate|gate-pass|staff-attendance|script)\.js)$/.test(req.path))return next();
     res.sendStatus(404);
 });
 app.use(express.static(__dirname, {
@@ -274,6 +275,7 @@ async function initDb() {
         await migration.query(`CREATE INDEX IF NOT EXISTS idx_fee_ledger_payments_student_year ON fee_ledger_payments (user_email, student_id, academic_year, payment_date, payment_time)`);
 
         await staffAttendance.setup(migration);
+        await paymentSettings.setup(migration);
         await migration.query('COMMIT');
     } catch (error) {
         await migration.query('ROLLBACK');
@@ -683,6 +685,7 @@ async function writeAuditEvent(req, event, db = pool) {
 school.install(app,{pool,dbReady,requireAuth,writeAuditEvent,secret:AUTH_TOKEN_SECRET});
 require('./report-api')(app, { pool, dbReady, requireAuth, writeAuditEvent });
 staffAttendance.install(app,{pool,dbReady,requireAuth,secret:AUTH_TOKEN_SECRET,writeAuditEvent});
+paymentSettings.install(app,{pool,dbReady,requireAuth});
 
 app.post('/api/client-audit', requireAuth, async (req, res) => {
     const key = String(req.body?.key || '').slice(0,180);
