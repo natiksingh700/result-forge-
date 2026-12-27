@@ -7,6 +7,7 @@ const tables = {
     student_session_profiles: ['student_id'],
     student_session_history: ['student_id','start_year'],
     user_settings: ['email'],
+    transfer_certificates: ['serial'],
     school_records: ['user_email'],
     fee_ledger_years: ['student_id', 'academic_year'],
     fee_ledger_month_discounts: ['student_id', 'academic_year', 'month'],
@@ -80,7 +81,7 @@ module.exports = (route, secret, audit) => {
                 'transport_ledger_payments',
                 'audit_events',
             ].includes(t);
-            const rows = ['report_folder_archives','report_cashbook_names','student_session_profiles','student_session_history','transport_route_rates','transport_route_changes','transport_ledger_years','transport_ledger_month_discounts','transport_ledger_payments','extra_fee_payments','exam_fee_amounts','material_fee_catalog'].includes(t) && !Object.hasOwn(archive.data,t) ? [] : archive.data[t];
+            const rows = ['transfer_certificates','report_folder_archives','report_cashbook_names','student_session_profiles','student_session_history','transport_route_rates','transport_route_changes','transport_ledger_years','transport_ledger_month_discounts','transport_ledger_payments','extra_fee_payments','exam_fee_amounts','material_fee_catalog'].includes(t) && !Object.hasOwn(archive.data,t) ? [] : archive.data[t];
             if (!Array.isArray(rows)) throw invalid('Incomplete backup.');
             const cols = (await c.query('SELECT * FROM ' + t + ' LIMIT 0')).fields
                 .map((x) => x.name)
