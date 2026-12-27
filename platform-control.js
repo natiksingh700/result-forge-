@@ -1,0 +1,102 @@
+'use strict';
+const crypto=require('node:crypto'),bcrypt=require('bcrypt');
+const features=Object.freeze({
+ academics:'Student database, results & gate pass',admit_cards:'Admit cards',transfer_certificates:'Transfer certificates',
+ student_attendance:'Student attendance',staff_management:'Staff database & staff attendance',staff_reports:'Staff daily reports',
+ homework:'Homework',regular_fee:'Regular school fee',transport_fee:'Transportation fee',uniform_fee:'Uniform fee',
+ exam_fee:'Examination fee',material_fee:'Material fee',accounting:'Account section / View Report',profit_loss:'Loss & Profit',
+ activity_history:'History & Activity',fee_qr:'School fee QR',student_portal:'Student login',staff_portal:'Staff login'
+});
+const feeFeatures={regular:'regular_fee',transport:'transport_fee',uniform:'uniform_fee',exam:'exam_fee',material:'material_fee'};
+const schema=`
+CREATE TABLE IF NOT EXISTS rf_platform_owner(
+ singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),email text NOT NULL,password_hash text NOT NULL,created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS rf_platform_sessions(
+ token_hash text PRIMARY KEY,expires_at timestamptz NOT NULL,password_hash text NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rf_platform_attempts(
+ attempt_key text PRIMARY KEY,attempts integer NOT NULL,until_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rf_school_feature_locks(
+ user_email text NOT NULL,feature text NOT NULL,locked_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(user_email,feature)
+);
+CREATE TABLE IF NOT EXISTS rf_platform_lock_history(
+ id bigserial PRIMARY KEY,user_email text NOT NULL,feature text NOT NULL,locked boolean NOT NULL,changed_at timestamptz NOT NULL DEFAULT now()
+);
+`;
+const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
+const normalize=s=>String(s||'').trim().toLowerCase();
+const fail=(message,status=400)=>Object.assign(new Error(message),{status});
+const lockedError=key=>fail((features[key]||'This feature')+' is locked by ResultForge Support. Contact the platform owner.',423);
+async function locks(db,email){return new Set((await db.query('SELECT feature FROM rf_school_feature_locks WHERE user_email=$1',[email])).rows.map(r=>r.feature));}
+async function assertUnlocked(db,email,...keys){if(!keys.length)return;const r=await db.query('SELECT feature FROM rf_school_feature_locks WHERE user_email=$1 AND feature=ANY($2::text[]) LIMIT 1',[email,keys]);if(r.rowCount)throw lockedError(r.rows[0].feature);}
+function adminFeature(url,method){
+ const p=url.toLowerCase(),match=(prefix)=>p===prefix||p.startsWith(prefix+'/');
+ if(match('/api/portal-admin/student-attendance')||match('/api/portal-admin/class-teacher'))return 'student_attendance';
+ if(match('/api/portal-admin/daily-reports'))return 'staff_reports';
+ if(match('/api/portal-admin/assignment'))return 'homework';
+ if(match('/api/portal-admin/qr'))return 'fee_qr';
+ if(match('/api/portal-admin/staff-view'))return 'staff_portal';
+ if(match('/api/staff-attendance'))return 'staff_management';
+ if(match('/api/fee-ledger'))return 'regular_fee';
+ if(match('/api/transport-ledger'))return 'transport_fee';
+ if(match('/api/extra-fees'))return feeFeatures[p.split('/')[3]];
+ if(match('/api/money-report')||match('/api/report-folders')||match('/api/salary'))return 'accounting';
+ if(match('/api/profit-loss'))return 'profit_loss';
+ if(match('/api/audit-events'))return 'activity_history';
+ if(match('/api/transfer-certificates'))return 'transfer_certificates';
+ if((match('/api/students')&&method!=='GET')||match('/api/migrate'))return 'academics';
+ return null;
+}
+function memberFeature(path){if(['/class-attendance','/student-attendance'].includes(path))return 'student_attendance';if(path.startsWith('/daily-reports'))return 'staff_reports';if(path.startsWith('/homework'))return 'homework';if(path==='/profile')return 'academics';return null;}
+const roleFeature=role=>role==='staff'?'staff_portal':'student_portal';
+async function checkSchoolRecordChange(db,email,before,after){
+ const l=await locks(db,email),eq=require('node:util').isDeepStrictEqual;
+ const groups={admit_cards:['cards','templates'],academics:['classes','subjects','policy'],regular_fee:['fees','admissionFees']};
+ for(const [key,fields] of Object.entries(groups))if(l.has(key)&&fields.some(f=>!eq(before?.[f]??(f==='cards'||f==='classes'?[]:{}),after?.[f]??(f==='cards'||f==='classes'?[]:{}))))throw lockedError(key);
+}
+function sameSecret(a,b){const x=Buffer.from(a||''),y=Buffer.from(b||'');return x.length===y.length&&crypto.timingSafeEqual(x,y);}
+function install(app,{pool,dbReady,requireAuth,secret}){
+ const ownerEmail=normalize(process.env.RF_PLATFORM_OWNER_EMAIL),setupHash=process.env.RF_PLATFORM_SETUP_HASH||'',setupExpires=process.env.RF_PLATFORM_SETUP_EXPIRES||'';
+ const cookieName='rf_platform_session';
+ const secure=process.env.RENDER==='true'||process.env.NODE_ENV==='production';
+ const cookieOpts={httpOnly:true,secure,sameSite:'strict',path:'/api/platform-control'};
+ const cookie=req=>{const match=(req.headers.cookie||'').match(/(?:^|;\s*)rf_platform_session=([A-Za-z0-9_-]{43})(?:;|$)/);return match?.[1]||'';};
+ const wrap=fn=>async(req,res)=>{res.set({'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'});try{await dbReady;if(!ownerEmail)throw fail('Platform access has not been configured.',503);
+  if(req.method!=='GET'&&req.headers.origin){const origin=new URL(req.headers.origin);if(origin.host!==req.get('host'))throw fail('Invalid request origin.',403);}
+  await fn(req,res);
+ }catch(e){if(!e.status)console.error('Platform control error',e.code||e.message);res.status(e.status||503).json({error:e.status?e.message:'Platform control temporarily unavailable.'});}};
+ const getOwner=async()=> (await pool.query('SELECT email,password_hash FROM rf_platform_owner WHERE singleton=true')).rows[0];
+ async function rate(req,type){
+  const key=hash(type+'|'+ownerEmail+'|'+(req.ip||'unknown'));
+  const r=(await pool.query(`INSERT INTO rf_platform_attempts(attempt_key,attempts,until_at) VALUES($1,1,now()+interval '15 minutes')
+    ON CONFLICT(attempt_key) DO UPDATE SET attempts=CASE WHEN rf_platform_attempts.until_at<=now() THEN 1 ELSE rf_platform_attempts.attempts+1 END,
+    until_at=CASE WHEN rf_platform_attempts.until_at<=now() THEN now()+interval '15 minutes' ELSE rf_platform_attempts.until_at END RETURNING attempts`,[key])).rows[0];if(r.attempts>10)throw fail('Too many attempts. Try again in 15 minutes.',429);
+ }
+ async function issue(res,passwordHash){const token=crypto.randomBytes(32).toString('base64url');await pool.query('DELETE FROM rf_platform_sessions WHERE expires_at<=now()');await pool.query("INSERT INTO rf_platform_sessions(token_hash,expires_at,password_hash) VALUES($1,now()+interval '8 hours',$2)",[hash(token),passwordHash]);res.cookie(cookieName,token,{...cookieOpts,maxAge:8*60*60*1000});res.json({ok:true});}
+ async function authorize(req){const token=cookie(req);if(!token)throw fail('Sign in to Platform Control.',401);const x=await pool.query('SELECT 1 FROM rf_platform_sessions s JOIN rf_platform_owner o ON o.singleton AND o.password_hash=s.password_hash WHERE s.token_hash=$1 AND s.expires_at>now() AND o.email=$2',[hash(token),ownerEmail]);if(!x.rowCount)throw fail('Sign in to Platform Control.',401);}
+ app.get('/api/platform-control/status',wrap(async(req,res)=>{const o=await getOwner();res.json({setupRequired:!o,configured:true});}));
+ app.post('/api/platform-control/setup',wrap(async(req,res)=>{
+  await rate(req,'setup');const {code,password,email}=req.body||{};
+  if(setupExpires&&(!Number.isFinite(Date.parse(setupExpires))||Date.parse(setupExpires)<=Date.now()))throw fail('This setup code has expired. Contact the platform owner.',401);
+  if(normalize(email)!==ownerEmail||typeof code!=='string'||code.length!==43||!/^[a-f0-9]{64}$/.test(setupHash)||!sameSecret(hash(code),setupHash))throw fail('Invalid setup code or email.',401);
+  if(typeof password!=='string'||password.length<14||Buffer.byteLength(password)>72)throw fail('Choose a password of at least 14 characters (maximum 72 bytes).');
+  const p=await bcrypt.hash(password,12);const r=await pool.query('INSERT INTO rf_platform_owner(singleton,email,password_hash) VALUES(true,$1,$2) ON CONFLICT DO NOTHING',[ownerEmail,p]);if(!r.rowCount)throw fail('Platform owner is already set up. Sign in instead.',409);await issue(res,p);
+ }));
+ app.post('/api/platform-control/login',wrap(async(req,res)=>{await rate(req,'login');const {email,password}=req.body||{},o=await getOwner();if(!o||normalize(email)!==ownerEmail||o.email!==ownerEmail||typeof password!=='string'||Buffer.byteLength(password)>72||!await bcrypt.compare(password,o.password_hash))throw fail('Invalid email or password.',401);await issue(res,o.password_hash);}));
+ app.post('/api/platform-control/logout',wrap(async(req,res)=>{const t=cookie(req);if(t)await pool.query('DELETE FROM rf_platform_sessions WHERE token_hash=$1',[hash(t)]);res.clearCookie(cookieName,cookieOpts);res.json({ok:true});}));
+ app.get('/api/platform-control/schools',wrap(async(req,res)=>{await authorize(req);const r=await pool.query(`SELECT lower(u.email) AS email,coalesce(nullif(s.school_name,''),u.email) AS name,
+ coalesce((SELECT jsonb_agg(jsonb_build_object('feature',l.feature,'locked_at',l.locked_at) ORDER BY l.feature) FROM rf_school_feature_locks l WHERE l.user_email=lower(u.email)),'[]'::jsonb) AS locked
+ FROM users u LEFT JOIN user_settings s ON lower(s.email)=lower(u.email) WHERE lower(u.email)<>'demo@school.com' ORDER BY name,email`);res.json({features,schools:r.rows});}));
+ app.put('/api/platform-control/lock',wrap(async(req,res)=>{await authorize(req);const {email,feature,locked}=req.body||{},school=normalize(email);
+  if(!Object.hasOwn(features,feature)||typeof locked!=='boolean'||!school||school==='demo@school.com')throw fail('Select a valid school and feature.');
+  const c=await pool.connect();try{await c.query('BEGIN');const exists=await c.query('SELECT 1 FROM users WHERE lower(email)=$1',[school]);if(!exists.rowCount)throw fail('School not found.',404);
+   const result=locked?await c.query('INSERT INTO rf_school_feature_locks(user_email,feature) VALUES($1,$2) ON CONFLICT DO NOTHING',[school,feature]):await c.query('DELETE FROM rf_school_feature_locks WHERE user_email=$1 AND feature=$2',[school,feature]);
+   if(result.rowCount)await c.query('INSERT INTO rf_platform_lock_history(user_email,feature,locked) VALUES($1,$2,$3)',[school,feature,locked]);
+   await c.query('COMMIT');res.json({ok:true,locked});}catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
+ }));
+ app.get('/api/platform-control/history',wrap(async(req,res)=>{await authorize(req);res.json({history:(await pool.query('SELECT user_email,feature,locked,changed_at FROM rf_platform_lock_history ORDER BY id DESC LIMIT 200')).rows});}));
+ app.get('/api/feature-access',requireAuth,async(req,res)=>{try{await dbReady;res.set('Cache-Control','no-store').json({locked:[...await locks(pool,req.user.email)]});}catch(e){res.status(503).json({error:'Feature access could not be checked.'});}});
+}
+module.exports={features,feeFeatures,schema,locks,assertUnlocked,adminFeature,memberFeature,roleFeature,lockedError,checkSchoolRecordChange,install};
