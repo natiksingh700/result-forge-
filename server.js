@@ -169,6 +169,10 @@ async function initDb() {
         await migration.query(`
             DO $$ BEGIN
                 ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS principal_sig_img TEXT;
+                ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS school_address TEXT;
+                ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS school_pan TEXT;
+                ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS school_phone TEXT;
+                ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS school_contact_email TEXT;
             EXCEPTION WHEN duplicate_column THEN NULL;
             END $$;
         `);
@@ -224,8 +228,8 @@ async function initDb() {
             ELSIF TG_TABLE_NAME = 'user_settings' THEN
               owner_email := COALESCE(r->>'email',''); cat := 'settings'; ent := 'school_settings'; eid := owner_email;
               summary_text := 'School settings changed';
-              o := CASE WHEN o IS NULL THEN NULL ELSE (o-'logo_img'-'watermark_img'-'principal_sig_img') || jsonb_build_object('has_logo',COALESCE((o->>'logo_img')<>'',false),'has_watermark',COALESCE((o->>'watermark_img')<>'',false),'has_principal_signature',COALESCE((o->>'principal_sig_img')<>'',false)) END;
-              n := CASE WHEN n IS NULL THEN NULL ELSE (n-'logo_img'-'watermark_img'-'principal_sig_img') || jsonb_build_object('has_logo',COALESCE((n->>'logo_img')<>'',false),'has_watermark',COALESCE((n->>'watermark_img')<>'',false),'has_principal_signature',COALESCE((n->>'principal_sig_img')<>'',false)) END;
+              o := CASE WHEN o IS NULL THEN NULL ELSE (o-'logo_img'-'watermark_img'-'principal_sig_img'-'school_pan') || jsonb_build_object('has_logo',COALESCE((o->>'logo_img')<>'',false),'has_watermark',COALESCE((o->>'watermark_img')<>'',false),'has_principal_signature',COALESCE((o->>'principal_sig_img')<>'',false)) END;
+              n := CASE WHEN n IS NULL THEN NULL ELSE (n-'logo_img'-'watermark_img'-'principal_sig_img'-'school_pan') || jsonb_build_object('has_logo',COALESCE((n->>'logo_img')<>'',false),'has_watermark',COALESCE((n->>'watermark_img')<>'',false),'has_principal_signature',COALESCE((n->>'principal_sig_img')<>'',false)) END;
             ELSIF TG_TABLE_NAME = 'students' THEN
               owner_email := COALESCE(r->>'user_email',''); sid := r->>'id'; sname := r->>'studentName'; sclass := r->>'classSection';
               cat := 'student'; ent := 'student'; eid := sid; summary_text := 'Student record changed: '||COALESCE(sname,sid,'');
@@ -685,7 +689,8 @@ async function writeAuditEvent(req, event, db = pool) {
 school.install(app,{pool,dbReady,requireAuth,writeAuditEvent,secret:AUTH_TOKEN_SECRET});
 require('./report-api')(app, { pool, dbReady, requireAuth, writeAuditEvent });
 staffAttendance.install(app,{pool,dbReady,requireAuth,secret:AUTH_TOKEN_SECRET,writeAuditEvent});
-paymentSettings.install(app,{pool,dbReady,requireAuth});
+// Payment collection was cancelled. Retain legacy preference table only for signed backup compatibility.
+app.all('/api/payment-settings',requireAuth,(_req,res)=>res.status(410).json({error:'Online payment settings are no longer available.'}));
 
 app.post('/api/client-audit', requireAuth, async (req, res) => {
     const key = String(req.body?.key || '').slice(0,180);
@@ -1029,7 +1034,7 @@ app.get('/api/settings', requireAuth, async (req, res) => {
     
     try {
         const result = await pool.query(
-            `SELECT * FROM user_settings WHERE email = $1`,
+            `SELECT email,logo_img,watermark_img,principal_sig_img,logo_settings,school_name,school_tagline,school_affiliation,school_board,result_theme,remove_logo_bg,school_address,school_phone,school_contact_email FROM user_settings WHERE email = $1`,
             [email]
         );
         if (result.rows.length === 0) {
@@ -1039,6 +1044,26 @@ app.get('/api/settings', requireAuth, async (req, res) => {
     } catch(err) {
         res.status(500).json({ error: err.message });
     }
+});
+
+const profileFields=['school_name','school_tagline','school_address','school_pan','school_affiliation','school_board','school_phone','school_contact_email'];
+const profileColumns=profileFields.join(',');
+app.get('/api/school-profile',requireAuth,async(req,res)=>{
+    res.set('Cache-Control','no-store');
+    try{await dbReady;const email=req.user.email;const row=(await pool.query('SELECT '+profileColumns+' FROM user_settings WHERE email=$1',[email])).rows[0]||{};res.json({...Object.fromEntries(profileFields.map(k=>[k,row[k]??''])),demo:email==='demo@school.com'});}
+    catch(e){res.status(500).json({error:'Unable to load school details.'});}
+});
+app.put('/api/school-profile',requireAuth,async(req,res)=>{
+    res.set('Cache-Control','no-store');const email=req.user.email;
+    if(email==='demo@school.com')return res.status(403).json({error:'Shared demo is read-only for school details.'});
+    const limits=[200,200,500,10,100,100,40,200],values=[];
+    for(let i=0;i<profileFields.length;i++){const v=req.body?.[profileFields[i]];if(typeof v!=='string'||v.trim().length>limits[i])return res.status(400).json({error:'Enter valid school details.'});values.push(v.trim());}
+    values[3]=values[3].toUpperCase();
+    if(!values[0]||(values[3]&&!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(values[3])))return res.status(400).json({error:'Enter a school name and valid optional PAN.'});
+    if(!['none','Affiliated to C.B.S.E. New Delhi','Affiliated to I.C.S.E. New Delhi','Affiliated to U.P. Board','Affiliated to State Board'].includes(values[5]))return res.status(400).json({error:'Choose a valid board.'});
+    if(values[7]&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values[7]))return res.status(400).json({error:'Enter a valid school email.'});
+    try{await dbReady;const row=(await pool.query('INSERT INTO user_settings(email,'+profileColumns+') VALUES($1,'+profileFields.map((_,i)=>'$'+(i+2)).join(',')+') ON CONFLICT(email) DO UPDATE SET '+profileFields.map(k=>k+'=excluded.'+k).join(',')+' RETURNING '+profileColumns,[email,...values])).rows[0];res.json({...row,demo:false});}
+    catch(e){res.status(500).json({error:'Unable to save school details.'});}
 });
 
 app.post('/api/settings', requireAuth, async (req, res) => {

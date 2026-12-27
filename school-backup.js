@@ -146,6 +146,7 @@ module.exports = (route, secret, audit) => {
                         !old.rows.some(({ item }) =>
                             cols.every((k) => {
                                 // Old signed archives predate optional expense metadata. Treat absence as null.
+                                if(t==='user_settings'&&['school_address','school_pan','school_phone','school_contact_email'].includes(k)&&!Object.hasOwn(row,k))return true;
                                 if(t==='staff_attendance_people'&&k==='archived_at'||t==='student_session_profiles'&&k==='admission_date'||t==='report_entries' && ['party_type','expense_category'].includes(k))
                                     return (item[k]??null)===(row[k]??null);
                                 return JSON.stringify(item[k]) === JSON.stringify(row[k]);

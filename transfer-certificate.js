@@ -171,7 +171,10 @@
             select.replaceChildren();
             options();
             input('school').value = localStorage.getItem('instName_'+account)||'';
-            input('board').value = ['boardSelect_','instAffiliation_'].map(k=>localStorage.getItem(k+account)).filter(Boolean).join(' · ');
+            input('address').value = localStorage.getItem('instAddress_'+account)||'';
+            input('phone').value = localStorage.getItem('instPhone_'+account)||'';
+            input('email').value = localStorage.getItem('instContactEmail_'+account)||'';
+            input('board').value = ['boardSelect_','instAffiliation_'].map(k=>localStorage.getItem(k+account)).filter(x=>x&&x!=='none').join(' · ');
             const today = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
             input('issued').value = input('left').value = today;
             dates.forEach(k=>input(k).max=today);

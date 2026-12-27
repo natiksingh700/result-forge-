@@ -1,51 +1,14 @@
 (() => {
  'use strict';
- const $=id=>document.getElementById(id),months=[['April','04'],['May','05'],['June','06'],['July','07'],['August','08'],['September','09'],['October','10'],['November','11'],['December','12'],['January','01'],['February','02'],['March','03']];
+ const $=id=>document.getElementById(id),form=$('rfSchoolProfileForm');
+ const fields=['school_name','school_tagline','school_address','school_pan','school_affiliation','school_board','school_phone','school_contact_email'];
  let generation=0;
- const providers={none:'Not selected',razorpay:'Razorpay',cashfree:'Cashfree',phonepe:'PhonePe Business',paytm:'Paytm Business',bank:'Bank merchant QR'};
- async function api(method='GET',body){
-  const token=sessionStorage.getItem('authToken');if(!token)throw Error('Sign in again to open payment settings.');
-  const r=await fetch('/api/payment-settings',{method,cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
-  const result=await r.json();if(!r.ok)throw Error(result.error||'Payment settings unavailable.');return result;
- }
- function text(id,s){$(id).textContent=s;}
- function state(result){
-  $('rfPaymentProvider').value=result.provider;
-  $('rfPaymentProvider').disabled=!!result.demo;
-  $('rfSavePaymentProvider').disabled=!!result.demo;
-  text('rfPaymentConnection','Not connected — automatic QR & receipts disabled');
-  text('rfPaymentStatus',result.demo?'Demo account: payment settings cannot be saved.':(result.provider==='none'?'Choose your school’s existing merchant service.':'Provider preference: '+providers[result.provider]+'. Merchant verification is still required.'));
- }
- async function openSettings(){
-  const dlg=$('rfAccountSettings'),auth=sessionStorage.getItem('authToken');if(!auth)return;
-  text('rfAccountEmail',$('userEmailText')?.textContent||'School Admin');text('rfAccountSchool',$('schoolName')?.textContent||'School workspace');
-  text('rfPaymentStatus','Loading this school’s payment settings…');$('rfPaymentProvider').disabled=true;$('rfSavePaymentProvider').disabled=true;
-  if(!isSettingsVisible())return;
-  const v=++generation;try{const result=await api();if(v===generation&&isSettingsVisible())state(result);}catch(e){if(v===generation&&isSettingsVisible())text('rfPaymentStatus',e.message);}
- }
- function isSettingsVisible(){return !$('rfAccountSettings').classList.contains('hidden');}
- window.loadPaymentSettings=openSettings;
- window.openPaymentSettings=()=>{if(window.RFOpenAccountSettings)window.RFOpenAccountSettings();else $('userProfileWidget').click();};
- $('rfPaymentSettingsForm').addEventListener('submit',async e=>{
-  e.preventDefault();const provider=$('rfPaymentProvider').value,button=$('rfSavePaymentProvider'),v=++generation,auth=sessionStorage.getItem('authToken');button.disabled=true;$('rfPaymentProvider').disabled=true;
-  text('rfPaymentStatus','Saving provider preference…');
-  try{const saved=await api('PUT',{provider});if(v!==generation||auth!==sessionStorage.getItem('authToken')||!isSettingsVisible())return;state(saved);text('rfPaymentStatus','Saved '+providers[provider]+' as this school’s preference. Not connected; no payment collection is enabled.');}
-  catch(err){if(v===generation&&isSettingsVisible()){text('rfPaymentStatus',err.message);button.disabled=false;$('rfPaymentProvider').disabled=false;}}
- });
- function updatePreview(){
-  const y=$('rfQrYear').textContent,m=$('rfQrMonth').selectedOptions[0]?.textContent||'—',a=$('rfQrAmount').value;
-  text('rfQrPreview',y+' · '+m+' · '+(Number(a)>0?'₹'+Number(a).toLocaleString('en-IN',{maximumFractionDigits:2}):'Enter amount'));
- }
- window.openStudentPaymentQr=({student,year,month})=>{
-  if(!student||!sessionStorage.getItem('authToken'))return;
-  text('rfQrStudent',student.studentName||'Student');text('rfQrYear',year);
-  $('rfQrMonth').replaceChildren(...months.map(([name,value])=>new Option(name,value)));
-  $('rfQrMonth').value=months.some(([,m])=>m===month)?month:'04';
-  $('rfQrAmount').value='';updatePreview();
-  text('rfQrConnectionStatus','Not connected. No payment QR has been generated. Configure your school’s merchant provider first.');
-  if(!$('rfStudentQrDialog').open)$('rfStudentQrDialog').showModal();
- };
- $('rfQrMonth').addEventListener('change',updatePreview);$('rfQrAmount').addEventListener('input',updatePreview);
- $('rfQrClose').onclick=()=>$('rfStudentQrDialog').close();
- $('rfQrOpenSettings').onclick=()=>{$('rfStudentQrDialog').close();window.openPaymentSettings();};
+ const visible=()=>!$('rfAccountSettings').classList.contains('hidden');
+ const text=(id,s)=>{$(id).textContent=s;};
+ const enable=on=>{for(const field of form.elements)field.disabled=!on;};
+ async function api(method='GET',body){const token=sessionStorage.getItem('authToken');if(!token)throw Error('Sign in again to open school settings.');const r=await fetch('/api/school-profile',{method,cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const result=await r.json();if(!r.ok)throw Error(result.error||'School details unavailable.');return result;}
+ function state(result){for(const key of fields)form.elements[key].value=result[key]||(key==='school_board'?'none':'');text('rfAccountSchool',result.school_name||'School workspace');enable(!result.demo);window.applySchoolProfile?.({...result,school_board:result.school_board||'none'});text('rfSchoolProfileStatus',result.demo?'Shared demo: school details cannot be saved.':'');}
+ window.loadSchoolProfile=async()=>{const v=++generation;form.reset();enable(false);text('rfAccountEmail',$('userEmailText').textContent);text('rfAccountSchool',$('schoolName').textContent);text('rfSchoolProfileStatus','Loading school details…');try{await window.flushInstitutionSettings?.();const data=await api();if(v===generation&&visible())state(data);}catch(e){if(v===generation&&visible())text('rfSchoolProfileStatus',e.message);}};
+ window.openAccountSettings=()=>{if(window.RFOpenAccountSettings)window.RFOpenAccountSettings();else $('userProfileWidget').click();};
+ form.addEventListener('submit',async e=>{e.preventDefault();const values=Object.fromEntries(fields.map(k=>[k,form.elements[k].value.trim()]));values.school_pan=values.school_pan.toUpperCase();if(values.school_pan&&!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(values.school_pan)){text('rfSchoolProfileStatus','Enter a valid 10-character school PAN or leave it blank.');return;}const v=++generation,auth=sessionStorage.getItem('authToken');enable(false);text('rfSchoolProfileStatus','Saving school details…');try{await window.flushInstitutionSettings?.();const saved=await api('PUT',values);if(auth!==sessionStorage.getItem('authToken'))return;window.applySchoolProfile?.(saved);if(v===generation&&visible()){state(saved);text('rfSchoolProfileStatus','School details saved. Results, admit cards and transfer certificates will use these details.');}}catch(e){if(v===generation&&visible()){text('rfSchoolProfileStatus',e.message);enable(true);}}});
 })();

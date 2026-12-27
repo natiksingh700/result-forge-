@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="staff-attendance.css?v=14">
     <link rel="stylesheet" href="profit-loss.css?v=1">
     <link rel="stylesheet" href="app-layout.css?v=1">
-    <link rel="stylesheet" href="payment-settings.css?v=2">
+    <link rel="stylesheet" href="payment-settings.css?v=3">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
@@ -194,14 +194,22 @@
         <!-- Input Section -->
         <div class="form-section no-print">
     <section class="rf-account-page hidden no-print" id="rfAccountSettings" aria-labelledby="rfAccountSettingsTitle">
-      <header class="page-title"><div><h2 id="rfAccountSettingsTitle">Account Settings</h2><p>Manage this school’s account and payment preferences.</p></div><button type="button" class="btn-secondary" id="rfAccountSettingsClose">← Back</button></header>
+      <header class="page-title"><div><h2 id="rfAccountSettingsTitle">Account Settings</h2><p>Manage the school details used across your portal.</p></div><button type="button" class="btn-secondary" id="rfAccountSettingsClose">← Back</button></header>
       <section class="rf-account-card rf-account-identity"><span class="rf-account-eyebrow">School account</span><h3 id="rfAccountSchool"></h3><p id="rfAccountEmail"></p></section>
-      <section class="rf-account-card" aria-label="Payment Settings">
-      <h3>Payment Settings</h3><p>Payment collection will use this school's own merchant account, never another school's bank account.</p>
-      <div class="rf-pay-status" id="rfPaymentConnection">Not connected — automatic QR &amp; receipts disabled</div>
-      <form id="rfPaymentSettingsForm"><label>School's payment provider<select id="rfPaymentProvider" disabled><option value="none">Not selected</option><option value="razorpay">Razorpay</option><option value="cashfree">Cashfree</option><option value="phonepe">PhonePe Business</option><option value="paytm">Paytm Business</option><option value="bank">Bank merchant QR</option></select></label>
-      <button type="submit" id="rfSavePaymentProvider" class="btn-primary" disabled>Save provider preference</button></form>
-      <p id="rfPaymentStatus" role="status"></p><small>Saving a provider preference does not connect a bank account. A supported merchant API and verified payment confirmations are needed before automatic payment recording is enabled. Do not upload bank credentials or a static QR here.</small></section>
+      <section class="rf-account-card" aria-label="Basic School Settings">
+      <h3>Basic School Settings</h3><p>Save once for this school. Relevant details are used automatically in results, admit cards and transfer certificates.</p>
+      <form id="rfSchoolProfileForm" autocomplete="off">
+        <label>School name<input name="school_name" maxlength="200" required disabled></label>
+        <label>Location / tagline<input name="school_tagline" maxlength="200" disabled></label>
+        <label>School address<textarea name="school_address" rows="3" maxlength="500" disabled></textarea></label>
+        <label>School PAN (optional)<input name="school_pan" maxlength="10" autocapitalize="characters" placeholder="ABCDE1234F" disabled></label>
+        <label>Affiliation number<input name="school_affiliation" maxlength="100" disabled></label>
+        <label>Board<select name="school_board" disabled><option value="none">None (Hide)</option><option>Affiliated to C.B.S.E. New Delhi</option><option>Affiliated to I.C.S.E. New Delhi</option><option>Affiliated to U.P. Board</option><option>Affiliated to State Board</option></select></label>
+        <label>School phone (optional)<input name="school_phone" type="tel" maxlength="40" disabled></label>
+        <label>School contact email (optional)<input name="school_contact_email" type="email" maxlength="200" disabled></label>
+        <button type="submit" id="rfSaveSchoolProfile" class="btn-primary" disabled>Save school details</button>
+      </form>
+      <p id="rfSchoolProfileStatus" role="status"></p><small>PAN is school account information only, not a student PAN/PEN or a printed document field.</small></section>
     </section>
             <section id="staffAttendanceView" class="hidden no-print">
  <header class="page-title"><h2 id="staffPageTitle">Staff Database</h2><p id="staffPageDescription">Manage staff and their enrolled face photos.</p></header>
@@ -1324,6 +1332,7 @@
                             </svg>
                         </div>
                         <h2 class="school-sub" id="dispInstTagline">A SCHOOL OF EXCELLENCE</h2>
+                        <div id="dispSchoolAddress" class="rf-document-address" style="display:none"></div>
                         <h3 class="school-affil" id="dispBoard">Affiliated to C.B.S.E. New Delhi</h3>
                         <h4 class="school-title"><span id="dispExamName">FINAL EXAM Marks Statement</span> &nbsp; <span id="dispSessionYear"></span></h4>
                     </div>
@@ -1437,19 +1446,10 @@
         </div>
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-    <dialog class="rf-pay-dialog" id="rfStudentQrDialog" aria-labelledby="rfStudentQrTitle">
-      <header><h2 id="rfStudentQrTitle">Online Fee QR</h2><button type="button" class="btn-secondary" id="rfQrClose">Close</button></header>
-      <p><strong id="rfQrStudent"></strong> · Session <span id="rfQrYear"></span></p>
-      <label>Fee month<select id="rfQrMonth"></select></label>
-      <label>Amount (₹)<input id="rfQrAmount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="Enter amount"></label>
-      <p class="rf-pay-preview" id="rfQrPreview"></p><p class="rf-pay-status" id="rfQrConnectionStatus"></p>
-      <small>Future verified payment requests will retain the selected month separately from the actual payment date. No QR or receipt is created while the payment provider is not connected.</small>
-      <div class="rf-pay-foot"><button type="button" class="btn-secondary" id="rfQrOpenSettings">Payment Settings</button><button type="button" class="btn-primary" disabled id="rfGenerateQrBtn">Generate QR</button></div>
-    </dialog>
     <script src="school-state.js?v=2"></script><script src="results.js"></script>
-    <script src="document.js?v=2.56"></script>
+    <script src="document.js?v=2.57"></script>
     <script src="fee-request.js?v=2"></script>
-    <script src="fee-ledger.js?v=1.12"></script>
+    <script src="fee-ledger.js?v=1.13"></script>
     <script src="transport-register.js?v=6"></script>
     <script src="extra-fee-register.js?v=7"></script>
     <script src="activity-history.js?v=1.1"></script>
@@ -1458,10 +1458,10 @@
     <script src="transfer-tools.js?v=1.9"></script>
     <script src="gate-pass.js?v=2"></script>
     <script src="staff-attendance.js?v=16"></script>
-    <script src="transfer-certificate.js?v=3"></script>
+    <script src="transfer-certificate.js?v=4"></script>
     <script src="school.js?v=4"></script>
-    <script src="payment-settings.js?v=2"></script>
-    <script src="app-layout.js?v=4"></script>
+    <script src="payment-settings.js?v=3"></script>
+    <script src="app-layout.js?v=5"></script>
     <script src="app-update.js?v=1"></script>
 </body>
 </html>
