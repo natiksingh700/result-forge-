@@ -2,13 +2,13 @@
 'use strict';
 const $=id=>document.getElementById(id),role=new URLSearchParams(location.search).get('role')==='staff'?'staff':'student',key='rfMemberSession:'+role;
 const logoutKey='rfMemberLogoutPending:'+role;
-let token=localStorage.getItem(logoutKey)?'':sessionStorage.getItem(key)||'',dash,appView='home';
+let token=localStorage.getItem(logoutKey)?'':sessionStorage.getItem(key)||'',dash,appView='home',dashboardRequest=0;
 let feeData=null,feeOpen=false,feeLoading=false,feeCategory='regular',feeGeneration=0,feeTransportMonth='',feeTransportAll=false,feeRegularMonth='',feeRegularAll=false;
 const inApp=document.documentElement.classList.contains('rf-android-app');
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const msg=t=>{$('rpMessage').textContent=t;$('rpAuthMessage').textContent=t;};
 function page(name){for(const k of ['Login','Change','Dashboard'])$('rp'+k).hidden=k!==name;const inDashboard=name==='Dashboard';$('authWrapper').hidden=inDashboard;$('rpTop').hidden=!inDashboard;$('rpMain').hidden=!inDashboard;$('rpLogout').hidden=!inDashboard;window.rfSessionStartup?.finish();}
-function signout(){if(localStorage.getItem('rfLastDeviceRole')===role)localStorage.removeItem('rfLastDeviceRole');sessionStorage.removeItem(key);token='';dash=null;appView='home';resetFeeDetails();resetDailyReport();subjectOptions=[];subjectClass='';subjectRequest++;$('rpLoginForm').reset();$('rpChangeForm').reset();for(const b of document.querySelectorAll('[data-password-toggle]')){$(b.dataset.passwordToggle).type='password';b.setAttribute('aria-label','Show password');b.setAttribute('aria-pressed','false');}$('rpMissingFields').replaceChildren();$('rpStaffProfile').replaceChildren();$('rpProfileMessage').textContent='';$('rpHomeworkRows').replaceChildren();$('rpDashboard').querySelectorAll('img').forEach(x=>{x.removeAttribute('src');x.hidden=true;});page('Login');}
+function signout(){if(localStorage.getItem('rfLastDeviceRole')===role)localStorage.removeItem('rfLastDeviceRole');sessionStorage.removeItem(key);token='';dash=null;appView='home';dashboardRequest++;resetFeeDetails();resetDailyReport();resetAttendance();subjectOptions=[];subjectClass='';subjectRequest++;$('rpLoginForm').reset();$('rpChangeForm').reset();for(const b of document.querySelectorAll('[data-password-toggle]')){$(b.dataset.passwordToggle).type='password';b.setAttribute('aria-label','Show password');b.setAttribute('aria-pressed','false');}$('rpMissingFields').replaceChildren();$('rpStaffProfile').replaceChildren();$('rpProfileMessage').textContent='';$('rpHomeworkRows').replaceChildren();$('rpDashboard').querySelectorAll('img').forEach(x=>{x.removeAttribute('src');x.hidden=true;});page('Login');}
 async function api(path,method='GET',body){const active=token,result=await fetch('/api/portal'+path,{method,cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await result.json();if(!result.ok){if(result.status===401&&token===active)signout();throw Object.assign(Error(data.error||'Portal request failed.'),{status:result.status});}return data;}
 $('rpTitle').textContent=role==='staff'?'Staff Login':'Student Login';
 $('rpRoleLabel').textContent=role==='staff'?'Teacher & staff portal':'Student & parent portal';
@@ -26,12 +26,12 @@ $('rpLogout').onclick=async()=>{const old=token;localStorage.setItem(logoutKey,'
 $('rpAuthLogout').onclick=$('rpLogout').onclick;$('rpAppSignout').onclick=$('rpLogout').onclick;
 $('rpChangePassword').onclick=()=>page('Change');
 $('rpChangeForm').onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,p=f.elements.password.value;if(p!==f.elements.confirm.value){msg('Passwords do not match.');return;}try{await api('/password','POST',{password:p});f.reset();await load();msg('Password updated.');}catch(err){msg(err.message);}};
-const appIcons={home:'<path d="m3 10 9-7 9 7v11h-6v-7H9v7H3z"/>',homework:'<path d="M3 4h7l2 3 2-3h7v16h-7l-2 2-2-2H3zM12 7v14"/>',profile:'<circle cx="12" cy="8" r="3"/><path d="M5 21v-3a7 7 0 0 1 14 0v3"/>',fees:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18m-5 6h3"/>',feeDetails:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',publish:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8m-8 4h8m-8 4h5"/>',reports:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8m-8 4h8m-8 4h5"/>',account:'<circle cx="12" cy="8" r="3"/><path d="M5 21v-3a7 7 0 0 1 14 0v3"/>'};
-const appTabs=role==='staff'?[['home','Home'],['homework','Homework'],['publish','Publish'],['reports','Daily Report'],['account','Account']]:[['home','Home'],['homework','Homework'],['profile','Profile'],['fees','Fee QR'],['feeDetails','Fee Details']];
+const appIcons={attendance:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-12 5 2 2 4-4"/>',home:'<path d="m3 10 9-7 9 7v11h-6v-7H9v7H3z"/>',homework:'<path d="M3 4h7l2 3 2-3h7v16h-7l-2 2-2-2H3zM12 7v14"/>',profile:'<circle cx="12" cy="8" r="3"/><path d="M5 21v-3a7 7 0 0 1 14 0v3"/>',fees:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18m-5 6h3"/>',feeDetails:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',publish:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8m-8 4h8m-8 4h5"/>',reports:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8m-8 4h8m-8 4h5"/>',account:'<circle cx="12" cy="8" r="3"/><path d="M5 21v-3a7 7 0 0 1 14 0v3"/>'};
+const appTabs=()=>role==='staff'?[['home','Home'],['homework','Homework'],['publish','Publish'],['reports','Daily Report'],...(attendanceClasses.length?[['attendance','Attendance']]:[]),['account','Account']]:[['home','Home'],['homework','Homework'],['profile','Profile'],['fees','Fee QR'],['feeDetails','Fee Details'],['attendance','Attendance']];
 function appGlyph(k){const span=el('span');span.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+appIcons[k]+'</svg>';return span;}
-function chooseAppView(view,scroll=true){if(!inApp||!appTabs.some(x=>x[0]===view))return;appView=view;$('rpDashboard').dataset.rpView=view;for(const b of $('rpAppNav').querySelectorAll('button')){if(b.dataset.view===view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}if(dash){const label=appTabs.find(x=>x[0]===view)[1];$('rpDashboardHeading').textContent=view==='home'?(role==='staff'?'Teaching dashboard':'My student dashboard'):label==='Fee QR'?'School fee QR':label;$('rpDashboardDescription').textContent=view==='home'?(role==='staff'?'Your classes, teaching and homework.':'Your academics, homework and school information.'):'Your school workspace';}if(role==='staff'&&view==='reports'&&scroll)loadMyDailyReports();if(role==='student'&&view==='feeDetails'){ $('rpFeeContents').hidden=false; if(scroll||!feeData)loadFeeHistory(); }if(scroll)window.scrollTo(0,0);}
-function renderAppNavigation(r){if(!inApp)return;const nav=$('rpAppNav');if(!nav.children.length)for(const [key,label] of appTabs){const b=el('button');b.type='button';b.dataset.view=key;b.append(appGlyph(key),el('span',label));b.onclick=()=>chooseAppView(key);nav.append(b);}
- const cards=$('rpAppQuick');cards.replaceChildren();const labels=role==='staff'?[['publish','Post homework','Select class and subjects'],['homework','My homework',r.homework.length+' published assignments'],['reports','Daily report','Record what you taught'],['account','My account','Profile and password']]:[['homework','Class homework',r.homework.length+' assignments'],['profile','My profile','Academic and contact details'],['fees','School fee QR',r.qr?'View school QR':'QR not uploaded yet'],['feeDetails','Fee details','Payments and transaction history']];
+function chooseAppView(view,scroll=true){if(!inApp||!appTabs().some(x=>x[0]===view))return;appView=view;$('rpDashboard').dataset.rpView=view;for(const b of $('rpAppNav').querySelectorAll('button')){if(b.dataset.view===view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}if(dash){const label=appTabs().find(x=>x[0]===view)[1];$('rpDashboardHeading').textContent=view==='home'?(role==='staff'?'Teaching dashboard':'My student dashboard'):label==='Fee QR'?'School fee QR':label;$('rpDashboardDescription').textContent=view==='home'?(role==='staff'?'Your classes, teaching and homework.':'Your academics, homework and school information.'):'Your school workspace';}if(role==='staff'&&view==='reports'&&scroll)loadMyDailyReports();if(view==='attendance'&&scroll)load();if(role==='student'&&view==='feeDetails'){ $('rpFeeContents').hidden=false; if(scroll||!feeData)loadFeeHistory(); }if(scroll)window.scrollTo(0,0);}
+function renderAppNavigation(r){if(!inApp)return;const nav=$('rpAppNav'),tabs=appTabs();if(!tabs.some(x=>x[0]===appView))appView='home';nav.dataset.tabCount=String(tabs.length);if([...nav.children].map(b=>b.dataset.view).join('|')!==tabs.map(x=>x[0]).join('|')){nav.replaceChildren();for(const [key,label] of tabs){const b=el('button');b.type='button';b.dataset.view=key;b.append(appGlyph(key),el('span',label));b.onclick=()=>chooseAppView(key);nav.append(b);}}
+ const cards=$('rpAppQuick');cards.replaceChildren();const labels=role==='staff'?[['publish','Post homework','Select class and subjects'],['homework','My homework',r.homework.length+' published assignments'],['reports','Daily report','Record what you taught'],...(attendanceClasses.length?[['attendance','Class attendance','Mark today’s attendance']]:[]),['account','My account','Profile and password']]:[['homework','Class homework',r.homework.length+' assignments'],['profile','My profile','Academic and contact details'],['fees','School fee QR',r.qr?'View school QR':'QR not uploaded yet'],['feeDetails','Fee details','Payments and transaction history'],['attendance','My attendance','Today: '+(r.todayAttendance?.status||'Not marked')]];
  for(const [key,title,desc] of labels){const b=el('button');b.type='button';b.append(appGlyph(key),el('strong',title),el('small',desc));b.onclick=()=>chooseAppView(key);cards.append(b);}
  $('rpAppIntro').textContent=role==='staff'?'Publish homework for multiple subjects in one class. Your school’s students will see their class assignments.':'Homework and school information are automatically updated by your school.';
  chooseAppView(appView,false);
@@ -52,11 +52,11 @@ function render(r){
  const staffProfile=$('rpStaffProfile');staffProfile.replaceChildren();
  if(r.role==='staff')for(const [label,value] of [['Full name',m.name],['Staff ID',m.staff_code],['Staff roll number',m.roll_number],['Designation',m.designation],['School',r.profile.school_name||'Your school'],['Academic session',r.year]]){const item=el('div');item.append(el('small',label),el('strong',value||'—'));staffProfile.append(item);}
  if(r.role==='student')renderProfileEditor(m);
- if(r.role==='staff'){initDailyReport(r);const list=$('rpAssignments');list.replaceChildren();$('rpPresetDetails').hidden=!r.assignments.length;for(const a of r.assignments)list.append(el('span',a.class_key+' · '+a.subject_name,'rf-portal-chip'));const select=$('rpHomeworkForm').elements.classKey,previous=select.value;select.replaceChildren(new Option('Choose class',''),...(r.classes||[]).map(c=>new Option(c,c)));if((r.classes||[]).includes(previous))select.value=previous;if(!$('rpHomeworkRows').children.length)addSubject(r.today);if(select.value!==subjectClass)loadClassSubjects(select.value);updateRows();}
+ initAttendance(r);if(r.role==='staff'){initDailyReport(r);const select=$('rpHomeworkForm').elements.classKey,previous=select.value;select.replaceChildren(new Option('Choose class',''),...(r.classes||[]).map(c=>new Option(c,c)));if((r.classes||[]).includes(previous))select.value=previous;if(!$('rpHomeworkRows').children.length)addSubject(r.today);if(select.value!==subjectClass)loadClassSubjects(select.value);updateRows();}
  $('rpHomeworkTitle').textContent=r.role==='staff'?'My published homework':'Class homework (all subjects)';const list=$('rpHomework');list.replaceChildren();if(!r.homework.length){const empty=el('div',undefined,'rp-empty');empty.append(el('span','✓','rp-empty-icon'),el('strong','All caught up'),el('p',r.role==='staff'?'Published homework will appear here.':'Your teachers’ homework will appear here as soon as it is published.'));list.append(empty);}for(const h of r.homework){const card=el('article',undefined,'rf-portal-entry');const head=el('div',undefined,'rp-homework-meta');head.append(el('strong',h.subject_name+(h.class_key?' · '+h.class_key:''),'rf-portal-chip'),el('small','Due '+h.due_date,'rp-due'));card.append(head,el('h3',h.title),el('p',h.details));if(h.teacher_name)card.append(el('small','Teacher: '+h.teacher_name));if(r.role==='staff'){const b=el('button','Remove homework');b.type='button';b.onclick=async()=>{if(!confirm('Remove this homework?'))return;try{await api('/homework/'+encodeURIComponent(h.id),'DELETE');await load();}catch(e){msg(e.message);}};card.append(b);}list.append(card);}
  renderAppNavigation(r);page('Dashboard');
 }
-async function load(){const active=token;if(!active)return;try{const r=await api('/dashboard');if(token!==active)return;if(r.role!==role){signout();return;}render(r);msg('');}catch(err){if(token!==active)return;if(err.status===403&&role==='staff'){page('Change');msg(err.message);}else{msg(err.message);if(window.rfSessionStartup?.active)window.rfSessionStartup.fail('Could not open your saved workspace. Try again.');}}}
+async function load(){const active=token;if(!active)return;const generation=++dashboardRequest;try{const r=await api('/dashboard');if(token!==active||generation!==dashboardRequest)return;if(r.role!==role){signout();return;}render(r);msg('');}catch(err){if(token!==active||generation!==dashboardRequest)return;if(err.status===403&&role==='staff'){page('Change');msg(err.message);}else{msg(err.message);if(window.rfSessionStartup?.active)window.rfSessionStartup.fail('Could not open your saved workspace. Try again.');}}}
 const feeTypes=[['regular','Regular Fee'],['uniform','Uniform Fee'],['transport','Transport Fee'],['material','Material Fee'],['exam','Exam Fee']];
 const feeCurrency=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2});
 function feeDetailsVisible(){return role==='student'&&!!token&&!!dash&&!$('rpMain').hidden&&(inApp?appView==='feeDetails':feeOpen);}
@@ -192,6 +192,162 @@ $('rpProfileForm').onsubmit=async e=>{e.preventDefault();if(profileSaving)return
  profileSaving=true;const button=f.querySelector('button[type=submit]');button.disabled=true;button.textContent='Saving…';for(const x of $('rpMissingFields').querySelectorAll('input,textarea'))x.disabled=true;
  try{await api('/profile','PATCH',payload);await load();msg('Your details were saved to the school database.');status.textContent='Saved.';}catch(err){status.textContent=err.message;}finally{profileSaving=false;button.textContent='Save my details';button.disabled=false;for(const x of $('rpMissingFields').querySelectorAll('input,textarea'))x.disabled=false;}
 };
+// Date-only attendance records are rendered on the school calendar (IST).
+let attendanceClasses=[],attendanceMember=null,attendanceDate='',attendanceRows=[],attendanceOriginal=new Map(),attendanceDraft=new Map(),attendanceLoading=false,attendanceRefreshing=false,attendanceSaving=false,attendanceRequest=0,attendanceLoadedClass='';
+let studentAttendanceRecords=[],studentAttendanceToday='',studentAttendanceRequest=0,studentAttendanceMonth='';
+const attendanceClass=$('rpAttendanceClass'),attendanceStatus=$('rpClassAttendanceStatus'),attendanceSave=$('rpSaveAttendance'),attendanceAll=$('rpMarkAllPresent'),attendanceMonth=$('rpAttendanceMonth');
+const validAttendance=status=>status==='Present'||status==='Absent';
+const formatAttendanceDate=iso=>{const d=new Date(iso+'T00:00:00Z');return Number.isNaN(+d)?iso:new Intl.DateTimeFormat('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(d);};
+const attendanceDirty=()=>[...attendanceDraft].some(([id,status])=>status!==attendanceOriginal.get(id));
+function attendancePill(status){return el('span',validAttendance(status)?status:'Not marked','rp-at-pill '+(validAttendance(status)?status.toLowerCase():'unmarked'));}
+function attendanceCounts(target,records){
+ const counts={Present:0,Absent:0,unmarked:0};for(const status of records)counts[validAttendance(status)?status:'unmarked']++;
+ target.replaceChildren();
+ for(const [name,key] of [['Present','Present'],['Absent','Absent'],['Not marked','unmarked']]){const item=el('div',undefined,'rp-at-count '+key.toLowerCase());item.append(el('strong',String(counts[key])),el('small',name));target.append(item);}
+}
+function resetAttendance(){
+ attendanceRequest++;studentAttendanceRequest++;attendanceClasses=[];attendanceMember=null;attendanceDate='';attendanceRows=[];attendanceOriginal.clear();attendanceDraft.clear();attendanceLoading=attendanceRefreshing=attendanceSaving=false;attendanceLoadedClass='';
+ studentAttendanceRecords=[];studentAttendanceToday='';studentAttendanceMonth='';attendanceMonth.value='';attendanceMonth.removeAttribute('max');attendanceClass.replaceChildren();
+ for(const id of ['rpClassAttendanceRows','rpClassAttendanceCounts','rpStudentAttendanceCounts','rpAttendanceCalendar','rpAttendanceHistory','rpTodayAttendance'])$(id).replaceChildren();
+ attendanceStatus.textContent=$('rpStudentAttendanceStatus').textContent='';attendanceSave.disabled=attendanceAll.disabled=true;$('rpClassAttendance').hidden=$('rpStudentAttendance').hidden=true;
+}
+function initAttendance(r){
+ const member=String(r.member?.id||r.member?.name||'');
+ if(attendanceMember!==member){resetAttendance();attendanceMember=member;}
+ if(r.role==='staff'){
+  const classes=[...new Set((Array.isArray(r.classTeacherClasses)?r.classTeacherClasses:[]).filter(c=>typeof c==='string'&&c.trim()))];
+  const previous=attendanceClass.value,changedDate=attendanceDate&&attendanceDate!==r.today;
+  attendanceClasses=classes;attendanceDate=r.today||'';$('rpAttendanceDate').textContent=formatAttendanceDate(attendanceDate);
+  $('rpClassAttendance').hidden=!classes.length;
+  attendanceClass.replaceChildren(...classes.map(c=>new Option(c,c)));
+  if(classes.includes(previous))attendanceClass.value=previous;
+  if(!classes.length||!classes.includes(previous)||changedDate){
+   attendanceRequest++;attendanceLoading=attendanceRefreshing=attendanceSaving=false;attendanceLoadedClass='';attendanceRows=[];attendanceOriginal.clear();attendanceDraft.clear();renderClassAttendance();
+  }
+  if(!classes.length){attendanceStatus.textContent='';return;}
+  if((!inApp||appView==='attendance')&&!attendanceLoading&&!attendanceRefreshing&&!attendanceSaving){
+   if(attendanceDirty())attendanceStatus.textContent='You have unsaved changes. Save them before refreshing.';
+   else loadClassAttendance(attendanceLoadedClass===attendanceClass.value);
+  }
+ }else{
+  $('rpStudentAttendance').hidden=false;studentAttendanceToday=r.today||'';
+  const todayCard=$('rpTodayAttendance');todayCard.replaceChildren();
+  const details=el('div');details.append(el('small','Today · '+formatAttendanceDate(studentAttendanceToday)),attendancePill(r.todayAttendance?.status));
+  if(r.todayAttendance?.teacher_name)details.append(el('small','Marked by '+r.todayAttendance.teacher_name));
+  todayCard.append(details);
+  attendanceMonth.max=studentAttendanceToday.slice(0,7);if(!attendanceMonth.value||attendanceMonth.value>attendanceMonth.max)attendanceMonth.value=attendanceMonth.max;
+  if(!inApp||appView==='attendance')loadStudentAttendance(studentAttendanceMonth===attendanceMonth.value);
+ }
+}
+function setAttendanceControls(){
+ const enabled=!!attendanceLoadedClass&&attendanceLoadedClass===attendanceClass.value&&!attendanceLoading&&!attendanceSaving&&attendanceClasses.includes(attendanceLoadedClass);
+ attendanceAll.disabled=!enabled||!attendanceRows.length;attendanceSave.disabled=!enabled||!attendanceDirty();attendanceClass.disabled=attendanceSaving||!attendanceClasses.length;
+ for(const b of $('rpClassAttendanceRows').querySelectorAll('button'))b.disabled=!enabled;
+}
+function renderClassAttendance(){
+ const root=$('rpClassAttendanceRows');root.replaceChildren();
+ for(const student of attendanceRows){
+  const id=String(student.id),selected=attendanceDraft.get(id)||null;
+  const row=el('div',undefined,'rp-attendance-row'),info=el('div',undefined,'rp-attendance-person');
+  info.append(el('strong',student.name||'Student'),attendancePill(selected));
+  if(student.teacher_name&&attendanceOriginal.get(id)===selected)info.append(el('small','Last marked by '+student.teacher_name));
+  const controls=el('div',undefined,'rp-attendance-buttons');
+  for(const status of ['Present','Absent']){
+   const b=el('button',status,'rp-attendance-choice '+status.toLowerCase());b.type='button';b.setAttribute('aria-label',status+' — '+(student.name||'Student'));b.setAttribute('aria-pressed',String(selected===status));b.onclick=()=>{
+    attendanceDraft.set(id,status);renderClassAttendance();
+   };controls.append(b);
+  }
+  row.append(info,controls);root.append(row);
+ }
+ attendanceCounts($('rpClassAttendanceCounts'),attendanceRows.map(s=>attendanceDraft.get(String(s.id))));
+ setAttendanceControls();
+}
+async function loadClassAttendance(quiet=false){
+ const cls=attendanceClass.value,active=token;if(!cls||!attendanceClasses.includes(cls)||!active||attendanceSaving)return;
+ const retaining=quiet&&attendanceLoadedClass===cls;
+ if(retaining&&(attendanceRefreshing||attendanceDirty()))return;
+ const generation=++attendanceRequest;
+ if(retaining)attendanceRefreshing=true;
+ else{
+  attendanceRefreshing=false;attendanceLoading=true;attendanceLoadedClass='';attendanceRows=[];attendanceDraft.clear();attendanceOriginal.clear();renderClassAttendance();
+  attendanceStatus.textContent='Loading today’s attendance…';
+ }
+ try{
+  const result=await api('/class-attendance?classKey='+encodeURIComponent(cls));
+  if(generation!==attendanceRequest||token!==active||!attendanceClasses.includes(cls)||attendanceClass.value!==cls||attendanceSaving)return;
+  if(retaining&&attendanceDirty())return; // A selection made during polling is never discarded.
+  const rows=Array.isArray(result.students)?result.students:[];
+  if(retaining&&result.date===attendanceDate&&JSON.stringify(rows)===JSON.stringify(attendanceRows))return;
+  attendanceDate=result.date;attendanceLoadedClass=cls;$('rpAttendanceDate').textContent=formatAttendanceDate(attendanceDate);
+  attendanceRows=rows;attendanceOriginal.clear();attendanceDraft.clear();
+  for(const student of attendanceRows){const status=validAttendance(student.status)?student.status:null;attendanceOriginal.set(String(student.id),status);attendanceDraft.set(String(student.id),status);}
+  attendanceStatus.textContent=attendanceRows.length?'Select Present or Absent, then save. Unmarked pupils remain unmarked.':'No students are enrolled in this class.';
+  if(retaining)renderClassAttendance();
+ }catch(e){if(generation===attendanceRequest&&active===token&&!retaining)attendanceStatus.textContent=e.message;}
+ finally{if(generation===attendanceRequest&&active===token){attendanceLoading=false;attendanceRefreshing=false;if(!retaining)renderClassAttendance();}}
+}
+attendanceClass.onchange=()=>{
+ if(attendanceDirty()&&!confirm('Discard unsaved attendance changes for the previous class?')){attendanceClass.value=attendanceLoadedClass;return;}
+ loadClassAttendance();
+};
+attendanceAll.onclick=()=>{if(attendanceAll.disabled)return;for(const student of attendanceRows)attendanceDraft.set(String(student.id),'Present');renderClassAttendance();attendanceStatus.textContent='All pupils selected as Present. Make any corrections, then save.';};
+attendanceSave.onclick=async()=>{
+ if(attendanceSave.disabled||attendanceSaving)return;
+ const classKey=attendanceLoadedClass,date=attendanceDate,active=token,generation=++attendanceRequest;attendanceRefreshing=false;
+ const entries=[...attendanceDraft].filter(([id,status])=>validAttendance(status)&&status!==attendanceOriginal.get(id)).map(([studentId,status])=>({studentId,status}));
+ if(!entries.length)return;
+ attendanceSaving=true;setAttendanceControls();attendanceStatus.textContent='Saving attendance…';
+ try{
+  await api('/class-attendance','POST',{classKey,date,entries});
+  if(active!==token||generation!==attendanceRequest)return;
+  attendanceSaving=false;await loadClassAttendance();
+  if(active===token&&attendanceClass.value===classKey)attendanceStatus.textContent='Attendance saved. You can correct today’s entry if needed.';
+ }catch(e){if(active===token&&generation===attendanceRequest)attendanceStatus.textContent=e.message;}
+ finally{if(active===token&&generation===attendanceRequest){attendanceSaving=false;setAttendanceControls();}}
+};
+function renderStudentAttendance(){
+ const root=$('rpAttendanceCalendar'),history=$('rpAttendanceHistory');root.replaceChildren();history.replaceChildren();
+ const month=studentAttendanceMonth;if(!/^\d{4}-\d{2}$/.test(month))return;
+ const [y,m]=month.split('-').map(Number),start=new Date(Date.UTC(y,m-1,1)),days=new Date(Date.UTC(y,m,0)).getUTCDate();
+ const byDate=new Map(studentAttendanceRecords.map(r=>[String(r.attendance_date).slice(0,10),r]));
+ for(const day of ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'])root.append(el('b',day,'rp-calendar-weekday'));
+ for(let i=0;i<(start.getUTCDay()+6)%7;i++)root.append(el('span',undefined,'rp-calendar-blank'));
+ const counts=[];
+ for(let i=1;i<=days;i++){
+  const date=month+'-'+String(i).padStart(2,'0'),record=byDate.get(date),status=record?.status;
+  const future=date>studentAttendanceToday,cell=el('div',undefined,'rp-calendar-day '+(validAttendance(status)?status.toLowerCase():future?'future':'unmarked'));
+  const label=validAttendance(status)?status:future?'Upcoming':'Not marked';
+  cell.append(el('strong',String(i)),el('small',validAttendance(status)?status==='Present'?'P':'A':future?'':'—'));
+  cell.setAttribute('aria-label',formatAttendanceDate(date)+': '+label+(record?.teacher_name?', marked by '+record.teacher_name:''));cell.title=cell.getAttribute('aria-label');
+  if(date===studentAttendanceToday)cell.classList.add('today');root.append(cell);
+  if(!future)counts.push(status);
+ }
+ attendanceCounts($('rpStudentAttendanceCounts'),counts);
+ const marked=studentAttendanceRecords.filter(r=>validAttendance(r.status)).sort((a,b)=>String(b.attendance_date).localeCompare(String(a.attendance_date)));
+ if(!marked.length){history.append(el('p','No attendance has been marked for this month.','rp-empty'));return;}
+ history.append(el('h3','Recorded attendance'));
+ for(const record of marked){
+  const row=el('div',undefined,'rp-attendance-row'),info=el('div',undefined,'rp-attendance-person');info.append(el('strong',formatAttendanceDate(String(record.attendance_date).slice(0,10))));
+  if(record.class_key)info.append(el('small','Class '+record.class_key));if(record.teacher_name)info.append(el('small','Marked by '+record.teacher_name));
+  row.append(info,attendancePill(record.status));history.append(row);
+ }
+}
+async function loadStudentAttendance(quiet=false){
+ const month=attendanceMonth.value,active=token;if(role!=='student'||!active||!month)return;
+ const retaining=quiet&&studentAttendanceMonth===month;
+ const generation=++studentAttendanceRequest;
+ if(!retaining){studentAttendanceMonth='';studentAttendanceRecords=[];renderStudentAttendance();$('rpStudentAttendanceCounts').replaceChildren();$('rpStudentAttendanceStatus').textContent='Loading attendance…';}
+ try{
+  const result=await api('/student-attendance?month='+encodeURIComponent(month));
+  if(generation!==studentAttendanceRequest||active!==token||attendanceMonth.value!==month)return;
+  const nextToday=result.today||studentAttendanceToday,rows=Array.isArray(result.records)?result.records:[];
+  if(retaining&&studentAttendanceToday===nextToday&&JSON.stringify(rows)===JSON.stringify(studentAttendanceRecords))return;
+  studentAttendanceMonth=result.month||month;studentAttendanceToday=nextToday;studentAttendanceRecords=rows;
+  renderStudentAttendance();$('rpStudentAttendanceStatus').textContent='';
+ }catch(e){if(generation===studentAttendanceRequest&&active===token&&!retaining)$('rpStudentAttendanceStatus').textContent=e.message;}
+}
+attendanceMonth.onchange=()=>loadStudentAttendance();$('rpAttendanceRefresh').onclick=()=>loadStudentAttendance(true);
+
 let dailyRequest=0,dailySubjectsRequest=0,dailySaving=false,dailyMember=null,dailyLoadedDate='',dailyReports=[];
 const dailyForm=$('rpDailyReportForm'),dailyFields=dailyForm.elements,dailyButton=dailyForm.querySelector('button[type=submit]'),dailyMessage=$('rpDailyReportMessage');
 function resetDailyReport(){dailyRequest++;dailySubjectsRequest++;dailyMember=null;dailyLoadedDate='';dailyReports=[];dailyForm.reset();dailyFields.classKey.replaceChildren();dailyFields.subject.replaceChildren(new Option('Choose class first',''));dailyFields.subject.disabled=true;dailyButton.disabled=true;$('rpDailyReportList').replaceChildren();dailyMessage.textContent='';}
@@ -288,6 +444,6 @@ async function resumeMember(){
  }else resumeMember().catch(()=>{});
  if(token)await load();else page('Login');
 })();
-window.addEventListener('focus',()=>{if(token)resumeMember().catch(()=>{});if(role==='student'&&token&&dash&&!$('rpDashboard').hidden)load();if(feeDetailsVisible())loadFeeHistory();});setInterval(()=>{if(role==='student'&&token&&dash&&!document.hidden&&!$('rpDashboard').hidden)load();},30000);
+window.addEventListener('focus',()=>{if(token)resumeMember().catch(()=>{});if(token&&dash&&!$('rpDashboard').hidden&&(role==='student'||(!savingHomework&&!dailySaving&&!attendanceSaving)))load();if(feeDetailsVisible())loadFeeHistory();});setInterval(()=>{if(token&&dash&&!document.hidden&&!$('rpDashboard').hidden&&(role==='student'||(!savingHomework&&!dailySaving&&!attendanceSaving)))load();},15000);
 setInterval(()=>{if(!document.hidden&&feeDetailsVisible())loadFeeHistory();},15000);
 })();

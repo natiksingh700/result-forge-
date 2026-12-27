@@ -39,6 +39,17 @@ CREATE TABLE IF NOT EXISTS portal_daily_reports(
  PRIMARY KEY(user_email,staff_id,report_date,class_key,subject_key));
 CREATE INDEX IF NOT EXISTS portal_daily_reports_date ON portal_daily_reports(user_email,report_date,staff_id);
 
+CREATE TABLE IF NOT EXISTS portal_class_teachers(
+ user_email text NOT NULL,class_key text NOT NULL,staff_id text NOT NULL,updated_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(user_email,class_key));
+CREATE INDEX IF NOT EXISTS portal_class_teachers_staff ON portal_class_teachers(user_email,staff_id);
+CREATE TABLE IF NOT EXISTS portal_student_attendance(
+ user_email text NOT NULL,student_id text NOT NULL,attendance_date date NOT NULL,class_key text NOT NULL,
+ student_name text NOT NULL,staff_id text NOT NULL,teacher_name text NOT NULL,status text NOT NULL CHECK(status IN ('Present','Absent')),
+ created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(user_email,student_id,attendance_date));
+CREATE INDEX IF NOT EXISTS portal_student_attendance_class_date ON portal_student_attendance(user_email,class_key,attendance_date);
+
 CREATE OR REPLACE FUNCTION rf_portal_roll(p_email text,p_role text,p_id text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE v_roll text;
 BEGIN
@@ -135,14 +146,64 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   if(list.length===OLD_DEFAULTS.length&&list.every((v,i)=>norm(v)===OLD_DEFAULTS[i]))list=UPDATED_DEFAULTS;
   const seen=new Set();return list.filter(v=>typeof v==='string').map(clean).filter(v=>{const k=norm(v);if(!k||v.length>80||seen.has(k))return false;seen.add(k);return true;});
  }
+ const classTeacherList=async(email,db=pool)=>(await db.query(`SELECT a.class_key,a.staff_id,p.name AS teacher_name
+  FROM portal_class_teachers a JOIN staff_attendance_people p ON p.user_email=a.user_email AND p.id=a.staff_id AND NOT p.archived
+  WHERE a.user_email=$1 ORDER BY a.class_key`,[email])).rows;
+ const teacherClasses=async(email,id,db=pool)=>(await classTeacherList(email,db)).filter(x=>x.staff_id===id).map(x=>x.class_key);
+ const classTeacherLock=(c,email)=>c.query('SELECT pg_advisory_xact_lock(hashtext($1))',['class-attendance:'+email]);
+ const attendanceDate=value=>{const date=clean(value)||school.todayInIndia();if(!school.dateOK(date)||date>school.todayInIndia())throw fail('Choose a valid attendance date, not a future date.');return date;};
+ const attendanceColumns="student_id AS id,student_name AS name,attendance_date::text AS attendance_date,class_key,status,teacher_name,updated_at";
+ async function classRoster(email,classKey,date,db=pool){
+  // Only today's active roster is authoritative. Past days use saved snapshots
+  // so a promotion, transfer, or removed pupil never changes historical records.
+  if(date!==school.todayInIndia())return [];
+  const rows=(await db.query(`SELECT s.id,s."studentName" AS name,s."classSection" AS class_section
+    FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id
+    WHERE s.user_email=$1 AND NOT p.completed AND p.start_year=$2 AND (p.admission_date IS NULL OR p.admission_date<=$3)
+    ORDER BY s."studentName",s.id`,[email,academic.yearForDate(),date])).rows;
+  return rows.filter(x=>norm(x.class_section)===classKey).map(({id,name})=>({id,name,status:null,teacher_name:null,updated_at:null}));
+ }
+ async function attendanceRows(email,classKey,date,db=pool,includeArchived=true){
+  const [active,marked]=await Promise.all([classRoster(email,classKey,date,db),db.query('SELECT '+attendanceColumns+' FROM portal_student_attendance WHERE user_email=$1 AND class_key=$2 AND attendance_date=$3 ORDER BY student_name,student_id',[email,classKey,date])]);
+  const saved=new Map(marked.rows.map(r=>[r.id,r]));
+  const result=active.map(row=>saved.get(row.id)||row);
+  if(includeArchived){const ids=new Set(active.map(x=>x.id));for(const row of marked.rows)if(!ids.has(row.id))result.push(row);}
+  return result.sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
+ }
+ admin('post','/class-teacher',async(email,req)=>{
+  const classKey=norm(req.body?.classKey),staffId=clean(req.body?.staffId);
+  if(!classKey||classKey.length>80||!staffId||staffId.length>256)throw fail('Choose a class and active teacher.');
+  return school.transaction(pool,async c=>{
+   await classTeacherLock(c,email);
+   if(!(await classes(email,c)).includes(classKey)||!await getMember(c,email,'staff',staffId))throw fail('Choose a valid class and active staff member in your school.');
+   await c.query(`INSERT INTO portal_class_teachers(user_email,class_key,staff_id) VALUES($1,$2,$3)
+    ON CONFLICT(user_email,class_key) DO UPDATE SET staff_id=excluded.staff_id,updated_at=now()`,[email,classKey,staffId]);
+   return {saved:true};
+  });
+ });
+ admin('delete','/class-teacher',async(email,req)=>{
+  const classKey=norm(req.query.classKey);if(!classKey||classKey.length>80)throw fail('Choose a class.');
+  return school.transaction(pool,async c=>{await classTeacherLock(c,email);const r=await c.query('DELETE FROM portal_class_teachers WHERE user_email=$1 AND class_key=$2',[email,classKey]);return {deleted:r.rowCount>0};});
+ });
+ admin('get','/student-attendance',async(email,req)=>{
+  await rollSync(email);const date=attendanceDate(req.query.date),today=school.todayInIndia();
+  const [current,recorded,assigned]=await Promise.all([classes(email),pool.query('SELECT DISTINCT class_key FROM portal_student_attendance WHERE user_email=$1 AND attendance_date=$2',[email,date]),classTeacherList(email)]);
+  const available=[...new Set([...current,...recorded.rows.map(x=>x.class_key)])];
+  const classKey=norm(req.query.classKey)||assigned[0]?.class_key||recorded.rows[0]?.class_key||available[0]||'';
+  if(classKey&&!available.includes(classKey))throw fail('Choose a valid class.');
+  const students=classKey?await attendanceRows(email,classKey,date):[];
+  const recordedTeachers=[...new Set(students.map(x=>x.teacher_name).filter(Boolean))];
+  const teacher_name=recordedTeachers.join(', ')||(date===today?assigned.find(x=>x.class_key===classKey)?.teacher_name:'')||null;
+  return {date,today,classes:available,classKey,teacher_name,students};
+ });
  admin('get','',async email=>{
   await rollSync(email);await ensureExisting(email);
-  const [staff,students,assignments,qr,cls]=await Promise.all([
+  const [staff,students,assignments,qr,cls,classTeachers]=await Promise.all([
    pool.query(`SELECT p.id,p.name,p.staff_code,r.roll_number,(c.member_id IS NOT NULL) AS enabled,(c.temporary_password IS NOT NULL) AS initial_available FROM staff_attendance_people p JOIN portal_roll_numbers r ON r.user_email=p.user_email AND r.role='staff' AND r.member_id=p.id LEFT JOIN portal_credentials c ON c.user_email=p.user_email AND c.role='staff' AND c.member_id=p.id WHERE p.user_email=$1 AND NOT p.archived ORDER BY p.name`,[email]),
    pool.query(`SELECT s.id,s."studentName" AS name,s."fatherName" AS father,s."classSection" AS class_section,r.roll_number,(c.member_id IS NOT NULL) AS enabled,(c.temporary_password IS NOT NULL) AS initial_available FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id JOIN portal_roll_numbers r ON r.user_email=s.user_email AND r.role='student' AND r.member_id=s.id LEFT JOIN portal_credentials c ON c.user_email=s.user_email AND c.role='student' AND c.member_id=s.id WHERE s.user_email=$1 AND NOT p.completed ORDER BY s."classSection",s."studentName"`,[email]),
    pool.query(`SELECT a.*,p.name AS teacher_name FROM portal_assignments a JOIN staff_attendance_people p ON p.user_email=a.user_email AND p.id=a.staff_id AND NOT p.archived WHERE a.user_email=$1 AND a.session_year=$2 ORDER BY a.class_key,a.subject_name`,[email,academic.yearForDate()]),
-   pool.query('SELECT qr_image FROM portal_school_config WHERE user_email=$1',[email]),classes(email)]);
-  return {staff:staff.rows,students:students.rows,assignments:assignments.rows,qr:qr.rows[0]?.qr_image||null,classes:cls,demo:email==='demo@school.com',year:academic.yearLabel(academic.yearForDate())};
+   pool.query('SELECT qr_image FROM portal_school_config WHERE user_email=$1',[email]),classes(email),classTeacherList(email)]);
+  return {staff:staff.rows,students:students.rows,assignments:assignments.rows,classTeachers,qr:qr.rows[0]?.qr_image||null,classes:cls,demo:email==='demo@school.com',year:academic.yearLabel(academic.yearForDate())};
  });
  admin('post','/credential',async(email,req)=>{
   const {role,memberId,action}=req.body||{};if(!roleOK(role)||!memberId||!['issue','reveal','reset','disable'].includes(action))throw fail('Choose a member and credential action.');
@@ -213,7 +274,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  });
  admin('get','/staff-view/:id',async(email,req)=>{
   const member=await getMember(pool,email,'staff',req.params.id);if(!member)throw fail('Staff not found.',404);
-  const yr=academic.yearForDate(),[assignments,homework]=await Promise.all([pool.query('SELECT class_key,subject_name FROM portal_assignments WHERE user_email=$1 AND staff_id=$2 AND session_year=$3',[email,member.id,yr]),pool.query('SELECT id,class_key,subject_name,title,details,due_date FROM portal_homework WHERE user_email=$1 AND staff_id=$2 AND session_year=$3 ORDER BY created_at DESC',[email,member.id,yr])]);return {member,photo:await staffPhoto(email,member.id),assignments:assignments.rows,homework:homework.rows};
+  const yr=academic.yearForDate(),[assignments,homework]=await Promise.all([pool.query('SELECT class_key,subject_name FROM portal_assignments WHERE user_email=$1 AND staff_id=$2 AND session_year=$3',[email,member.id,yr]),pool.query('SELECT id,class_key,subject_name,title,details,due_date FROM portal_homework WHERE user_email=$1 AND staff_id=$2 AND session_year=$3 ORDER BY created_at DESC',[email,member.id,yr])]);return {member,photo:await staffPhoto(email,member.id),assignments:assignments.rows,classTeacherClasses:await teacherClasses(email,member.id),homework:homework.rows};
  });
  admin('put','/qr',async(email,req)=>{
   const qr=req.body?.qr;if(qr!==null){if(typeof qr!=='string'||qr.length>1400000||!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(qr))throw fail('Upload a PNG or JPEG QR image under 1 MB.');const b=Buffer.from(qr.split(',')[1],'base64');if(b.length>1024*1024||!(qr.startsWith('data:image/png')&&b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))||qr.startsWith('data:image/jpeg')&&b[0]===255&&b[1]===216))throw fail('Invalid QR image.');}
@@ -292,15 +353,52 @@ function install(app,{pool,dbReady,requireAuth,secret}){
    return {saved:keys};
   });
  });
+ memberRoute('get','/class-attendance',async(i,req)=>{
+  if(i.role!=='staff')throw fail('Staff access required.',403);
+  await rollSync(i.user_email);const date=school.todayInIndia(),classKey=norm(req.query.classKey);
+  if(!(await teacherClasses(i.user_email,i.member_id)).includes(classKey))throw fail('You are not assigned as class teacher for this class.',403);
+  return {date,classKey,students:await attendanceRows(i.user_email,classKey,date,pool,false)};
+ });
+ memberRoute('post','/class-attendance',async(i,req)=>{
+  if(i.role!=='staff')throw fail('Staff access required.',403);
+  const {date,entries}=req.body||{},classKey=norm(req.body?.classKey),today=school.todayInIndia();
+  if(date!==today||!classKey||classKey.length>80||!Array.isArray(entries)||entries.length<1||entries.length>1000)throw fail('Mark attendance for today and choose the students to save.');
+  const seen=new Set();for(const e of entries){if(!e||typeof e.studentId!=='string'||!e.studentId||e.studentId.length>256||!['Present','Absent'].includes(e.status)||seen.has(e.studentId))throw fail('Choose a valid Present or Absent status for each student.');seen.add(e.studentId);}
+  await rollSync(i.user_email);
+  return school.transaction(pool,async c=>{
+   await classTeacherLock(c,i.user_email);
+   const session=await c.query("SELECT 1 FROM portal_sessions s JOIN portal_credentials p USING(user_email,role,member_id) WHERE s.token_hash=$1 AND s.user_email=$2 AND s.member_id=$3 AND s.role='staff' AND s.expires_at>now() AND NOT p.must_change",[i.tokenHash,i.user_email,i.member_id]);
+   const current=await getMember(c,i.user_email,'staff',i.member_id);
+   if(!session.rowCount||!current)throw fail('Sign in again.',401);
+   if(!(await teacherClasses(i.user_email,i.member_id,c)).includes(classKey))throw fail('You are not assigned as class teacher for this class.',403);
+   const roster=new Map((await classRoster(i.user_email,classKey,date,c)).map(x=>[x.id,x.name]));
+   if(entries.some(e=>!roster.has(e.studentId)))throw fail('A student is not in your assigned class. Refresh the roster.',403);
+   const previous=(await c.query('SELECT student_id,class_key FROM portal_student_attendance WHERE user_email=$1 AND attendance_date=$2 AND student_id=ANY($3::text[])',[i.user_email,date,[...seen]])).rows;
+   if(previous.some(x=>x.class_key!==classKey))throw fail('A student already has attendance recorded for another class today. Contact the school admin.',409);
+   const result=await c.query(`INSERT INTO portal_student_attendance(user_email,student_id,attendance_date,class_key,student_name,staff_id,teacher_name,status)
+    SELECT $1,x.id,$2,$3,x.name,$4,$5,x.status FROM unnest($6::text[],$7::text[],$8::text[]) x(id,name,status)
+    ON CONFLICT(user_email,student_id,attendance_date) DO UPDATE SET status=excluded.status,staff_id=excluded.staff_id,teacher_name=excluded.teacher_name,updated_at=now()
+    WHERE portal_student_attendance.class_key=excluded.class_key`,[i.user_email,date,classKey,i.member_id,current.name,entries.map(x=>x.studentId),entries.map(x=>roster.get(x.studentId)),entries.map(x=>x.status)]);
+   return {saved:result.rowCount};
+  });
+ });
+ memberRoute('get','/student-attendance',async(i,req)=>{
+  if(i.role!=='student')throw fail('Student access required.',403);
+  const today=school.todayInIndia(),month=clean(req.query.month)||today.slice(0,7);
+  if(!/^\d{4}-\d{2}$/.test(month)||!school.dateOK(month+'-01')||month>today.slice(0,7))throw fail('Choose a valid attendance month.');
+  const records=(await pool.query(`SELECT attendance_date::text AS attendance_date,class_key,status,teacher_name,updated_at FROM portal_student_attendance
+    WHERE user_email=$1 AND student_id=$2 AND attendance_date >= $3::date AND attendance_date < $3::date+interval '1 month' ORDER BY attendance_date DESC`,[i.user_email,i.member_id,month+'-01'])).rows;
+  return {month,today,records};
+ });
  memberRoute('get','/dashboard',async i=>{
   await rollSync(i.user_email);const member=await getMember(pool,i.user_email,i.role,i.member_id);if(!member)throw fail('Account no longer active.',401);
   const yr=academic.yearForDate(),profile=(await pool.query('SELECT school_name,school_address,school_phone,school_contact_email FROM user_settings WHERE email=$1',[i.user_email])).rows[0]||{};
   if(i.role==='student'){
-   const [homework,qr]=await Promise.all([pool.query('SELECT id,subject_name,title,details,due_date,teacher_name,created_at FROM portal_homework WHERE user_email=$1 AND session_year=$2 AND class_key=$3 ORDER BY due_date DESC,created_at DESC LIMIT 500',[i.user_email,yr,norm(member.class_section)]),pool.query('SELECT qr_image FROM portal_school_config WHERE user_email=$1',[i.user_email])]);
-   return {role:i.role,profile,member,year:academic.yearLabel(yr),homework:homework.rows,qr:qr.rows[0]?.qr_image||null};
+   const [homework,qr,todayAttendance]=await Promise.all([pool.query('SELECT id,subject_name,title,details,due_date,teacher_name,created_at FROM portal_homework WHERE user_email=$1 AND session_year=$2 AND class_key=$3 ORDER BY due_date DESC,created_at DESC LIMIT 500',[i.user_email,yr,norm(member.class_section)]),pool.query('SELECT qr_image FROM portal_school_config WHERE user_email=$1',[i.user_email]),pool.query('SELECT attendance_date::text AS attendance_date,class_key,status,teacher_name,updated_at FROM portal_student_attendance WHERE user_email=$1 AND student_id=$2 AND attendance_date=$3',[i.user_email,i.member_id,school.todayInIndia()])]);
+   return {role:i.role,profile,member,year:academic.yearLabel(yr),today:school.todayInIndia(),todayAttendance:todayAttendance.rows[0]||null,homework:homework.rows,qr:qr.rows[0]?.qr_image||null};
   }
   const [assignments,homework,schoolClasses]=await Promise.all([pool.query('SELECT id,class_key,subject_name FROM portal_assignments WHERE user_email=$1 AND staff_id=$2 AND session_year=$3 ORDER BY class_key,subject_name',[i.user_email,i.member_id,yr]),pool.query('SELECT id,class_key,subject_name,title,details,due_date,created_at FROM portal_homework WHERE user_email=$1 AND staff_id=$2 AND session_year=$3 ORDER BY created_at DESC LIMIT 500',[i.user_email,i.member_id,yr]),classes(i.user_email)]);
-  return {role:i.role,profile,member,classes:schoolClasses,today:school.todayInIndia(),photo:await staffPhoto(i.user_email,i.member_id),year:academic.yearLabel(yr),assignments:assignments.rows,homework:homework.rows};
+  return {role:i.role,profile,member,classes:schoolClasses,classTeacherClasses:await teacherClasses(i.user_email,i.member_id),today:school.todayInIndia(),photo:await staffPhoto(i.user_email,i.member_id),year:academic.yearLabel(yr),assignments:assignments.rows,homework:homework.rows};
  });
  async function regularFeeBalances(email,id,payments){
   const params=[email,id],current=academic.yearForDate();

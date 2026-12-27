@@ -161,3 +161,47 @@ html:not(.rf-android-app) #rpDashboard[data-role=staff] #rpAccountCard{display:b
 .rp-report-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .rp-report-actions .rp-report-delete{background:#fff0f0;color:#a82330;border:1px solid #f0bfc4}
 .rp-report-actions .rp-report-delete:hover{background:#ffe0e3;color:#8b1721}
+
+/* Class teacher's attendance and the student's individual monthly calendar. */
+#rpClassAttendance,#rpStudentAttendance{grid-column:1/-1;min-width:0}
+#rpDashboard[data-role=student] .rp-dashboard-grid{grid-template-areas:"homework academic" "feeDetails qr" "attendance attendance"}
+#rpDashboard[data-role=student] #rpStudentAttendance{grid-area:attendance}
+.rp-attendance-toolbar{display:flex;align-items:flex-end;flex-wrap:wrap;gap:12px;margin:16px 0}
+.rp-attendance-toolbar label{display:flex;flex:1 1 140px;flex-direction:column;gap:6px;color:#426181;font-size:12px;font-weight:700}
+.rp-attendance-toolbar select,.rp-attendance-toolbar input{box-sizing:border-box;min-width:0;width:100%;max-width:100%;padding:10px 12px;background:#fff;border:1px solid #d5e2f1;border-radius:10px;color:#173c65}
+.rp-attendance-toolbar>div{display:grid;gap:6px;flex:1 1 130px;padding:7px 0;color:#234970}
+.rp-attendance-toolbar>div small,.rp-attendance-person small,.rp-attendance-today small{color:#647b96;font-size:12px}
+.rp-attendance-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:12px 0}
+.rp-at-count{display:grid;gap:4px;border:1px solid #e1e8f0;border-radius:11px;padding:10px;background:#f5f8fc;color:#476380}
+.rp-at-count strong{font-size:21px}.rp-at-count small{font-size:11px;font-weight:700}
+.rp-at-count.present,.rp-at-pill.present,.rp-calendar-day.present{background:#e5f6ec;color:#17683e;border-color:#bce4cc}
+.rp-at-count.absent,.rp-at-pill.absent,.rp-calendar-day.absent{background:#fdefef;color:#a22f3a;border-color:#efc8c9}
+.rp-at-pill.unmarked,.rp-calendar-day.unmarked{background:#f0f4f9;color:#537089;border-color:#dee7ef}
+.rp-attendance-status{font-size:13px;color:#45698d;line-height:1.5;min-height:20px}
+.rp-attendance-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border:1px solid #dbe6f3;border-radius:12px;padding:12px;background:#f9fbff}
+.rp-attendance-rows,.rp-attendance-history{display:grid;gap:9px;margin-bottom:14px}
+.rp-attendance-person{display:flex;flex:1 1 135px;flex-direction:column;align-items:flex-start;gap:6px;color:#173b61;min-width:0;overflow-wrap:anywhere}
+.rp-at-pill{display:inline-flex;align-items:center;width:max-content;max-width:100%;border:1px solid transparent;border-radius:999px;padding:4px 9px;font-size:11px;font-weight:800}
+.rp-attendance-buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;flex:0 0 auto}
+.rp-attendance-choice{background:#fff;color:#314f6c;border:1px solid #d4e0ee;padding:9px 13px;border-radius:9px;font-size:12px;min-width:0}
+.rp-attendance-choice.present[aria-pressed=true]{background:#23814d;color:#fff;border-color:#23814d}
+.rp-attendance-choice.absent[aria-pressed=true]{background:#b83c48;color:#fff;border-color:#b83c48}
+#rpSaveAttendance{width:100%}
+.rp-attendance-today{display:flex;align-items:center;justify-content:space-between;padding:14px;border-radius:12px;border:1px solid #d8e7f7;background:#eef5ff;color:#1d416a}
+.rp-attendance-today div{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.rp-attendance-calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;text-align:center;margin:13px 0;min-width:0}
+.rp-calendar-weekday{font-size:11px;color:#627e99;padding:6px 0}
+.rp-calendar-day,.rp-calendar-blank{min-width:0;min-height:49px;border-radius:8px}
+.rp-calendar-day{border:1px solid #dbe5ef;display:grid;align-content:center;justify-items:center;gap:2px;color:#284b72}
+.rp-calendar-day strong{font-size:14px}.rp-calendar-day small{font-size:10px;line-height:1.1}
+.rp-calendar-day.today{outline:2px solid #245fe2;outline-offset:-2px}
+.rp-calendar-day.future{background:#fafcfe;color:#98a8bc;border-color:#edf1f6}
+.rp-attendance-legend{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}
+.rp-attendance-history h3{font-size:15px;color:#1b3d61;margin:8px 0 0}
+html.rf-android-app #rpDashboard[data-rp-view=attendance][data-role=staff] #rpClassAttendance:not([hidden]),html.rf-android-app #rpDashboard[data-rp-view=attendance][data-role=student] #rpStudentAttendance:not([hidden]){display:block!important;margin-bottom:14px}
+html.rf-android-app .rf-member-body #rpTop:not([hidden])~#rpMain:not([hidden]) #rpDashboard #rpAppNav[data-tab-count="6"]{grid-template-columns:repeat(6,minmax(0,1fr))!important;gap:2px;padding-inline:3px}
+html.rf-android-app #rpAppNav[data-tab-count="6"] button{font-size:9px;padding-inline:1px;min-width:0;white-space:normal;overflow-wrap:anywhere}
+html.rf-android-app #rpAppNav[data-tab-count="6"] button>span{max-width:100%;min-width:0;text-align:center}
+html.rf-android-app #rpAppNav[data-tab-count="6"] svg{width:20px;height:20px}
+@media(max-width:760px){#rpDashboard[data-role=student] .rp-dashboard-grid{grid-template-areas:"homework" "academic" "qr" "feeDetails" "attendance"}}
+@media(max-width:420px){.rp-attendance-row{padding:10px;gap:8px}.rp-attendance-buttons{width:100%;flex:1 1 100%}.rp-attendance-counts{gap:5px}.rp-at-count{padding:8px 6px}.rp-at-count small{font-size:10px}.rp-attendance-calendar{gap:3px}.rp-calendar-weekday{font-size:9px}.rp-calendar-day,.rp-calendar-blank{min-height:40px}.rp-calendar-day strong{font-size:12px}.rp-calendar-day small{font-size:9px}}

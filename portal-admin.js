@@ -50,12 +50,26 @@ bulkButton.onclick=async()=>{
  }
 };
 function homeworkRows(target,list){target.replaceChildren();if(!list.length){target.append(element('p','No homework yet.','rf-portal-muted'));return;}for(const h of list){const card=element('article',undefined,'rf-portal-entry');card.append(element('strong',h.subject_name+' · '+(h.class_key||'')),element('h3',h.title),element('p',h.details),element('small','Due '+h.due_date));target.append(card);}}
-window.RFViewStaffPortal=async id=>{modal('Staff portal · Admin view').append(element('p','Loading…'));try{const r=await api('/staff-view/'+encodeURIComponent(id));if(!dialog.open)return;body.replaceChildren();if(r.photo){const img=element('img');img.className='rf-portal-avatar';img.alt='Staff photo';img.src=r.photo;body.append(img);}body.append(element('h3',r.member.name),element('p','Staff ID: '+r.member.staff_code+' · Roll Number '+r.member.roll_number),element('p','Read-only school admin view. Staff password is not used.'),element('h3','Assigned classes and subjects'));for(const a of r.assignments)body.append(element('p',a.class_key+' · '+a.subject_name));body.append(element('h3','Homework'));const list=element('div');homeworkRows(list,r.homework);body.append(list);}catch(e){if(dialog.open)body.replaceChildren(element('p',e.message));}};
+window.RFViewStaffPortal=async id=>{modal('Staff portal · Admin view').append(element('p','Loading…'));try{const r=await api('/staff-view/'+encodeURIComponent(id));if(!dialog.open)return;body.replaceChildren();if(r.photo){const img=element('img');img.className='rf-portal-avatar';img.alt='Staff photo';img.src=r.photo;body.append(img);}body.append(element('h3',r.member.name),element('p','Staff ID: '+r.member.staff_code+' · Roll Number '+r.member.roll_number),element('p','Read-only school admin view. Staff password is not used.'),element('h3','Class teacher for'));const classes=r.classTeacherClasses||[];body.append(element('p',classes.length?classes.join(', '):'No class teacher assignments.'));if(r.assignments?.length){body.append(element('h3','Previous subject presets'));for(const a of r.assignments)body.append(element('p',a.class_key+' · '+a.subject_name));}body.append(element('h3','Homework'));const list=element('div');homeworkRows(list,r.homework);body.append(list);}catch(e){if(dialog.open)body.replaceChildren(element('p',e.message));}};
 document.addEventListener('click',e=>{const b=e.target.closest('[data-portal-role]');if(b)window.RFPortalCredential(b.dataset.portalRole,b.dataset.portalMember,b.dataset.portalAction,b.dataset.portalName);const v=e.target.closest('[data-portal-view]');if(v)window.RFViewStaffPortal(v.dataset.portalView);});
 function render(){const r=snapshot,af=$('rfPortalAssignmentForm'),qf=$('rfQrAdminForm');for(const f of [af,qf])for(const e of f.elements)e.disabled=r.demo;
  const preview=$('rfQrAdminPreview');preview.hidden=!r.qr;if(r.qr)preview.src=r.qr;else preview.removeAttribute('src');
- af.elements.staffId.replaceChildren(new Option('Choose staff',''),...r.staff.map(p=>new Option(p.name+' · '+p.staff_code,p.id)));af.elements.classKey.replaceChildren(new Option('Choose class',''),...r.classes.map(c=>new Option(c,c)));
- const assignment=$('rfPortalAssignments');assignment.replaceChildren();for(const a of r.assignments){const item=element('div',undefined,'rf-portal-admin-row');item.append(element('span',a.teacher_name+' · '+a.class_key+' · '+a.subject_name));if(!r.demo)item.append(button('Remove',async()=>{if(!confirm('Remove this teaching assignment? Existing homework remains.'))return;try{await api('/assignment/'+encodeURIComponent(a.id),'DELETE');refresh();}catch(e){message(e.message);}}));assignment.append(item);}
+ const oldStaff=af.elements.staffId.value,oldClass=af.elements.classKey.value;
+ af.elements.staffId.replaceChildren(new Option('Choose staff',''),...r.staff.map(p=>new Option(p.name+' · '+p.staff_code,p.id)));
+ af.elements.classKey.replaceChildren(new Option('Choose class',''),...r.classes.map(c=>new Option(c,c)));
+ if([...af.elements.staffId.options].some(o=>o.value===oldStaff))af.elements.staffId.value=oldStaff;
+ if([...af.elements.classKey.options].some(o=>o.value===oldClass))af.elements.classKey.value=oldClass;
+ const assignment=$('rfPortalAssignments');assignment.replaceChildren();
+ const teachers=Array.isArray(r.classTeachers)?r.classTeachers:[];
+ if(!teachers.length)assignment.append(element('p','No class teachers assigned yet.','rf-portal-muted'));
+ for(const a of teachers){
+  const item=element('div',undefined,'rf-portal-admin-row'),label=element('div');label.append(element('strong',a.class_key),element('small',a.teacher_name));item.append(label);
+  if(!r.demo)item.append(button('Remove',async()=>{
+   if(requesting||!confirm('Remove '+a.teacher_name+' as class teacher for '+a.class_key+'? Earlier attendance will be kept.'))return;
+   requesting=true;try{await api('/class-teacher?classKey='+encodeURIComponent(a.class_key),'DELETE');await refresh();message('Class teacher removed.');}catch(e){message(e.message);}finally{requesting=false;}
+  }));
+  assignment.append(item);
+ }
  renderAccounts();
 }
 const accountTabs={student:$('rfStudentAccountsTab'),staff:$('rfStaffAccountsTab')},accountSearch=$('rfPortalAccountSearch');
@@ -83,7 +97,104 @@ function renderAccounts(){
 }
 
 panel.addEventListener('toggle',()=>{if(panel.open)refresh();});
-$('rfPortalAssignmentForm').addEventListener('submit',async e=>{e.preventDefault();const f=e.currentTarget,payload=Object.fromEntries(new FormData(f));try{await api('/assignment','POST',payload);f.elements.subject.value='';refresh();}catch(err){message(err.message);}});
+$('rfPortalAssignmentForm').addEventListener('submit',async e=>{
+ e.preventDefault();const f=e.currentTarget,payload=Object.fromEntries(new FormData(f));
+ if(requesting||snapshot?.demo||!payload.staffId||!payload.classKey)return;
+ const existing=(snapshot?.classTeachers||[]).find(a=>a.class_key===payload.classKey);
+ if(existing&&String(existing.staff_id)===String(payload.staffId)){message('This staff member is already the assigned class teacher.');return;}
+ const teacher=snapshot?.staff.find(a=>String(a.id)===String(payload.staffId));
+ if(existing&&!confirm('Replace '+existing.teacher_name+' with '+(teacher?.name||'the selected staff member')+' as class teacher for '+payload.classKey+'? Earlier attendance will be kept.'))return;
+ requesting=true;const submit=f.querySelector('button[type="submit"]');submit.disabled=true;
+ try{await api('/class-teacher','POST',payload);await refresh();message('Class teacher assigned.');}
+ catch(err){message(err.message);}finally{requesting=false;submit.disabled=!!snapshot?.demo;}
+});
 $('rfQrAdminForm').addEventListener('submit',async e=>{e.preventDefault();const file=e.currentTarget.elements.qr.files[0];if(!file||file.size>1024*1024||!['image/jpeg','image/png'].includes(file.type)){message('Choose a PNG or JPEG QR image up to 1 MB.');return;}try{const qr=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(file);});await api('/qr','PUT',{qr});await refresh();message('School QR saved.');}catch(err){message(err.message);}});
 $('rfQrRemove').onclick=async()=>{if(!confirm('Remove the displayed school QR from student portals?'))return;try{await api('/qr','PUT',{qr:null});refresh();}catch(e){message(e.message);}};
+
+// Admin-only attendance view; the read API is the authoritative daily roster.
+const attendanceView=$('studentAttendanceView'),attendanceClass=$('rfStudentAttendanceClass'),attendanceDate=$('rfStudentAttendanceDate'),attendanceMonth=$('rfStudentAttendanceMonth'),attendanceStatus=$('rfStudentAttendanceStatus'),attendanceContent=$('rfStudentAttendanceContent');
+let attendanceFetch=null,attendanceRequest=null,attendanceSerial=0,attendanceAccount=null,attendanceTimer=null,attendanceSignature="";
+const schoolToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+function setAttendanceDate(date,today=schoolToday()){
+ const safe=date>today?today:date;
+ attendanceDate.max=today;attendanceMonth.max=today.slice(0,7);
+ attendanceDate.value=safe;attendanceMonth.value=safe.slice(0,7);
+}
+function attendanceText(value){const d=new Date(value);return value&&Number.isFinite(d.getTime())?d.toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):'—';}
+function renderAttendance(r){
+ const rows=Array.isArray(r.students)?r.students:[],total=rows.length,present=rows.filter(x=>x.status==='Present').length,absent=rows.filter(x=>x.status==='Absent').length;
+ $('rfStudentAttendanceCaption').textContent=r.classKey+' · '+r.date;
+ $('rfStudentAttendanceTeacher').textContent=r.teacher_name?'Teacher for this date: '+r.teacher_name:(r.date===r.today?'No currently assigned class teacher for this class.':'No teacher recorded for this date.');
+ $('rfStudentAttendanceTotal').textContent=String(total);$('rfStudentAttendancePresent').textContent=String(present);$('rfStudentAttendanceAbsent').textContent=String(absent);$('rfStudentAttendanceUnmarked').textContent=String(total-present-absent);
+ const tbody=$('rfStudentAttendanceRows');tbody.replaceChildren();
+ if(!total){const row=element('tr'),cell=element('td','No students found for this class and date.');cell.colSpan=4;row.append(cell);tbody.append(row);}
+ for(const student of rows){
+  const status=student.status==='Present'||student.status==='Absent'?student.status:'Not marked',row=element('tr');
+  const fields=[['Student',student.name||'Unnamed student'],['Attendance',status],['Recorded by',student.teacher_name||'—'],['Last updated',attendanceText(student.updated_at)]];
+  for(const [label,text] of fields){const cell=element('td');cell.dataset.attendanceLabel=label;
+   if(label==='Attendance'){const badge=element('span',text,'rf-student-attendance-badge');badge.dataset.status=status;cell.append(badge);}else cell.textContent=text;
+   row.append(cell);
+  }tbody.append(row);
+ }
+ attendanceContent.hidden=false;
+}
+async function loadStudentAttendance({preserve=false}={}){
+ if(!attendanceFetch||attendanceView.classList.contains('hidden'))return;
+ const date=attendanceDate.value,cls=attendanceClass.value;
+ if(!date||!attendanceDate.validity.valid){attendanceStatus.textContent='Choose a valid date up to today.';attendanceContent.hidden=true;return;}
+ attendanceRequest?.abort();const request=attendanceRequest=new AbortController(),seq=++attendanceSerial;
+ if(!preserve){attendanceContent.hidden=true;attendanceStatus.textContent='Loading student attendance…';$('rfStudentAttendanceRefresh').disabled=true;}
+ try{
+  const query=new URLSearchParams({date});if(cls)query.set('classKey',cls);
+  const response=await attendanceFetch('/api/portal-admin/student-attendance?'+query,{cache:'no-store',signal:request.signal});
+  const r=await response.json();
+  if(seq!==attendanceSerial||attendanceView.classList.contains('hidden'))return;
+  if(!response.ok)throw Error(r.error||'Unable to load student attendance.');
+  const classes=Array.isArray(r.classes)?r.classes:[],old=attendanceClass.value;
+  const options=[...new Set([...classes,...(r.classKey?[r.classKey]:[])])];
+  if(JSON.stringify([...attendanceClass.options].map(o=>o.value))!==JSON.stringify(['',...options]))
+   attendanceClass.replaceChildren(new Option('Choose class',''),...options.map(c=>new Option(c,c)));
+  const nextClass=r.classKey|| (options.includes(old)?old:'');
+  if(attendanceClass.value!==nextClass)attendanceClass.value=nextClass;
+  if(r.today){
+   attendanceDate.max=r.today;attendanceMonth.max=r.today.slice(0,7);
+   if(r.date&&r.date!==date)setAttendanceDate(r.date,r.today);
+  }
+  if(!r.classKey){
+   attendanceContent.hidden=true;
+   if(!cls&&options.length){attendanceClass.value=options[0];return loadStudentAttendance();}
+   attendanceStatus.textContent=options.length?'Choose a class to view attendance.':'No classes found.';return;
+  }
+  const sig=JSON.stringify([r.classKey,r.date,r.teacher_name,r.students]);
+  if(sig!==attendanceSignature||attendanceContent.hidden){renderAttendance(r);attendanceSignature=sig;}
+  attendanceStatus.textContent='';
+ }catch(e){if(seq===attendanceSerial&&e.name!=='AbortError'){
+  attendanceStatus.textContent=preserve&&!attendanceContent.hidden?'Live refresh interrupted; showing last loaded attendance. Retrying automatically.':e.message||'Unable to load student attendance. Refresh to retry.';
+  if(!preserve)attendanceContent.hidden=true;
+ }}
+ finally{if(seq===attendanceSerial){attendanceRequest=null;$('rfStudentAttendanceRefresh').disabled=false;}}
+}
+window.openStudentAttendance=fetcher=>{
+ attendanceFetch=fetcher;
+ const account=sessionStorage.getItem('currentUser');
+ if(account!==attendanceAccount){attendanceAccount=account;attendanceSignature='';attendanceClass.replaceChildren(new Option('Choose class',''));setAttendanceDate(schoolToday());}
+ if(!attendanceDate.value)setAttendanceDate(schoolToday());
+ loadStudentAttendance();
+ clearInterval(attendanceTimer);attendanceTimer=setInterval(()=>{
+  if(!document.hidden&&attendanceFetch&&!attendanceRequest&&!attendanceView.classList.contains('hidden'))loadStudentAttendance({preserve:true});
+ },10000);
+};
+window.closeStudentAttendance=()=>{clearInterval(attendanceTimer);attendanceTimer=null;attendanceSerial++;attendanceRequest?.abort();attendanceRequest=null;attendanceFetch=null;$('rfStudentAttendanceRefresh').disabled=false;};
+attendanceClass.addEventListener('change',()=>loadStudentAttendance());
+attendanceDate.addEventListener('change',()=>{if(attendanceDate.value)attendanceMonth.value=attendanceDate.value.slice(0,7);loadStudentAttendance();});
+attendanceMonth.addEventListener('change',()=>{
+ if(!attendanceMonth.value||!attendanceMonth.validity.valid)return;
+ const month=attendanceMonth.value,today=schoolToday();
+ const [year,number]=month.split('-').map(Number),lastDay=new Date(year,number,0).getDate();
+ const chosenDay=Math.min(Number(attendanceDate.value.slice(8,10))||1,lastDay);
+ setAttendanceDate(month+'-'+String(chosenDay).padStart(2,'0'),today);loadStudentAttendance();
+});
+$('rfStudentAttendanceToday').onclick=()=>{setAttendanceDate(schoolToday());loadStudentAttendance();};
+$('rfStudentAttendanceRefresh').onclick=()=>loadStudentAttendance();
+window.addEventListener('focus',()=>{if(attendanceFetch&&!attendanceRequest&&!attendanceView.classList.contains('hidden'))loadStudentAttendance({preserve:true});});
 })();

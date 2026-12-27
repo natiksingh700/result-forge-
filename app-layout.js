@@ -28,6 +28,7 @@
   home:{title:'Home',icon:'home',description:'School workspace'},
   students:{title:'Students',icon:'students',description:'Admissions, results and school documents',items:[
    ['tabManageBtn','Student database','Add, edit and find students','students'],
+   ['navStudentAttendanceBtn','Student attendance','Review class-wise daily attendance','attendance'],
    ['tabGenerateBtn','Generate results','Marks, grades and report cards','doc'],
    ['navShowAdmitCardBtn','Generate admit cards','Prepare exam admit cards','doc'],
    ['navShowSavedResultsBtn','Saved results','Browse and print past results','book'],
