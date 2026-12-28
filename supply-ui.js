@@ -8,7 +8,6 @@ const now=()=>({date:new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',ye
 const itemLabel=x=>[x.category,x.item,x.size!=null?'Size '+Number(x.size):''].filter(Boolean).join(' · ');
 const modes='<option>Cash</option><option>UPI</option><option>Bank Transfer</option><option>Cheque</option><option>Card</option><option>Other</option>';
 function create(root,api,onCommit=()=>{}){
- const isAdmin=root.id==='extraSupplyPanel';
  root.innerHTML=`<header class="supply-heading"><div><h2>Stock &amp; Purchase Records</h2><p>School inventory, student purchases and the existing fee ledger.</p></div><button type="button" data-action="refresh" class="btn-secondary">Refresh</button></header>
  <div data-part="tabs" class="supply-tabs"></div><p data-part="status" role="status" aria-live="polite" class="supply-status"></p>
  <div data-part="body" hidden>
@@ -27,20 +26,20 @@ function create(root,api,onCommit=()=>{}){
  function selected(){return data?.students.find(s=>s.id===field('student').value);}
  function stock(id){return data?.stock.find(x=>x.id===id);}
  function showFields(){for(const n of root.querySelectorAll('[data-only]'))n.hidden=n.dataset.only!==kind||n.dataset.manual==='yes'&&!!forms.payment.elements.stockId.value;for(const n of root.querySelectorAll('[data-only] input,[data-only] select'))n.disabled=n.closest('[data-only]').hidden;
- const uniform=kind==='uniform';forms.issue.elements.amount.readOnly=true;forms.stock.elements.unitPrice.readOnly=uniform&&!isAdmin;
+ const uniform=kind==='uniform';forms.issue.elements.amount.readOnly=true;forms.stock.elements.unitPrice.readOnly=restock;
  part('stockHeading').textContent=uniform?'Uniform stock by name & size':'Material stock by category & item';
- part('stockHint').textContent=uniform?(isAdmin?'Add stock names such as Shirt, Trousers or Dress, and set the fee for each size. Open a stock name to see remaining quantities.':'Add new stock or add pieces to an existing size. Admin sets the fee rate before new sizes can be issued.'):'Books, notebooks and diaries have separate stock. Set the fee per item and issue at the saved rate.';
- part('rateLabel').textContent=uniform?(isAdmin?'Uniform fee per piece (₹)':!edit||edit.rate_pending?'Fee pending: Admin will set rate':'Uniform fee per piece (₹)'):'Material fee per item (₹)';
+ part('stockHint').textContent=uniform?'Add new stock, set the fee for each size, or add pieces to existing stock. Admin and assigned staff share these rates.':'Books, notebooks and diaries have separate stock. Set the fee per item and issue at the saved rate.';
+ part('rateLabel').textContent=uniform?'Uniform fee per piece (₹)':'Material fee per item (₹)';
  part('quantityLabel').textContent=restock?'Quantity to add (current '+edit.remaining+')':'Remaining quantity';
  forms.stock.elements.remaining.min=restock?'1':'0';
- forms.stock.querySelector('button[type=submit]').textContent=restock?'Add quantity':uniform&&isAdmin?'Save stock & fee':'Save stock';
+ forms.stock.querySelector('button[type=submit]').textContent=restock?'Add quantity':'Save stock & fee';
  part('issueAmountLabel').textContent=uniform?'Issued fee (size rate × quantity)':'Issued fee (item rate × quantity)';
- part('stockDetails').querySelector('summary').textContent=uniform?(isAdmin?'Add / edit stock name, size & fee':'Add / edit stock (Admin sets fee)'):'Add / edit material stock and fee';
+ part('stockDetails').querySelector('summary').textContent=uniform?'Add / edit stock name, size & fee':'Add / edit material stock and fee';
  q('[data-action=newStock]').hidden=false;forms.stock.hidden=false;
  }
- function resetStock(){edit=null;restock=false;stockDraft=crypto.randomUUID();forms.stock.reset();forms.stock.elements.namedItem('item').readOnly=false;forms.stock.elements.category.readOnly=false;forms.stock.elements.size.readOnly=false;delete requestCache.stock;showFields();}
+ function resetStock(){edit=null;restock=false;stockDraft=crypto.randomUUID();forms.stock.reset();if(kind==='uniform')forms.stock.elements.unitPrice.value='';forms.stock.elements.namedItem('item').readOnly=false;forms.stock.elements.category.readOnly=false;forms.stock.elements.size.readOnly=false;delete requestCache.stock;showFields();}
  function openNewStock(item=''){resetStock();if(item)forms.stock.elements.namedItem('item').value=item;part('stockDetails').open=true;forms.stock.scrollIntoView({block:'nearest'});}
- function editStock(p,adding=false){edit=p;restock=adding;const f=forms.stock;for(const k of ['category','item','size','remaining','note'])f.elements.namedItem(k).value=p[k]??'';f.elements.unitPrice.value=p.unit_price;f.elements.namedItem('item').readOnly=true;f.elements.category.readOnly=true;f.elements.size.readOnly=true;if(adding)f.elements.remaining.value='';part('stockDetails').open=true;delete requestCache.stock;showFields();f.scrollIntoView({block:'nearest'});}
+ function editStock(p,adding=false){edit=p;restock=adding;const f=forms.stock;for(const k of ['category','item','size','remaining','note'])f.elements.namedItem(k).value=p[k]??'';f.elements.unitPrice.value=p.rate_pending&&!adding?'':p.unit_price;f.elements.namedItem('item').readOnly=true;f.elements.category.readOnly=true;f.elements.size.readOnly=true;if(adding)f.elements.remaining.value='';part('stockDetails').open=true;delete requestCache.stock;showFields();f.scrollIntoView({block:'nearest'});}
  function times(f){const t=now();f.elements.paymentDate.value=t.date;f.elements.paymentDate.max=t.date;f.elements.paymentTime.value=t.time;}
  function resetTransaction(k){forms[k].reset();times(forms[k]);delete requestCache[k];if(k==='issue'){chargeModeDefault=true;setChargeMode();}showFields();}
  function setChargeMode(){forms.issue.elements.chargeMode.value=selected()?.amount!=null?'included':'add';}
@@ -76,7 +75,7 @@ function create(root,api,onCommit=()=>{}){
    for(const p of g.items){
     const row=text('article',null,'supply-card supply-stock-card');
     const info=text('div',null,'supply-stock-info');
-    info.append(text('strong',kind==='uniform'?'Size '+Number(p.size):p.item),text('small',p.rate_pending?'Fee rate pending (Admin)':money(p.unit_price)+' / piece',p.rate_pending?'supply-stock-empty':''),text('small',p.note||'No reorder note'));
+    info.append(text('strong',kind==='uniform'?'Size '+Number(p.size):p.item),text('small',p.rate_pending?'Fee rate not set':money(p.unit_price)+' / piece',p.rate_pending?'supply-stock-empty':''),text('small',p.note||'No reorder note'));
     const controls=text('div',null,'supply-stock-controls');controls.append(text('strong',p.remaining+' left',Number(p.remaining)===0?'supply-stock-empty':''));
     const b=text('button','Edit stock','btn-secondary');b.type='button';b.onclick=()=>editStock(p);controls.append(b);const addQty=text('button','+ Add stock','btn-secondary');addQty.type='button';addQty.dataset.addQuantity=p.id;addQty.onclick=()=>editStock(p,true);controls.append(addQty);row.append(info,controls);rows.append(row);
    }
@@ -84,7 +83,7 @@ function create(root,api,onCommit=()=>{}){
    if(kind==='material'){const add=text('button','Add '+g.name+' item','btn-secondary');add.type='button';add.dataset.addStockCategory=key;add.onclick=()=>{resetStock();forms.stock.elements.category.value=g.name;part('stockDetails').open=true;forms.stock.elements.namedItem('item').focus({preventScroll:true});forms.stock.scrollIntoView({block:'nearest'});};rows.append(add);}
    folder.append(rows);box.append(folder);
   }
-  if(!box.children.length)box.append(text('p',kind==='uniform'&&!isAdmin?'No uniform sizes yet. Add stock; Admin can set the fee rate.':'No stock yet. Add an item or size.'));
+  if(!box.children.length)box.append(text('p','No stock yet. Add an item or size and set the rate.'));
  }
  function render(){if(!data)return;part('body').hidden=false;cards(part('overview'),[['Stock remaining',String(data.stock.reduce((n,x)=>n+x.remaining,0))],['Items issued',String(data.issues.reduce((n,x)=>n+x.quantity,0))],['Collected this session',money(data.payments.reduce((n,x)=>n+Math.round(Number(x.amount)*100),0)/100)]]);renderStock();
 
@@ -97,7 +96,7 @@ function create(root,api,onCommit=()=>{}){
  function reset(){generation++;active=false;allowed=[];kind='';data=null;stockOpen.clear();summaryOpen=false;loading=false;root.hidden=true;part('body').hidden=true;part('stock').replaceChildren();part('issued').replaceChildren();part('receipts').replaceChildren();pendingStudent=null;part('summary').replaceChildren();field('student').replaceChildren();field('class').replaceChildren();resetStock();forms.issue.reset();forms.payment.reset();requestCache={};}
  function request(formKey,body){const serialized=JSON.stringify(body);if(requestCache[formKey]?.signature!==serialized)requestCache[formKey]={signature:serialized,id:crypto.randomUUID()};return {...body,requestId:requestCache[formKey].id};}
  async function save(k,body,method,path){if(busy||!kind)return;const v=generation,t=kind;busy=true;for(const b of root.querySelectorAll('button[type=submit]'))b.disabled=true;try{const response=await api('/supply/'+t+'/'+path,method,request(k,body));if(v!==generation)return;if(k==='stock'){stockOpen.set(stockGroup(body).toLowerCase(),true);resetStock();}else resetTransaction(k);say(response.skipped?'Already saved. No duplicate entry.':'Saved successfully. One shared school record.');onCommit();}catch(e){if(v===generation)say(e.message+' · Review or retry the same entry.',true);}finally{busy=false;for(const b of root.querySelectorAll('button[type=submit]'))b.disabled=false;if(v===generation)refresh(true);}}
- forms.stock.onsubmit=e=>{e.preventDefault();const b=Object.fromEntries(new FormData(forms.stock));if(restock){const delta=Number(b.remaining);if(!Number.isInteger(delta)||delta<=0||delta+edit.remaining>1000000){say('Enter a valid additional quantity.',true);return;}b.remaining=delta+edit.remaining;}save('stock',{...b,id:edit?.id||stockDraft,version:edit?.version||0},'PUT','stock');};
+ forms.stock.onsubmit=e=>{e.preventDefault();const b=Object.fromEntries(new FormData(forms.stock));if(restock){const delta=Number(b.remaining);if(!Number.isInteger(delta)||delta<=0||delta+edit.remaining>1000000){say('Enter a valid additional quantity.',true);return;}b.remaining=delta+edit.remaining;b.restock=true;}save('stock',{...b,id:edit?.id||stockDraft,version:edit?.version||0},'PUT','stock');};
  forms.issue.onsubmit=e=>{e.preventDefault();const student=selected();if(!student){say('Choose a student first.',true);return;}save('issue',{...Object.fromEntries(new FormData(forms.issue)),studentId:student.id,materialBalanceExpected:student.amount==null?null:Number(student.amount)},'POST','issue');};
  forms.payment.onsubmit=e=>{e.preventDefault();const student=selected();if(!student){say('Choose a student first.',true);return;}save('payment',{...Object.fromEntries(new FormData(forms.payment)),studentId:student.id},'POST','payment');};
  field('class').onchange=()=>{renderStudentOptions();setChargeMode();renderReceipts();renderSummary();};field('student').onchange=()=>{renderBalances();chargeModeDefault=false;setChargeMode();};forms.issue.elements.stockId.onchange=calcAmount;forms.issue.elements.quantity.oninput=calcAmount;forms.payment.elements.stockId.onchange=showFields;

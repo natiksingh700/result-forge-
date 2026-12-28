@@ -64,11 +64,12 @@ function service(recordPayment,audit){
   if(type==='uniform'&&(!size||size>9999.99))throw fail('Enter a positive numerical uniform size.');
   const remaining=integer(b.remaining,0,1000000),unit=amount(b.unitPrice),note=label(b.note||'',500,false),key=JSON.stringify([category.toLowerCase(),item.toLowerCase(),size]),version=integer(b.version??0,0,1000000000);
   const existing=(await c.query('SELECT * FROM school_supply_stock WHERE user_email=$1 AND id=$2 FOR UPDATE',[email,id])).rows[0];
-  const requestHash=request+':'+hash([type,item,category,size,remaining,unit,note,version]);
+  const restock=b.restock===true;
+  const requestHash=request+':'+hash([type,item,category,size,remaining,unit,note,version,...(restock?['restock']:[])]);
   if(existing?.last_request?.startsWith(request+':')){if(existing.last_request!==requestHash)throw fail('This stock request already has different details.',409);return {stock:existing,skipped:true};}
   if(existing&&existing.fee_type!==type)throw fail('Stock item not found.',404);
-  if(type==='uniform'&&actor&&(existing?Math.round(Number(existing.unit_price)*100)!==Math.round(unit*100):unit!==0))throw fail('Only the school Admin can set uniform fee rates. Staff can add stock and new sizes for Admin pricing.',403);
-  const ratePending=type==='uniform'&&actor?(existing?existing.rate_pending:true):false;
+  if(restock&&(!existing||remaining<=existing.remaining||Math.round(Number(existing.unit_price)*100)!==Math.round(unit*100)))throw fail('Restocking must increase quantity without changing the saved rate. Refresh and review.',409);
+  const ratePending=restock&&!!existing.rate_pending;
   if(existing&&existing.version!==version||!existing&&version!==0)throw fail('Stock has changed. Refresh and review the remaining quantity.',409);
   if(existing&&(existing.item_key!==key))throw fail('Create a separate item or size instead of changing an existing stock identity.');
   const collision=await c.query('SELECT 1 FROM school_supply_stock WHERE user_email=$1 AND fee_type=$2 AND item_key=$3 AND id<>$4',[email,type,key,id]);if(collision.rowCount)throw fail('This item and size already exist. Edit its stock count.',409);
@@ -96,7 +97,7 @@ function service(recordPayment,audit){
   await academic.ensure(c,email);
   const s=await activeStudent(c,email,sid);await school.validateFeeAllocation(c,email,s.id,year());
   const stock=(await c.query('SELECT * FROM school_supply_stock WHERE user_email=$1 AND fee_type=$2 AND id=$3 FOR UPDATE',[email,type,stockId])).rows[0];
-  if(!stock)throw fail('Stock item not found.',404);if(stock.rate_pending)throw fail('Ask Admin to set the uniform fee rate before issuing this stock.',409);if(stock.remaining<quantity)throw fail('Not enough stock. Refresh the inventory.',409);
+  if(!stock)throw fail('Stock item not found.',404);if(stock.rate_pending)throw fail('Set the uniform fee rate before issuing this stock.',409);if(stock.remaining<quantity)throw fail('Not enough stock. Refresh the inventory.',409);
   // Saved inventory rate is authoritative for both supply types. The submitted
   // total only confirms the displayed price; never rewrite older issues.
   const configuredRate=Number(stock.unit_price);
