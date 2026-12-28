@@ -185,6 +185,48 @@ function service(recordPayment,audit){
   await log(c,email,null,{category:'fee',action:'deleted',entityType:type+'_school_purchase',entityId:lotId,summary:'Cancelled unused school purchase '+stockName(stock)+' × '+lot.quantity+'; stock adjustment '+remove,afterData:{cancelled:true,removedQuantity:remove}});
   return {success:true};
  }
+ // Purchase corrections never change student charges or receipts. A batch
+ // whose quantity was consumed/adjusted has no reliable per-sale lot mapping in
+ // older records: permit metadata corrections but protect cost and quantity.
+ async function correctPurchase(c,email,type,b,deleting=false){
+  type=typeOK(type);const id=uuid(b.stockId),lotId=uuid(b.lotId),revision=integer(b.revision??0,0,1000000000);
+  let stock=(await c.query('SELECT * FROM school_supply_stock WHERE user_email=$1 AND fee_type=$2 AND id=$3 FOR UPDATE',[email,type,id])).rows[0];
+  const removedRow=!stock;
+  if(!stock)stock=(await c.query('SELECT * FROM school_supply_stock_removals WHERE user_email=$1 AND fee_type=$2 AND id=$3 FOR UPDATE',[email,type,id])).rows[0];
+  if(!stock)throw fail('Purchase record not found.',404);
+  const removed=removedRow||!!stock.archived_at;
+  const lots=structuredClone(stock.purchase_lots||[]),lot=lots.find(l=>l.id===lotId);
+  if(!lot||lot.kind==='sale_return')throw fail('Purchase record not found.',404);
+  if(deleting&&lot.deletedAt)return {skipped:true};
+  if(lot.cancelledAt)throw fail('This purchase was already cancelled.',409);
+  if(removed!==b.removed||Number(lot.revision||0)!==revision||!removed&&stock.version!==integer(b.version,1,1000000000))throw fail('Purchase or stock changed. Refresh and review.',409);
+  const unused=lot.remaining===lot.quantity&&!lot.historyIssueIds?.length;
+  let mode=lot.stockTreatment;
+  if(!mode)for(const included of [false,true])if(lot.hash===hash([type,id,lot.quantity,lot.unitCostCents,lot.purchaseDate,lot.supplier,lot.reference,null,included]))mode=included?'existing':'delivery';
+  if(!mode&&String(stock.last_request||'').startsWith(lot.id+':'))mode='delivery';
+  const before={...lot},qty=deleting?0:integer(b.quantity,1,1000000),cost=deleting?lot.unitCostCents:Math.round(amount(b.unitCost)*100);
+  const date=deleting?lot.purchaseDate:String(b.purchaseDate||''),supplier=deleting?lot.supplier:label(b.supplier||'',120,false),reference=deleting?lot.reference:label(b.reference||'',120,false);
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date||date>school.todayInIndia())throw fail('Choose a valid purchase date, not in the future.');
+  if(!Number.isSafeInteger(cost*qty)||cost*qty>99999999999999)throw fail('Purchase total is too large.');
+  const financial=deleting||qty!==lot.quantity||cost!==lot.unitCostCents||date!==lot.purchaseDate;
+  if(financial&&!unused)throw fail('This purchase has sold or adjusted pieces. Only supplier/reference can be edited; changing the cost or deleting it could invalidate recorded profit.',409);
+  const delta=qty-lot.quantity;
+  if(!removed&&delta&&!['delivery','existing'].includes(mode))throw fail('Original stock treatment cannot be verified. Quantity cannot be changed safely.',409);
+  let stockDelta=0;
+  if(!removed&&delta){
+   stockDelta=mode==='delivery'?delta:0;
+   const known=lots.reduce((n,l)=>n+l.remaining,0);
+   if(stock.remaining+stockDelta<0||stock.remaining+stockDelta>1000000||known+delta>stock.remaining+stockDelta)throw fail('Corrected quantity exceeds available stock. Review the stock count first.',409);
+  }
+  if(deleting){lot.cancelledAt=new Date().toISOString();lot.deletedAt=lot.cancelledAt;lot.remaining=0;}
+  else{lot.quantity=qty;lot.remaining+=delta;lot.unitCostCents=cost;lot.purchaseDate=date;lot.supplier=supplier;lot.reference=reference;}
+  if(mode)lot.stockTreatment=mode;
+  lot.revision=revision+1;lot.correctedAt=new Date().toISOString();
+  if(removedRow)await c.query('UPDATE school_supply_stock_removals SET purchase_lots=$3::jsonb WHERE user_email=$1 AND id=$2',[email,id,JSON.stringify(lots)]);
+  else await c.query('UPDATE school_supply_stock SET remaining=remaining+$3,purchase_lots=$4::jsonb,version=version+1 WHERE user_email=$1 AND id=$2',[email,id,stockDelta,JSON.stringify(lots)]);
+  await log(c,email,null,{category:'fee',action:deleting?'deleted':'edited',entityType:type+'_school_purchase',entityId:lotId,summary:(deleting?'Deleted':'Edited')+' school purchase '+stockName(stock)+' · stock adjustment '+stockDelta,beforeData:before,afterData:lot});
+  return {success:true};
+ }
  async function voidSale(c,email,type,b){
   type=typeOK(type);if(type!=='uniform')throw fail('Only uniform sales can be deleted with this action.');
   const id=uuid(b.issueId),expected=b.expectedReceiptIds;
@@ -302,13 +344,15 @@ function service(recordPayment,audit){
   await log(c,email,actor,{category:'fee',action:'edited',entityType:type+'_payment',entityId:receiptId,studentId:p.student_id,studentName:p.student_snapshot?.name,classSection:p.student_snapshot?.class,summary:'Linked receipt '+p.receipt_no+' to purchase '+stockName(i)+' · no amount changed',beforeData:{supplyIssueId:null},afterData:{supplyIssueId:issueId}});
   return {success:true};
  }
- return {read,saveStock,issue,payment,linkPayment,purchase,archiveStock,cancelPurchase,voidSale};
+ return {read,saveStock,issue,payment,linkPayment,purchase,archiveStock,cancelPurchase,correctPurchase,voidSale};
 }
 function installAdmin(route,s){
  route('get','supply/:type',(c,e,b,r)=>s.read(c,e,r.params.type));
  route('put','supply/:type/stock',(c,e,b,r)=>s.saveStock(c,e,r.params.type,b));
  route('put','supply/:type/delete-stock',(c,e,b,r)=>s.archiveStock(c,e,r.params.type,b));
  route('put','supply/:type/archive-stock',(c,e,b,r)=>s.archiveStock(c,e,r.params.type,b));
+ route('put','supply/:type/edit-purchase',(c,e,b,r)=>s.correctPurchase(c,e,r.params.type,b));
+ route('put','supply/:type/delete-purchase',(c,e,b,r)=>s.correctPurchase(c,e,r.params.type,b,true));
  route('put','supply/:type/cancel-purchase',(c,e,b,r)=>s.cancelPurchase(c,e,r.params.type,b));
  route('put','supply/:type/void-sale',(c,e,b,r)=>s.voidSale(c,e,r.params.type,b));
  route('post','supply/:type/purchase',(c,e,b,r)=>s.purchase(c,e,r.params.type,b));
