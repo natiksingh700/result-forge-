@@ -4,6 +4,9 @@ const crypto=require('node:crypto'),bcrypt=require('bcrypt'),academic=require('.
 const devices=require('./device-sessions');
 const fail=(message,status=400)=>Object.assign(Error(message),{status});
 const clean=v=>String(v??'').trim(),norm=v=>clean(v).replace(/\s+/g,' ').toUpperCase();
+// Identity fields only: ignore all whitespace and letter case. Never apply
+// this to passwords, roll numbers, stored names or academic class keys.
+const loginName=v=>typeof v==='string'?v.replace(/\s+/gu,'').toUpperCase():'';
 const roleOK=r=>r==='staff'||r==='student';
 const sessionHash=t=>crypto.createHash('sha256').update(t).digest('hex');
 const randomPass=()=>crypto.randomBytes(15).toString('base64url');
@@ -341,7 +344,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  });
  admin('delete','/assignment/:id',async(email,req)=>{await pool.query('DELETE FROM portal_assignments WHERE user_email=$1 AND id=$2',[email,req.params.id]);return {deleted:true};});
  const attempts=new Map();
- function limit(req){const k=(req.ip||'unknown')+'|'+(req.body?.role==='staff'?clean(req.body?.rollNumber).slice(0,20):norm(req.body?.studentName).slice(0,100)+'|'+norm(req.body?.fatherName).slice(0,100)),now=Date.now();if(attempts.size>10000)for(const [id,v] of attempts)if(v.until<now)attempts.delete(id);const r=attempts.get(k);if(!r||r.until<now){if(attempts.size>20000)throw fail('Try again later.',429);attempts.set(k,{n:1,until:now+60000});}else if(++r.n>12)throw fail('Too many login attempts. Wait one minute.',429);}
+ function limit(req){const k=(req.ip||'unknown')+'|'+(req.body?.role==='staff'?clean(req.body?.rollNumber).slice(0,20):loginName(req.body?.studentName).slice(0,100)+'|'+loginName(req.body?.fatherName).slice(0,100)),now=Date.now();if(attempts.size>10000)for(const [id,v] of attempts)if(v.until<now)attempts.delete(id);const r=attempts.get(k);if(!r||r.until<now){if(attempts.size>20000)throw fail('Try again later.',429);attempts.set(k,{n:1,until:now+60000});}else if(++r.n>12)throw fail('Too many login attempts. Wait one minute.',429);}
  app.post('/api/portal/login',respond(async(req,res)=>{
   limit(req);const {role,password}=req.body||{};if(!roleOK(role)||typeof password!=='string'||password.length<8||Buffer.byteLength(password)>72)throw fail('Invalid login details.',401);
   let row;
@@ -352,7 +355,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   await platformAccess.assertActive(pool,row.user_email);
   await platform.assertUnlocked(pool,row.user_email,platform.roleFeature(role));
   await rollSync(row.user_email);const member=await getMember(pool,row.user_email,role,row.member_id);
-  if(!member||role==='student'&&(norm(member.name)!==norm(req.body.studentName)||norm(member.father)!==norm(req.body.fatherName)))throw fail('Invalid login details.',401);
+  if(!member||role==='student'&&(loginName(member.name)!==loginName(req.body.studentName)||loginName(member.father)!==loginName(req.body.fatherName)))throw fail('Invalid login details.',401);
   const token=crypto.randomBytes(32).toString('base64url');
   await school.transaction(pool,async c=>{await platformAccess.assertActive(c,row.user_email);const current=(await c.query('SELECT password_hash FROM portal_credentials WHERE user_email=$1 AND role=$2 AND member_id=$3 FOR UPDATE',[row.user_email,role,row.member_id])).rows[0];if(current?.password_hash!==row.password_hash)throw fail('Credentials changed. Try again.',401);await c.query('UPDATE portal_credentials SET temporary_password=NULL WHERE user_email=$1 AND role=$2 AND member_id=$3',[row.user_email,role,row.member_id]);await c.query("DELETE FROM portal_sessions WHERE expires_at<=now()");await c.query("INSERT INTO portal_sessions(token_hash,user_email,role,member_id,expires_at) VALUES($1,$2,$3,$4,now()+interval '365 days')",[sessionHash(token),row.user_email,role,row.member_id]);await platformActivity.recordLogin(c,row.user_email,role);});
   const previous=devices.read(req,role);if(previous)await pool.query('DELETE FROM portal_sessions WHERE token_hash=$1 AND role=$2',[sessionHash(previous),role]);
