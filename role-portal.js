@@ -191,7 +191,7 @@ function renderFees(){
    detail.append(el('strong',monthLabel(feeRegularMonth)),el('small','Monthly regular fee: '+(regularMonth.installment==null?'Not set':feeCurrency.format(Number(regularMonth.installment)))),el('small','Regular paid: '+feeCurrency.format(Number(regularMonth.regular_paid||0))),el('small','Regular due: '+(regularMonth.regular_due==null?'Not set':feeCurrency.format(Number(regularMonth.regular_due)))));
    detail.append(el('small','Discount applied: '+feeCurrency.format(Number(regularMonth.discount||0))),el('small','Regular paid means amount adjusted to this fee month.'));
    if(Number(regularMonth.admission_charge)>0)detail.append(el('small','One-time admission fee included: '+feeCurrency.format(Number(regularMonth.admission_charge))));
-   if(regularMonth.configured||Number(regularMonth.late_fee)>0){
+   if(regularMonth.installment!=null||Number(regularMonth.late_fee)>0){
     detail.append(el('small','Monthly late fee: '+feeCurrency.format(Number(regularMonth.late_fee||0))),el('small','Late paid: '+feeCurrency.format(Number(regularMonth.late_paid||0))+' · Late due: '+feeCurrency.format(Number(regularMonth.late_due||0))));
     if(regularMonth.due_date)detail.append(el('small','Due date: '+regularMonth.due_date));
    }
