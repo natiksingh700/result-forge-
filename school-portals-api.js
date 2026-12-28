@@ -528,7 +528,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   if(i.role!=='student')throw fail('Student access required.',403);
   if(Object.keys(req.query||{}).length)throw fail('Payment history is available only for your own account.',400);
   const params=[i.user_email,i.member_id];
-  const [payments,transport,examFees,transportMonths,materialFees,uniformFees,uniformIssues]=await Promise.all([
+  const [payments,transport,examFees,transportMonths,materialFees,uniformFees,uniformIssues,materialIssues]=await Promise.all([
    pool.query(`SELECT 'regular' AS category,CAST(id AS text) AS id,academic_year,payment_date,payment_time,amount,payment_mode,receipt_no,
         CASE WHEN payment_component='late_fee' THEN 'Late Fee' ELSE NULL END::text AS item,created_at FROM fee_ledger_payments WHERE user_email=$1 AND student_id=$2
      UNION ALL SELECT 'transport',CAST(id AS text),academic_year,payment_date,payment_time,amount,payment_mode,receipt_no,
@@ -552,11 +552,11 @@ function install(app,{pool,dbReady,requireAuth,secret}){
       GREATEST(f.amount-COALESCE(SUM(p.amount),0),0) AS due
       FROM material_fee_balances f LEFT JOIN extra_fee_payments p ON p.user_email=f.user_email AND p.student_id=f.student_id
       AND p.fee_type='material' AND p.academic_year=f.academic_year WHERE f.user_email=$1 AND f.student_id=$2
-      GROUP BY f.academic_year,f.amount ORDER BY f.academic_year DESC`,params),require('./school-supply').uniformBalances(pool,i.user_email,i.member_id),require('./school-supply').uniformIssues(pool,i.user_email,i.member_id)
+      GROUP BY f.academic_year,f.amount ORDER BY f.academic_year DESC`,params),require('./school-supply').uniformBalances(pool,i.user_email,i.member_id),require('./school-supply').uniformIssues(pool,i.user_email,i.member_id),require('./school-supply').materialIssues(pool,i.user_email,i.member_id)
   ]);
   const regularFees=await regularFeeBalances(i.user_email,i.member_id,payments.rows);
   const l=await platform.locks(pool,i.user_email);
-  return {locked:[...l],transportEnabled:!l.has('transport_fee')&&!!transport.rows[0]?.enabled,payments:payments.rows.filter(r=>!l.has(platform.feeFeatures[r.category])).map(({created_at,...row})=>row),examFees:l.has('exam_fee')?[]:examFees.rows,regularFees:l.has('regular_fee')?[]:regularFees,transportMonths:l.has('transport_fee')?[]:transportMonths,materialFees:l.has('material_fee')?[]:materialFees.rows,uniformFees:l.has('uniform_fee')?[]:uniformFees,uniformIssues:l.has('uniform_fee')?[]:uniformIssues,asOf:new Date().toISOString()};
+  return {locked:[...l],transportEnabled:!l.has('transport_fee')&&!!transport.rows[0]?.enabled,payments:payments.rows.filter(r=>!l.has(platform.feeFeatures[r.category])).map(({created_at,...row})=>row),examFees:l.has('exam_fee')?[]:examFees.rows,regularFees:l.has('regular_fee')?[]:regularFees,transportMonths:l.has('transport_fee')?[]:transportMonths,materialFees:l.has('material_fee')?[]:materialFees.rows,uniformFees:l.has('uniform_fee')?[]:uniformFees,uniformIssues:l.has('uniform_fee')?[]:uniformIssues,materialIssues:l.has('material_fee')?[]:materialIssues,asOf:new Date().toISOString()};
  });
  memberRoute('get','/subjects',async(i,req)=>{
   if(i.role!=='staff')throw fail('Staff access required.',403);
