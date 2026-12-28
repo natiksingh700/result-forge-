@@ -887,7 +887,7 @@
         // A salary folder or an existing payroll entry defaults to Staff. Student fees always use a roster ID.
         form.elements.partyType.value = isFeeFolder()&&!row?'student':(selected.partyType==='staff'||selected.payKind||isStaff(folder)) ? 'staff':'other';
         form.elements.feeType.value=isFeeFolder()?folder.feeType:'school';
-        form.elements.feeAllocationStart.value='';
+        form.elements.feeAllocationStart.value='';form.elements.billingMonth.value='';
         form.elements.partyType.disabled=isFeeFolder()&&!row;
         $('reportMaterialCategory').replaceChildren(new Option('Books','Books'));materialOptions=[{name:'Books',items:[]}];materialVersion++;
         form.elements.partyType.querySelector('option[value="student"]').disabled = (isPersonFolder()||(isExpenseFolder()&&!!folder.category))||!!(row && (row.direction !== 'in' || row.payKind));
@@ -979,6 +979,7 @@
         }catch(e){if(v===materialVersion)showError(e.message);}
     }
     $('reportMaterialCategory').onchange=()=>{form.elements.materialItem.value='';syncReportMaterials();};
+    form.elements.paymentComponent.onchange=syncType;
     form.elements.feeType.onchange=()=>{syncType();fillStudents();if(form.elements.feeType.value==='material')loadMaterialOptions();};
     form.elements.partyType.onchange=()=>{
         if(form.elements.partyType.value==='staff'&&!form.elements.payKind.value&&viewDirection(form.elements.direction.value)==='out') {
@@ -1010,7 +1011,7 @@
         const payYear=values.feeAllocationStart?Number(values.feeAllocationStart):null;
         const academicYear=payYear?payYear+'-'+(payYear+1):undefined;
         const payload=converting?{reportEntryId:selected.id,version:selected.version,academicYear,paymentComponent:values.paymentComponent}:{
-            requestId:selected.id,academicYear,paymentComponent:values.paymentComponent,paymentDate:values.date,paymentTime:values.time,amount:values.amount,paymentMode:values.mode,transactionId:values.reference,remarks:values.notes,uniformSize:values.uniformSize,quantity:values.quantity,examTerm:values.examTerm,materialCategory:$('reportMaterialCategory').value==='__custom__'?values.materialCustomCategory:$('reportMaterialCategory').value,materialItem:values.materialItem
+            requestId:selected.id,academicYear,billingMonth:values.billingMonth||undefined,paymentComponent:values.paymentComponent,paymentDate:values.date,paymentTime:values.time,amount:values.amount,paymentMode:values.mode,transactionId:values.reference,remarks:values.notes,uniformSize:values.uniformSize,quantity:values.quantity,examTerm:values.examTerm,materialCategory:$('reportMaterialCategory').value==='__custom__'?values.materialCustomCategory:$('reportMaterialCategory').value,materialItem:values.materialItem
         };
         return (async()=>{
             try {
@@ -1034,8 +1035,8 @@
                 if(type==='school')window.refreshFeeRegisterLedgerTotals?.(true);
                 // The receipt is committed; confirmation does not wait on a
                 // second report request. Refresh the report immediately afterward.
-                const refresh=load();
-                alert('Student fee saved. Receipt '+result.payment.receipt_no+' is available in Fee Management.');
+                const refresh=load();loadBillingReport();
+                alert('Student fee saved. '+(result.payments?.length||1)+' receipt(s) available in Fee Management.');
                 await refresh;
             } catch(err){showError(err.message||'Could not confirm the fee receipt. Check its history before creating another payment.');}
             finally{clearTimeout(timer);buttons.forEach(b=>b.disabled=false);saving=false;}
@@ -1154,6 +1155,8 @@
         }
         const regular=student&&form.elements.feeType.value==='school';
         $('reportRegularComponentLabel').hidden=!regular;form.elements.paymentComponent.disabled=!regular;
+        const paymentMonth=student&&!converting&&(regular&&form.elements.paymentComponent.value!=='late_fee'||form.elements.feeType.value==='transport');
+        $('reportFeeMonthLabel').hidden=!paymentMonth;form.elements.billingMonth.disabled=!paymentMonth;form.elements.billingMonth.required=paymentMonth;
         const allocation=student&&!uniform&&!material;
         $('reportFeeAllocationLabel').hidden=!allocation;
         form.elements.feeAllocationStart.disabled=!allocation;
@@ -1186,6 +1189,7 @@
             const start=Number(date.slice(0,4))-(date.slice(5,7)<'04'?1:0);
             form.elements.feeAllocationStart.max=String(start);
             const chosen=allocation&&form.elements.feeAllocationStart.value?Number(form.elements.feeAllocationStart.value):start;
+            if(paymentMonth&&date&&Number.isInteger(chosen)){const select=form.elements.billingMonth,prior=select.value,options=Array.from({length:12},(_,i)=>{const m=i+4;return (chosen+Math.floor((m-1)/12))+'-'+String((m-1)%12+1).padStart(2,'0');});select.replaceChildren(...(chosen<start?[new Option('Late Receipts (no specific fee month)','')]:[]),...options.map(m=>new Option(new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}),m)));select.required=chosen>=start;select.value=options.includes(prior)?prior:options.includes(date.slice(0,7))?date.slice(0,7):chosen<start?'':options[0];}
             $('reportStudentYear').textContent=date?'Fee allocation: '+chosen+'-'+(chosen+1)+(chosen<start?' (late receipt; cash report uses actual payment date)':' (receipt session)'):'Choose a payment date';
             if(converting) $('reportStudentYear').textContent+=' · Convert original entry without changing its amount or date.';
             return;
@@ -1303,9 +1307,29 @@
         if (period !== 'custom' || !$('reportFrom').value) load();
     };
 
+    let billingReportVersion=0;
+    async function loadBillingReport(){
+        if(!request||!$('reportBillingDetails').open)return;
+        const month=$('reportBillingMonth').value;if(!month)return;
+        const version=++billingReportVersion,account=sessionStorage.getItem('currentUser');
+        $('reportBillingStatus').textContent='Loading fee-month receipts…';$('reportBillingRows').replaceChildren();
+        try{
+            const response=await request(endpoint+'?'+new URLSearchParams({feeMonth:month}),{cache:'no-store'}),data=await response.json();
+            if(version!==billingReportVersion||account!==sessionStorage.getItem('currentUser'))return;
+            if(!response.ok||!Array.isArray(data.entries))throw Error(data.error||'Could not load receipts.');
+            const total=data.entries.reduce((n,r)=>n+Math.round(Number(r.amount)*100),0)/100;
+            $('reportBillingStatus').textContent=data.entries.length+' receipt(s) · '+rupees(total)+' allocated to this fee month';
+            const rows=document.createDocumentFragment();
+            for(const r of data.entries){const card=element('div',undefined,'mr-entry');const info=element('span');info.append(element('b',join([r.name,r.class,r.purpose])),element('small',join(['Paid '+dateLabel(r.date),r.payment_mode,r.receipt_no,r.billing_month?'Fee month recorded':'Legacy receipt date'])));card.append(info,element('strong',rupees(r.amount),'mr-in'));rows.append(card);}
+            $('reportBillingRows').replaceChildren(rows);
+        }catch(e){if(version===billingReportVersion)$('reportBillingStatus').textContent=e.message||'Could not load receipts.';}
+    }
+    $('reportBillingLoad').onclick=loadBillingReport;
+    $('reportBillingMonth').onchange=loadBillingReport;
+    $('reportBillingDetails').ontoggle=()=>{if($('reportBillingDetails').open){$('reportBillingMonth').value||=receiptToday().slice(0,7);loadBillingReport();}};
     window.openMoneyReport = (apiFetch, normalize) => {
         const account=sessionStorage.getItem('currentUser');
-        if(account!==activeAccount){activeAccount=account;advancedFiltersOpen=false;selectedWorkPeriod='';salaryViewMode='';folder=null;directory=[];registeredStaff=[];archivedFolders=[];cashbookName='Expenses';salaries=[];payroll=[];automaticSalaryPayments=[];entries=[];loaded=false;setPeriod('month');}
+        if(account!==activeAccount){++billingReportVersion;$('reportBillingDetails').open=false;$('reportBillingRows').replaceChildren();$('reportBillingStatus').textContent='';$('reportBillingMonth').value=receiptToday().slice(0,7);activeAccount=account;advancedFiltersOpen=false;selectedWorkPeriod='';salaryViewMode='';folder=null;directory=[];registeredStaff=[];archivedFolders=[];cashbookName='Expenses';salaries=[];payroll=[];automaticSalaryPayments=[];entries=[];loaded=false;setPeriod('month');}
 
         if (!request) {
             request = apiFetch;

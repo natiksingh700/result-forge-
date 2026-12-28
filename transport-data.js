@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS transport_ledger_payments(
  payment_mode TEXT NOT NULL,transaction_id TEXT,remarks TEXT,voucher_data TEXT,receipt_no TEXT NOT NULL,
  request_key TEXT,student_snapshot JSONB,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
  UNIQUE(user_email,receipt_no),UNIQUE(user_email,student_id,request_key));
+${require("./monthly-receipts").schema("transport_ledger_payments")}
 CREATE TABLE IF NOT EXISTS transport_route_changes(
  id UUID PRIMARY KEY,user_email TEXT NOT NULL,student_id TEXT NOT NULL,start_year INTEGER NOT NULL,
  changed_at TIMESTAMPTZ NOT NULL,effective_month TEXT NOT NULL,from_state JSONB NOT NULL,to_state JSONB NOT NULL);
@@ -103,7 +104,7 @@ async function studentMonthlyBalances(c,email,sid){
  const [student,years,payments,discounts,changes,rates,overrides]=await Promise.all([
   c.query('SELECT s.id,s.address,s."resultData",p.completed,p.admission_date::text FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND s.id=$2',[email,sid]),
   c.query('SELECT * FROM transport_ledger_years WHERE user_email=$1 AND student_id=$2',[email,sid]),
-  c.query("SELECT academic_year,to_char(payment_date,'YYYY-MM') AS month,SUM(amount) AS amount FROM transport_ledger_payments WHERE user_email=$1 AND student_id=$2 GROUP BY academic_year,to_char(payment_date,'YYYY-MM')",[email,sid]),
+  c.query("SELECT academic_year,COALESCE(billing_month,to_char(payment_date,'YYYY-MM')) AS month,SUM(amount) AS amount FROM transport_ledger_payments WHERE user_email=$1 AND student_id=$2 GROUP BY academic_year,COALESCE(billing_month,to_char(payment_date,'YYYY-MM'))",[email,sid]),
   c.query('SELECT academic_year,month,amount FROM transport_ledger_month_discounts WHERE user_email=$1 AND student_id=$2',[email,sid]),
   c.query('SELECT id,start_year,changed_at,effective_month,from_state,to_state FROM transport_route_changes WHERE user_email=$1 AND student_id=$2 ORDER BY changed_at,id',[email,sid]),
   c.query('SELECT * FROM transport_route_rates WHERE user_email=$1 ORDER BY start_year DESC',[email]),
@@ -264,6 +265,8 @@ function install(route,writeAuditEvent){
   const monthlyPaymentRows=(await c.query(`SELECT student_id,COALESCE(student_snapshot->>'route','') AS route_name,to_char(payment_date,'YYYY-MM') AS month,
       SUM(amount) AS amount,COUNT(*) AS receipts FROM transport_ledger_payments WHERE user_email=$1 AND left(academic_year,4)=$2
       GROUP BY student_id,COALESCE(student_snapshot->>'route',''),to_char(payment_date,'YYYY-MM')`,[email,String(year)])).rows;
+  const billingRows=(await c.query(`SELECT student_id,COALESCE(billing_month,to_char(payment_date,'YYYY-MM')) AS month,SUM(amount) AS amount FROM transport_ledger_payments WHERE user_email=$1 AND left(academic_year,4)=$2 GROUP BY student_id,COALESCE(billing_month,to_char(payment_date,'YYYY-MM'))`,[email,String(year)])).rows;
+  const billingMonths=new Map();for(const row of billingRows){if(!billingMonths.has(row.student_id))billingMonths.set(row.student_id,[]);billingMonths.get(row.student_id).push(row);}
   const paymentMonths=new Map();
   for(const row of monthlyPaymentRows){if(!paymentMonths.has(row.student_id))paymentMonths.set(row.student_id,[]);paymentMonths.get(row.student_id).push(row);}
   const byReceiptRoute=new Map();
@@ -303,7 +306,7 @@ function install(route,writeAuditEvent){
    rows.push({id:s.id,studentName:s.studentName,fatherName:s.fatherName,admitCardNo:JSON.parse(s.resultData||'{}').admitCardNo||'',classSection:active?s.classSection:h.resolved_class,
     routeKey:key,routeName:name,historyOnly:year===now&&!active,openingBalance:charge.openingBalance??Number(h?.opening_balance||0),
     feeAmount:total??charge.amount,configured:total!==null||charge.configured,billingSplit:!!plan,feePartial:!!charge.partial,
-    paid:Number(p?.paid||0),latestPaymentId:p?.latest||null,discount:Number(d?.discount||0),discountMonths:d?.months||[],monthly:billing.monthlyBalances(year,plan,paymentMonths.get(s.id)||[],d?.months||[])});
+    paid:Number(p?.paid||0),latestPaymentId:p?.latest||null,discount:Number(d?.discount||0),discountMonths:d?.months||[],monthly:billing.monthlyBalances(year,plan,billingMonths.get(s.id)||[],d?.months||[])});
   }
   // A removed roster entry never removes its original financial records.
   // Include archived students separately, without reconfiguring their rates.
@@ -324,7 +327,7 @@ function install(route,writeAuditEvent){
    rows.push({id:a.student_id,studentName:snap.name||'Deleted student · '+a.student_id,fatherName:'',admitCardNo:snap.admission||'',
     classSection:h?.resolved_class||a.resolved_class||'',routeKey:h?.route_key||routeKey(snap.route),routeName:h?.route_name||snap.route||'',
     historyOnly:true,archived:true,openingBalance:Number(h?.opening_balance||0),feeAmount:total??Number(h?.annual_fee||0),configured:total!==null||!!h?.fee_configured,billingSplit:!!plan,feePartial:!!(h?.billing_months?.some(m=>!m.configured)&&h?.billing_months?.some(m=>m.configured)),paid:Number(p?.paid||0),latestPaymentId:p?.latest||null,
-    discount:Number(d?.discount||0),discountMonths:d?.months||[],monthly:billing.monthlyBalances(year,plan,paymentMonths.get(a.student_id)||[],d?.months||[])});
+    discount:Number(d?.discount||0),discountMonths:d?.months||[],monthly:billing.monthlyBalances(year,plan,billingMonths.get(a.student_id)||[],d?.months||[])});
   }
   const prior=(await c.query(`SELECT left(academic_year,4)::integer AS y FROM transport_ledger_years WHERE user_email=$1
    UNION SELECT left(academic_year,4)::integer FROM transport_ledger_payments WHERE user_email=$1
@@ -373,7 +376,7 @@ function install(route,writeAuditEvent){
  route('get','transport-ledger/:studentId',async(c,email,body,req)=>{
   await academic.ensure(c,email);
   const s=await owned(c,email,req.params.studentId,true);
-  const fields=req.query.compact==='1'?`id,user_email,student_id,academic_year,payment_date,payment_time,amount,payment_mode,transaction_id,remarks,receipt_no,request_key,student_snapshot,created_at,voucher_data IS NOT NULL AND voucher_data <> '' AS "hasVoucher"`:'*';
+  const fields=req.query.compact==='1'?`id,user_email,student_id,academic_year,payment_date,payment_time,amount,payment_mode,transaction_id,remarks,receipt_no,request_key,student_snapshot,created_at,billing_month,voucher_data IS NOT NULL AND voucher_data <> '' AS "hasVoucher"`:'*';
   const [ys,ps,ds,cs]=await Promise.all([
    c.query(`SELECT *,rf_fee_class(user_email,student_id,academic_year,class_section) AS resolved_class FROM transport_ledger_years WHERE user_email=$1 AND student_id=$2 ORDER BY academic_year DESC`,[email,s.id]),
    c.query(`SELECT ${fields},rf_fee_class(user_email,student_id,academic_year,student_snapshot->>'class') AS resolved_class FROM transport_ledger_payments WHERE user_email=$1 AND student_id=$2 ORDER BY payment_date DESC,payment_time DESC,id DESC`,[email,s.id]),
@@ -476,6 +479,7 @@ function install(route,writeAuditEvent){
    if(!recorded.rowCount)throw bad('This student no longer uses transportation. Select a recorded transport session with existing history.');
   }
   const y=await ensureYear(c,email,s,requested),values=school.normalizeFeePayment({...body,academicYear:y.academic_year});
+  const billingMonth=require("./monthly-receipts").monthFor(body,values[0]);
   const importedIdentity=importing?school.importedStudentSnapshot(body,s.id):null;
   const requestId=!importing&&body.requestId?String(body.requestId):null;
   const receipt=importing?receiptIdentity.importedReceiptNumber(body,'transport'):'';
@@ -484,10 +488,11 @@ function install(route,writeAuditEvent){
   const old=importing?await receiptIdentity.findImportedReceipt(c,email,'transport',receipt):
     requestId?(await c.query('SELECT * FROM transport_ledger_payments WHERE user_email=$1 AND student_id=$2 AND request_key=$3',[email,s.id,requestId])).rows[0]:null;
   if(old){
-   if(old.student_id!==s.id||JSON.stringify(school.normalizeFeePayment(old))!==JSON.stringify(values))throw bad('That transport receipt already exists with different details.',409);
+   if(old.student_id!==s.id||(old.billing_month||null)!==billingMonth||JSON.stringify(school.normalizeFeePayment(old))!==JSON.stringify(values))throw bad('That transport receipt already exists with different details.',409);
    return {payment:old,skipped:true};
   }
-  await school.validateStudentReceipt(c,email,s.id,values[1],values[0]);
+  await school.validateStudentReceipt(c,email,s.id,values[1],values[0],!!billingMonth);
+  if(billingMonth)await school.validateFeeAllocation(c,email,s.id,values[0],billingMonth.slice(5));
   require('./payment-datetime').assertActualPaymentTime(values[1],values[2]);
   const no=receipt||'TF-'+values[1].slice(0,4)+'-'+crypto.randomUUID().toUpperCase();
   // Exported historical receipts retain their original collection route when re-imported.
@@ -498,14 +503,15 @@ function install(route,writeAuditEvent){
   if(providedClass!=null&&(typeof providedClass!=='string'||providedClass.length>1000||providedClass.includes('\0')))throw bad('Invalid saved receipt class.');
   const cls=(await c.query('SELECT rf_fee_class($1,$2,$3,$4) AS class',[email,s.id,values[0],providedClass??(y.class_section||null)])).rows[0].class;
   const snapshot={...(importedIdentity||{name:s.studentName,class:cls,admission:JSON.parse(s.resultData||'{}').admitCardNo||''}),route:importing?tidy(importedRoute):billing.receiptRoute(await routeEvents(c,email,s.id,Number(y.academic_year.slice(0,4))),values[1],values[2],y.route_name||'')};
-  const payment=(await c.query(`INSERT INTO transport_ledger_payments(user_email,student_id,academic_year,payment_date,payment_time,amount,payment_mode,transaction_id,remarks,voucher_data,receipt_no,request_key,student_snapshot)
-   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,[email,s.id,...values,no,requestId,snapshot])).rows[0];
+  const payment=(await c.query(`INSERT INTO transport_ledger_payments(user_email,student_id,academic_year,payment_date,payment_time,amount,payment_mode,transaction_id,remarks,voucher_data,receipt_no,request_key,student_snapshot,billing_month)
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,[email,s.id,...values,no,requestId,snapshot,billingMonth])).rows[0];
   const {voucher_data,...safe}=payment;await audit(req,c,s,'added','transport_payment',payment.id,'Receipt '+no+' · ₹'+payment.amount,null,safe);
   return {payment};
  }
  route('post','transport-ledger/:studentId/payments',async(c,email,body,req)=>{
-  const result=await add(c,email,await owned(c,email,req.params.studentId),body,req);
-  if(req.query.compact==='1'){const {voucher_data,...payment}=result.payment;return {...result,payment:{...payment,hasVoucher:!!voucher_data}};}
+  const s=await owned(c,email,req.params.studentId),monthly=require('./monthly-receipts');
+  const result=await monthly.save(c,email,s.id,body,'transport',b=>add(c,email,s,b,req),async y=>(await studentMonthlyBalances(c,email,s.id)).find(r=>Number(r.academic_year.slice(0,4))===y)?.months);
+  if(req.query.compact==='1')return monthly.compact(result);
   return result;
  });
  route('post','transport-ledger/:studentId/import',async(c,email,body,req)=>{

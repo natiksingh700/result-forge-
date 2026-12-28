@@ -130,7 +130,7 @@
         const selectedMonth=monthCode||m?.month?.slice(5)||null;
         const actual=selectedMonth===null?null:forYear(yearRecord.academic_year)
             .filter(p=>(ledgerType==='transport'||p.payment_component!=='late_fee')&&
-                (day(p.payment_date)>(Number(yearRecord.academic_year.slice(0,4))+1)+'-03-31'?'late':day(p.payment_date).slice(5,7))===selectedMonth)
+                (p.billing_month?p.billing_month.slice(5):day(p.payment_date)>(Number(yearRecord.academic_year.slice(0,4))+1)+'-03-31'?'late':day(p.payment_date).slice(5,7))===selectedMonth)
             .reduce((sum,p)=>sum+Number(p.amount||0),0);
         const paid=configured?(ledgerType==='transport'?m.paid:m.regular_paid):actual;
         const due=configured?(ledgerType==='transport'?m.due:m.regular_due):null;
@@ -297,7 +297,7 @@
     const receiptToday = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
     const sessionEnd = () => (Number(year.slice(0,4))+1)+'-03-31';
     const lateStart = () => (Number(year.slice(0,4))+1)+'-04-01';
-    const receiptMonth = (p) => day(p.payment_date)>sessionEnd()?'late':day(p.payment_date).slice(5,7);
+    const receiptMonth = (p) => p.billing_month?p.billing_month.slice(5):day(p.payment_date)>sessionEnd()?'late':day(p.payment_date).slice(5,7);
     function renderMonths() {
         const y = data.years.find((x) => x.academic_year === year);
         if (!y) return renderYears();
@@ -453,7 +453,7 @@
             ' (₹)</label><input type="number" name="discount" min="0" max="100000000" step="0.01" value="' +
             esc((data.discounts.find((x) => x.academic_year === year && x.month === month) || {}).amount || 0) +
             '" style="width:100%;"></div><button class="btn-primary" type="submit">Save Monthly Discount</button></form></div>')+'<div class="option-card" style="padding:16px;margin-bottom:16px;"><h3>Add '+feeLabel()+' Payment</h3><form id="ledgerPaymentForm"><div class="form-row"><div class="form-group"><label>Payment Date</label><input required type="date" name="paymentDate" value="' +
-            (late||receiptToday().slice(0, 7) === monthStart().slice(0, 7)
+            (late||receiptToday().slice(0,7)===monthStart().slice(0,7)||!late&&monthStart()>receiptToday()
                 ? receiptToday()
                 : monthStart()) +
             '"></div><div class="form-group"><label>Payment Time</label><input required type="time" name="paymentTime" value="' +
@@ -479,7 +479,7 @@
         const receiptDate = root.querySelector('#ledgerPaymentForm [name=paymentDate]');
         if (receiptDate) {
             receiptDate.max = receiptToday();
-            receiptDate.min = late?lateStart():monthStart();
+            receiptDate.min = late?lateStart():year.slice(0,4)+'-04-01';
             const receiptTime=root.querySelector('#ledgerPaymentForm [name=paymentTime]');
             const sync=()=>window.rfReceiptTimeLimit(receiptDate,receiptTime);
             receiptDate.addEventListener('change',sync);
@@ -666,11 +666,11 @@
         const date = d.get('paymentDate');
         if (
             !date ||
-            (month==='late'?date<lateStart():date.slice(0, 7)!==monthStart().slice(0, 7)) ||
+            (month==='late'?date<lateStart():date<year.slice(0,4)+'-04-01') || date>receiptToday() ||
             !Number.isFinite(Date.parse(date)) ||
             new Date(date).toISOString().slice(0, 10) !== date
         )
-            return alert(month==='late'?'Enter an actual receipt date after the allocated session ended.':'Payment date must be in the month folder currently open. For later cash receipts use Late Receipts.');
+            return alert(month==='late'?'Enter an actual receipt date after the allocated session ended.':'Choose a valid actual payment date in or after the academic session, not a future date.');
         if (!Number.isFinite(amount) || amount <= 0) return alert('Enter a valid amount.');
         if (file && file.size > 9 * 1024 * 1024) return alert('Voucher must be under 9 MB.');
         if (file && !['image/png', 'image/jpeg', 'image/webp', 'application/pdf'].includes(file.type))
@@ -704,6 +704,7 @@
                 requestId: (f.dataset.requestId ||= crypto.randomUUID()),
                 academicYear: activeYear,
                 paymentDate: d.get('paymentDate'),
+                ...(activeMonth!=='late'&&d.get('paymentComponent')!=='late_fee'?{billingMonth:monthStart().slice(0,7)}:{}),
                 paymentTime: d.get('paymentTime'),
                 amount,
                 paymentMode: d.get('paymentMode'),
@@ -722,15 +723,15 @@
             // receipt immediately; an optional history read cannot delay it.
             // Use the original student's details even if the sidebar changed.
             if(receiptWindow&&!receiptWindow.closed){
-                try{printReceipt(result.payment,receiptWindow,context);}catch(_){}
+                try{printReceipt(result.payments||result.payment,receiptWindow,context);}catch(_){}
             }
             if(version===openVersion && root.contains(f) && month===activeMonth){
                 year=result.payment.academic_year;
                 const old=data.years.find(y=>y.academic_year===activeYear);
                 if(old)old.academic_year=year;
-                const {voucher_data,...record}=result.payment;
+                for(const receipt of result.payments||[result.payment]){const {voucher_data,...record}=receipt;
                 record.hasVoucher=!!(record.hasVoucher||voucher_data);
-                data.payments=data.payments.filter(p=>String(p.id)!==String(record.id));data.payments.push(record);
+                data.payments=data.payments.filter(p=>String(p.id)!==String(record.id));data.payments.push(record);}
                 // These balances are derived from all receipts; stale values
                 // must not be presented as fresh. Keep the confirmed cash row
                 // visible and reconcile without blocking new drafts or folders.
@@ -740,7 +741,7 @@
             }
             notifyActivity();
             refreshRegister(type);
-            alert('Payment saved successfully. Receipt ' + result.payment.receipt_no + ' has been generated.'+(!receiptWindow||receiptWindow.closed?' Open Receipt in Payment History to print it.':''));
+            alert('Payment saved successfully. '+(result.payments?.length||1)+' receipt(s) generated: '+(result.payments||[result.payment]).map(p=>p.billing_month? p.billing_month+' '+money(p.amount):p.receipt_no).join(', ')+'.'+(!receiptWindow||receiptWindow.closed?' Open Receipt in Payment History to print it.':''));
         } catch (err) {
             if(receiptWindow&&!receiptWindow.closed&&!committed)receiptWindow.close();
             alert(committed?'Payment was saved. Open Payment History to view or print the receipt.':err.message);
@@ -752,7 +753,7 @@
     function printReceipt(p, w=window.open('', '_blank', 'width=760,height=800'), context={type:ledgerType,student,years:data.years}) {
         if (!w||w.closed) return alert('Allow pop-ups to print receipt.');
         const {type,student:person,years}=context;
-        const html =
+        const make = p =>
             '<!doctype html><html><head><title>Fee Receipt</title><style>body{font-family:Arial;padding:28px;color:#111}.receipt{max-width:680px;margin:auto;border:2px solid #222;padding:24px}h1{text-align:center;margin:0 0 5px}.sub{text-align:center;color:#555;margin:0 0 22px}.row{display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding:11px 0;gap:18px}.amount{font-size:24px;font-weight:bold}.foot{display:flex;justify-content:space-between;margin-top:65px}@media print{body{padding:0}}</style></head><body><div class="receipt"><h1>'+(type==='transport'?'TRANSPORTATION FEE':p.payment_component==='late_fee'?'LATE FEE':'FEE')+' PAYMENT RECEIPT</h1><p class="sub">Result Forge · '+(type==='transport'?'Transportation Fee':'School Fee')+' Management</p><div class="row"><b>Receipt No.</b><span>' +
             esc(p.receipt_no) +
             '</span></div><div class="row"><b>Student</b><span>' +
@@ -767,7 +768,7 @@
             dateLabel(p.payment_date) +
             ' · ' +
             esc(p.payment_time) +
-            '</span></div><div class="row"><b>Mode</b><span>' +
+            '</span></div>'+(p.billing_month?'<div class="row"><b>Fee Month</b><span>'+esc(new Date(p.billing_month+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}))+'</span></div>':'')+'<div class="row"><b>Mode</b><span>' +
             esc(p.payment_mode) +
             '</span></div><div class="row"><b>Transaction ID</b><span>' +
             esc(p.transaction_id || '—') +
@@ -776,8 +777,11 @@
             '</span></div><div class="row"><b>Amount Received</b><span class="amount">' +
             money(p.amount) +
             '</span></div><div class="foot"><span>Parent / Guardian</span><span>Authorized Signature</span></div><p style="text-align:center;margin-top:28px;font-size:12px;">Computer-generated receipt</p></div></body></html>';
+        const receipts=Array.isArray(p)?p:[p];
+        const first=new DOMParser().parseFromString(make(receipts[0]),'text/html');
+        for(const receipt of receipts.slice(1)){const parsed=new DOMParser().parseFromString(make(receipt),'text/html');const page=parsed.querySelector('.receipt');page.style.breakBefore='page';page.style.marginTop='24px';first.body.append(page);}
         w.document.open();
-        w.document.write(html);
+        w.document.write('<!doctype html>'+first.documentElement.outerHTML);
         w.document.close();
         w.focus();
         setTimeout(() => {if(!w.closed)w.print();}, 300);

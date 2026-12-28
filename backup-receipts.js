@@ -54,6 +54,7 @@ function canonicalReceipt(type,row){
   voucher_data:text(row.voucher_data),
   student_snapshot:snapshotKey(row.student_snapshot)
  };
+ if(type==='school'||type==='transport')base.billing_month=text(row.billing_month);
  if(type==='school')base.payment_component=row.payment_component||'regular';
  if(type==='uniform')Object.assign(base,{uniform_size:numeric(row.uniform_size),quantity:numeric(row.quantity)});
  if(type==='exam')base.exam_term=row.exam_term;

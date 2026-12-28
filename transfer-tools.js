@@ -514,6 +514,7 @@
                             paymentTime: p.payment_time,
                             amount: Number(p.amount),
                             paymentMode: p.payment_mode,
+                            billingMonth:p.billing_month||'',
                             ...(scope==='transport'?{}:{paymentComponent:p.payment_component||'regular'}),
                             transactionId: p.transaction_id || '',
                             remarks: p.remarks || '',
@@ -864,6 +865,7 @@
                     transactionId:
                         r.transactionId || r.transaction_id || r['Transaction ID'] || r.UTR || r['UTR ID'],
                     remarks: r.remarks || r.Remarks || r.description || '',
+                    billingMonth:r.billingMonth||r.billing_month||null,
                     ...(scope==='transport'?{}:{paymentComponent:r.paymentComponent||r.payment_component||'regular'}),
                     voucherData: r.voucherData || r.voucher_data || null,
                     ...(scope==='transport'?{routeAtPayment:r.routeAtPayment??r.student_snapshot?.route??''}:{}),
