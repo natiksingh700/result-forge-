@@ -1,0 +1,46 @@
+'use strict';
+const assert=require('node:assert/strict'),{randomUUID}=require('node:crypto'),jpeg=require('jpeg-js'),{chromium}=require('playwright-core'),fs=require('node:fs'),path=require('node:path');
+assert.equal(process.env.RF_DISPOSABLE,'yes');
+const base='http://127.0.0.1:'+(process.env.PORT||5091)+'/',face={photo:'data:image/jpeg;base64,'+jpeg.encode({width:100,height:100,data:Buffer.alloc(40000,220)},80).data.toString('base64'),consent:true,embedding:Array(1024).fill(.5),model:'human-3.3.6-faceres'};
+async function call(p,m='GET',b,t='',status=200){const r=await fetch(base+'api/'+p,{method:m,headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},body:b===undefined?undefined:JSON.stringify(b)});const j=await r.json();assert.equal(r.status,status,p+' '+JSON.stringify(j));return j;}
+async function school(){const email=randomUUID()+'@example.invalid',pass=randomUUID();await call('auth/signup','POST',{email,pass,inviteCode:process.env.SIGNUP_CODE});const {token}=await call('auth/login','POST',{email,pass});return {email,pass,token,req:(p,m,b,status)=>call(p,m,b,token,status)};}
+function faceFixture(){const input=jpeg.decode(fs.readFileSync(path.join(__dirname,'../node_modules/@vladmandic/human/assets/screenshot-faceid.jpg'))),w=320,h=320,data=Buffer.alloc(w*h*4);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const sx=14+Math.floor(x*140/w),sy=142+Math.floor(y*140/h),si=(sy*input.width+sx)*4,di=(y*w+x)*4;input.data.copy(data,di,si,si+4);}return jpeg.encode({data,width:w,height:h},90).data;}
+(async()=>{
+ fs.writeFileSync(process.env.RF_STAFF_TEST_CLOCK_FILE,'2026-12-28T03:30:00Z');
+ const a=await school(),b=await school(),p='staff-attendance';
+ const category=await a.req(p+'/directory-categories','POST',{label:'  Material and Uniform  '});assert.deepEqual(category,{category_key:'material and uniform',label:'Material and Uniform'});
+ await a.req(p+'/directory-categories','POST',{label:'MATERIAL AND UNIFORM'},409);await a.req(p+'/directory-categories','POST',{label:'Teacher'},409);
+ assert.deepEqual((await b.req(p)).directoryCategories,[]);
+ const teacher=await a.req(p+'/staff','POST',{name:'QA Teacher',code:'T1',role:'Teacher',secondaryRole:'Material and uniform records',directoryCategory:category.category_key,...face});
+ const driver=await a.req(p+'/staff','POST',{name:'QA Driver',code:'D1',role:'Driver',...face});
+ const receptionist=await a.req(p+'/staff','POST',{name:'QA Reception',code:'R1',role:'Receptionist',secondaryRole:'Material and uniform records',directoryCategory:category.category_key,...face});
+ const single=await a.req(p+'/staff','POST',{name:'QA Single',code:'S1',secondaryRole:'Peon',...face});assert.equal(single.role,'Peon');assert.equal(single.secondary_role,'');
+ await b.req(p+'/staff','POST',{name:'Cross school',code:'T1',role:'Teacher',directoryCategory:category.category_key,...face},400);
+ await b.req(p+'/staff/'+teacher.id+'/directory-profile','PUT',{secondaryRole:'Test',directoryCategory:''},404);
+ await a.req(p+'/manual','PUT',{staffId:teacher.id,date:'2026-12-28',status:'Present',entryTime:'09:00',note:'QA entry'});
+ const before=await a.req(p),row=before.staff.find(x=>x.id===teacher.id);assert.equal(row.role,'Teacher');assert.equal(row.secondary_role,'Material and uniform records');assert.equal(row.directory_category,category.category_key);assert.equal(row.roll_number,teacher.roll_number);assert.equal(before.staff.length,4);
+ await a.req(p+'/staff/'+teacher.id+'/directory-profile','PUT',{secondaryRole:'Material and uniform records + Driver',directoryCategory:category.category_key});
+ const after=await a.req(p);assert.equal(after.staff.length,4);assert.deepEqual(after.records,before.records);assert.deepEqual(after.todayRecords,before.todayRecords);assert.deepEqual(after.schedule,before.schedule);assert.equal(after.staff.find(x=>x.id===teacher.id).role,'Teacher');
+ const backup=await a.req('school-backup');assert(backup.archive.data.staff_directory_categories.some(x=>x.category_key===category.category_key));assert(backup.archive.data.staff_attendance_people.some(x=>x.secondary_role==='Material and uniform records + Driver'));const restore=await a.req('school-restore','POST',backup,201);assert.deepEqual(restore.conflicts,[]);
+ const cred=await a.req('portal-admin/credential','POST',{role:'staff',memberId:teacher.id,action:'reveal'});const login=await call('portal/login','POST',{role:'staff',rollNumber:teacher.roll_number,password:cred.password});const personal='DirectoryPrivate123!';await call('portal/password','POST',{password:personal},login.token);const member=(await call('portal/dashboard','GET',undefined,login.token)).member;assert.equal(member.designation,'Teacher');assert.equal(member.secondary_designation,'Material and uniform records + Driver');
+ console.log('PASS optional/dual designations, category tenant isolation, no duplicate staff or attendance changes, backup merge and staff profile');
+ const browser=await chromium.launch({executablePath:process.env.CHROME,args:[...(await import('@sparticuz/chromium')).default.args,'--enable-unsafe-swiftshader','--no-sandbox']});
+ try{
+  const ctx=await browser.newContext({viewport:{width:390,height:844},userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.0.2'});await ctx.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
+  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(base);await page.fill('#loginEmail',a.email);await page.fill('#loginPassword',a.pass);await page.click('#loginForm button[type=submit]');await page.waitForSelector('#rfAppBottom');await page.locator('.rf-app-update-secondary').click({timeout:2500}).catch(()=>{});
+  async function open(route){await page.click('#rfAppBottom [data-group=staff]');await page.click('[data-rf-route='+route+']');}
+  await open('navStaffDatabaseBtn');await page.waitForFunction(()=>document.querySelector('#staffDirectory').textContent.includes('QA Teacher'));
+  await page.locator('#staffDirectoryTabs [data-directory-category="material and uniform"]').click();assert((await page.locator('#staffDirectory').innerText()).includes('QA Reception'));assert(!(await page.locator('#staffDirectory').innerText()).includes('QA Driver'));
+  await page.click('#staffCategoryCreateOpen');await page.fill('#staffCategoryCreateForm [name=label]','Accounts');await page.click('#staffCategoryCreateSave');await page.waitForSelector('#staffDirectoryTabs [data-directory-category=accounts]');
+  await page.locator('#staffDirectoryTabs [data-directory-category=all]').click();await page.click('[data-directory-edit="'+receptionist.id+'"]');await page.fill('#staffDirectoryEditForm [name=secondaryRole]','Office and uniforms');await page.selectOption('#staffDirectoryEditForm [name=directoryCategory]','accounts');await page.click('#staffDirectoryEditSave');await page.waitForFunction(()=>document.querySelector('#staffDirectory').textContent.includes('Office and uniforms'));
+  await page.locator('#staffDirectoryTabs [data-directory-category=accounts]').click();assert((await page.locator('#staffDirectory').innerText()).includes('QA Reception'));assert(!(await page.locator('#staffDirectory').innerText()).includes('QA Teacher'));
+  await page.click('#staffAddOpen');await page.fill('#staffAddForm [name=name]','QA UI Teacher');await page.fill('#staffAddForm [name=code]','UI1');await page.fill('#staffAddForm [name=role]','Teacher');await page.fill('#staffAddForm [name=secondaryRole]','Uniform and material records');assert.equal(await page.inputValue('#staffAddForm [name=directoryCategory]'),'accounts');
+  await page.setInputFiles('#staffAddPhoto',{name:'fixture.jpg',mimeType:'image/jpeg',buffer:faceFixture()});await page.check('#staffAddConsent');await page.click('#staffAddSave');await page.waitForFunction(()=>document.querySelector('#staffAddMessage').textContent.includes('Staff and photo saved'),{},{timeout:120000});
+  const actual=(await a.req(p)).staff.find(x=>x.staff_code==='UI1');assert(actual?.enrolled&&actual.secondary_role==='Uniform and material records'&&actual.directory_category==='accounts');
+  await open('navStaffAttendanceBtn');await page.waitForSelector('#staffCategoryTabs');await page.locator('#staffCategoryTabs [data-category=teacher]').click();await page.click('#staffDailyDetails summary');const listed=await page.locator('#staffList').innerText();assert(listed.includes('QA Teacher')&&listed.includes('QA UI Teacher')&&!listed.includes('QA Reception')&&!listed.includes('QA Driver'));
+  await page.locator('#staffCategoryTabs [data-category=driver]').click();assert((await page.locator('#staffList').innerText()).includes('QA Driver'));assert(!(await page.locator('#staffList').innerText()).includes('QA Teacher'));
+  for(const width of [320,390,1366]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));}
+  assert.deepEqual(errors,[]);
+  console.log('PASS Android directory filter, custom category create and edit, real face-backed Add Staff, attendance category independence and mobile layout');
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});
