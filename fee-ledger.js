@@ -158,7 +158,7 @@
     function cashHistory(y,code){
       const rows=cashEntries(y,code);
       return '<div class="option-card ledger-cash-history" style="padding:16px;margin-bottom:16px;"><h3>Actual payments received · '+money(sumMoney(rows))+'</h3><p>These are original receipts dated in this month. Their fee adjustments may appear in other months. Do not add both totals.</p>'+
-        (rows.length?'<div class="ledger-cash-list">'+rows.map(p=>'<div class="ledger-cash-line"><div><strong>'+money(p.amount)+' · '+esc(dateLabel(p.payment_date))+'</strong><small>'+esc(p.payment_mode)+' · '+esc(p.receipt_no||'Receipt')+'</small><small>Adjusted: '+esc(cashAllocationLabel(p))+'</small></div><button type="button" class="btn-secondary" data-original-cash-receipt="'+esc(p.id)+'">Original receipt</button></div>').join('')+'</div>':'<p>No actual payments received in this month.</p>')+'</div>';
+        (rows.length?'<div class="ledger-cash-list">'+rows.map(p=>'<div class="ledger-cash-line"><div><strong>'+money(p.amount)+' · '+esc(dateLabel(p.payment_date))+'</strong><small>'+esc(p.payment_mode)+' · '+esc(p.receipt_no||'Receipt')+'</small><small>Adjusted: '+esc(cashAllocationLabel(p))+'</small></div><button type="button" class="btn-secondary" data-original-cash-receipt="'+esc(p.id)+'">Original receipt</button>'+(student.archived?'':'<button type="button" class="btn-secondary" data-delete-cash-payment="'+esc(p.id)+'" style="color:#dc2626;border-color:#fecaca;">Delete</button>')+'</div>').join('')+'</div>':'<p>No actual payments received in this month.</p>')+'</div>';
     }
     const fullMonthLabel=m=>m?new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}):'Not set';
     // Use the saved admission date and actual service schedule, never guess
@@ -476,6 +476,7 @@
             '</div>';
         root.querySelector('#ledgerBackMonths').onclick = renderMonths;
         root.querySelectorAll('[data-original-cash-receipt]').forEach(b=>b.onclick=()=>{const p=cashEntries(year,month).find(x=>String(x.id)===b.dataset.originalCashReceipt);if(p)printReceipt(p);});
+        root.querySelectorAll('[data-delete-cash-payment]').forEach(b=>b.onclick=()=>{const p=cashEntries(year,month).find(x=>String(x.id)===b.dataset.deleteCashPayment);if(p)void deletePayment(p.id);});
 
         if(student.archived){
             root.querySelector('#ledgerPaymentForm').closest('.option-card').classList.add('hidden');
@@ -646,7 +647,7 @@
         const label = money(payment.original_amount??payment.amount) + ' on ' + dateLabel(payment.payment_date);
         const action=state==='REFUNDED'?'Record a full refund for':'Cancel';
         const reason=prompt(action+' '+label+'? Enter a reason. The original receipt and voucher will be archived.')?.trim();
-        if(!reason||!confirm(action+' the entire receipt of '+label+'? This will reduce collections.'))return;
+        if(!reason||!confirm(action+' the entire receipt of '+label+'? This will reduce collections and recalculate monthly fee adjustments.'))return;
         const version=openVersion,type=ledgerType,unlock=lockLedgerWrite();
         if(!unlock)return;
         ++loadVersion;

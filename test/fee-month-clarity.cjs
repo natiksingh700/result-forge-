@@ -36,5 +36,23 @@ async function call(path,method='GET',body,auth=token){const r=await fetch(base+
   await q.goto(base+'role-portal.html?role=student');await q.fill('[name=studentName]','Month Clarity QA');await q.fill('[name=fatherName]','Parent');await q.fill('[name=password]',cred.password);await q.click('#rpLoginForm button[type=submit]');await q.waitForSelector('#rpAppNav [data-view=feeDetails]');await q.click('#rpAppNav [data-view=feeDetails]');await q.waitForSelector('[data-fee-type=regular]');await q.click('[data-fee-type=regular]');try{await q.waitForSelector('#rpRegularCalendar');}catch(e){console.log((await q.locator('body').innerText()).slice(0,1500));throw e;}await q.fill('#rpRegularCalendar',dec);await q.dispatchEvent('#rpRegularCalendar','change');
   assert((await q.locator('[data-regular-month-summary]').innerText()).includes('Discount applied: ₹3,000'));assert((await q.locator('[data-actual-month-receipts="'+dec+'"]').innerText()).includes('₹1,000'));assert.equal(await q.locator('[data-fee-receipt]').count(),0);
   console.log('PASS student mobile: actual received and applied discount distinct, month allocations stay unchanged.');
+  // Cancel from the actual receipt date, even when the December fee has no
+  // allocation row. The existing receipt reversal archives it and updates March.
+  const decPayment=ledger.payments.find(x=>String(x.payment_date).slice(0,10)===dec+'-28');
+  assert(decPayment);await p.bringToFront();
+  p.removeAllListeners('dialog');let confirmation=false,allowDelete=false;
+  p.on('dialog',d=>{if(d.type()==='prompt')return d.accept('QA cancellation from actual receipt history');if(d.type()==='confirm'){confirmation=true;return allowDelete?d.accept():d.dismiss();}return d.accept();});
+  const deleteButton=history.locator('[data-delete-cash-payment="'+decPayment.id+'"]');
+  assert.equal(await deleteButton.count(),1);await deleteButton.click();assert(confirmation);
+  assert.equal((await call(path+'?compact=1')).payments.length,2,'dismissing confirmation keeps both receipts');
+  allowDelete=true;const reversed=p.waitForResponse(r=>r.request().method()==='DELETE'&&r.url().endsWith('/payments/'+decPayment.id));await deleteButton.click();assert((await reversed).ok());
+  await history.getByText('No actual payments received in this month.').waitFor();
+  const remaining=await call(path+'?compact=1');assert.equal(remaining.payments.length,1);assert.equal(Number(remaining.payments[0].amount),1700);assert.equal(remaining.years[0].late_fee_months.find(m=>m.month===(year+1)+'-03').regular_due,1700);
+  const overview=await call('fee-ledger/overview?year='+year);assert(overview.reversals.some(x=>x.student_id===sid&&x.state==='CANCELLED'&&Number(x.amount)===1000));
+  const report=await call('money-report?from='+dec+'-01&to='+today);assert(!report.entries.some(x=>x.studentId===sid&&Number(x.amount)===1000));
+  const member=await call('portal/login','POST',{role:'student',studentName:'Month Clarity QA',fatherName:'Parent',password:cred.password},'');
+  const synced=await call('portal/fees','GET',undefined,member.token);assert.equal(synced.payments.filter(x=>x.category==='regular').reduce((n,x)=>n+Number(x.amount),0),1700);
+  assert.deepEqual(errors,[]);console.log('PASS Delete in actual December receipt history: confirmation, archived original, ₹1,000 reversal, March due ₹1,700, November receipt unchanged.');
+
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
