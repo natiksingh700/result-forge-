@@ -1,0 +1,339 @@
+{
+  "name": "ResultForge \u2022 School Fee Reminders (inactive) \u2022 IST",
+  "nodes": [
+    {
+      "id": "20054cab-19d9-4490-9eea-f68ad12cf257",
+      "name": "Daily at 09:00 IST",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "570dae3c-2451-470f-b1ad-555b6e92ad37",
+      "name": "School URLs (no secrets)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "0ac6c8fe-5a55-4767-b97c-f62c83fa80d2",
+              "name": "resultForgeBase",
+              "type": "string",
+              "value": "https://result-forge.onrender.com"
+            },
+            {
+              "id": "710e9943-da87-4a4b-9ef3-e9568f7ce2b3",
+              "name": "metaMessagesUrl",
+              "type": "string",
+              "value": "https://graph.facebook.com/REPLACE_SUPPORTED_GRAPH_VERSION/REPLACE_PHONE_NUMBER_ID/messages"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "4578a2f1-0ab6-44f8-b5c9-143c9ca4586e",
+      "name": "Check reminder schedule",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('School URLs (no secrets)').first().json.resultForgeBase + '/api/fee-reminders/worker/candidates' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 20000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({}) }}"
+      },
+      "retryOnFail": false,
+      "notes": "Select the per-school ResultForge Authorization Header Auth credential."
+    },
+    {
+      "id": "819bb21b-aa56-4523-af2f-2f23895ab470",
+      "name": "Only eligible student IDs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const r=$input.first().json; return (r.studentIds || []).map(studentId => ({json:{studentId,month:r.month,slot:r.slot}}));"
+      }
+    },
+    {
+      "id": "1a064e83-ae33-4282-96ee-ee816b80f1a9",
+      "name": "Process one student at a time",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        760,
+        0
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "e56e3486-d99a-41d5-968c-2a28221544c9",
+      "name": "Claim fresh due reminder",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('School URLs (no secrets)').first().json.resultForgeBase + '/api/fee-reminders/worker/claim' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 20000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({studentId:$json.studentId,month:$json.month,slot:$json.slot}) }}"
+      },
+      "retryOnFail": false,
+      "notes": "Select the per-school ResultForge Authorization Header Auth credential."
+    },
+    {
+      "id": "bf54d75a-2837-4a13-a029-cac85172ee98",
+      "name": "Skip paid or revoked consent",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "3e2b8646-e50c-4901-b8dd-f50e55b84109",
+              "leftValue": "={{ $json.send }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "bc2bb682-cb93-4cad-b929-493ff8b001c4",
+      "name": "Send approved WhatsApp template",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('School URLs (no secrets)').first().json.metaMessagesUrl }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({messaging_product:'whatsapp',to:$json.to,type:'template',template:{name:$json.template,language:{code:$json.language},components:[{type:'body',parameters:$json.parameters.map(text=>({type:'text',text}))}]}}) }}"
+      },
+      "retryOnFail": false,
+      "notes": "Select the separate Meta Authorization Header Auth credential for this school."
+    },
+    {
+      "id": "c53bb018-26d2-4e03-ba39-e9490a76d7d0",
+      "name": "Record provider acceptance",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('School URLs (no secrets)').first().json.resultForgeBase + '/api/fee-reminders/worker/report' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 20000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({id:$('Claim fresh due reminder').item.json.id,status:$json.statusCode >= 200 && $json.statusCode < 300 && $json.body?.messages?.[0]?.id ? 'accepted' : ($json.statusCode >= 500 ? 'unknown' : 'failed'),providerId:$json.body?.messages?.[0]?.id || null}) }}"
+      },
+      "retryOnFail": false,
+      "notes": "Select the per-school ResultForge Authorization Header Auth credential."
+    }
+  ],
+  "connections": {
+    "Daily at 09:00 IST": {
+      "main": [
+        [
+          {
+            "node": "School URLs (no secrets)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "School URLs (no secrets)": {
+      "main": [
+        [
+          {
+            "node": "Check reminder schedule",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check reminder schedule": {
+      "main": [
+        [
+          {
+            "node": "Only eligible student IDs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Only eligible student IDs": {
+      "main": [
+        [
+          {
+            "node": "Process one student at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process one student at a time": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Claim fresh due reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim fresh due reminder": {
+      "main": [
+        [
+          {
+            "node": "Skip paid or revoked consent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skip paid or revoked consent": {
+      "main": [
+        [
+          {
+            "node": "Send approved WhatsApp template",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Process one student at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send approved WhatsApp template": {
+      "main": [
+        [
+          {
+            "node": "Record provider acceptance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record provider acceptance": {
+      "main": [
+        [
+          {
+            "node": "Process one student at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  },
+  "versionId": "1f5aa5a8-8fb5-4eed-a93c-bc60964fad4c",
+  "tags": []
+}

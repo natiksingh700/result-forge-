@@ -25,7 +25,7 @@ import java.io.*;
 public final class MainActivity extends Activity {
     private static final String ORIGIN="https://result-forge.onrender.com";
     private static final String HOME=ORIGIN+"/";
-    private static final int CAMERA=101, PICK=102, SAVE=103;
+    private static final int CAMERA=101, PICK=102, SAVE=103, LOCATION=104;
     private static final long MAX_EXPORT=100L*1024*1024;
     private FrameLayout frame;
     private LinearLayout root, popupContainer, errorPanel;
@@ -33,6 +33,8 @@ public final class MainActivity extends Activity {
     private WebView main, popup;
     private WebMessagePort port;
     private PermissionRequest cameraRequest;
+    private GeolocationPermissions.Callback locationCallback;
+    private String locationOrigin;
     private ValueCallback<Uri[]> filePicker;
     private File exportFile;
     private FileOutputStream exportStream;
@@ -66,7 +68,7 @@ public final class MainActivity extends Activity {
         WebSettings s=w.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);
         s.setSupportMultipleWindows(true);s.setJavaScriptCanOpenWindowsAutomatically(true);
         s.setAllowFileAccess(false);s.setAllowContentAccess(true);
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setGeolocationEnabled(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setGeolocationEnabled(!child);
         s.setSupportZoom(true);s.setBuiltInZoomControls(true);s.setDisplayZoomControls(false);
         s.setUseWideViewPort(true);s.setLoadWithOverviewMode(false);
         s.setUserAgentString(s.getUserAgentString()+" ResultForgeAndroid/1.0");
@@ -79,7 +81,7 @@ public final class MainActivity extends Activity {
             }
             @Override public boolean shouldOverrideUrlLoading(WebView view,String url){return intercept(url,child,true);}
             @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap icon){
-                if(!child){closePort();failed=false;clearError();progress.setVisibility(View.VISIBLE);}
+                if(!child){denyPendingLocation();closePort();failed=false;clearError();progress.setVisibility(View.VISIBLE);}
             }
             @Override public void onPageFinished(WebView view,String url){
                 if(!child && own(url) && !failed){connect();progress.setVisibility(View.GONE);}
@@ -114,6 +116,16 @@ public final class MainActivity extends Activity {
                 });
             }
             @Override public void onPermissionRequestCanceled(PermissionRequest req){if(cameraRequest==req)cameraRequest=null;}
+            @Override public void onGeolocationPermissionsShowPrompt(String origin,GeolocationPermissions.Callback callback){
+                if(child || !own(origin) || !own(main.getUrl()) || locationCallback!=null){callback.invoke(origin,false,false);return;}
+                if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED){
+                    callback.invoke(origin,true,false);return;
+                }
+                locationOrigin=origin;locationCallback=callback;
+                requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},LOCATION);
+            }
+            @Override public void onGeolocationPermissionsHidePrompt(){if(!child)denyPendingLocation();}
+
             @Override public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> cb,FileChooserParams params){
                 if(child || !own(main.getUrl()) || saving){cb.onReceiveValue(null);return true;}
                 if(filePicker!=null)filePicker.onReceiveValue(null);filePicker=cb;
@@ -224,8 +236,17 @@ public final class MainActivity extends Activity {
             }).start();
         }
     }
+    private void denyPendingLocation(){
+        if(locationCallback!=null){GeolocationPermissions.Callback callback=locationCallback;String origin=locationOrigin;locationCallback=null;locationOrigin=null;callback.invoke(origin,false,false);}
+    }
     @Override public void onRequestPermissionsResult(int request,String[] perms,int[] grants){
         super.onRequestPermissionsResult(request,perms,grants);
+        if(request==LOCATION&&locationCallback!=null){
+            GeolocationPermissions.Callback callback=locationCallback;String origin=locationOrigin;locationCallback=null;locationOrigin=null;
+            boolean allowed=own(origin)&&own(main.getUrl())&&checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED;
+            callback.invoke(origin,allowed,false);
+        }
+
         if(request==CAMERA && cameraRequest!=null){PermissionRequest req=cameraRequest;cameraRequest=null;
             if(grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED&&own(main.getUrl()))req.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});else req.deny();}
     }
@@ -238,5 +259,5 @@ public final class MainActivity extends Activity {
         });
     }
     @Override protected void onSaveInstanceState(Bundle state){main.saveState(state);super.onSaveInstanceState(state);}
-    @Override protected void onDestroy(){if(cameraRequest!=null)cameraRequest.deny();if(filePicker!=null)filePicker.onReceiveValue(null);closePort();closePopup();main.destroy();super.onDestroy();}
+    @Override protected void onDestroy(){denyPendingLocation();if(cameraRequest!=null)cameraRequest.deny();if(filePicker!=null)filePicker.onReceiveValue(null);closePort();closePopup();main.destroy();super.onDestroy();}
 }

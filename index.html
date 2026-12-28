@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="profit-loss.css?v=1">
     <link rel="stylesheet" href="app-layout.css?v=1">
     <link rel="stylesheet" href="payment-settings.css?v=3">
-    <link rel="stylesheet" href="portal.css?v=15">
+    <link rel="stylesheet" href="portal.css?v=16">
     <link rel="stylesheet" href="premium.css?v=1">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
@@ -225,6 +225,28 @@
         <button type="submit" id="rfSaveSchoolProfile" class="btn-primary" disabled>Save school details</button>
       </form>
       <p id="rfSchoolProfileStatus" role="status"></p><small>PAN is school account information only, not a student PAN/PEN or a printed document field.</small></section>
+      <details class="rf-account-card" id="rfFeeReminders"><summary>WhatsApp Fee Reminders (n8n)</summary>
+      <p>Optional automation. Disabled until you configure your school's n8n workflow and approved WhatsApp template. Sends only to parents who gave consent, twice per month. Meta message charges may apply.</p>
+      <p><a href="/download/fee-reminders-n8n.json" download="resultforge-whatsapp-fee-reminders.json">Download n8n workflow (inactive)</a> · Import into n8n and connect your school credentials.</p><p id="rfRemindStatus" role="status" aria-live="polite"></p><form id="rfRemindConfig">
+      <label><input type="checkbox" name="enabled"> Enable automatic fee reminders</label>
+      <label>Second monthly reminder<select name="endOffset"><option value="2">Two days before month end</option><option value="1">Penultimate day (default)</option><option value="0">Last day</option></select></label>
+      <label>Approved Meta template name<input name="templateName" type="text" required maxlength="100" pattern="[a-z0-9_]+" placeholder="school_fee_reminder"></label>
+      <label>Language code<input name="language" type="text" required maxlength="6" placeholder="en"></label>
+      <label>Half-yearly exam fee deadline (current session)<input name="examHalfDue" type="date"></label>
+      <label>Yearly exam fee deadline (current session)<input name="examYearDue" type="date"></label>
+      <small>Current-session examination charges are reminded only after their configured deadlines. Regular/transport includes unpaid months through today. Material uses configured balances; uniform requires a saved charge and deadline below.</small>
+      <label><input type="checkbox" name="confirmActivation"> I confirm the n8n worker, approved template, WhatsApp Business sender, parent consent and charges are configured. I authorize the enabled school workflow.</label>
+      <button type="submit" class="btn-primary">Save reminders settings</button></form>
+      <button type="button" class="btn-secondary" id="rfRemindToken">Generate / rotate n8n worker credential</button>
+      <small>Generating a credential pauses delivery and invalidates the old credential. Copy the new token once into n8n Header Auth (Authorization: Bearer TOKEN). Never share it here or enter your Meta token in ResultForge.</small>
+      <div id="rfRemindTokenBox" hidden><label>Copy once <input id="rfRemindTokenValue" readonly type="password"></label><button type="button" id="rfRemindCopy" class="btn-secondary">Copy credential</button><button type="button" id="rfRemindHide" class="btn-secondary">Clear credential</button></div>
+      <h3>Parent consent &amp; uniform obligation</h3><p>Record consent only for parents who agreed to these reminders. A changed registered mobile number invalidates consent until reconfirmed. No fee is inferred from a uniform receipt.</p>
+      <form id="rfRemindStudentForm"><label>Student<select name="studentId" required></select></label>
+      <p id="rfRemindPhone"></p><label><input type="checkbox" name="optedIn"> Parent has opted in to WhatsApp fee reminders</label><label><input type="checkbox" name="confirmConsent"> I verified this registered number and recorded the parent's permission</label>
+      <label>Uniform total charge for this academic session (optional)<input type="number" name="uniformAmount" step="0.01" min="0" max="1000000"></label><label>Uniform payment deadline<input type="date" name="uniformDue"></label>
+      <button type="submit" class="btn-primary">Save consent / uniform charge</button><button type="button" class="btn-secondary" id="rfRemindPreview">Preview actual dues</button></form>
+      <p id="rfRemindDue" role="status"></p><p id="rfRemindCounts"></p>
+      <small>Each student has at most one reminder in each monthly slot. A provider response is recorded as accepted, not delivered. Ambiguous attempts are not automatically resent. If the account is disabled, the worker cannot reserve messages.</small></details>
       <details class="rf-account-card" id="rfPortalAdmin"><summary>Student &amp; Staff Portal Access</summary>
        <p>Assign class teachers for student attendance, manage student and staff logins, and set your school's common QR.</p><p id="rfPortalAdminStatus" role="status"></p>
        <form id="rfQrAdminForm"><label>School payment QR (PNG/JPEG, max 1 MB)<input type="file" name="qr" accept="image/png,image/jpeg"></label><button class="btn-primary" type="submit">Save school QR</button><button id="rfQrRemove" type="button" class="btn-secondary">Remove QR</button></form>
@@ -297,18 +319,27 @@
     <p class="staffHint">If attendance has already started or the day is finalized, changes take effect tomorrow. Departure after closing still counts when marked on the same calendar date.</p>
     <button class="btn-primary" type="submit">Save attendance rules</button>
    </form><p id="staffRulesMessage" role="status" class="staffInlineMessage"></p>
+   <form id="staffLocationForm" class="staffPanel staffRulesPanel">
+    <h3>School location · staff self-attendance</h3><p id="staffLocationCurrent" class="staffNotice" role="status"></p>
+    <p class="staffHint">Set these coordinates while physically at your school, or use verified school map coordinates. Staff must give fresh, precise location permission and pass a live face check inside the approved radius for both Entry and Departure. An administrator can still make supervised corrections.</p>
+    <div class="staffRulesGrid"><label>School latitude <input name="latitude" type="number" min="-90" max="90" step="any" required placeholder="Latitude"></label><label>School longitude <input name="longitude" type="number" min="-180" max="180" step="any" required placeholder="Longitude"></label><label>Approved radius (metres) <input name="radius" type="number" min="25" max="500" step="1" value="100" required></label></div>
+    <div class="staffActions"><button type="button" id="staffUseLocation" class="btn-secondary">Use my current school location</button><button type="submit" class="btn-primary">Save school location</button></div>
+    <p class="staffHint">Device location may be inaccurate or falsified. Treat self-attendance as a signal, not sole proof for disciplinary or salary decisions. Staff location coordinates are not retained after attendance checks.</p><p id="staffLocationMessage" role="status" class="staffInlineMessage"></p>
+   </form>
   </section>
   <section id="staffDatabasePage" hidden>
    <div class="staffPageBar"><div><h3>Staff directory</h3><p>Manage staff details and face enrollment. Attendance records are in Staff Attendance.</p></div><button type="button" id="staffAddOpen" class="btn-primary">+ Add staff</button></div>
    <p id="rfStaffQuota" class="rf-student-quota" role="status" hidden></p><div id="staffDatabaseSummary" class="staffSummary staffDatabaseSummary"></div>
    <div class="staffTable"><table><thead><tr><th>Staff / ID</th><th>Staff Roll Number / Portal</th><th>Designation</th><th>Face enrollment</th><th>Attendance records</th><th>Actions</th></tr></thead><tbody id="staffDirectory"></tbody></table></div>
    <div id="staffDatabaseWrite" class="staffManageForm" hidden>
-  <form id="staffAddForm" class="staffPanel"><h3>Add staff + photo</h3><p class="staffHint">All staff details and a verified face photo are saved together. No incomplete records.</p><label>Full name <input name="name" required maxlength="100" placeholder="e.g. Neha Sharma"></label><label>Staff ID <input name="code" required maxlength="30" placeholder="e.g. T-001" pattern="[A-Za-z0-9_\-]+"></label><label>Designation <input name="role" maxlength="100" placeholder="Teacher"></label><label>Staff photo (required) <input id="staffAddPhoto" type="file" accept="image/jpeg,image/png,image/webp" required></label><img id="staffAddPreview" class="staffPhotoPreview" alt="Selected photo preview" hidden><label class="staffCheck"><input id="staffAddConsent" type="checkbox" required> The staff member has agreed to face enrollment and may opt out.</label><p id="staffAddMessage" class="staffInlineMessage" role="status" aria-live="polite"></p><button class="btn-primary" id="staffAddSave" type="submit" disabled>Save staff and photo</button></form>
+  <form id="staffAddForm" class="staffPanel"><h3>Add staff + photo</h3><p class="staffHint">All staff details and a verified face photo are saved together. No incomplete records.</p><label>Full name <input name="name" required maxlength="100" placeholder="e.g. Neha Sharma"></label><label>Staff ID <input name="code" required maxlength="30" placeholder="e.g. T-001" pattern="[A-Za-z0-9_\-]+"></label><label>Designation <input name="role" maxlength="100" placeholder="Teacher" list="staffDesignations"><datalist id="staffDesignations"><option value="Teacher"><option value="Driver"><option value="Peon"></datalist></label><label>Staff photo (required) <input id="staffAddPhoto" type="file" accept="image/jpeg,image/png,image/webp" required></label><img id="staffAddPreview" class="staffPhotoPreview" alt="Selected photo preview" hidden><label class="staffCheck"><input id="staffAddConsent" type="checkbox" required> The staff member has agreed to face enrollment and may opt out.</label><p id="staffAddMessage" class="staffInlineMessage" role="status" aria-live="polite"></p><button class="btn-primary" id="staffAddSave" type="submit" disabled>Save staff and photo</button></form>
   <form id="staffEnrollForm" class="staffPanel" hidden><h3>Replace / restore staff photo</h3><label>Existing staff member <select id="staffEnrollPerson" required></select></label><label>Clear front-facing photo <input id="staffPhoto" type="file" accept="image/jpeg,image/png,image/webp" disabled></label><p class="staffHint">If the same person is not matching, confirm consent and capture a fresh reference with the same camera.</p><video id="staffReferenceCamera" muted playsinline hidden></video><div class="staffActions"><button id="staffRefStart" class="btn-secondary" type="button" disabled>Use camera for photo</button><button id="staffRefCapture" class="btn-primary" type="button" disabled>Capture photo</button><button id="staffRefStop" class="btn-secondary" type="button" hidden>Cancel camera</button></div><img id="staffEnrollPreview" class="staffPhotoPreview" alt="Selected replacement photo" hidden><label class="staffCheck"><input id="staffConsent" type="checkbox" required disabled> The staff member has agreed to face enrollment and may opt out.</label><small>Encrypted face photo and template stay in the school database. Live camera images are not retained. Manual attendance is always available.</small><p id="staffEnrollMessage" class="staffInlineMessage" role="status" aria-live="polite"></p><button class="btn-primary" id="staffEnrollSave" type="submit" disabled>Save replacement photo</button></form>
    </div>
    <p class="staffNotice">Only consenting staff should enroll a face photo. Archive preserves attendance history. Delete permanently removes the selected staff member, their photo and their attendance records from the current database.</p>
   </section>
   <section id="staffAttendancePage" hidden>
+   <div id="staffCategoryTabs" class="staffCategoryTabs" role="group" aria-label="Filter staff attendance by category"><button type="button" class="btn-secondary" data-category="all" aria-pressed="true">All staff</button><button type="button" class="btn-secondary" data-category="teacher" aria-pressed="false">Teacher</button><button type="button" class="btn-secondary" data-category="driver" aria-pressed="false">Driver</button><button type="button" class="btn-secondary" data-category="peon" aria-pressed="false">Peon</button><button type="button" class="btn-secondary" data-category="other" aria-pressed="false">Other</button></div>
+
    <div class="staffToolbar"><label>Attendance date <input id="staffDate" type="date" required></label><button id="staffExport" class="btn-secondary" type="button">Download monthly CSV</button></div>
    <p id="staffCutoffNotice" class="staffNotice" role="status">Entry and departure attendance use your school's timings.</p><div id="staffSummary" class="staffSummary"></div>
    <div id="staffAttendanceWrite" class="staffGrid" hidden>
@@ -1528,7 +1559,7 @@
         </div>
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-    <script src="staff-marks-ui.js?v=1"></script><script src="feature-access.js?v=6"></script><script src="school-state.js?v=2"></script><script src="results.js?v=4"></script>
+    <script src="staff-marks-ui.js?v=2"></script><script src="feature-access.js?v=6"></script><script src="school-state.js?v=2"></script><script src="results.js?v=4"></script>
     <script src="document.js?v=2.66.12"></script>
     <script src="fee-request.js?v=2"></script>
     <script src="fee-ledger.js?v=1.20"></script>
@@ -1539,10 +1570,11 @@
     <script src="profit-loss.js?v=4"></script>
     <script src="transfer-tools.js?v=1.26"></script>
     <script src="gate-pass.js?v=2"></script>
-    <script src="staff-attendance.js?v=19"></script>
+    <script src="staff-attendance.js?v=20"></script>
     <script src="transfer-certificate.js?v=5"></script>
     <script src="school.js?v=4"></script>
     <script src="payment-settings.js?v=3"></script>
+    <script src="fee-reminders.js?v=1"></script>
     <script defer src="portal-admin.js?v=8"></script>
     <script src="app-layout.js?v=9"></script>
     <script src="app-update.js?v=4"></script>

@@ -84,3 +84,4 @@
 #staffAttendanceView .staffTimeEditor{margin:12px 0 18px;border:1px solid #3980c7;box-shadow:0 3px 12px #3974b51c}
 #staffAttendanceView .staffTimeEditor .staffRulesGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
 @media(max-width:480px){#staffAttendanceView .staffTimeEditor .staffRulesGrid{grid-template-columns:1fr}}
+.staffCategoryTabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 15px}.staffCategoryTabs button{flex:1 1 auto;min-width:85px;font-size:13px;padding:9px 13px}.staffCategoryTabs button[aria-pressed=true]{background:#1d5fce!important;color:white!important;border-color:#1d5fce!important}.staffCategoryTabs button:focus-visible{outline:2px solid #4f8af8;outline-offset:2px}

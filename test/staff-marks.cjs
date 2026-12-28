@@ -29,6 +29,9 @@ const ownerControl=async(path,method,body)=>{const {cookie}=await call('platform
  await save([entry(a.ids[0],'Math','80',2)],a.sa,409);
  const r=(await call('portal-admin/staff-marks/generate','POST',{...x,studentId:a.ids[0]},a.auth)).j.result;assert.equal(r.grandTotal,90);assert.equal(r.maxTotalMarks,100);assert.equal(r.percentage,'90.00');assert.equal(r.subjectsData,'Math: 90 | Art: A+');
  const saved=(await call('students','GET',undefined,a.auth)).j.find(s=>s.id===a.ids[0]);assert.equal(saved.subjectsData,r.subjectsData);assert.equal(Object.keys(saved.savedResults).length,1);assert.equal((await call('portal-admin/staff-marks?'+q,'GET',undefined,b.auth)).j.students.every(s=>s.missing.length===2),true);
+ const auto=(await call('portal-admin/staff-marks','POST',{...x,entries:[entry(a.ids[0],'Math','92',2)]},a.auth)).j;assert.equal(auto.updatedResults,1);
+ const corrected=(await call('students','GET',undefined,a.auth)).j.find(s=>s.id===a.ids[0]);assert.equal(corrected.grandTotal,92);assert.equal(corrected.percentage,'92.00');assert.equal(Object.keys(corrected.savedResults).length,1);
+ await call('portal-admin/staff-marks','POST',{...x,entries:[entry(a.ids[0],'Math','',3)]},a.auth,409);
  const backup=(await call('school-backup','GET',undefined,a.auth)).j;assert.equal(backup.archive.data.portal_exam_marks.length,4);
  const lock=await ownerControl('lock','PUT',{email:a.email,feature:'staff_marks',locked:true});assert.equal(lock.j.ok,true);await call('portal/staff-marks?'+q,'GET',undefined,a.sa,423);await call('portal-admin/staff-marks?'+q,'GET',undefined,a.auth,423);await call('students','GET',undefined,a.auth);await ownerControl('lock','PUT',{email:a.email,feature:'staff_marks',locked:false});
  console.log('PASS isolated classes, invalid/cross-school marks, missing warning, optimistic edits, admin override, numeric and qualitative result saved, backup, feature lock');

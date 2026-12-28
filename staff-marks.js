@@ -32,6 +32,22 @@ function mergeResult(meta,student,next){const saved=meta.savedResults&&typeof me
  const key=resultKey(next);for(const [id,r] of Object.entries(saved))if(r?.subjectsData&&resultKey(r)===key)delete saved[id];
  saved[key]=next;const {classSection,...latest}=next;return {...meta,...latest,savedResults:saved};
 }
+// An Admin correction to a published exam edits that exact snapshot in place.
+function correctExisting(meta,student,x,changes){
+ const saved=meta.savedResults&&typeof meta.savedResults==='object'&&!Array.isArray(meta.savedResults)?{...meta.savedResults}:{};
+ const key=resultKey(x),matching=Object.entries(saved).find(([,r])=>r?.subjectsData&&resultKey(r)===key&&norm(r.classSection||student.classSection)===x.classKey);
+ const topMatches=!!meta.subjectsData&&resultKey(meta)===key&&(!matching||norm(matching[1].classSection||student.classSection)===x.classKey);
+ const old=matching?.[1]||(topMatches?meta:null);if(!old)return null;
+ const subjects=[],marks=new Map();for(const pair of old.subjectsData.split('|')){const [label,value]=pair.split(':');const name=clean(label);if(name&&value!==undefined){subjects.push(name);marks.set(norm(name),{mark_value:clean(value)});}}
+ for(const [subject,value] of changes){if(!marks.has(subject))throw fail('Subject '+subject+' is not on this saved result. Use Generate to review a changed subject list.',409);if(!value)throw fail('A saved result must have a mark or grade in every subject. Enter A for absent rather than leaving it blank.',409);marks.set(subject,{mark_value:value});}
+ const policy=old.passingPolicy||{min:old.minMarksVal??33,aggregate:35,required:true,rules:''};
+ const original={...x,examName:old.examName,termName:old.termName,sessionYear:old.sessionYear};
+ const recalculated=snapshot({classSection:old.classSection||student.classSection},original,subjects,marks,policy,old.reopenDate);
+ const corrected={...Object.fromEntries(fields.filter(k=>Object.hasOwn(old,k)).map(k=>[k,old[k]])),...recalculated};
+ if(matching)saved[matching[0]]=corrected;else saved[key]=corrected;
+ const {classSection,...latest}=corrected;
+ return {...meta,...(topMatches?latest:{}),savedResults:saved};
+}
 function install({pool,admin,memberRoute,classes,subjectsFor,rollSync}){
  const rows=async(db,email,x)=>{const r=await db.query(`SELECT s.id,s."studentName" AS name,s."fatherName" AS father,s."classSection",s."resultData" FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND NOT p.completed AND p.start_year=$2 AND (p.admission_date IS NULL OR p.admission_date <= (now() AT TIME ZONE 'Asia/Kolkata')::date) ORDER BY s."studentName",s.id`,[email,x.session]);return r.rows.filter(s=>norm(s.classSection)===x.classKey);};
  const readContext=async(db,email,input)=>{const x=context(input);if(!(await classes(email,db)).includes(x.classKey))throw fail('Choose a valid class.');const subjects=await subjectsFor(email,x.classKey,db);if(!subjects.length||subjects.some(s=>/[|:\x00-\x1f]/.test(s)))throw fail('Configure valid subjects in Generate Results first.');return {x,subjects};};
@@ -56,12 +72,15 @@ function install({pool,admin,memberRoute,classes,subjectsFor,rollSync}){
  });}
  async function save(email,req,i=null){return transact(email,req,i,async(c,actor,name)=>{
   const {x,subjects}=await readContext(c,email,req.body||{}),entries=req.body?.entries;if(!Array.isArray(entries)||!entries.length||entries.length>2000)throw fail('Choose marks to save.');
-  const pupils=new Map((await rows(c,email,x)).map(s=>[s.id,s])),allowed=new Map(subjects.map(s=>[norm(s),s])),prior=new Map((await stored(c,email,x)).map(m=>[JSON.stringify([m.student_id,m.subject_key]),m])),seen=new Set();
+  const pupils=new Map((await rows(c,email,x)).map(s=>[s.id,s])),allowed=new Map(subjects.map(s=>[norm(s),s])),prior=new Map((await stored(c,email,x)).map(m=>[JSON.stringify([m.student_id,m.subject_key]),m])),seen=new Set(),changed=new Map();
   for(const e of entries){const sid=clean(e.studentId),sub=norm(e.subject),key=JSON.stringify([sid,sub]),old=prior.get(key);if(!pupils.has(sid)||!allowed.has(sub)||seen.has(key)||!Number.isInteger(e.version)||e.version<0)throw fail('Invalid student or subject in this class.');seen.add(key);if(i&&old&&old.actor_id!==actor)throw fail('Marks entered by another teacher or Admin are read-only. Ask Admin to edit.',409);if((old?.version??0)!==e.version)throw fail('Marks changed on another device. Reload before saving.',409);
    let value='';if(e.value!==''&&e.value!=null){try{value=assess.markValue(e.value).value;}catch(err){throw fail(pupils.get(sid).name+' · '+allowed.get(sub)+': '+err.message);}}
+   if(!changed.has(sid))changed.set(sid,new Map());changed.get(sid).set(sub,value);
    if(value){await c.query(`INSERT INTO portal_exam_marks(user_email,session_year,class_key,exam_key,exam_name,term_key,term_name,student_id,subject_key,subject_name,mark_value,actor_id,actor_name) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT(user_email,session_year,class_key,exam_key,term_key,student_id,subject_key) DO UPDATE SET mark_value=excluded.mark_value,actor_id=excluded.actor_id,actor_name=excluded.actor_name,version=portal_exam_marks.version+1,updated_at=now()`,[email,x.session,x.classKey,x.examKey,x.examName,x.termKey,x.termName,sid,sub,allowed.get(sub),value,actor,name]);}
    else if(old){await c.query("UPDATE portal_exam_marks SET mark_value='',version=version+1,updated_at=now() WHERE user_email=$1 AND session_year=$2 AND class_key=$3 AND exam_key=$4 AND term_key=$5 AND student_id=$6 AND subject_key=$7",[email,x.session,x.classKey,x.examKey,x.termKey,sid,sub]);}
-  }return {saved:entries.length};});}
+  }
+  let updatedResults=0;if(!i){await platform.assertUnlocked(c,email,'academics');for(const [sid,edits] of changed){const student=pupils.get(sid),meta=JSON.parse(student.resultData||'{}'),corrected=correctExisting(meta,student,x,edits);if(corrected){await c.query('UPDATE students SET "resultData"=$3 WHERE user_email=$1 AND id=$2',[email,sid,JSON.stringify(corrected)]);updatedResults++;}}}
+  return {saved:entries.length,updatedResults};});}
  admin('get','/staff-marks',(email,req)=>view(email,req.query));
  admin('post','/staff-marks',(email,req)=>save(email,req));
  admin('post','/staff-marks/generate',async(email,req)=>transact(email,req,null,async(c)=>{
@@ -77,4 +96,4 @@ function install({pool,admin,memberRoute,classes,subjectsFor,rollSync}){
  memberRoute('get','/staff-marks',async(i,req)=>{if(i.role!=='staff')throw fail('Staff access required.',403);return view(i.user_email,req.query,i.member_id);});
  memberRoute('post','/staff-marks',async(i,req)=>{if(i.role!=='staff')throw fail('Staff access required.',403);return save(i.user_email,req,i);});
 }
-module.exports={schema,install,context,snapshot,mergeResult,resultKey};
+module.exports={schema,install,context,snapshot,mergeResult,resultKey,correctExisting};
