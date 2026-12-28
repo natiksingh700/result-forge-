@@ -4,7 +4,7 @@ const $=id=>document.getElementById(id),panel=$('rfPortalAdmin'),dialog=$('rfPor
 let snapshot=null,requesting=false,accountRole="student";
 const element=(tag,value,cls)=>{const e=document.createElement(tag);if(value!==undefined)e.textContent=value;if(cls)e.className=cls;return e;};
 function button(label,handler){const e=element('button',label,'btn-secondary');e.type='button';e.onclick=handler;return e;}
-async function api(path='',method='GET',payload){const token=sessionStorage.getItem('authToken');const r=await fetch('/api/portal-admin'+path,{method,cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:payload===undefined?undefined:JSON.stringify(payload)});const result=await r.json();if(!r.ok)throw Error(result.error||'Portal operation failed.');return result;}
+async function api(path='',method='GET',payload){const token=sessionStorage.getItem('authToken');const r=await fetch('/api/portal-admin'+path,{method,cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:payload===undefined?undefined:JSON.stringify(payload)});const result=await r.json();if(!r.ok)throw Object.assign(Error(result.error||'Portal operation failed.'),{status:r.status});return result;}
 function modal(title){$('rfPortalDialogTitle').textContent=title;body.replaceChildren();if(!dialog.open)dialog.showModal();return body;}
 $('rfPortalDialogClose').onclick=()=>dialog.close();dialog.addEventListener('close',()=>body.replaceChildren());
 function message(t){$('rfPortalAdminStatus').textContent=t;}
@@ -66,7 +66,7 @@ function render(){const r=snapshot,af=$('rfPortalAssignmentForm'),qf=$('rfQrAdmi
   const item=element('div',undefined,'rf-portal-admin-row'),label=element('div');label.append(element('strong',a.class_key),element('small',a.teacher_name));item.append(label);
   if(!r.demo)item.append(button('Remove',async()=>{
    if(requesting||!confirm('Remove '+a.teacher_name+' as class teacher for '+a.class_key+'? Earlier attendance will be kept.'))return;
-   requesting=true;try{await api('/class-teacher?classKey='+encodeURIComponent(a.class_key),'DELETE');await refresh();message('Class teacher removed.');}catch(e){message(e.message);}finally{requesting=false;}
+   requesting=true;try{await api('/class-teacher?classKey='+encodeURIComponent(a.class_key)+'&expectedStaffId='+encodeURIComponent(a.staff_id),'DELETE');await refresh();message('Class teacher removed.');}catch(e){if(e.status===409)await refresh();message(e.message);}finally{requesting=false;}
   }));
   assignment.append(item);
  }
@@ -105,8 +105,8 @@ $('rfPortalAssignmentForm').addEventListener('submit',async e=>{
  const teacher=snapshot?.staff.find(a=>String(a.id)===String(payload.staffId));
  if(existing&&!confirm('Replace '+existing.teacher_name+' with '+(teacher?.name||'the selected staff member')+' as class teacher for '+payload.classKey+'? Earlier attendance will be kept.'))return;
  requesting=true;const submit=f.querySelector('button[type="submit"]');submit.disabled=true;
- try{await api('/class-teacher','POST',payload);await refresh();message('Class teacher assigned.');}
- catch(err){message(err.message);}finally{requesting=false;submit.disabled=!!snapshot?.demo;}
+ try{await api('/class-teacher','POST',{...payload,expectedStaffId:existing?.staff_id??null});await refresh();message('Class teacher assigned.');}
+ catch(err){if(err.status===409)await refresh();message(err.message);}finally{requesting=false;submit.disabled=!!snapshot?.demo;}
 });
 $('rfQrAdminForm').addEventListener('submit',async e=>{e.preventDefault();const file=e.currentTarget.elements.qr.files[0];if(!file||file.size>1024*1024||!['image/jpeg','image/png'].includes(file.type)){message('Choose a PNG or JPEG QR image up to 1 MB.');return;}try{const qr=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(file);});await api('/qr','PUT',{qr});await refresh();message('School QR saved.');}catch(err){message(err.message);}});
 $('rfQrRemove').onclick=async()=>{if(!confirm('Remove the displayed school QR from student portals?'))return;try{await api('/qr','PUT',{qr:null});refresh();}catch(e){message(e.message);}};

@@ -1656,11 +1656,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     const addStudentForm = document.getElementById('addStudentForm');
     function validDateField(field){
         const date=field.value.trim().replace(/^(\d\d)[/. -](\d\d)[/. -](\d{4})$/, '$3-$2-$1');
-        return !date||(/^[1-9]\d{3}-\d\d-\d\d$/.test(date)&&Number.isFinite(Date.parse(date))&&new Date(date).toISOString().slice(0,10)===date);
+        const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+        return !date||(/^[1-9]\d{3}-\d\d-\d\d$/.test(date)&&Number.isFinite(Date.parse(date))&&new Date(date).toISOString().slice(0,10)===date&&date<=today);
     }
     addStudentForm.addEventListener('submit',e=>{
-        if(!validDateField(document.getElementById('dbDob'))){
-            e.preventDefault();e.stopImmediatePropagation();alert('Enter a valid date of birth.');
+        const field=document.getElementById('dbDob'),old=currentDbState.find(s=>String(s.id)===String(editingStudentId.value));
+        if(field.value!==old?.dob&&!validDateField(field)){
+            e.preventDefault();e.stopImmediatePropagation();alert('Enter a valid date of birth, not a future date.');
         }
     },true);
     const editingStudentId = document.createElement('input');
@@ -2573,9 +2575,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         studentSelect.addEventListener('change', (e) => {
             if(e.target.value === "") return;
             currentStudentIndex = parseInt(e.target.value);
-            loadStudent(currentStudentIndex);
+            const imported=loadStudent(currentStudentIndex);
             const targetStudent = currentClassList[currentStudentIndex];
-            if (targetStudent && targetStudent.subjectsData) {
+            if (targetStudent && targetStudent.subjectsData&&!imported) {
                 // Generated, show the card
                 const resultForm = document.getElementById('resultForm');
                 if(resultForm) resultForm.dispatchEvent(new CustomEvent('submit',{detail:'preview'}));
@@ -2704,49 +2706,21 @@ document.addEventListener('DOMContentLoaded', async () => {
             document.getElementById('gradeComputer').value = '';
         }
 
-        // Load subjects and marks if they exist
-        const subjectsContainer = document.getElementById('subjectsContainer');
-        let importedMarksLoaded=false;
-        if (student.subjectsData && typeof student.subjectsData === 'string') {
-            if(subjectsContainer) {
-                subjectsContainer.innerHTML = ''; // clear current inputs
-                const subs = student.subjectsData.split('|');
-                subs.forEach(subStr => {
-                    const parts = subStr.split(':');
-                    if (parts.length >= 2) {
-                        const name = parts[0].trim();
-                        const marks = parts[1].trim();
-                        addSubjectRow(name, marks);
-                    }
-                });
-            }
-        } else {
-            // Try Excel data first for marks fill
-            if (excelImportedData && excelImportedData.length > 0) {
-                const match = excelImportedData.find(d=>String(d.studentId)===String(student.id));
-                if (match && Object.keys(match.subjects || {}).length > 0) {
-                    importedMarksLoaded=true;
-                    if(subjectsContainer) {
-                        subjectsContainer.innerHTML = '';
-                        Object.entries(match.subjects).forEach(([subName, marks]) => {
-                            addSubjectRow(subName, marks);
-                        });
-                    }
-                } else {
-                    // No Excel marks → default subjects
-                    if(subjectsContainer) {
-                        subjectsContainer.innerHTML = '';
-                        const defaultSubs = getSubjectTemplates()[classTemplateKey(student.classSection || selectClassToGenerate?.value)] || PRIMARY_CLASS_SUBJECTS;
-                        defaultSubs.forEach(sub => addSubjectRow(sub, ''));
-                    }
-                }
-            } else {
-                // No Excel loaded → default subjects
-                if(subjectsContainer) {
-                    subjectsContainer.innerHTML = '';
-                    const defaultSubs = getSubjectTemplates()[classTemplateKey(student.classSection || selectClassToGenerate?.value)] || PRIMARY_CLASS_SUBJECTS;
-                    defaultSubs.forEach(sub => addSubjectRow(sub, ''));
-                }
+        // An explicitly imported marks file takes precedence over the previous
+        // result, except while intentionally correcting a selected saved result.
+        // Loading is only a draft; the database changes when Generate is used.
+        const subjectsContainer=document.getElementById('subjectsContainer');
+        const match=!selectedResult&&excelImportedData.find(d=>String(d.studentId)===String(student.id));
+        const importedMarksLoaded=!!(match&&Object.keys(match.subjects||{}).length);
+        if(subjectsContainer){
+            subjectsContainer.replaceChildren();
+            if(importedMarksLoaded){
+                Object.entries(match.subjects).forEach(([name,marks])=>addSubjectRow(name,marks));
+            }else if(typeof student.subjectsData==='string'&&student.subjectsData){
+                student.subjectsData.split('|').forEach(pair=>{const [name,marks]=pair.split(':');if(name&&marks!==undefined)addSubjectRow(name.trim(),marks.trim());});
+            }else{
+                const defaults=getSubjectTemplates()[classTemplateKey(student.classSection||selectClassToGenerate?.value)]||PRIMARY_CLASS_SUBJECTS;
+                defaults.forEach(name=>addSubjectRow(name,''));
             }
         }
 
@@ -2759,7 +2733,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         currentStudentNum.textContent = index + 1;
         
         // Auto-render if this student is already generated
-        if (student.subjectsData) {
+        if (student.subjectsData&&!importedMarksLoaded) {
             setTimeout(() => {
                 const resultForm = document.getElementById('resultForm');
                 if(resultForm) resultForm.dispatchEvent(new CustomEvent('submit',{detail:'preview'}));
@@ -2784,6 +2758,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             if(generateBtn) generateBtn.classList.remove('hidden');
             if(editResultBtn) editResultBtn.classList.add('hidden');
         }
+        return importedMarksLoaded;
     }
 
     function addSubjectRow(sub = '', marks = '') {
@@ -2809,7 +2784,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // =============================================
     // EXCEL IMPORT — AUTO PARSE (No Mapping Needed)
     // =============================================
-    let excelImportedData = []; // [{name, fatherName, motherName, classSection, address, dob, subjects:{...}}]
+    let excelImportedData=[],excelImportRevision=0; // [{name, fatherName, motherName, classSection, address, dob, subjects:{...}}]
 
     const excelMarksFile  = document.getElementById('excelMarksFile');
     const excelImportBtn  = document.getElementById('excelImportBtn');
@@ -2877,6 +2852,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         // Resolve every marks row to one stable student ID. Same-name pupils
         // must never receive each other's marks, even when in the same class.
+        await window.rfStudents.flush(); // Do not discard another result edit while installing the next marks import.
         const db=getDb(),newStudents=[],resolved=[],usedIds=new Set();
         const norm=value=>String(value??'').normalize('NFKC').trim().replace(/\s+/gu,' ').toUpperCase();
         const idKey=value=>norm(value).replace(/\s+/gu,'');
@@ -2900,6 +2876,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     ...(row.studentPen?{studentPen:row.studentPen,panId:row.studentPen}:{}),...(row.admission?{admitCardNo:row.admission}:{})};
                 newStudents.push(student);
             }
+            if(student.academicCompleted)throw Error('Marks row '+label+' belongs to a completed pupil. Correct their previous results from Saved Results.');
             const studentId=String(student.id);
             if(usedIds.has(studentId))throw Error('More than one marks row matches '+label+'. Keep one row per student.');
             usedIds.add(studentId);resolved.push({...row,studentId});
@@ -2909,7 +2886,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             if(!await saveDb([...db,...newStudents],false,newStudents))throw Error('Student records could not be saved. No new marks import was applied.');
             renderDbTable();refreshClassDropdown();
         }
-        excelImportedData=resolved;
+        excelImportedData=resolved;excelImportRevision++;
+        if(!editingSavedResult&&currentClassList[currentStudentIndex]&&resolved.some(row=>String(row.studentId)===String(currentClassList[currentStudentIndex].id)))loadStudent(currentStudentIndex);
 
         if (excelClearBtn) excelClearBtn.style.display = 'inline-flex';
 
@@ -2951,7 +2929,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     if (excelClearBtn) {
         excelClearBtn.addEventListener('click', () => {
-            excelImportedData = [];
+            excelImportedData=[];excelImportRevision++;
             if (excelMarksFile) excelMarksFile.value = '';
             if (excelStatusMsg) excelStatusMsg.style.display = 'none';
             excelClearBtn.style.display = 'none';
@@ -2999,12 +2977,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // Live update when form is edited
     resultForm.addEventListener('input', (e) => {
+        if(e.target.closest?.('#marksImportPanel')||e.target.matches?.('#selectClassToGenerate,#selectStudentToGenerate,#searchStudentInput'))return;
         const resultCard = document.getElementById('resultCard');
         if (resultCard && !resultCard.classList.contains('hidden')) {
             resultForm.dispatchEvent(new Event('submit'));
         }
     });
     resultForm.addEventListener('change', (e) => {
+        if(e.target.closest?.('#marksImportPanel')||e.target.matches?.('#selectClassToGenerate,#selectStudentToGenerate,#searchStudentInput'))return;
         const resultCard = document.getElementById('resultCard');
         if (resultCard && !resultCard.classList.contains('hidden')) {
             resultForm.dispatchEvent(new Event('submit'));
@@ -3014,13 +2994,21 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Debounce result persistence: live preview fires on every input/change event.
     // This prevents overlapping full-database writes while keeping the latest edits.
     let resultSaveTimer = null,resultSaveVersion=null,resultSaveData=null;
-    function scheduleResultSave(data) {
+    const pendingImportedResults=new Map();
+    async function persistScheduledResults(){
+        const consumed=new Map(pendingImportedResults);
+        const saved=await saveDb(resultSaveData,false,null,resultSaveVersion);
+        for(const [id,rev] of consumed){if(pendingImportedResults.get(id)===rev)pendingImportedResults.delete(id);if(saved&&rev===excelImportRevision)excelImportedData=excelImportedData.filter(row=>String(row.studentId)!==id);}
+        return saved;
+    }
+    function scheduleResultSave(data,importedStudentId=null) {
+        if(importedStudentId!==null)pendingImportedResults.set(String(importedStudentId),excelImportRevision);
         if (resultSaveTimer) clearTimeout(resultSaveTimer);
         resultSaveVersion=currentRosterVersion;
         resultSaveData=data;
         resultSaveTimer = setTimeout(() => {
             resultSaveTimer = null;
-            saveDb(resultSaveData,false,null,resultSaveVersion);
+            persistScheduledResults();
         }, 450);
     }
 
@@ -3289,7 +3277,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 // Keep top-level fields synced with the latest generated result for compatibility with DB stats/exports.
                 if(!editingSavedResult||editingSavedResult.isCurrent){const {classSection,...latest}=newResultSnapshot;Object.assign(fullDb[dbIndex],latest);}
                 if(editingSavedResult)editingSavedResult.key=newKey;
-                scheduleResultSave(fullDb);
+                const importedId=!editingSavedResult&&excelImportedData.some(row=>String(row.studentId)===String(currentStudentObj.id))?currentStudentObj.id:null;
+                scheduleResultSave(fullDb,importedId);
             }
         }
 
@@ -5230,7 +5219,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
     window.rfStudents={getDb,saveDb,renderDbTable,refreshSavedAdmitCards,fetchRoster,
         async flush(){
-            if(resultSaveTimer){clearTimeout(resultSaveTimer);resultSaveTimer=null;if(!await saveDb(resultSaveData,false,null,resultSaveVersion))throw Error('Result could not be saved.');}
+            if(resultSaveTimer){clearTimeout(resultSaveTimer);resultSaveTimer=null;if(!await persistScheduledResults())throw Error('Result could not be saved.');}
             if(feeSaveTimer)await flushFeeSave();
             await schoolState.flush();
         },

@@ -12,6 +12,9 @@ test('mandatory nonblank name/class, normalized identities and admission IDs',()
     assert.throws(()=>validateRoster([pupil,{...pupil,id:'2',studentName:'Maya',admitCardNo:' ab -1 '}]),/admission number/);
     assert.throws(()=>validateRoster([pupil,{...pupil,id:'2',studentName:'Maya',admitCardNo:[]}]),/valid admission number/);
     assert.throws(()=>validateRoster([pupil,pupil]),/Duplicate student ID/);
+    assert.throws(()=>validateRoster([pupil,{...pupil,id:'2',classSection:'V',admitCardNo:'002'}]),/Duplicate student/);
+    assert.throws(()=>validateRoster([{...pupil,classSection:'5TH A'},{...pupil,id:'2',classSection:'V-A',admitCardNo:'002'}]),/Duplicate student/);
+    assert.doesNotThrow(()=>validateRoster([{...pupil,classSection:'5TH A'},{...pupil,id:'2',classSection:'5TH B',admitCardNo:'002'}]));
 });
 test('legacy collisions stay editable; introducing a new collision is rejected',()=>{
     const old2={...pupil,id:'2'};

@@ -156,6 +156,10 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   WHERE a.user_email=$1 ORDER BY a.class_key`,[email])).rows;
  const teacherClasses=async(email,id,db=pool)=>(await classTeacherList(email,db)).filter(x=>x.staff_id===id).map(x=>x.class_key);
  const classTeacherLock=(c,email)=>c.query('SELECT pg_advisory_xact_lock(hashtext($1))',['class-attendance:'+email]);
+ const activeClassTeacher=async(c,email,classKey)=>(await c.query(`SELECT a.staff_id FROM portal_class_teachers a
+  JOIN staff_attendance_people p ON p.user_email=a.user_email AND p.id=a.staff_id AND NOT p.archived
+  WHERE a.user_email=$1 AND a.class_key=$2`,[email,classKey])).rows[0]?.staff_id||null;
+ const changedTeacher=()=>fail('The class teacher assignment changed. Refresh and confirm the current teacher again.',409);
  const attendanceDate=value=>{const date=clean(value)||school.todayInIndia();if(!school.dateOK(date)||date>school.todayInIndia())throw fail('Choose a valid attendance date, not a future date.');return date;};
  const attendanceColumns="student_id AS id,student_name AS name,attendance_date::text AS attendance_date,class_key,status,teacher_name,updated_at";
  async function classRoster(email,classKey,date,db=pool){
@@ -179,10 +183,12 @@ function install(app,{pool,dbReady,requireAuth,secret}){
     WHERE s.user_email=$1 AND ((p.start_year=$2 AND NOT p.completed) OR h.student_id IS NOT NULL)
       AND (p.admission_year IS NULL OR p.admission_year<=$2)
       AND (p.admission_date IS NULL OR p.admission_date<=$3)
-      AND NOT EXISTS(SELECT 1 FROM portal_student_attendance r WHERE r.user_email=s.user_email
-       AND r.student_id=s.id AND r.attendance_date=$3 AND r.class_key<>$4)
+      AND ($4::text IS NULL OR NOT EXISTS(SELECT 1 FROM portal_student_attendance r WHERE r.user_email=s.user_email
+       AND r.student_id=s.id AND r.attendance_date=$3 AND r.class_key<>$4))
     ORDER BY s."studentName",s.id`,[email,year,date,classKey])).rows;
-  return rows.filter(x=>norm(x.class_section)===classKey).map(({id,name})=>({id,name,status:null,teacher_name:null,updated_at:null}));
+  // Passing null is used only by the school admin to discover historical
+  // class options; class-specific teacher reads still use the exact class.
+  return rows.filter(x=>classKey==null||norm(x.class_section)===classKey).map(({id,name,class_section})=>({id,name,class_key:norm(class_section),status:null,teacher_name:null,updated_at:null}));
  }
  async function attendanceRows(email,classKey,date,db=pool,includeArchived=true){
   const [active,marked]=await Promise.all([classRoster(email,classKey,date,db),db.query('SELECT '+attendanceColumns+' FROM portal_student_attendance WHERE user_email=$1 AND class_key=$2 AND attendance_date=$3 ORDER BY student_name,student_id',[email,classKey,date])]);
@@ -192,24 +198,41 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   return result.sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
  }
  admin('post','/class-teacher',async(email,req)=>{
-  const classKey=norm(req.body?.classKey),staffId=clean(req.body?.staffId);
+  const classKey=norm(req.body?.classKey),staffId=clean(req.body?.staffId),expected=req.body?.expectedStaffId;
   if(!classKey||classKey.length>80||!staffId||staffId.length>256)throw fail('Choose a class and active teacher.');
+  if(expected!==undefined&&expected!==null&&(typeof expected!=='string'||!expected||expected.length>256))throw fail('Invalid expected teacher assignment.');
   return school.transaction(pool,async c=>{
    await classTeacherLock(c,email);
    if(!(await classes(email,c)).includes(classKey)||!await getMember(c,email,'staff',staffId))throw fail('Choose a valid class and active staff member in your school.');
+   // Compare against the active assignment the admin actually reviewed. Old
+   // clients may omit this token; identical successful retries do not rewrite.
+   const current=await activeClassTeacher(c,email,classKey);
+   if(current===staffId)return {saved:true};
+   if(expected!==undefined&&expected!==current)throw changedTeacher();
    await c.query(`INSERT INTO portal_class_teachers(user_email,class_key,staff_id) VALUES($1,$2,$3)
     ON CONFLICT(user_email,class_key) DO UPDATE SET staff_id=excluded.staff_id,updated_at=now()`,[email,classKey,staffId]);
    return {saved:true};
   });
  });
  admin('delete','/class-teacher',async(email,req)=>{
-  const classKey=norm(req.query.classKey);if(!classKey||classKey.length>80)throw fail('Choose a class.');
-  return school.transaction(pool,async c=>{await classTeacherLock(c,email);const r=await c.query('DELETE FROM portal_class_teachers WHERE user_email=$1 AND class_key=$2',[email,classKey]);return {deleted:r.rowCount>0};});
+  const classKey=norm(req.query.classKey),expected=req.query.expectedStaffId;if(!classKey||classKey.length>80)throw fail('Choose a class.');
+  if(expected!==undefined&&(typeof expected!=='string'||!expected||expected.length>256))throw fail('Invalid expected teacher assignment.');
+  return school.transaction(pool,async c=>{
+   await classTeacherLock(c,email);
+   if(expected!==undefined){
+    const current=await activeClassTeacher(c,email,classKey);
+    if(current===null)return {deleted:false};
+    if(current!==expected)throw changedTeacher();
+   }
+   const r=await c.query('DELETE FROM portal_class_teachers WHERE user_email=$1 AND class_key=$2',[email,classKey]);return {deleted:r.rowCount>0};
+  });
  });
  admin('get','/student-attendance',async(email,req)=>{
   await rollSync(email);const date=attendanceDate(req.query.date),today=school.todayInIndia();
-  const [current,recorded,assigned]=await Promise.all([classes(email),pool.query('SELECT DISTINCT class_key FROM portal_student_attendance WHERE user_email=$1 AND attendance_date=$2',[email,date]),classTeacherList(email)]);
-  const available=[...new Set([...current,...recorded.rows.map(x=>x.class_key)])];
+  const [current,recorded,assigned,historical]=await Promise.all([classes(email),pool.query('SELECT DISTINCT class_key FROM portal_student_attendance WHERE user_email=$1 AND attendance_date=$2',[email,date]),classTeacherList(email),date===today?Promise.resolve([]):classRoster(email,null,date)]);
+  // A formerly offered custom class with no saved attendance on the selected
+  // date must remain discoverable when its historical roster is reconstructable.
+  const available=[...new Set([...current,...recorded.rows.map(x=>x.class_key),...historical.map(x=>x.class_key).filter(Boolean),...assigned.map(x=>x.class_key)])];
   const classKey=norm(req.query.classKey)||assigned[0]?.class_key||recorded.rows[0]?.class_key||available[0]||'';
   if(classKey&&!available.includes(classKey))throw fail('Choose a valid class.');
   const students=classKey?await attendanceRows(email,classKey,date):[];
@@ -347,8 +370,22 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  }));
  app.post('/api/portal/logout',respond(async(req,res)=>{
   const role=req.body?.role, bearer=String(req.headers.authorization||'').replace(/^Bearer /,'');
-  if(roleOK(role)){const device=devices.read(req,role);for(const t of new Set([device,devices.valid(bearer)?bearer:null]))if(t)await pool.query('DELETE FROM portal_sessions WHERE token_hash=$1 AND role=$2',[sessionHash(t),role]);devices.clear(res,role);}
-  else if(devices.valid(bearer)){const r=await pool.query('DELETE FROM portal_sessions WHERE token_hash=$1 RETURNING role',[sessionHash(bearer)]);if(roleOK(r.rows[0]?.role))devices.clear(res,r.rows[0].role);}
+  const scope=req.schoolBrand?.user_email||null;
+  if(devices.valid(bearer)){
+   const hash=sessionHash(bearer);
+   const session=(await pool.query('SELECT user_email,role FROM portal_sessions WHERE token_hash=$1',[hash])).rows[0];
+   if(session){whiteLabel.assertSchool(req,session.user_email);if(roleOK(role)&&session.role!==role)throw fail('Sign in again.',401);}
+   const targetRole=roleOK(role)?role:session?.role;
+   if(roleOK(targetRole)){
+    await pool.query('DELETE FROM portal_sessions WHERE token_hash=$1 AND role=$2 AND ($3::text IS NULL OR user_email=$3)',[hash,targetRole,scope]);
+    // A stale tab's token must not revoke a newer different member's cookie.
+    const device=devices.read(req,targetRole);if(!device||device===bearer)devices.clear(res,targetRole);
+   }
+  }else if(roleOK(role)){
+   const device=devices.read(req,role);
+   if(device)await pool.query('DELETE FROM portal_sessions WHERE token_hash=$1 AND role=$2 AND ($3::text IS NULL OR user_email=$3)',[sessionHash(device),role,scope]);
+   devices.clear(res,role);
+  }
   return {ok:true};
  }));
  memberRoute('post','/password',async(i,req)=>{
@@ -369,10 +406,11 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   return school.transaction(pool,async c=>{
    await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[i.user_email]);await academic.ensure(c,i.user_email);
    const currentSession=await c.query("SELECT 1 FROM portal_sessions WHERE token_hash=$1 AND user_email=$2 AND role='student' AND member_id=$3 AND expires_at>now()",[i.tokenHash,i.user_email,i.member_id]);if(!currentSession.rowCount)throw fail('Sign in again.',401);
-   const old=(await c.query('SELECT s.*,p.start_year,p.completed FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND s.id=$2 AND NOT p.completed FOR UPDATE OF s',[i.user_email,i.member_id])).rows[0];
+   const old=(await c.query('SELECT s.*,p.start_year,p.completed,p.admission_date::text FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND s.id=$2 AND NOT p.completed FOR UPDATE OF s',[i.user_email,i.member_id])).rows[0];
    if(!old)throw fail('Student record is no longer active.',404);
    const meta=JSON.parse(old.resultData||'{}')||{},currentMobile=['mobileNumber','mobile','mobileNo','phone','phoneNumber','contactNumber','parentMobileNumber'].map(k=>clean(meta[k])).find(Boolean)||'';
    for(const k of keys){const prior=k==='mobileNumber'?currentMobile:clean(old[k]);if(prior)throw fail('A submitted field is already filled. Refresh and ask your school admin to change it.',409);}
+   if(values.dob&&!school.birthBeforeAdmission(values.dob,old.admission_date))throw fail('Date of birth must be before the actual admission date.');
    const next={...old,motherName:values.motherName??old.motherName,dob:values.dob??old.dob,address:values.address??old.address,resultData:JSON.stringify({...meta,...(values.mobileNumber?{mobileNumber:values.mobileNumber}:{})})};
    if(values.motherName){const previous=new Map((await c.query('SELECT id,"studentName","classSection","fatherName","motherName","resultData" FROM students WHERE user_email=$1',[i.user_email])).rows.map(r=>[r.id,r]));try{require('./student-validation').validateRoster([...previous.values()].map(r=>r.id===old.id?next:r),previous,{strictId:old.id});}catch(e){throw fail(e.message);}}
    await c.query("SET LOCAL app.audit_suppress = 'on'");
@@ -386,7 +424,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   if(i.role!=='staff')throw fail('Staff access required.',403);
   await rollSync(i.user_email);const date=attendanceDate(req.query.date),classKey=norm(req.query.classKey);
   if(!(await teacherClasses(i.user_email,i.member_id)).includes(classKey))throw fail('You are not assigned as class teacher for this class.',403);
-  return {date,classKey,today:school.todayInIndia(),students:await attendanceRows(i.user_email,classKey,date,pool,date!==school.todayInIndia())};
+  return {date,classKey,today:school.todayInIndia(),students:await attendanceRows(i.user_email,classKey,date)};
  });
  memberRoute('post','/class-attendance',async(i,req)=>{
   if(i.role!=='staff')throw fail('Staff access required.',403);
@@ -401,7 +439,11 @@ function install(app,{pool,dbReady,requireAuth,secret}){
    const current=await getMember(c,i.user_email,'staff',i.member_id);
    if(!session.rowCount||!current)throw fail('Sign in again.',401);
    if(!(await teacherClasses(i.user_email,i.member_id,c)).includes(classKey))throw fail('You are not assigned as class teacher for this class.',403);
-   const roster=new Map((date===today?await classRoster(i.user_email,classKey,date,c):await attendanceRows(i.user_email,classKey,date,c,true)).map(x=>[x.id,x.name]));
+   // The first attendance save snapshots the day's roster. A pupil transferred
+   // or removed afterwards still belongs to that day's recorded class, including
+   // today. Read and write the same snapshot plus eligible unsaved students.
+   // classRoster excludes saved pupils belonging to a different class.
+   const roster=new Map((await attendanceRows(i.user_email,classKey,date,c)).map(x=>[x.id,x.name]));
    if(entries.some(e=>!roster.has(e.studentId)))throw fail('A student is not in your assigned class. Refresh the roster.',403);
    const previous=(await c.query('SELECT student_id,class_key FROM portal_student_attendance WHERE user_email=$1 AND attendance_date=$2 AND student_id=ANY($3::text[])',[i.user_email,date,[...seen]])).rows;
    if(previous.some(x=>x.class_key!==classKey))throw fail('A student already has attendance recorded for another class on that date. Contact the school admin.',409);

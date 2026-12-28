@@ -123,6 +123,38 @@ module.exports = (route, secret, audit) => {
             archive.data.report_entries.some(r => ['refund','advance-refund'].includes(r?.pay_kind));
         const refundBefore = await refunds.readRefundState(c,email,incomingRefund);
         const archiveReceiptConflicts=collectBackupReceiptConflicts(archive.data);
+        // A salary setup is keyed by person + period. Renaming/linking a
+        // person changes that key, not the underlying obligation. Durable
+        // aliases handle new backups, and old rename/link activity provides
+        // evidence for legacy backups made before aliases were introduced.
+        let historicalSalaryAliases;
+        async function salaryAliases(){
+            if(historicalSalaryAliases)return historicalSalaryAliases;
+            const events=(await c.query(`SELECT before_data,after_data FROM audit_events
+                WHERE user_email=$1 AND entity_type='report_folder' AND action='edited'`,[email])).rows
+                .concat((archive.data.audit_events||[]).filter(e=>e.entity_type==='report_folder'&&e.action==='edited'));
+            const graph=new Map();
+            const partyKey=value=>value&&typeof value.name==='string'&&(!value.kind||value.kind==='person')
+                ?JSON.stringify([require('./staff-finance').norm(value.name),require('./staff-finance').norm(value.staffRef)]):null;
+            for(const e of events){
+                const a=partyKey(e.before_data),b=partyKey(e.after_data);
+                if(!a||!b||a===b)continue;
+                if(!graph.has(a))graph.set(a,new Set());
+                if(!graph.has(b))graph.set(b,new Set());
+                graph.get(a).add(b);graph.get(b).add(a);
+            }
+            return historicalSalaryAliases=graph;
+        }
+        async function movedSalary(row){
+            const samePeriod=(await c.query('SELECT party,name,former_parties FROM school_salaries WHERE user_email=$1 AND period=$2 AND party<>$3',[email,row.period,row.party])).rows;
+            if(!samePeriod.length)return false;
+            const known=new Set([row.party,...(row.former_parties||[])]);
+            const graph=await salaryAliases(),pending=[...known];
+            while(pending.length){
+                for(const sibling of graph.get(pending.pop())||[])if(!known.has(sibling)){known.add(sibling);pending.push(sibling);}
+            }
+            return samePeriod.some(current=>known.has(current.party)||(current.former_parties||[]).some(alias=>known.has(alias)));
+        }
         let added = 0,
             skipped = 0;
         const conflicts = [];
@@ -141,7 +173,7 @@ module.exports = (route, secret, audit) => {
                 .filter((x) => !generated || x !== 'id');
             const names = cols.map((k) => '"' + k + '"').join(',');
             for (const savedRow of rows) {
-                const row=t==='report_entries'?{...savedRow,salary_excluded:savedRow.salary_excluded??false}:t==='extra_fee_payments'?{...savedRow,material_category:savedRow.material_category??null,material_item:savedRow.material_item??null}:t==='fee_ledger_years'?{...savedRow,opening_balance_source:savedRow.opening_balance_source??null}:t==='fee_ledger_payments'?{...savedRow,payment_component:savedRow.payment_component??'regular'}:t==='transport_route_rates'?{...savedRow,annual_split_months:savedRow.annual_split_months??null}:t==='transport_ledger_years'?{...savedRow,billing_months:savedRow.billing_months??null,opening_balance_source:savedRow.opening_balance_source??null,route_auto_split:savedRow.route_auto_split??false}:t==='staff_attendance_workdays'?{...savedRow,automatic:savedRow.automatic??false}:t==='staff_attendance_days'?{...savedRow,entry_at:savedRow.entry_at??null,departure_at:savedRow.departure_at??null,departure_method:savedRow.departure_method??null,shift_rules:savedRow.shift_rules??null,day_override:savedRow.day_override??null}:savedRow;
+                const row=t==='school_salaries'?{...savedRow,former_parties:savedRow.former_parties??[]}:t==='report_entries'?{...savedRow,salary_excluded:savedRow.salary_excluded??false}:t==='extra_fee_payments'?{...savedRow,material_category:savedRow.material_category??null,material_item:savedRow.material_item??null}:t==='fee_ledger_years'?{...savedRow,opening_balance_source:savedRow.opening_balance_source??null}:t==='fee_ledger_payments'?{...savedRow,payment_component:savedRow.payment_component??'regular'}:t==='transport_route_rates'?{...savedRow,annual_split_months:savedRow.annual_split_months??null}:t==='transport_ledger_years'?{...savedRow,billing_months:savedRow.billing_months??null,opening_balance_source:savedRow.opening_balance_source??null,route_auto_split:savedRow.route_auto_split??false}:t==='staff_attendance_workdays'?{...savedRow,automatic:savedRow.automatic??false}:t==='staff_attendance_days'?{...savedRow,entry_at:savedRow.entry_at??null,departure_at:savedRow.departure_at??null,departure_method:savedRow.departure_method??null,shift_rules:savedRow.shift_rules??null,day_override:savedRow.day_override??null}:savedRow;
                 if (row[owner(t)] !== email) throw invalid('School mismatch.');
                 const converted = await conversionConflict(c,email,t,row);
                 if(converted){conflicts.push(converted);skipped++;continue;}
@@ -207,6 +239,11 @@ module.exports = (route, secret, audit) => {
                     continue;
                 }
                 if(t==='school_salaries'){
+                    if(await movedSalary(row)){
+                        conflicts.push('school_salaries '+row.party+' / '+row.period+' (salary setup was renamed or linked; existing obligation preserved)');
+                        skipped++;
+                        continue;
+                    }
                     // A signed backup can come from an earlier salary scheme. Do not
                     // insert a monthly record alongside date-wise wages for the same month.
                     const month=String(row.period).slice(0,7);

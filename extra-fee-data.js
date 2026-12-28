@@ -116,6 +116,8 @@ function install(route,audit){
    payments:rows.map(({user_email,...row})=>row),amounts,catalog:type==='material'?await catalog(c,email):[]};
  });
  const prefix=t=>({uniform:'UF-',exam:'EF-',material:'MF-'})[t];
+ const validSize=x=>['string','number'].includes(typeof x)&&/^\d{1,4}(\.\d{1,2})?$/.test(String(x))&&Number(x)>0;
+ const validQuantity=x=>['string','number'].includes(typeof x)&&/^\d{1,3}$/.test(String(x))&&Number(x)>=1&&Number(x)<=999;
  function verifyIdentity(row,type,sid){
   if(!row||typeof row!=='object'||Array.isArray(row))throw bad('Invalid row.');
   const sourceId=row.studentId??row.student_id;
@@ -174,9 +176,9 @@ function install(route,audit){
       const v=school.normalizeFeePayment({...row,academicYear:year});
       if(type!=='exam'&&school.academicYearForDate(v[1])!==year)throw bad('Purchase session must match the actual payment date.');
       const rawSize=row.uniformSize??row.uniform_size;
-      const size=type==='uniform'?Number(rawSize):null,qty=type!=='exam'?Number(row.quantity??1):null,term=type==='exam'?validTerm(row.examTerm??row.exam_term):null;
-      if(type==='uniform'&&(!/^\d{1,4}(\.\d{1,2})?$/.test(String(rawSize))||!(size>0)))throw bad('Enter a positive numerical clothing size.');
-      if(type!=='exam'&&(!Number.isInteger(qty)||qty<1||qty>999))throw bad('Enter a valid quantity.');
+      const rawQty=row.quantity===undefined?1:row.quantity,size=type==='uniform'?Number(rawSize):null,qty=type!=='exam'?Number(rawQty):null,term=type==='exam'?validTerm(row.examTerm??row.exam_term):null;
+      if(type==='uniform'&&!validSize(rawSize))throw bad('Enter a positive numerical clothing size.');
+      if(type!=='exam'&&!validQuantity(rawQty))throw bad('Enter a valid quantity.');
       const mat=type==='material'?await remember(c,email,normalizeMaterial(row.materialCategory??row.material_category),normalizeMaterial(row.materialItem??row.material_item)):{category:null,item:null};
       const fields=[...v,size,qty,term,mat.category,mat.item];
       let receipt=receiptIdentity.importedReceiptNumber(row,type);
@@ -292,9 +294,9 @@ function install(route,audit){
  route('post','extra-fees/:type/:studentId/payments',async(c,email,b,req)=>{
   const type=validType(req.params.type);receiptIdentity.assertFeeType(b,type);await academic.ensure(c,email);const s=await owned(c,email,req.params.studentId);
   const year=validateYear(type==='exam'&&b.academicYear?b.academicYear:school.academicYearForDate(b.paymentDate));
-  const v=school.normalizeFeePayment({...b,academicYear:year}),size=type==='uniform'?Number(b.uniformSize):null,qty=type==='uniform'||type==='material'?Number(b.quantity??1):null,term=type==='exam'?validTerm(b.examTerm):null;
-  if(type==='uniform'&&(!/^\d{1,4}(\.\d{1,2})?$/.test(String(b.uniformSize))||!(size>0)||!Number.isInteger(qty)||qty<1||qty>999))throw bad('Enter a positive numerical clothing size and quantity.');
-  if(type==='material'&&(!Number.isInteger(qty)||qty<1||qty>999))throw bad('Enter a valid material quantity.');
+  const v=school.normalizeFeePayment({...b,academicYear:year}),rawQty=b.quantity===undefined?1:b.quantity,size=type==='uniform'?Number(b.uniformSize):null,qty=type==='uniform'||type==='material'?Number(rawQty):null,term=type==='exam'?validTerm(b.examTerm):null;
+  if(type==='uniform'&&(!validSize(b.uniformSize)||!validQuantity(rawQty)))throw bad('Enter a positive numerical clothing size and quantity.');
+  if(type==='material'&&!validQuantity(rawQty))throw bad('Enter a valid material quantity.');
   const material=type==='material'?await remember(c,email,normalizeMaterial(b.materialCategory),normalizeMaterial(b.materialItem)):{category:null,item:null};
   const key=b.requestId?String(b.requestId):null;if(key&&(key.length>120||key.includes('\0')))throw bad('Invalid request ID.');
   if(key){

@@ -268,6 +268,12 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                         });
                 }
             }
+            if(entry?.expenseCategory && reportFolderKey('expense',entry.expenseCategory)!==reportFolderKey('expense','Expenses')
+                && (!before || reportFolderKey('expense',before.expenseCategory)!==reportFolderKey('expense',entry.expenseCategory))){
+                const cashbook=(await client.query('SELECT name FROM report_cashbook_names WHERE user_email=$1',[email])).rows[0]?.name||'Expenses';
+                if(reportFolderKey('expense',cashbook)===reportFolderKey('expense',entry.expenseCategory))
+                    throw Object.assign(new Error('This name is already the main school cash book. Choose a different expense category, or Expenses for general payments.'),{status:409});
+            }
             if(entry&&entry.partyType==='staff'){const person=await staffFinance.resolve(client,email,body,entry,{before,legacy:body.legacyFolder===true});entry.name=person.name;entry.staffRef=person.staffRef;}else if(entry&&body.registeredStaffId)throw staffFinance.error('Choose Staff as the entry type.');
             // Legacy future-dated records remain editable for non-date corrections;
             // newly created or changed timestamps must represent cash already moved.

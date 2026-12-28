@@ -7,13 +7,16 @@ function assess(subjects, policy = {}) {
     }
     const min = numeric(policy.min ?? 33, 'Subject minimum');
     const aggregate = numeric(policy.aggregate ?? 35, 'Minimum percentage');
+    const subjectKey=value=>String(value??'').normalize('NFKC').trim().replace(/\s+/gu,' ').toUpperCase();
     const rules = new Map();
     for (const entry of String(policy.rules || '')
         .split(/[,\n]/)
         .filter((x) => x.trim())) {
         const [subject, value, ...others] = entry.split('=');
         if (!subject.trim() || others.length || !value) throw Error('Use Subject=marks, for example English=40.');
-        rules.set(subject.trim().toUpperCase(), numeric(value, 'Subject minimum'));
+        const key=subjectKey(subject),minimum=numeric(value,'Subject minimum');
+        if(rules.has(key)&&rules.get(key)!==minimum)throw Error('Conflicting minimum marks for '+subject.trim()+'.');
+        rules.set(key,minimum);
     }
     const names=new Set();
     const rows = String(subjects || '')
@@ -22,12 +25,12 @@ function assess(subjects, policy = {}) {
             const [subject, raw, ...extra] = pair.split(':');
             const name = subject.trim();
             if (!name || raw === undefined || extra.length) throw Error('Enter a subject and marks for each row.');
-            const normalized=name.normalize('NFKC').replace(/\s+/gu,' ').toUpperCase();
+            const normalized=subjectKey(name);
             if(names.has(normalized))throw Error('Duplicate subject: '+name+'. Enter each subject only once.');
             names.add(normalized);
             const absent = raw.trim().toUpperCase() === 'A';
             const marks = absent ? 0 : numeric(raw, name + ' marks');
-            const minimum = rules.get(name.toUpperCase()) ?? min;
+            const minimum = rules.get(normalized) ?? min;
             return { name, marks, absent, minimum, failed: absent || marks < minimum };
         });
     const grandTotal = rows.reduce((sum, row) => sum + Math.round(row.marks * 100), 0) / 100;
