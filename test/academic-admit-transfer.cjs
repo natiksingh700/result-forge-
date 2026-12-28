@@ -29,7 +29,7 @@ async function api(path,method='GET',body,status){const r=await fetch(origin+'ap
  async function upload(){
   await p.evaluate(()=>openResultForgeTransfer('admit'));await p.selectOption('#rfTransferFormat','json');
   await p.setInputFiles('#rfTransferFile',{name:'old-admit-backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(oldFile))});
-  await p.click('#rfTransferImport');await p.waitForSelector('#rfTransferModal',{state:'hidden'});
+  await p.click('#rfTransferImport');await require('./transfer-review.cjs').confirmTransferReview(p,'admit');await p.waitForSelector('#rfTransferModal',{state:'hidden'});
   return (await api('school-records')).payload.cards;
  }
  const imported=await upload();console.log('OLDER ADMIT IMPORT',imported.map(c=>[c.examName,c.admitCardNo]));

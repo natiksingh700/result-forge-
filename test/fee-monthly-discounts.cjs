@@ -11,8 +11,8 @@ async function request(path,method='GET',body,token='',status){
  await api('students','POST',{students:[{id:sid,studentName:'Monthly Discount QA',fatherName:'Parent',classSection:'5TH',newAdmission:false,usesTransport:true,address:'North',feeAmount:12000}]});
  await api('transport-ledger/route-fee','PUT',{routeKey:'North',year,basis:'monthly',rate:1000,months:12});
  for(const ledger of ['fee-ledger','transport-ledger']){
-  await api(ledger+'/'+sid+'/discounts/'+ay+'/'+month,'PUT',{amount:1500});
-  for(const amount of [null,false,true,[],[100],'   ','1e2'])await api(ledger+'/'+sid+'/discounts/'+ay+'/'+month,'PUT',{amount},400);
+  await api(ledger+'/'+sid+'/discounts/'+ay+'/'+month,'PUT',{amount:1500,category:'General',reason:'QA approved monthly waiver'});
+  for(const amount of [null,false,true,[],[100],'   ','1e2'])await api(ledger+'/'+sid+'/discounts/'+ay+'/'+month,'PUT',{amount,category:'General',reason:'QA invalid amount'},400);
   for(const openingBalance of [null,false,true,[],[100],'   ','1e2'])await api(ledger+'/'+sid+'/years','POST',{academicYear:ay,openingBalance},400);
   await api(ledger+'/'+sid+'/payments','POST',{academicYear:ay,paymentDate:today,paymentTime:'00:00',paymentMode:'Cash',requestId:randomUUID(),amount:300});
  }

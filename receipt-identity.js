@@ -30,6 +30,8 @@ function importedReceiptNumber(row,type){
 // existing case-colliding receipts. Ambiguous existing matches require review.
 async function findImportedReceipt(c,email,type,receipt){
     if(!receipt)return null;
+    if((await c.query('SELECT 1 FROM rf_receipt_archive WHERE user_email=$1 AND lower(trim(receipt_no))=lower(trim($2)) LIMIT 1',[email,receipt])).rowCount)
+        throw invalid('This receipt was cancelled or refunded and cannot be re-imported.');
     const matches=(await c.query(`
         SELECT 'school' AS fee_type,id::text FROM fee_ledger_payments WHERE user_email=$1 AND lower(btrim(receipt_no))=lower($2)
         UNION ALL

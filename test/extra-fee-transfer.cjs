@@ -55,7 +55,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
    const path='extra-fees/'+type+'/'+sid,original=(await a.api(path+'/export')).payments[0];
    await a.api(path+'/payments/'+original.id,'DELETE');
    await p.setInputFiles('#rfTransferFile',{name:'ledger.'+format,mimeType:'application/octet-stream',buffer:fs.readFileSync(file)});
-   await p.click('#rfTransferImport');await p.waitForSelector('#rfTransferModal',{state:'hidden'});
+   await p.click('#rfTransferImport');await require('./transfer-review.cjs').confirmTransferReview(p,'uniform');await p.waitForSelector('#rfTransferModal',{state:'hidden'});
    assert(messages.at(-1).includes('Receipts added 1, skipped ')&&messages.at(-1).includes('rejected 0.'),messages.at(-1));
    const restored=(await a.api(path+'/export')).payments;assert.equal(restored.length,4);
    const record=restored.find(p=>p.receipt_no===original.receipt_no);

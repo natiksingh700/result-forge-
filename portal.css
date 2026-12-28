@@ -245,3 +245,12 @@ html.rf-android-app #rpAppNav[data-tab-count="7"] button,html.rf-android-app #rp
 .rf-class-teacher-form select{width:100%;min-width:0;max-width:100%;box-sizing:border-box}
 .rf-class-teacher-card .rf-portal-admin-row{padding:8px 0}
 @media(max-width:600px){.rf-class-teacher-card .rf-class-teacher-form{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.rf-class-teacher-form button{grid-column:1/-1;width:100%}.rf-class-teacher-card .rf-portal-admin-row{font-size:13px}}
+
+.rf-fee-office-section{border:1px solid #d7e4f5;padding:12px;border-radius:12px;margin:10px 0;min-width:0}
+.rf-fee-office-section summary{font-weight:700;cursor:pointer;color:#193b65;margin:4px 0}
+.rf-fee-office-section label{display:grid;gap:5px;margin:9px 0;color:#254a77;font-size:13px;font-weight:650}
+.rf-fee-office-section input:not([type=checkbox]),.rf-fee-office-section select{min-width:0;width:100%;box-sizing:border-box;padding:9px;font:inherit;border:1px solid #c6d7ef;border-radius:9px;color:#193b65}
+.rf-fee-office-section button{margin:7px 5px 4px 0;max-width:100%;white-space:normal}
+.rf-fee-office-receipt{padding:10px;border-top:1px solid #d7e4f5;overflow-wrap:anywhere}
+.rf-fee-office-receipt p{margin:5px 0}.rf-fee-access-dialog label{overflow-wrap:anywhere}
+.rf-android-app #rpDashboard[data-role=staff][data-rp-view=feeOffice] #rpFeeOffice:not([hidden]){display:block!important;margin-bottom:14px}

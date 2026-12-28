@@ -2332,6 +2332,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     const addressCol=findCol('address','homeaddress','residentialaddress','studentaddress','addr');
                     const mobileCol=findCol('mobilenumber','mobileno','mobile','phonenumber','phoneno','phone','contactnumber','parentmobilenumber');
                     const categoryCol=findCol('category','castecategory','socialcategory');
+                    const admitNumberCol=findCol('admitcardno','admissionnumber','admissionno','admitcardnumber');
                     const admissionDateCol=findCol('admissiondate','actualadmissiondate','dateofadmission');
                     const admissionYearCol=findCol('admissionyearstart');
                     const admissionFields=row=>({...((admissionDateCol>=0&&clean(row[admissionDateCol]))?{admissionDate:clean(row[admissionDateCol])}:{}),...((admissionYearCol>=0&&clean(row[admissionYearCol]))?{admissionYearStart:Number(clean(row[admissionYearCol]))}:{})});
@@ -2421,6 +2422,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                             ...(categoryCol>=0?{category:clean(row[categoryCol])}:{}),
                                 ...admissionFields(row),
                             dob: '',
+                            ...(admitNumberCol>=0&&clean(row[admitNumberCol])?{admitCardNo:clean(row[admitNumberCol])}:{}),
                             extraDetails: buildExtraDetails(
                                 row,
                                 new Set(headerIndex >= 0
@@ -2439,7 +2441,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 function sameImportedStudent(existing,incoming){
                     const penA=cleanPen(existing.studentPen||existing.panId),penB=cleanPen(incoming.studentPen||incoming.panId);
                     if(penA&&penB)return penA===penB;
-                    return !penA&&!penB&&importStudentIdentity(existing)===importStudentIdentity(incoming);
+                    return importStudentIdentity(existing)===importStudentIdentity(incoming);
                 }
                 function addImportedStudent(student) {
                     if (!String(student.classSection||'').trim()||!String(student.studentName||'').trim())
@@ -2470,9 +2472,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const currentUser = sessionStorage.getItem('currentUser');
                 const existingDb = getDb();
                 const mergeDatabase = confirm(
-                    "Found " + importedData.length + " unique student records.\n\nClick OK to ADD them to your existing students (recommended).\nClick Cancel to REPLACE the entire database."
+                    "Found " + importedData.length + " unique student records.\n\nClick OK to ADD them and fill missing student details.\nClick Cancel to stop the import. Existing student records will never be replaced."
                 );
-                const replaceDatabase = !mergeDatabase;
+                if(!mergeDatabase)return;
                 const isoToday=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
                 const currentYear=window.rfCalendar.startYear(isoToday);
                 importedData.forEach(student=>{student.newAdmission=student.admissionYearStart===currentYear;});
@@ -2480,7 +2482,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 // Preserve the demo account's 10-student maximum for both
                 // replacement and merge imports.
                 if (currentUser === 'demo@school.com') {
-                    const allowedCount = replaceDatabase ? 10 : Math.max(0, 10 - existingDb.length);
+                    const allowedCount = Math.max(0, 10 - existingDb.length);
                     if (allowedCount === 0) {
                         alert("🚫 Demo account allows a maximum of 10 students. There is no room for additional imported students.");
                         return;
@@ -2491,9 +2493,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     }
                 }
 
-                if (replaceDatabase) {
-                    if(!await saveDb(importedData,true))return;
-                } else {
+                {
                     // Add only students not already in the account; update matching records with any missing imported details.
                     const merged = existingDb.map(student=>({...student}));
                     const mergeOneStudent = incoming => {
@@ -2510,7 +2510,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                             ...Object.fromEntries(Object.entries(incoming).filter(([key, value]) =>
                                 key !== 'id' && (existing[key] === undefined || existing[key] === null || existing[key] === '') && value !== ''
                             )),
-                            extraDetails: { ...(existing.extraDetails || {}), ...(incoming.extraDetails || {}) }
+                            extraDetails: { ...(incoming.extraDetails || {}), ...(existing.extraDetails || {}) }
                         };
                     };
                     // Existing records, even legacy duplicates, keep their identity and ledger.

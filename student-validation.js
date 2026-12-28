@@ -88,4 +88,4 @@ function validateRoster(proposed, previous=new Map(), {strictId=null}={}) {
         }
     }
 }
-module.exports={validateRoster,admissionNumber};
+module.exports={validateRoster,admissionNumber,classIdentity};

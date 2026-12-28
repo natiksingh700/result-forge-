@@ -531,6 +531,13 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  }
  // Read-only student payments; never accept another student's identifier.
  // The same live payment rows power the school's Fee Management registers.
+ memberRoute('get','/receipt-document',async(i,req)=>{
+  if(i.role!=='student')throw fail('Student access required.',403);
+  const versions=require('./receipt-versions'),{type,id,receipt}=req.query;
+  await platform.assertUnlocked(pool,i.user_email,versions.feature(type));
+  const r=await versions.get(pool,i.user_email,type,id,receipt,i.member_id);
+  return {...r,versions:r.versions.map(v=>({...v,reason:null,fields:{...v.fields,remarks:null},correctedBy:null})),cancellation:r.cancellation?{date:r.cancellation.date}:null};
+ });
  memberRoute('get','/fees',async(i,req)=>{
   if(i.role!=='student')throw fail('Student access required.',403);
   if(Object.keys(req.query||{}).length)throw fail('Payment history is available only for your own account.',400);

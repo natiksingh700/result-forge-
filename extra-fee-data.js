@@ -44,7 +44,7 @@ const now=()=>academic.yearForDate();
 const yearLabel=y=>y+'-'+(y+1);
 function validateYear(y){const start=Number(String(y).slice(0,4));if(!school.yearOK(y)||start<1000||start>now())throw bad('Choose a current or previous academic year.');return yearLabel(start);}
 const label=t=>({uniform:'Uniform Fee',exam:'Examination Fee',material:'Material Fee'})[t];
-const safe=p=>{const {voucher_data,...rest}=p;return {...rest,hasVoucher:!!voucher_data};};
+const safe=p=>{const {voucher_data,receipt_versions,...rest}=p;return {...rest,hasVoucher:!!voucher_data};};
 function uniformItemFor(p){
  if(p.fee_type!=='uniform')return null;
  if(p.linked_uniform_item)return p.linked_uniform_item;
@@ -272,7 +272,8 @@ function install(route,audit){
    const charges=type==='exam'?(await c.query('SELECT 1 FROM exam_fee_amounts WHERE user_email=$1 AND student_id=$2 LIMIT 1',[email,id])).rowCount:type==='material'?(await c.query('SELECT 1 FROM material_fee_balances WHERE user_email=$1 AND student_id=$2 LIMIT 1',[email,id])).rowCount:(await c.query("SELECT 1 FROM school_supply_issues WHERE user_email=$1 AND student_id=$2 AND fee_type='uniform' AND voided_at IS NULL LIMIT 1",[email,id])).rowCount;
    if(!charges)throw bad('Student fee history not found in this school.',404);
   }
-  return {payments:rows,archived:!active,uniformIssues:type==='uniform'?await require('./school-supply').uniformIssues(c,email,id):[],materialIssues:type==='material'?await require('./school-supply').materialIssues(c,email,id):[]};
+  const cancelled=(await c.query("SELECT receipt_no,academic_year,original_extra_id AS id,original->>'payment_date' AS payment_date,original->>'amount' AS amount,reason,state,recorded_at FROM rf_receipt_archive WHERE user_email=$1 AND student_id=$2 AND kind=$3 ORDER BY recorded_at DESC",[email,id,type])).rows;
+  return {payments:rows,cancelled,archived:!active,uniformIssues:type==='uniform'?await require('./school-supply').uniformIssues(c,email,id):[],materialIssues:type==='material'?await require('./school-supply').materialIssues(c,email,id):[]};
  });
  async function saveExaminationAmounts(c,email,b,req,items){
   await academic.ensure(c,email);const s=await owned(c,email,req.params.studentId),y=validateYear(b.academicYear);
@@ -324,6 +325,7 @@ function install(route,audit){
   const cls=(await c.query('SELECT rf_fee_class($1,$2,$3,NULL) AS class',[email,s.id,year])).rows[0].class;
   const snapshot={name:s.studentName,class:cls,admission:JSON.parse(s.resultData||'{}').admitCardNo||''};
   const id=randomUUID(),receipt=({uniform:'UF-',exam:'EF-',material:'MF-'})[type]+v[1].slice(0,4)+'-'+id.toUpperCase();
+  await require('./receipt-versions').markIssue(c,email,s.id,year,type,{term,issueId:linkedIssue,actor:req.staffRecordActor});
   const p=(await c.query(`INSERT INTO extra_fee_payments(id,user_email,student_id,fee_type,academic_year,payment_date,payment_time,amount,payment_mode,transaction_id,remarks,voucher_data,uniform_size,quantity,exam_term,receipt_no,request_key,student_snapshot,material_category,material_item,supply_issue_id,uniform_item)
   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) RETURNING *`,[id,email,s.id,type,...v,size,qty,term,receipt,key,snapshot,material.category,material.item,linkedIssue,uniformItem])).rows[0];
   await log(req,c,s,type,'added',id,'Receipt '+receipt+' · ₹'+p.amount,null,safe(p));return {payment:safe(p)};
@@ -336,7 +338,7 @@ function install(route,audit){
   // Mode correction is scoped to this exact historical receipt. Deletion
   // still requires a live student, and no new charges can be posted.
   const s=method==='delete'?await owned(c,email,sid):{id:sid,studentName:old.student_snapshot?.name,classSection:old.student_snapshot?.class};
-  if(method==='delete'){await c.query('DELETE FROM extra_fee_payments WHERE user_email=$1 AND student_id=$2 AND fee_type=$3 AND id=$4',args);await log(req,c,s,type,'deleted',id,'Receipt deleted · '+old.receipt_no,safe(old),null);return {success:true};}
+  if(method==='delete'){const reason=String(b.reason||'').trim();if(reason.length>500)throw bad('Enter a cancellation reason up to 500 characters.');await c.query("SELECT set_config('app.rf_receipt_reason',$1,true)",[reason||'Payment cancelled']);await c.query('DELETE FROM extra_fee_payments WHERE user_email=$1 AND student_id=$2 AND fee_type=$3 AND id=$4',args);await log(req,c,s,type,'deleted',id,'Receipt deleted · '+old.receipt_no,safe(old),null);return {success:true};}
   if(!['Cash','UPI','PhonePe','Google Pay','Paytm','Bank Transfer','Cheque','Card','Other'].includes(b.paymentMode))throw bad('Choose a payment mode.');
   const p=(await c.query('UPDATE extra_fee_payments SET payment_mode=$5 WHERE user_email=$1 AND student_id=$2 AND fee_type=$3 AND id=$4 RETURNING *',[...args,b.paymentMode])).rows[0];
   if(p.payment_mode!==old.payment_mode)await log(req,c,s,type,'edited',id,'Payment mode updated · '+p.receipt_no,safe(old),safe(p));return {payment:safe(p)};

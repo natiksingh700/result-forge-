@@ -194,6 +194,7 @@ function service(recordPayment,audit){
   }
   await c.query('UPDATE school_supply_stock SET remaining=remaining+$3,purchase_lots=$4::jsonb,version=version+1 WHERE user_email=$1 AND id=$2',[email,stock.id,i.quantity,JSON.stringify(lots)]);
   await c.query('UPDATE school_supply_issues SET voided_at=now(),voided_receipts=$3::jsonb WHERE user_email=$1 AND id=$2',[email,id,JSON.stringify(receipts)]);
+  if(receipts.length)await c.query("SELECT set_config('app.rf_receipt_reason',$1,true)",['Linked uniform sale cancelled']);
   if(receipts.length)await c.query('DELETE FROM extra_fee_payments WHERE user_email=$1 AND id=ANY($2::uuid[])',[email,actualIds]);
   for(const p of receipts)await log(c,email,null,{category:'fee',action:'deleted',entityType:'uniform_fee',entityId:p.id,studentId:i.student_id,studentName:i.student_name,classSection:i.class_section,summary:'Receipt '+p.receipt_no+' removed with cancelled uniform sale · ₹'+p.amount,beforeData:p});
   await log(c,email,null,{category:'fee',action:'deleted',entityType:'uniform_issue',entityId:id,studentId:i.student_id,studentName:i.student_name,classSection:i.class_section,summary:'Deleted uniform sale '+stockName(i)+' × '+i.quantity+' · ₹'+i.amount+'; '+receipts.length+' linked receipts removed, stock returned',beforeData:{quantity:i.quantity,amount:i.amount,purchaseCost:i.purchase_cost,stockRemaining:stock.remaining},afterData:{voided:true,stockRemaining:stock.remaining+i.quantity,receipts:receipts.map(p=>p.receipt_no)}});

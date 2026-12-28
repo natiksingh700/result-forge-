@@ -98,7 +98,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
   await p.evaluate(()=>window.openResultForgeTransfer('transport'));await p.selectOption('#rfTransferFormat','json');await p.selectOption('#rfTransferStudent',sid);
   const [download]=await Promise.all([p.waitForEvent('download'),p.click('#rfTransferExport')]);const bytes=require('node:fs').readFileSync(await download.path());
   const exported=JSON.parse(bytes);assert.equal(exported.type,'result-forge-transport-ledger');assert(exported.payments.every(r=>r.receipt_no.startsWith('TF-')));
-  await p.setInputFiles('#rfTransferFile',{name:'transport.json',mimeType:'application/json',buffer:bytes});await p.click('#rfTransferImport');await p.waitForSelector('#rfTransferModal',{state:'hidden'});
+  await p.setInputFiles('#rfTransferFile',{name:'transport.json',mimeType:'application/json',buffer:bytes});await p.click('#rfTransferImport');await require('./transfer-review.cjs').confirmTransferReview(p,'transport');await p.waitForSelector('#rfTransferModal',{state:'hidden'});
   assert.equal((await a.api('transport-ledger/'+sid)).payments.length,1);
   await p.click('#navShowFeeManagerBtn');assert(await p.isVisible('#feeFoldersView'));assert(!(await p.isVisible('#transportRegisterView')));
   assert.equal(await p.getAttribute('#navShowFeeManagerBtn','aria-current'),'page');

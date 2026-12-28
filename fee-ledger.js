@@ -821,51 +821,8 @@
         }
     }
     function printReceipt(p, w=window.open('', '_blank', 'width=760,height=800'), context={type:ledgerType,student,years:data.years}) {
-        if (!w||w.closed) return alert('Allow pop-ups to print receipt.');
-        const {type,student:person,years}=context;
-        const words=value=>{
-            const units='Zero One Two Three Four Five Six Seven Eight Nine Ten Eleven Twelve Thirteen Fourteen Fifteen Sixteen Seventeen Eighteen Nineteen'.split(' ');
-            const tens='- - Twenty Thirty Forty Fifty Sixty Seventy Eighty Ninety'.split(' ');
-            function say(n){
-                if(n<20)return units[n];
-                for(const [size,label] of [[10000000,'Crore'],[100000,'Lakh'],[1000,'Thousand'],[100,'Hundred'],[10,'']]){
-                    if(n>=size)return (label?say(Math.floor(n/size))+' '+label:tens[Math.floor(n/10)])+(n%size?' '+say(n%size):'');
-                }
-            }
-            const p=Math.round(Number(value)*100);return say(Math.floor(p/100))+' Rupees'+(p%100?' and '+say(p%100)+' Paise':'')+' Only';
-        };
-        const make = p =>
-            '<!doctype html><html><head><title>Fee Receipt</title><style>body{font-family:Arial;padding:28px;color:#111}.receipt{max-width:680px;margin:auto;border:2px solid #222;padding:24px}h1{text-align:center;margin:0 0 5px}.sub{text-align:center;color:#555;margin:0 0 22px}.row{display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding:11px 0;gap:18px}.amount{font-size:24px;font-weight:bold}.foot{display:flex;justify-content:space-between;margin-top:65px}@media print{body{padding:0}}@media(max-width:440px){body,.receipt{padding:8px;font-size:11px}.row{padding:4px}h1{font-size:16px}}</style></head><body><div class="receipt"><center><strong>'+esc(p.student_snapshot?.school?.name||document.getElementById('instName')?.value||'')+'</strong><p>'+esc([p.student_snapshot?.school?.address,p.student_snapshot?.school?.phone].filter(Boolean).join(' · '))+'</p></center><h1>'+((type==='transport'||p.transportPart)?'TRANSPORTATION FEE':p.payment_component==='late_fee'?'LATE FEE':'FEE')+(p.allocation_view?' ALLOCATION RECEIPT':' PAYMENT RECEIPT')+'</h1><p class="sub">Result Forge · '+((type==='transport'||p.transportPart)?'Transportation Fee':'School Fee')+' Management</p><div class="row"><b>Receipt No.</b><span>' +
-            esc(p.allocation_reference||p.receipt_no) +
-            '</span></div>'+(p.allocation_view?'<div class="row"><b>Original cash receipt</b><span>'+esc(p.original_receipt_no)+' · '+money(p.original_amount)+'</span></div><div class="row"><b>Current allocation breakup</b><span>'+esc(p.allocation_breakdown.map(a=>a.month+': '+money(a.amount)).join(' · '))+'</span></div>':'')+'<div class="row"><b>Student</b><span>' +
-            esc(p.student_snapshot?.name||person.studentName) +
-            '</span></div><div class="row"><b>Class</b><span>' +
-            esc(p.student_snapshot?.class||p.resolved_class||years.find(y=>y.academic_year===p.academic_year)?.class_section||'Not recorded') +
-            '</span></div>'+ ((type==='transport'||p.transportPart)?'<div class="row"><b>Route</b><span>'+esc(p.student_snapshot?.route||'Not recorded')+'</span></div>':'')+'<div class="row"><b>Father</b><span>' +
-            esc(p.student_snapshot?.father||person.fatherName||'—')+'</span></div><div class="row"><b>Admission number</b><span>'+esc(p.student_snapshot?.admission||person.admitCardNo||'—') +
-            '</span></div><div class="row"><b>Academic Year</b><span>' +
-            esc(p.academic_year) +
-            '</span></div><div class="row"><b>Date & Time</b><span>' +
-            dateLabel(p.payment_date) +
-            ' · ' +
-            esc(p.payment_time) +
-            '</span></div>'+(p.billing_month?'<div class="row"><b>Fee Month</b><span>'+esc(new Date(p.billing_month+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}))+'</span></div>':'')+'<div class="row"><b>Mode</b><span>' +
-            esc(p.payment_mode) +
-            '</span></div><div class="row"><b>Transaction ID</b><span>' +
-            esc(p.transaction_id || '—') +
-            '</span></div><div class="row"><b>Remarks</b><span>' +
-            esc(p.remarks || '—') +
-            '</span></div><div class="row"><b>'+(p.allocation_view?'Amount allocated to this month':'Amount Received')+'</b><span class="amount">' +
-            money(p.amount) +
-            '</span></div><p>'+words(p.amount)+'</p><p>Received by '+esc(p.student_snapshot?.receiver||'School office')+'</p><div class="foot"><span>Parent / Guardian</span><span>Authorized Signature</span></div><p style="text-align:center;margin-top:28px;font-size:12px;">Computer-generated receipt</p></div></body></html>';
-        const receipts=Array.isArray(p)?p:[p];
-        const first=new DOMParser().parseFromString(make(receipts[0]),'text/html');
-        for(const receipt of receipts.slice(1)){const parsed=new DOMParser().parseFromString(make(receipt),'text/html');const page=parsed.querySelector('.receipt');page.style.breakBefore='page';page.style.marginTop='24px';first.body.append(page);}
-        w.document.open();
-        w.document.write('<!doctype html>'+first.documentElement.outerHTML);
-        w.document.close();
-        w.focus();
-        setTimeout(() => {if(!w.closed)w.print();}, 300);
+        const receipts=(Array.isArray(p)?p:[p]).map(x=>({...x,type:context.type==='transport'||x.transportPart?'transport':'school'}));
+        return window.rfProfessionalReceipt(receipts,{window:w});
     }
     window.rfPrintFeeReceipts=printReceipt;
     window.openStudentFeeLedger = async (record,type='school') => {
