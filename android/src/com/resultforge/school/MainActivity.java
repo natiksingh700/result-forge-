@@ -19,6 +19,7 @@ import android.print.PrintAttributes;
 import android.print.PrintManager;
 import android.util.Base64;
 import android.view.View;
+import android.view.WindowManager;
 import android.webkit.*;
 import android.widget.*;
 import org.json.JSONObject;
@@ -57,6 +58,9 @@ public final class MainActivity extends Activity {
     private int dp(int n){return Math.round(getResources().getDisplayMetrics().density*n);}
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        // Protect every app screen, including the WebView and its popup views,
+        // from Android screenshots, MediaProjection recording and recents previews.
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         getWindow().setStatusBarColor(Color.rgb(20,55,98));
         getWindow().setNavigationBarColor(Color.rgb(20,55,98));
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(Color.rgb(245,248,252));
