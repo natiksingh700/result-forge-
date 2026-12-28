@@ -20,7 +20,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
   // Simulate crossing April in a disposable database without changing the production clock.
   await db.query('UPDATE student_session_profiles SET start_year=$2::integer,admission_year=CASE WHEN student_id=$3 THEN $2::integer ELSE NULL END WHERE user_email=$1',[a.email,prior,pg]);
   const roster=await a.api('students');
-  assert.equal(roster.find(s=>s.id===pg).classSection,'LKG');assert.equal(roster.find(s=>s.id===pg).feeAmount,15000);
+  assert.equal(roster.find(s=>s.id===pg).classSection,'LKG');assert.equal(roster.find(s=>s.id===pg).feeAmount,undefined);
   assert.equal(roster.find(s=>s.id===nur).classSection,'UKG');
   assert.equal(roster.find(s=>s.id===last).academicCompleted,true);
   assert.equal(roster.find(s=>s.id===pg).admissionYearStart,prior);

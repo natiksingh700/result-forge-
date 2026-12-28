@@ -50,7 +50,7 @@ async function makeSchool(label){
  if(process.env.CHROME){
  const browser=await chromium.launch({executablePath:process.env.CHROME,args:[...(await import('@sparticuz/chromium')).default.args,'--no-sandbox']});
  try{
-  const ctx=await browser.newContext({viewport:{width:390,height:844},userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.0'});
+  const ctx=await browser.newContext({viewport:{width:390,height:844},userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.0.2'});
   await ctx.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());const p=await ctx.newPage();
   await p.goto(base+'role-portal.html?role=staff');await p.fill('[name=rollNumber]',a.roll);await p.fill('#rpPassword',pass);await p.click('#rpLoginForm button[type=submit]');await p.waitForSelector('#rpAppNav');
   await p.click('#rpAppNav [data-view=reports]');await p.waitForSelector('#rpDailyReportForm');assert.equal(await p.locator('#rpDailyReportForm [name=date]').inputValue(),today);
@@ -79,7 +79,7 @@ async function makeSchool(label){
   console.log('PASS Android confirm/cancel delete, prior date removal, auto-sync to admin, current reports preserved');
   await q.click('#navStaffDatabaseBtn');await q.waitForSelector('#staffDatabasePage',{state:'visible'});await q.waitForFunction(()=>staffDirectory.textContent.includes('Same Teacher'));
   console.log('PASS admin desktop dropdown, date calendar, past reports and attendance navigation');
-  const app=await browser.newContext({viewport:{width:390,height:844},userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.0'});await app.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());const r=await app.newPage();await r.goto(base);await r.fill('#loginEmail',a.email);await r.fill('#loginPassword',a.pass);await r.click('#loginForm button[type=submit]');await r.waitForSelector('#rfAppBottom');await r.locator('#rfAppBottom [data-group=staff]').click();await r.locator('[data-rf-route=navStaffReportsBtn]').click();await r.waitForSelector('#staffReportList summary');await r.click('#staffReportList summary');assert((await r.locator('#staffReportList').innerText()).includes('Fractions practice'));assert(await r.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+  const app=await browser.newContext({viewport:{width:390,height:844},userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.0.2'});await app.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());const r=await app.newPage();await r.goto(base);await r.fill('#loginEmail',a.email);await r.fill('#loginPassword',a.pass);await r.click('#loginForm button[type=submit]');await r.waitForSelector('#rfAppBottom');await r.locator('#rfAppBottom [data-group=staff]').click();await r.locator('[data-rf-route=navStaffReportsBtn]').click();await r.waitForSelector('#staffReportList summary');await r.click('#staffReportList summary');assert((await r.locator('#staffReportList').innerText()).includes('Fractions practice'));assert(await r.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
   console.log('PASS admin Android staff reports route and dropdown');
  }finally{await browser.close();}
  }
