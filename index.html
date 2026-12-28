@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="profit-loss.css?v=1">
     <link rel="stylesheet" href="app-layout.css?v=1">
     <link rel="stylesheet" href="payment-settings.css?v=3">
-    <link rel="stylesheet" href="portal.css?v=11">
+    <link rel="stylesheet" href="portal.css?v=15">
     <link rel="stylesheet" href="premium.css?v=1">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
@@ -139,7 +139,7 @@
                     <button type="button" class="btn-primary tab-btn sidebar-item active-nav" id="tabManageBtn" aria-current="page"><i class="ph ph-users"></i><span>Student Database</span></button>
                     <button type="button" class="btn-secondary tab-btn sidebar-item" id="navStudentAttendanceBtn"><i class="ph ph-calendar-check"></i><span>Student Attendance</span></button>
                 </div>
-                <button type="button" class="btn-secondary tab-btn sidebar-item" id="tabGenerateBtn"><i class="ph ph-file-text"></i><span>Generate Results</span></button>
+                <button type="button" class="btn-secondary tab-btn sidebar-item" id="navResultSectionBtn" aria-expanded="true" aria-controls="resultSubnav"><i class="ph ph-file-text"></i><span>Generate Results</span><span class="account-chevron">▾</span></button><div id="resultSubnav"><button type="button" class="btn-secondary tab-btn sidebar-item" id="tabGenerateBtn"><i class="ph ph-file-text"></i><span>Manual Generate Results</span></button><button type="button" class="btn-secondary tab-btn sidebar-item" id="navStaffMarksBtn"><i class="ph ph-notebook"></i><span>Staff-uploaded Results</span></button></div>
                 <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowAdmitCardBtn"><i class="ph ph-identification-card"></i><span>Generate Admit Card</span></button>
                 <button type="button" class="btn-secondary tab-btn sidebar-item" id="tcOpen"><i class="ph ph-file-text"></i><span>Transfer Certificate</span></button>
                 <button type="button" class="btn-secondary tab-btn sidebar-item" id="gateOpen"><i class="ph ph-ticket"></i><span>Gate Pass</span></button>
@@ -335,6 +335,7 @@
   </section>
  </div>
  </section>
+            <section id="staffMarksView" class="hidden"></section>
             <div id="generateView" class="hidden">
                 <header class="page-title"><h2>Generate Results</h2>
                     <p>Enter school details, choose a student and fill in marks to prepare a report card.</p>
@@ -1527,8 +1528,8 @@
         </div>
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-    <script src="feature-access.js?v=5"></script><script src="school-state.js?v=2"></script><script src="results.js?v=3"></script>
-    <script src="document.js?v=2.66.11"></script>
+    <script src="staff-marks-ui.js?v=1"></script><script src="feature-access.js?v=6"></script><script src="school-state.js?v=2"></script><script src="results.js?v=4"></script>
+    <script src="document.js?v=2.66.12"></script>
     <script src="fee-request.js?v=2"></script>
     <script src="fee-ledger.js?v=1.20"></script>
     <script src="transport-register.js?v=11"></script>
@@ -1543,7 +1544,7 @@
     <script src="school.js?v=4"></script>
     <script src="payment-settings.js?v=3"></script>
     <script defer src="portal-admin.js?v=8"></script>
-    <script src="app-layout.js?v=8"></script>
+    <script src="app-layout.js?v=9"></script>
     <script src="app-update.js?v=4"></script>
 <dialog id="rfPortalDialog" class="rf-portal-dialog"><header><h2 id="rfPortalDialogTitle"></h2><button type="button" id="rfPortalDialogClose" class="btn-secondary">Close</button></header><div id="rfPortalDialogBody"></div></dialog>
 </body>

@@ -70,7 +70,7 @@ app.use((req,res,next)=>{
     if(['/platform-owner.html','/platform-owner.js'].includes(req.path))return res.sendStatus(404);
     if(req.path==='/platform-ui.js')return res.sendFile(path.join(__dirname,'platform-owner.js'));
     if(req.path==='/feature-access.js')return res.sendFile(path.join(__dirname,'feature-access.js'));
-    if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:portal-admin|role-portal|payment-settings|app-layout|app-update|android-app|session-startup|activity-history|document|fee-ledger|transport-register|extra-fee-register|fee-request|money-report|profit-loss|results|school|school-state|transfer-tools|transfer-certificate|gate-pass|staff-attendance|script)\.js)$/.test(req.path))return next();
+    if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:staff-marks-ui|portal-admin|role-portal|payment-settings|app-layout|app-update|android-app|session-startup|activity-history|document|fee-ledger|transport-register|extra-fee-register|fee-request|money-report|profit-loss|results|school|school-state|transfer-tools|transfer-certificate|gate-pass|staff-attendance|script)\.js)$/.test(req.path))return next();
     res.sendStatus(404);
 });
 app.use(express.static(__dirname, {

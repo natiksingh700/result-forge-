@@ -4,7 +4,7 @@ const whiteLabel=require('./white-label');
 const apkBuilder=require('./apk-builder');
 const features=Object.freeze({
  academics:'Student database, results & gate pass',admit_cards:'Admit cards',transfer_certificates:'Transfer certificates',
- student_attendance:'Student attendance',staff_management:'Staff database & staff attendance',staff_reports:'Staff daily reports',
+ student_attendance:'Student attendance',staff_management:'Staff database & staff attendance',staff_reports:'Staff daily reports',staff_marks:'Staff Marks & Results',
  homework:'Homework',regular_fee:'Regular school fee',transport_fee:'Transportation fee',uniform_fee:'Uniform fee',
  exam_fee:'Examination fee',material_fee:'Material fee',accounting:'Account section / View Report',profit_loss:'Loss & Profit',
  activity_history:'History & Activity',fee_qr:'School fee QR',student_portal:'Student login',staff_portal:'Staff login'
@@ -36,6 +36,7 @@ async function assertUnlocked(db,email,...keys){if(!keys.length)return;const r=a
 function adminFeature(url,method){
  const p=url.toLowerCase(),match=(prefix)=>p===prefix||p.startsWith(prefix+'/');
  if(match('/api/portal-admin/student-attendance')||match('/api/portal-admin/class-teacher'))return 'student_attendance';
+ if(match('/api/portal-admin/staff-marks'))return 'staff_marks';
  if(match('/api/portal-admin/daily-reports'))return 'staff_reports';
  if(match('/api/portal-admin/assignment'))return 'homework';
  if(match('/api/portal-admin/qr'))return 'fee_qr';
@@ -51,7 +52,7 @@ function adminFeature(url,method){
  if((match('/api/students')&&method!=='GET')||match('/api/migrate'))return 'academics';
  return null;
 }
-function memberFeature(path){if(['/class-attendance','/student-attendance'].includes(path))return 'student_attendance';if(path.startsWith('/daily-reports'))return 'staff_reports';if(path.startsWith('/homework'))return 'homework';if(path==='/profile')return 'academics';return null;}
+function memberFeature(path){if(path==='/staff-marks')return 'staff_marks';if(['/class-attendance','/student-attendance'].includes(path))return 'student_attendance';if(path.startsWith('/daily-reports'))return 'staff_reports';if(path.startsWith('/homework'))return 'homework';if(path==='/profile')return 'academics';return null;}
 const roleFeature=role=>role==='staff'?'staff_portal':'student_portal';
 async function checkSchoolRecordChange(db,email,before,after){
  const l=await locks(db,email),eq=require('node:util').isDeepStrictEqual;
