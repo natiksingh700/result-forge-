@@ -53,7 +53,12 @@ const appRevision=crypto.createHash('sha256').update(process.env.RENDER_GIT_COMM
 app.get('/api/app-builder-ready',(_req,res)=>res.set('Cache-Control','no-store').json({ready:apkBuilder.ready()}));
 app.get('/api/app-version',(req,res)=>{
     const release=req.schoolBrand?whiteLabel.release(req.schoolBrand):null;
-    res.set('Cache-Control','no-store').json(req.schoolBrand?{revision:appRevision,apkVersion:release?.version||'0.0.0',apkDownloadPath:release?(req.brandPrefix||'')+'/download/android.apk':null}:{revision:appRevision,apkVersion});
+    const generated=req.schoolBrand?.generated_apk;
+    const outdated=!!(generated?.has_apk&&generated.native_revision!==apkBuilder.revision);
+    const pending=!!(outdated&&generated.can_auto_update&&
+        (generated.auto_attempt_revision!==apkBuilder.revision||generated.auto_attempts<2||generated.status==='building')&&apkBuilder.ready());
+    if(pending&&process.env.RF_DISPOSABLE!=='yes')apkBuilder.startAutoUpdater(pool).kick();
+    res.set('Cache-Control','no-store').json(req.schoolBrand?{revision:appRevision,apkVersion:release?.version||'0.0.0',apkDownloadPath:release?(req.brandPrefix||'')+'/download/android.apk':null,nativeUpdatePending:pending,nativeUpdateUnavailable:outdated&&!pending}:{revision:appRevision,apkVersion});
 });
 app.get(['/', '/index.html'],(req,res)=>{
     res.set('Cache-Control','no-store').type('html').send(whiteLabel.render(fs.readFileSync(path.join(__dirname,'index.html'),'utf8').replace('__RF_APP_RELEASE__',appRevision),req));
@@ -656,6 +661,9 @@ async function initDb() {
 }
 
 const dbReady = require('./db-retry')(initDb);
+// No automatic writes in disposable test environments unless a test explicitly
+// starts the worker. Production deployments upgrade existing signed apps only.
+if(process.env.RF_DISPOSABLE!=='yes')dbReady.then(()=>apkBuilder.startAutoUpdater(pool)).catch(()=>{});
 let dbInitError = null;
 dbReady.catch((err) => {
     dbInitError = err;

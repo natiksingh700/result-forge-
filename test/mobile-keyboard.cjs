@@ -61,7 +61,11 @@ async function createSchool(label){
   await admin.evaluate(()=>{navigator.geolocation.watchPosition=(_ok,err)=>{setTimeout(()=>err({code:1}),0);return 123;};navigator.geolocation.clearWatch=()=>{};});
   await admin.click('#staffUseLocation');await admin.waitForFunction(()=>document.querySelector('#staffLocationMessage').textContent.includes('Location permission denied'));
   assert.equal(await admin.locator('#staffLocationForm [name=latitude]').inputValue(),'27.1710000','denied access must not replace prior capture');
-  console.log('PASS school GPS coarse-to-precise capture, immediate stop, permission-denied guidance');
+  await admin.waitForSelector('#staffUseLocation:enabled');
+  await admin.evaluate(()=>{navigator.geolocation.watchPosition=(ok)=>{setTimeout(()=>ok({coords:{latitude:27.172,longitude:78.032,accuracy:8}}),0);return 124;};window.dispatchEvent(new Event('rf-native-location-settings-return'));});
+  await admin.waitForFunction(()=>document.querySelector('#staffLocationMessage').textContent.includes('GPS stopped'));
+  assert.equal(await admin.locator('#staffLocationForm [name=latitude]').inputValue(),'27.1720000','returning from location settings retries previous capture');
+  console.log('PASS school GPS coarse-to-precise capture, immediate stop, permission-denied guidance, return from native settings');
   await admin.context().close();
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
