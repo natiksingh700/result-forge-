@@ -329,7 +329,9 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  admin('post','/assignment',async(email,req)=>{
   const staffId=clean(req.body?.staffId),classKey=norm(req.body?.classKey),subject=clean(req.body?.subject);
   if(!subject||subject.length>80||!await getMember(pool,email,'staff',staffId)||!(await classes(email)).includes(classKey))throw fail('Choose an active staff member, valid class and subject.');
-  await pool.query('INSERT INTO portal_assignments(user_email,id,staff_id,session_year,class_key,subject_key,subject_name) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING',[email,crypto.randomUUID(),staffId,academic.yearForDate(),classKey,norm(subject),subject]);return {saved:true};
+  const allowed=(await subjectsFor(email,classKey)).find(x=>norm(x)===norm(subject));
+  if(!allowed)throw fail('Choose a subject configured for this class.');
+  await pool.query('INSERT INTO portal_assignments(user_email,id,staff_id,session_year,class_key,subject_key,subject_name) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING',[email,crypto.randomUUID(),staffId,academic.yearForDate(),classKey,norm(allowed),allowed]);return {saved:true};
  });
  admin('delete','/assignment/:id',async(email,req)=>{await pool.query('DELETE FROM portal_assignments WHERE user_email=$1 AND id=$2',[email,req.params.id]);return {deleted:true};});
  const attempts=new Map();
@@ -558,6 +560,14 @@ function install(app,{pool,dbReady,requireAuth,secret}){
    const current=await getMember(c,i.user_email,'staff',i.member_id);
    const session=await c.query("SELECT 1 FROM portal_sessions s JOIN portal_credentials p USING(user_email,role,member_id) WHERE s.token_hash=$1 AND s.user_email=$2 AND s.member_id=$3 AND s.role='staff' AND s.expires_at>now() AND NOT p.must_change",[i.tokenHash,i.user_email,i.member_id]);
    if(!current||!session.rowCount)throw fail('Sign in again.',401);
+   // A correction to this teacher's exact saved report must remain possible
+   // after its class/subject is retired. Update only the saved row; preserve
+   // its original class, subject and teacher snapshots. New reports still
+   // require currently configured classes and subjects.
+   const existing=await c.query(`UPDATE portal_daily_reports SET details=$6,updated_at=now()
+    WHERE user_email=$1 AND staff_id=$2 AND report_date=$3 AND class_key=$4 AND subject_key=$5
+    RETURNING ${reportColumns}`,[i.user_email,i.member_id,date,classKey,norm(subject),details]);
+   if(existing.rowCount)return {report:existing.rows[0]};
    if(!(await classes(i.user_email,c)).includes(classKey))throw fail('Choose a valid class for your school.');
    const allowed=(await subjectsFor(i.user_email,classKey,c)).find(x=>norm(x)===norm(subject));
    if(!allowed)throw fail('Choose a subject configured for this class.');
@@ -622,10 +632,20 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  memberRoute('post','/homework',async(i,req)=>{
   if(i.role!=='staff')throw fail('Staff access required.',403);const {assignmentId}=req.body||{},title=clean(req.body?.title),details=clean(req.body?.details),due=clean(req.body?.dueDate),yr=academic.yearForDate();
   if(!title||title.length>150||!details||details.length>4000||!school.dateOK(due)||due<school.todayInIndia()||due>String(yr+1)+'-03-31')throw fail('Enter a valid homework title, details and due date.');
-  const result=await pool.query(`INSERT INTO portal_homework(user_email,id,staff_id,session_year,class_key,subject_key,subject_name,teacher_name,title,details,due_date)
-   SELECT a.user_email,$4,a.staff_id,a.session_year,a.class_key,a.subject_key,a.subject_name,p.name,$5,$6,$7 FROM portal_assignments a JOIN staff_attendance_people p ON p.user_email=a.user_email AND p.id=a.staff_id AND NOT p.archived
-   WHERE a.user_email=$1 AND a.staff_id=$2 AND a.id=$3 AND a.session_year=$8 RETURNING id`,[i.user_email,i.member_id,assignmentId,crypto.randomUUID(),title,details,due,yr]);
-  if(!result.rowCount)throw fail('This class and subject are not assigned to you.',403);return {id:result.rows[0].id};
+  return school.transaction(pool,async c=>{
+   const current=await getMember(c,i.user_email,'staff',i.member_id);
+   const session=await c.query("SELECT 1 FROM portal_sessions s JOIN portal_credentials p USING(user_email,role,member_id) WHERE s.token_hash=$1 AND s.user_email=$2 AND s.member_id=$3 AND s.role='staff' AND s.expires_at>now() AND NOT p.must_change",[i.tokenHash,i.user_email,i.member_id]);
+   if(!current||!session.rowCount)throw fail('Sign in again.',401);
+   const assignment=(await c.query('SELECT class_key,subject_key FROM portal_assignments WHERE user_email=$1 AND staff_id=$2 AND id=$3 AND session_year=$4 FOR SHARE',[i.user_email,i.member_id,assignmentId,yr])).rows[0];
+   if(!assignment)throw fail('This class and subject are not assigned to you.',403);
+   // A legacy preset is not permission to publish new homework against a
+   // removed class or subject; apply the same configuration rule as batches.
+   if(!(await classes(i.user_email,c)).includes(assignment.class_key))throw fail('Choose a current class for your school.');
+   const allowed=(await subjectsFor(i.user_email,assignment.class_key,c)).find(x=>norm(x)===assignment.subject_key);
+   if(!allowed)throw fail('Choose a subject configured for this class.');
+   const result=await c.query('INSERT INTO portal_homework(user_email,id,staff_id,session_year,class_key,subject_key,subject_name,teacher_name,title,details,due_date) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id',[i.user_email,crypto.randomUUID(),i.member_id,yr,assignment.class_key,norm(allowed),allowed,current.name,title,details,due]);
+   return {id:result.rows[0].id};
+  });
  });
  memberRoute('delete','/homework/:id',async(i,req)=>{if(i.role!=='staff')throw fail('Staff access required.',403);const r=await pool.query('DELETE FROM portal_homework WHERE user_email=$1 AND staff_id=$2 AND id=$3 AND session_year=$4',[i.user_email,i.member_id,req.params.id,academic.yearForDate()]);if(!r.rowCount)throw fail('Homework not found.',404);return {deleted:true};});
 }

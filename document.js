@@ -3524,6 +3524,42 @@ document.addEventListener('DOMContentLoaded', async () => {
         normalizeFolderPart(student.sessionYear || '')
     ].join('||');
     const savedResultKey=student=>JSON.stringify([savedTermKey(student),normalizeFolderPart(student.examName||'')]);
+    // Student transfer files can be older than the active school's records.
+    // Preserve live latest marks and every existing historical exam. Only add
+    // imported exams that do not already exist under the same identity.
+    const transferableResultFields=['classSection','passingPolicy','examName','sessionYear','termName','minMarksVal','reopenDate','coScholasticData','subjectsData','grandTotal','maxTotalMarks','percentage','overallGrade','cgpa','resultStatus','autoRemark'];
+    function mergeImportedStudentResults(prior,imported){
+        const merged={...prior,...imported,id:prior.id};
+        const saved=(prior.savedResults&&typeof prior.savedResults==='object'&&!Array.isArray(prior.savedResults))?{...prior.savedResults}:{};
+        const known=new Map(),incoming=new Map();
+        const snapshot=(record,student)=>{
+            const value=Object.fromEntries(transferableResultFields.filter(k=>Object.hasOwn(record,k)).map(k=>[k,record[k]]));
+            if(!value.classSection)value.classSection=student.classSection;
+            return value;
+        };
+        const keyOf=(entry,student)=>savedResultKey({...student,...entry});
+        const addArchive=(key,value)=>{
+            let slot='import:'+key;
+            while(Object.hasOwn(saved,slot))slot+=':';
+            saved[slot]=value;known.set(key,value);
+        };
+        for(const entry of Object.values(saved))if(entry?.subjectsData)known.set(keyOf(entry,prior),entry);
+        if(prior.subjectsData){const key=savedResultKey(prior);if(!known.has(key))addArchive(key,snapshot(prior,prior));}
+        if(imported.savedResults&&typeof imported.savedResults==='object'&&!Array.isArray(imported.savedResults)){
+            for(const entry of Object.values(imported.savedResults))if(entry?.subjectsData)incoming.set(keyOf(entry,imported),snapshot(entry,imported));
+        }
+        if(imported.subjectsData&&!incoming.has(savedResultKey(imported)))incoming.set(savedResultKey(imported),snapshot(imported,imported));
+        let retained=0;
+        for(const [key,entry] of incoming){if(known.has(key))retained++;else addArchive(key,entry);}
+        // A completed pupil's latest result is intentionally empty. Historical
+        // marks from an older file must not reappear as a current result.
+        if(prior.subjectsData||prior.academicCompleted)for(const field of transferableResultFields){
+            if(field==='classSection')continue;
+            if(Object.hasOwn(prior,field))merged[field]=prior[field];else delete merged[field];
+        }
+        if(Object.keys(saved).length)merged.savedResults=saved;else if(prior.savedResults)merged.savedResults=prior.savedResults;else delete merged.savedResults;
+        return {student:merged,retained};
+    }
     const savedTermLabel = student => [canonicalizeTermName(student), String(student.sessionYear || '').trim()].filter(Boolean).join(' · ');
     const getStudentAllResults = student => {
         const resultsByKey = new Map();
@@ -5217,7 +5253,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         renderDbTable();
         renderFeeClassFolders();
     };
-    window.rfStudents={getDb,saveDb,renderDbTable,refreshSavedAdmitCards,fetchRoster,
+    window.rfStudents={getDb,saveDb,renderDbTable,refreshSavedAdmitCards,fetchRoster,mergeImportedStudentResults,
         async flush(){
             if(resultSaveTimer){clearTimeout(resultSaveTimer);resultSaveTimer=null;if(!await persistScheduledResults())throw Error('Result could not be saved.');}
             if(feeSaveTimer)await flushFeeSave();
