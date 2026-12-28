@@ -51,30 +51,79 @@ function applyMonthlyOverrides(year,plan,overrides=[]){
  }
  return [...byMonth.values()].sort((a,b)=>a.month.localeCompare(b.month));
 }
-// Attribute payments to the month recorded first, then apply any surplus
-// (including late receipts allocated to this session) to the oldest unpaid
-// known month. Cash dates and original route attribution are never modified.
+// The same cash-allocation engine powers both balances and per-receipt
+// statements. An explicitly chosen fee month is reserved first. A single
+// unassigned receipt that fits its cash month's balance stays there; if it
+// covers multiple installments, allocate the entire receipt to oldest known
+// unpaid months instead of arbitrarily reserving the cash month first.
+const cashDay=p=>String(p.payment_date||p.date||p.month||'').slice(0,10);
+const sourceMonth=p=>String(p.billing_month||p.month||cashDay(p)).slice(0,7);
+const receiptOrder=(a,b)=>cashDay(a).localeCompare(cashDay(b))||String(a.payment_time||'').localeCompare(String(b.payment_time||''))||String(a.id||'').localeCompare(String(b.id||''),undefined,{numeric:true});
+function allocateMonthlyCash(year,balances,payments=[]){
+ const months=sessionMonths(year),capacity=new Map(),parts=new Map(),received=new Map(),paid=new Map(),deferred=[];
+ let unallocated=0;
+ for(const m of balances||[])if(m.net!=null&&m.configured!==false)capacity.set(m.month,cents(m.net));
+ const rows=[...payments].sort(receiptOrder);
+ const put=(p,m,amount,credit=0,unknown=false)=>{
+  if(amount<=0)return;
+  const by=parts.get(p)||new Map(),v=by.get(m)||{amount:0,credit:0};v.amount+=amount;v.credit+=credit;by.set(m,v);parts.set(p,by);
+  if(months.includes(m))paid.set(m,(paid.get(m)||0)+amount-credit);
+  if(unknown)unallocated+=amount;else unallocated+=credit;
+ };
+ const apply=(p,m,amount)=>{
+  const n=Math.min(amount,capacity.get(m)||0);
+  if(n){capacity.set(m,capacity.get(m)-n);put(p,m,n);}
+  return amount-n;
+ };
+ for(const p of rows){const m=sourceMonth(p);received.set(m,(received.get(m)||0)+cents(p.amount));}
+ // Explicit monthly receipts establish their own month before legacy cash
+ // can consume those installments. Aggregated old 'month' callers are
+ // explicitly month-scoped; production reads retain billing_month and cash date.
+ const explicit=p=>!!(p.billing_month||p.month&&!p.payment_date&&!p.date);
+ for(const p of rows.filter(explicit)){
+  const m=sourceMonth(p),amount=cents(p.amount);
+  if(capacity.has(m)){const remaining=apply(p,m,amount);if(remaining)deferred.push({p,m,amount:remaining,forward:true});}
+  else if(months.includes(m)||m<months[0])put(p,m,amount,0,true);
+  else deferred.push({p,m,amount});
+ }
+ for(const p of rows.filter(p=>!explicit(p))){
+  const m=sourceMonth(p),amount=cents(p.amount);
+  if(capacity.has(m)){
+   // No split needed: preserve a genuine small payment in its cash month.
+   if(amount<=capacity.get(m))apply(p,m,amount);
+   else deferred.push({p,m,amount});
+  }else if(months.includes(m)||m<months[0])put(p,m,amount,0,true);
+  else deferred.push({p,m,amount});
+ }
+ // Process unassigned bulk payments in actual payment order, filling the first
+ // outstanding installment. Explicit excess (e.g. a later discount edit)
+ // advances from its chosen month first, then earlier arrears if necessary.
+ deferred.sort((a,b)=>receiptOrder(a.p,b.p));
+ for(const x of deferred){
+  const order=x.forward?[...months.filter(m=>m>=x.m),...months.filter(m=>m<x.m)]:months;
+  for(const m of order){if(!x.amount)break;if(capacity.has(m))x.amount=apply(x.p,m,x.amount);}
+  if(x.amount)put(x.p,x.m,x.amount,x.amount);
+ }
+ return {rows,parts,received,paid,unallocatedCredit:unallocated/100};
+}
 function monthlyBalances(year,plan,payments=[],discounts=[]){
- const months=sessionMonths(year),received=new Map(),discountMap=new Map();
- for(const p of payments){const m=String(p.billing_month||p.month||p.payment_date||'').slice(0,7);received.set(m,(received.get(m)||0)+cents(p.amount));}
+ const months=sessionMonths(year),discountMap=new Map();
  for(const d of discounts){const m=String(d.month||'').slice(-2);discountMap.set(m,(discountMap.get(m)||0)+cents(d.amount));}
  const byMonth=new Map((Array.isArray(plan)?plan:[]).map(p=>[p.month,p]));
- let credit=0,unknownCredit=0,discountCredit=0;
+ let discountCredit=0;
  const result=months.map(month=>{
-  const p=byMonth.get(month),actual=received.get(month)||0,recordedDiscount=discountMap.get(month.slice(-2))||0;
-  if(!p||!p.configured||p.amount==null){unknownCredit+=actual;return {month,route:p?.route||'',routeKey:p?.routeKey||'',configured:false,amount:null,discount:recordedDiscount/100,recordedDiscount:recordedDiscount/100,net:null,received:actual/100,paid:actual/100,due:null};}
+  const p=byMonth.get(month),recordedDiscount=discountMap.get(month.slice(-2))||0;
+  if(!p||!p.configured||p.amount==null)return {month,route:p?.route||'',routeKey:p?.routeKey||'',configured:false,amount:null,discount:recordedDiscount/100,recordedDiscount:recordedDiscount/100,net:null,received:0,paid:0,due:null};
   const fee=cents(p.amount),applied=Math.min(fee,recordedDiscount);
   discountCredit+=recordedDiscount-applied;
-  return {...p,month,amount:fee/100,discount:applied/100,recordedDiscount:recordedDiscount/100,net:(fee-applied)/100,received:actual/100,paid:0,due:(fee-applied)/100};
+  return {...p,month,amount:fee/100,discount:applied/100,recordedDiscount:recordedDiscount/100,net:(fee-applied)/100,received:0,paid:0,due:(fee-applied)/100};
  });
- // Session totals subtract the whole recorded waiver, capped at the fee.
- // Apply a waiver larger than its own installment to known unpaid charges,
- // oldest first. This is a fee reduction, never an additional cash receipt.
+ // A waiver larger than its own installment reduces known unpaid charges,
+ // oldest first. It remains a reduction, never a second receipt.
  for(const r of result){if(!r.configured||discountCredit<=0)continue;const applied=Math.min(discountCredit,cents(r.net));discountCredit-=applied;r.discount=(cents(r.discount)+applied)/100;r.net=(cents(r.net)-applied)/100;r.due=r.net;}
- for(const r of result){if(!r.configured)continue;const actual=cents(r.received),net=cents(r.net),paid=Math.min(actual,net);r.paid=paid/100;r.due=(net-paid)/100;credit+=actual-paid;}
- for(const [m,amount] of received)if(!months.includes(m)){if(m>months[11])credit+=amount;else unknownCredit+=amount;}
- for(const r of result){if(!r.configured||credit<=0)continue;const applied=Math.min(credit,cents(r.due));credit-=applied;r.paid=(cents(r.paid)+applied)/100;r.due=(cents(r.due)-applied)/100;}
- return {months:result,unallocatedCredit:(credit+unknownCredit)/100};
+ const cash=allocateMonthlyCash(year,result,payments);
+ for(const r of result){r.received=(cash.received.get(r.month)||0)/100;r.paid=(cash.paid.get(r.month)||0)/100;if(r.configured)r.due=(cents(r.net)-cents(r.paid))/100;}
+ return {months:result,unallocatedCredit:cash.unallocatedCredit};
 }
 // Cash belongs to the physical route on the payment date/time, irrespective of
 // the billing month rule. User payment timestamps are India time to the minute.
@@ -82,4 +131,4 @@ function receiptRoute(events,date,time,fallback){
  const ts=Date.parse(date+'T'+time+':59+05:30'),next=byTime(events).find(e=>new Date(e.changed_at).getTime()>ts);
  return next?next.from_state?.name||'':fallback;
 }
-module.exports={indiaDay,effectiveMonth,sessionMonths,billingPlan,splitOpeningBalance,completePlanTotal,applyMonthlyOverrides,monthlyBalances,receiptRoute};
+module.exports={indiaDay,effectiveMonth,sessionMonths,billingPlan,splitOpeningBalance,completePlanTotal,applyMonthlyOverrides,monthlyBalances,allocateMonthlyCash,sourceMonth,receiptOrder,receiptRoute};

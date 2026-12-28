@@ -52,7 +52,7 @@ test('ordinary monthly plan and paid/due use real monthly charges without double
  let v=monthlyBalances(2026,charge.months,payments,discounts);
  assert.equal(v.months[8].paid,500);assert.equal(v.months[8].due,250);assert.equal(v.months[0].due,0);
  v=monthlyBalances(2026,charge.months,[...payments,{month:'2026-12',amount:400}],discounts);
- assert.equal(v.months[8].paid,750);assert.equal(v.months[8].due,0);assert.equal(v.months[8].received,900);assert.equal(v.months[1].paid,150);
+ assert.equal(v.months[8].paid,750);assert.equal(v.months[8].due,0);assert.equal(v.months[8].received,900);assert.equal(v.months[9].paid,150);assert.equal(v.months[1].paid,0);
  assert.equal(v.months.reduce((sum,m)=>sum+m.paid,0)+v.unallocatedCredit,1700);
  const unknown=monthlyBalances(2026,null,payments,[]);assert.equal(unknown.months[8].due,null);assert.equal(unknown.months[8].received,500);
 });

@@ -104,7 +104,7 @@ async function studentMonthlyBalances(c,email,sid){
  const [student,years,payments,discounts,changes,rates,overrides]=await Promise.all([
   c.query('SELECT s.id,s.address,s."resultData",p.completed,p.admission_date::text FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND s.id=$2',[email,sid]),
   c.query('SELECT * FROM transport_ledger_years WHERE user_email=$1 AND student_id=$2',[email,sid]),
-  c.query("SELECT academic_year,COALESCE(billing_month,to_char(payment_date,'YYYY-MM')) AS month,SUM(amount) AS amount FROM transport_ledger_payments WHERE user_email=$1 AND student_id=$2 GROUP BY academic_year,COALESCE(billing_month,to_char(payment_date,'YYYY-MM'))",[email,sid]),
+  c.query("SELECT academic_year,id,payment_time,payment_date::text AS payment_date,billing_month,amount FROM transport_ledger_payments WHERE user_email=$1 AND student_id=$2",[email,sid]),
   c.query('SELECT academic_year,month,amount FROM transport_ledger_month_discounts WHERE user_email=$1 AND student_id=$2',[email,sid]),
   c.query('SELECT id,start_year,changed_at,effective_month,from_state,to_state FROM transport_route_changes WHERE user_email=$1 AND student_id=$2 ORDER BY changed_at,id',[email,sid]),
   c.query('SELECT * FROM transport_route_rates WHERE user_email=$1 ORDER BY start_year DESC',[email]),
@@ -265,7 +265,7 @@ function install(route,writeAuditEvent){
   const monthlyPaymentRows=(await c.query(`SELECT student_id,COALESCE(student_snapshot->>'route','') AS route_name,to_char(payment_date,'YYYY-MM') AS month,
       SUM(amount) AS amount,COUNT(*) AS receipts FROM transport_ledger_payments WHERE user_email=$1 AND left(academic_year,4)=$2
       GROUP BY student_id,COALESCE(student_snapshot->>'route',''),to_char(payment_date,'YYYY-MM')`,[email,String(year)])).rows;
-  const billingRows=(await c.query(`SELECT student_id,COALESCE(billing_month,to_char(payment_date,'YYYY-MM')) AS month,SUM(amount) AS amount FROM transport_ledger_payments WHERE user_email=$1 AND left(academic_year,4)=$2 GROUP BY student_id,COALESCE(billing_month,to_char(payment_date,'YYYY-MM'))`,[email,String(year)])).rows;
+  const billingRows=(await c.query(`SELECT student_id,id,payment_time,payment_date::text AS payment_date,billing_month,amount FROM transport_ledger_payments WHERE user_email=$1 AND left(academic_year,4)=$2`,[email,String(year)])).rows;
   const billingMonths=new Map();for(const row of billingRows){if(!billingMonths.has(row.student_id))billingMonths.set(row.student_id,[]);billingMonths.get(row.student_id).push(row);}
   const paymentMonths=new Map();
   for(const row of monthlyPaymentRows){if(!paymentMonths.has(row.student_id))paymentMonths.set(row.student_id,[]);paymentMonths.get(row.student_id).push(row);}
