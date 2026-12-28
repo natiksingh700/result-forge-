@@ -161,6 +161,16 @@
         (rows.length?'<div class="ledger-cash-list">'+rows.map(p=>'<div class="ledger-cash-line"><div><strong>'+money(p.amount)+' · '+esc(dateLabel(p.payment_date))+'</strong><small>'+esc(p.payment_mode)+' · '+esc(p.receipt_no||'Receipt')+'</small><small>Adjusted: '+esc(cashAllocationLabel(p))+'</small></div><button type="button" class="btn-secondary" data-original-cash-receipt="'+esc(p.id)+'">Original receipt</button></div>').join('')+'</div>':'<p>No actual payments received in this month.</p>')+'</div>';
     }
     const fullMonthLabel=m=>m?new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}):'Not set';
+    // Use the saved admission date and actual service schedule, never guess
+    // the student's enrollment month from their payment dates.
+    function admissionExplanation(y,record,academicYear){
+        const actual=y?.admission_date||y?.transport_start?.admission_date||record?.admissionDate||null;
+        const session=window.rfCalendar.months(academicYear);
+        if(!actual)return 'Admission date is not recorded. No months are excluded solely on the basis of admission.';
+        const before=session.filter(m=>m<actual.slice(0,7)),eligible=session.filter(m=>m>=actual.slice(0,7));
+        const dateText=new Date(actual+'T12:00:00Z').toLocaleDateString('en-IN',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
+        return 'Admission date: '+dateText+'. '+(before.length?'Months before admission ('+fullMonthLabel(before[0])+' – '+fullMonthLabel(before.at(-1))+') cannot be set or charged. '+(eligible.length?'School fee months: '+fullMonthLabel(eligible[0])+' – '+fullMonthLabel(eligible.at(-1))+' ('+eligible.length+' months).':'No eligible months in this session.'):'Admission is on or before the start of this session; all 12 school fee months are eligible.');
+    }
     function startMonths(info){
         const months=[];if(!info?.min||!info?.max)return months;
         let m=info.min;
@@ -172,6 +182,7 @@
         const dialog=document.createElement('dialog');dialog.className='rf-portal-dialog';dialog.id='rfTransportStartDialog';
         const header=document.createElement('h2');header.textContent='Transport Start Month';dialog.append(header);
         const description=document.createElement('p');description.textContent=student.studentName+' · '+y.academic_year+' · Current: '+fullMonthLabel(info.month);dialog.append(description);
+        const admission=document.createElement('p');admission.id='rfTransportAdmissionReason';admission.textContent=admissionExplanation(y,student,y.academic_year);dialog.append(admission);
         const form=document.createElement('form'),label=document.createElement('label'),select=document.createElement('select');select.id='rfTransportStartMonth';select.required=true;
         label.textContent='First chargeable transport month';select.append(new Option('Choose the correct month',''),...startMonths(info).map(m=>new Option(fullMonthLabel(m),m)));
         select.value=startMonths(info).includes(info.month)?info.month:'';label.append(select);form.append(label);
@@ -275,6 +286,7 @@
         const dialog=document.createElement('dialog');dialog.id='rfOpeningBalanceDialog';dialog.className='rf-portal-dialog';
         const header=document.createElement('header'),title=document.createElement('h2');title.textContent='Edit Opening Balance';header.append(title);dialog.append(header);
         const description=document.createElement('p');description.textContent=String(record.studentName||'Student')+' · '+academicYear;dialog.append(description);
+        const admission=document.createElement('p');admission.id='rfOpeningAdmissionReason';admission.className='ledger-month-explain';admission.textContent=admissionExplanation(yearRecord,record,academicYear);dialog.append(admission);
         const form=document.createElement('form');form.id='rfOpeningBalanceForm';
         const label=document.createElement('label');label.textContent='Opening balance (₹)';
         const input=document.createElement('input');input.id='rfOpeningBalanceInput';input.inputMode='decimal';input.required=true;input.autocomplete='off';input.value=String(Number(balance||0));label.append(input);form.append(label);
@@ -285,7 +297,7 @@
             for(let i=1;i<=maximum;i++)count.append(new Option(i+' month'+(i===1?'':'s'),String(i)));
             count.value=maximum?String(Math.max(1,Math.min(maximum,Number(defaultMonths)||maximum))):'';
             if(!maximum)count.disabled=true;
-            const allowed=document.createElement('small');allowed.textContent=maximum+' eligible month(s) left in this session · Transport start: '+fullMonthLabel(yearRecord?.transport_start?.month);monthsLabel.append(allowed);
+            const allowed=document.createElement('small');const available=yearRecord?.opening_eligible_months;const first=yearRecord?.transport_start?.month;allowed.id='rfOpeningTransportReason';allowed.textContent='Transport start: '+fullMonthLabel(first)+'. Maximum '+maximum+' chargeable month(s) in this session.'+(Array.isArray(available)?' Eligible months: '+(available.map(fullMonthLabel).join(', ')||'None')+'. Months before admission or when transport was off cannot be charged.':'');monthsLabel.append(allowed);
             if(yearRecord?.transport_start?.canEdit){const change=document.createElement('button');change.type='button';change.className='btn-secondary';change.textContent='Change Transport Start Month';change.onclick=()=>{dialog.close();openTransportStart(yearRecord);};form.append(change);}
             monthsLabel.append(count);form.append(monthsLabel);
         }
@@ -407,7 +419,7 @@
             money(y.opening_balance) +(ledgerType==='school'&&y.late_fee_rules?.length?' · Late fee: '+money(y.late_fee)+' · Total yearly charge: '+money(Number(y.base_fee||0)+Number(y.admission_fee||0)+Number(y.late_fee||0)):'')+
             ' · Actual receipts total: ' +
             money(total(year)) +
-            '</p><p class="ledger-month-explain">Received in month = actual payment date. Adjusted to fee month = amount used for that month after discount. They are two views of the same receipts, not extra money.</p></div>'+transportBillingHistory(y)+'<div class="ledger-month-grid">' +
+            '</p><p class="ledger-month-explain">'+esc(admissionExplanation(y,student,year))+'</p><p class="ledger-month-explain">Received in month = actual payment date. Adjusted to fee month = amount used for that month after discount. They are two views of the same receipts, not extra money.</p></div>'+transportBillingHistory(y)+'<div class="ledger-month-grid">' +
             cards +
             '</div>';
         root.querySelector('#ledgerBackYears').onclick = renderYears;

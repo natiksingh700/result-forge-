@@ -1920,6 +1920,7 @@ app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
             const start=Number(y.academic_year.slice(0,4)),h=histories.find(x=>x.start_year===start),d=discounts.rows.filter(x=>Number(x.academic_year.slice(0,4))===start),pays=payments.rows.filter(x=>Number(x.academic_year.slice(0,4))===start);
             const opts=rules.filter(r=>r.start_year===start);
             const admissionDate=profile?.admission_date?new Date(profile.admission_date).toISOString().slice(0,10):null;
+            y.admission_date=admissionDate;
             const opening=late.openingAmount(y.opening_balance,y.opening_balance_source==='manual',y.base_fee==null?null:{base:y.base_fee,admission:y.admission_fee});
             y.opening_balance=opening.amount;y.opening_balance_automatic=opening.automatic;
             const calc=late.calculate({year:start,base:opening.automatic?y.base_fee:opening.amount,admission:opening.automatic?y.admission_fee:0,admissionDate,rules:opts,payments:pays.map(p=>({...p,date:new Date(p.payment_date).toISOString().slice(0,10)})),discounts:d,legacyDiscount:!d.length&&!pays.length&&!y.created_at?(h?.legacy_discount??JSON.parse(profile?.resultData||'{}').feeDiscount):0});
