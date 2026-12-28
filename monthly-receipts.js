@@ -25,11 +25,12 @@ function split(amount,start,months){
 }
 async function save(c,email,sid,body,type,add,balances){
  const school=require('./school-data'),year=body.academicYear??body.academic_year??school.academicYearForDate(body.paymentDate??body.payment_date);
- const month=monthFor(body,year);
+ const automatic=(body.billingMonth??body.billing_month)==='auto';
+ const month=automatic?'auto':monthFor(body,year);
  if(!month||type==='school'&&(body.paymentComponent??body.payment_component)==='late_fee')return add(body);
  const values=school.normalizeFeePayment({...body,academicYear:year});
  await school.validateStudentReceipt(c,email,sid,values[1],year,true);
- await school.validateFeeAllocation(c,email,sid,year,month.slice(5));
+ await school.validateFeeAllocation(c,email,sid,year,automatic?null:month.slice(5));
  require('./payment-datetime').assertActualPaymentTime(values[1],values[2]);
  const key=body.requestId;
  if(typeof key!=='string'||!key||key.length>120)throw bad('Invalid monthly payment request.');
@@ -42,11 +43,27 @@ async function save(c,email,sid,body,type,add,balances){
  }
  // Never mix an old single-payment retry with a new split request.
  if((await c.query(`SELECT 1 FROM ${table} WHERE user_email=$1 AND student_id=$2 AND request_key=$3`,[email,sid,key])).rowCount)throw bad('That payment request already exists. Check Payment History.');
- const schedule=await balances(Number(year.slice(0,4)));
- const parts=split(values[3],month,schedule||[]),payments=[];
+ const schedule=(await balances(Number(year.slice(0,4))))||[],cash=values[1].slice(0,7);
+ const eligible=sessionMonths(Number(year.slice(0,4)));
+ let start=month;
+ if(automatic){
+  const same=schedule.find(m=>m.month===cash);
+  // A small cash payment that fits its month needs no split. Otherwise
+  // start with the oldest outstanding installment and never skip a month.
+  start=same&&same.due!=null&&cents(values[3])<=cents(same.due)?cash:
+   schedule.filter(m=>m.due!=null&&cents(m.due)>0).sort((a,b)=>a.month.localeCompare(b.month))[0]?.month??(eligible.includes(cash)?cash:null);
+ }
+ if(!automatic){
+  const forward=schedule.filter(m=>m.month>=start&&m.due!=null).reduce((n,m)=>n+cents(m.due),0);
+  const earlier=schedule.filter(m=>m.month<start&&m.due!=null).reduce((n,m)=>n+cents(m.due),0);
+  if(schedule.some(m=>m.month===start&&m.due!=null)&&earlier>0&&cents(values[3])>forward)
+   throw bad('Only ₹'+(forward/100)+' is due from the selected month onward. Choose an earlier fee month or Auto allocate in View Report to avoid skipping months.');
+ }
+ if(start)await school.validateFeeAllocation(c,email,sid,year,start.slice(5));
+ const parts=start?split(values[3],start,schedule):[{month:null,amount:values[3]}],payments=[];
  for(let i=0;i<parts.length;i++){
   const p=parts[i];
-  const saved=await add({...body,academicYear:year,billingMonth:p.month,amount:p.amount,requestId:prefix+fingerprint+':'+i,
+  const saved=await add({...body,academicYear:year,billingMonth:p.month,billing_month:p.month,amount:p.amount,requestId:prefix+fingerprint+':'+i,
    ...(i?{voucherData:null,voucher_data:null}:{})});
   payments.push(saved.payment);
  }

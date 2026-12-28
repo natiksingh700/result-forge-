@@ -31,11 +31,11 @@ function calculate({year,base,admission=0,admissionDate,rules=[],payments=[],dis
  const sorted=[...rules].sort((a,b)=>a.effective_month.localeCompare(b.effective_month));
  const total=cents(base)+cents(admission),each=Math.floor(total/eligible.length),legacy=cents(legacyDiscount),legacyEach=Math.floor(legacy/eligible.length);
  const dd=new Map();for(const d of discounts)dd.set(String(d.month).slice(-2),(dd.get(String(d.month).slice(-2))||0)+cents(d.amount));
- const receipts=payments.filter(p=>(p.payment_component||p.paymentComponent)!=='late_fee').map(p=>({date:String(p.date||p.payment_date||'').slice(0,10),amount:cents(p.amount),billing_month:p.billing_month})).sort((a,b)=>a.date.localeCompare(b.date));
+ const receipts=payments.filter(p=>(p.payment_component||p.paymentComponent)!=='late_fee').map(p=>({date:String(p.date||p.payment_date||'').slice(0,10),amount:cents(p.amount),billing_month:p.billing_month,id:p.id,payment_time:p.payment_time})).sort((a,b)=>a.date.localeCompare(b.date));
  let penalty=0;
  const schedule=eligible.map((month,i)=>({month,installment:(each+(i===eligible.length-1?total-each*eligible.length:0))/100,discount:((dd.get(month.slice(5))||0)+(legacyEach+(i===eligible.length-1?legacy-legacyEach*eligible.length:0)))/100}));
  const plan=schedule.map(m=>({month:m.month,amount:m.installment,configured:true})),monthDiscounts=schedule.map(m=>({month:m.month.slice(5),amount:m.discount}));
- const balancesAt=(date,cutoffOnly=false)=>monthlyBalances(year,plan,receipts.filter(p=>p.date<=date).map(p=>({payment_date:p.date,billing_month:p.billing_month,amount:p.amount/100})),cutoffOnly?monthDiscounts.filter(d=>schedule.find(m=>m.month.slice(5)===d.month)?.month<=date.slice(0,7)):monthDiscounts);
+ const balancesAt=(date,cutoffOnly=false)=>monthlyBalances(year,plan,receipts.filter(p=>p.date<=date).map(p=>({payment_date:p.date,billing_month:p.billing_month,id:p.id,payment_time:p.payment_time,amount:p.amount/100})),cutoffOnly?monthDiscounts.filter(d=>schedule.find(m=>m.month.slice(5)===d.month)?.month<=date.slice(0,7)):monthDiscounts);
  const months=schedule.map(({month,installment,discount})=>{
   const rule=[...sorted].reverse().find(r=>r.effective_month<=month);
   const [y,m]=month.split('-').map(Number),dueDay=new Date(Date.UTC(y,m,0)).getUTCDate();
@@ -86,7 +86,7 @@ async function classData(c,email,year,students){
  const [rules,policies]=await Promise.all([rulesFor(c,email,null,year),classPolicies(c,email,year)]);
  const ids=[...new Set(rules.map(r=>r.student_id))];
  const [receipts,discounts,settings]=await Promise.all([
-  c.query("SELECT student_id,to_char(payment_date,'YYYY-MM-DD') AS date,SUM(amount) AS amount,payment_component,billing_month FROM fee_ledger_payments WHERE user_email=$1 AND left(academic_year,4)=$2 AND student_id=ANY($3::text[]) GROUP BY student_id,payment_date,payment_component,billing_month",[email,String(year),ids]),
+  c.query("SELECT student_id,id,payment_time,to_char(payment_date,'YYYY-MM-DD') AS date,amount,payment_component,billing_month FROM fee_ledger_payments WHERE user_email=$1 AND left(academic_year,4)=$2 AND student_id=ANY($3::text[])",[email,String(year),ids]),
   c.query("SELECT student_id,month,amount FROM fee_ledger_month_discounts WHERE user_email=$1 AND left(academic_year,4)=$2 AND student_id=ANY($3::text[])",[email,String(year),ids]),
   c.query("SELECT jsonb_build_object('fees',payload->'fees','admissionFees',payload->'admissionFees') AS payload FROM school_records WHERE user_email=$1",[email])
  ]);
@@ -111,7 +111,7 @@ async function studentBalance(c,email,sid,year,today=indiaDay(),includeMonthly=f
   c.query('SELECT p.*,p.admission_date::text AS date,s."classSection",s."resultData" FROM student_session_profiles p JOIN students s ON s.user_email=p.user_email AND s.id=p.student_id WHERE p.user_email=$1 AND p.student_id=$2',[email,sid]),
   c.query('SELECT base_fee,admission_fee,legacy_discount FROM student_session_history WHERE user_email=$1 AND student_id=$2 AND start_year=$3',[email,sid,year]),
   c.query("SELECT jsonb_build_object('fees',payload->'fees','admissionFees',payload->'admissionFees') AS payload FROM school_records WHERE user_email=$1",[email]),
-  c.query("SELECT to_char(payment_date,'YYYY-MM-DD') AS date,amount,payment_component,billing_month FROM fee_ledger_payments WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=$3",[email,sid,String(year)]),
+  c.query("SELECT id,payment_time,to_char(payment_date,'YYYY-MM-DD') AS date,amount,payment_component,billing_month FROM fee_ledger_payments WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=$3",[email,sid,String(year)]),
   c.query('SELECT month,amount FROM fee_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=$3',[email,sid,String(year)]),
   c.query('SELECT 1 FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=$3 LIMIT 1',[email,sid,String(year)])
  ]);

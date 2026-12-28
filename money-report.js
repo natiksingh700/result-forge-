@@ -955,7 +955,7 @@
         // A salary folder or an existing payroll entry defaults to Staff. Student fees always use a roster ID.
         form.elements.partyType.value = isFeeFolder()&&!row?'student':(selected.partyType==='staff'||selected.payKind||isStaff(folder)) ? 'staff':'other';
         form.elements.feeType.value=isFeeFolder()?folder.feeType:'school';
-        form.elements.feeAllocationStart.value='';form.elements.billingMonth.value='';
+        form.elements.feeAllocationStart.value='';form.elements.billingMonth.value='';delete form.elements.billingMonth.dataset.feeSession;
         form.elements.partyType.disabled=isFeeFolder()&&!row;
         $('reportMaterialCategory').replaceChildren(new Option('Books','Books'));materialOptions=[{name:'Books',items:[]}];materialVersion++;
         form.elements.partyType.querySelector('option[value="student"]').disabled = (isPersonFolder()||(isExpenseFolder()&&!!folder.category))||!!(row && (row.direction !== 'in' || row.payKind));
@@ -1272,7 +1272,7 @@
             const start=Number(date.slice(0,4))-(date.slice(5,7)<'04'?1:0);
             form.elements.feeAllocationStart.max=String(start);
             const chosen=allocation&&form.elements.feeAllocationStart.value?Number(form.elements.feeAllocationStart.value):start;
-            if(paymentMonth&&date&&Number.isInteger(chosen)){const select=form.elements.billingMonth,prior=select.value,options=Array.from({length:12},(_,i)=>{const m=i+4;return (chosen+Math.floor((m-1)/12))+'-'+String((m-1)%12+1).padStart(2,'0');});select.replaceChildren(...(chosen<start?[new Option('Late Receipts (no specific fee month)','')]:[]),...options.map(m=>new Option(new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}),m)));select.required=chosen>=start;select.value=options.includes(prior)?prior:options.includes(date.slice(0,7))?date.slice(0,7):chosen<start?'':options[0];}
+            if(paymentMonth&&date&&Number.isInteger(chosen)){const select=form.elements.billingMonth,prior=select.value,options=Array.from({length:12},(_,i)=>{const m=i+4;return (chosen+Math.floor((m-1)/12))+'-'+String((m-1)%12+1).padStart(2,'0');});const sameSession=select.dataset.feeSession===String(chosen);select.replaceChildren(...(chosen<start?[new Option('Late Receipts (no specific fee month)','')]:[]),new Option('Auto allocate · oldest unpaid first for multiple months','auto'),...options.map(m=>new Option(new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}),m)));select.required=chosen>=start;select.value=sameSession&&(prior==='auto'||options.includes(prior)||chosen<start&&prior==='')?prior:chosen<start?'':'auto';select.dataset.feeSession=String(chosen);}
             $('reportStudentYear').textContent=date?'Fee allocation: '+chosen+'-'+(chosen+1)+(chosen<start?' (late receipt; cash report uses actual payment date)':' (receipt session)'):'Choose a payment date';
             if(converting) $('reportStudentYear').textContent+=' · Convert original entry without changing its amount or date.';
             return;

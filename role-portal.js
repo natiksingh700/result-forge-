@@ -193,7 +193,7 @@ function renderFees(){
    const row=el('article',undefined,'rp-fee-payment'),detail=el('div');detail.append(el('strong',monthLabel(feeTransportMonth)),el('small','Monthly fee: '+(transportMonth?.configured?feeCurrency.format(Number(transportMonth.amount)):'Not set')),el('small','Paid toward month: '+feeCurrency.format(Number(transportMonth?.paid||0))));
    if(Number(transportMonth?.discount)>0)detail.append(el('small','Discount: '+feeCurrency.format(Number(transportMonth.discount))));
    if(transportMonth?.route)detail.append(el('small','Billed route: '+transportMonth.route));if(transportMonth?.manual)detail.append(el('small','Monthly fee set by school'));
-   if(transportMonth&&Number(transportMonth.received)!==Number(transportMonth.paid))detail.append(el('small','Actual receipts this month: '+feeCurrency.format(Number(transportMonth.received))));
+   if(transportMonth&&Number(transportMonth.received)!==Number(transportMonth.paid))detail.append(el('small','Recorded receipts before monthly allocation: '+feeCurrency.format(Number(transportMonth.received))));
    const due=transportMonth?.due??null;row.append(detail,el('strong',due==null?'Monthly fee not set':due>0?(feeTransportMonth>nowMonth?'Upcoming ':'DUE ')+feeCurrency.format(Number(due)):'Paid',due>0&&feeTransportMonth<=nowMonth?'rf-fee-due-pulse':'rp-fee-amount'));history.append(row);
    history.append(el('p','Payments first cover their recorded month; extra or late payments cover other unpaid months. Receipt dates remain unchanged.','rp-fee-status'));
    const toggle=el('button',feeTransportAll?'Show selected month receipts':'Show all transport receipts');toggle.type='button';toggle.onclick=()=>{feeTransportAll=!feeTransportAll;renderFees();};history.append(toggle);

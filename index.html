@@ -1180,7 +1180,7 @@
                         <label>Class<select id="reportStudentClass"><option value="">All classes</option></select></label>
                         <label>Student<select name="studentId" id="reportStudent"><option value="">Select student</option></select></label>
                         <label id="reportFeeAllocationLabel" hidden>Earlier academic session start year (optional)<input name="feeAllocationStart" type="number" min="1000" max="9998" step="1" placeholder="Leave blank for receipt session"></label>
-                        <label id="reportFeeMonthLabel" hidden>Fee Month<select name="billingMonth"><option value="">Select fee month</option></select></label><small id="reportStudentYear"></small>
+                        <label id="reportFeeMonthLabel" hidden>Fee Month<select name="billingMonth"><option value="">Select fee month</option></select><small class="mr-hint">Auto keeps a small payment in its actual month; a larger payment fills the oldest unpaid months. Select a specific month to start there.</small></label><small id="reportStudentYear"></small>
                         <p id="reportStudentHint" class="mr-hint" hidden></p>
                     </div>
                     <div class="mr-direction" id="reportDirectionFields">
@@ -1585,7 +1585,7 @@
     <script src="transport-register.js?v=11"></script>
     <script src="supply-ui.js?v=11"></script><script src="extra-fee-register.js?v=20"></script>
     <script src="activity-history.js?v=1.2"></script>
-    <script src="money-report.js?v=29"></script>
+    <script src="money-report.js?v=30"></script>
     <script src="profit-loss.js?v=4"></script>
     <script src="transfer-tools.js?v=1.28"></script>
     <script src="gate-pass.js?v=2"></script>

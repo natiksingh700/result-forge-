@@ -27,3 +27,15 @@ test('trace reconciles every paise of original cash and monthly balances',()=>{
   for(const m of b.months){const allocated=v.filter(p=>p.allocated_month===m.month).reduce((n,p)=>n+Math.round((p.amount-p.unallocated_credit)*100),0);assert.equal(allocated,Math.round(m.paid*100),m.month);}
  }
 });
+
+test('unassigned ₹7,000 deposited in December fills April–October without a gap',()=>{
+ const standard=months.map(month=>({month,configured:true,amount:1000}));
+ const p={id:'7000',receipt_no:'RF-bulk',payment_date:'2026-12-28',amount:7000,billing_month:null};
+ const b=monthlyBalances(year,standard,[p]),v=views(year,b.months,[p]);
+ assert.deepEqual(b.months.map(r=>r.paid),[1000,1000,1000,1000,1000,1000,1000,0,0,0,0,0]);
+ assert.deepEqual(v.map(r=>[r.billing_month,r.amount]),months.slice(0,7).map(m=>[m,1000]));
+ assert(v.every(r=>r.original_amount===7000&&r.payment_date==='2026-12-28'));
+ const explicit={id:'dec',receipt_no:'RF-Dec',payment_date:'2026-12-28',amount:1000,billing_month:dec};
+ const both=monthlyBalances(year,standard,[p,explicit]);assert.equal(both.months[8].paid,1000);assert.equal(both.months[7].paid,0);
+ const small={id:'small',payment_date:'2026-12-28',amount:300};assert.equal(monthlyBalances(year,standard,[small]).months[8].paid,300);
+});
