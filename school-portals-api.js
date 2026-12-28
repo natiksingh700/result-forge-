@@ -565,7 +565,9 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   ]);
   const regularFees=await regularFeeBalances(i.user_email,i.member_id,payments.rows);
   const l=await platform.locks(pool,i.user_email);
-  return {locked:[...l],transportEnabled:!l.has('transport_fee')&&!!transport.rows[0]?.enabled,payments:payments.rows.filter(r=>!l.has(platform.feeFeatures[r.category])).map(({created_at,...row})=>row),examFees:l.has('exam_fee')?[]:examFees.rows,regularFees:l.has('regular_fee')?[]:regularFees,transportMonths:l.has('transport_fee')?[]:transportMonths,materialFees:l.has('material_fee')?[]:materialFees.rows,uniformFees:l.has('uniform_fee')?[]:uniformFees,uniformIssues:[],materialIssues:l.has('material_fee')?[]:materialIssues,asOf:new Date().toISOString()};
+  const allocation=require('./receipt-allocations'),safeRows=payments.rows.filter(r=>!l.has(platform.feeFeatures[r.category])).map(({created_at,...row})=>row);
+  const monthlyReceipts=[...allocation.byYears(regularFees,safeRows.filter(r=>r.category==='regular'),'school'),...allocation.byYears(transportMonths.map(y=>({...y,monthly_balances:y})),safeRows.filter(r=>r.category==='transport'),'transport')];
+  return {monthlyReceipts,locked:[...l],transportEnabled:!l.has('transport_fee')&&!!transport.rows[0]?.enabled,payments:payments.rows.filter(r=>!l.has(platform.feeFeatures[r.category])).map(({created_at,...row})=>row),examFees:l.has('exam_fee')?[]:examFees.rows,regularFees:l.has('regular_fee')?[]:regularFees,transportMonths:l.has('transport_fee')?[]:transportMonths,materialFees:l.has('material_fee')?[]:materialFees.rows,uniformFees:l.has('uniform_fee')?[]:uniformFees,uniformIssues:[],materialIssues:l.has('material_fee')?[]:materialIssues,asOf:new Date().toISOString()};
  });
  memberRoute('get','/subjects',async(i,req)=>{
   if(i.role!=='staff')throw fail('Staff access required.',403);

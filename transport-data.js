@@ -406,7 +406,7 @@ function install(route,writeAuditEvent){
    if(total!==null){y.annual_fee=total;y.fee_configured=true;y.billing_months=plan;}
    y.monthly_balances=billing.monthlyBalances(start,plan,ps.rows.filter(p=>Number(p.academic_year.slice(0,4))===start),ds.rows.filter(d=>Number(d.academic_year.slice(0,4))===start));
   }
-  return {years,payments:ps.rows,discounts:ds.rows,charges,feeType:'transport',archived:!!s.archived};
+  return {years,payments:ps.rows,monthly_receipts:require('./receipt-allocations').byYears(years,ps.rows,'transport'),discounts:ds.rows,charges,feeType:'transport',archived:!!s.archived};
  });
  async function splitOpening(c,email,s,y,amount,requested){
   if(requested===undefined)return; // legacy callers can retain carry-forward semantics

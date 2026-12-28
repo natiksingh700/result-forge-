@@ -836,6 +836,15 @@
             field.append(element('span', label), element('b', value));
             box.append(field);
         }
+        if(row.source==='fee'&&['school','transport'].includes(feeTypeOf(row))&&row.studentId){
+            const trace=element('p','Loading month adjustment…','mr-hint');box.append(trace);
+            const path=feeTypeOf(row)==='transport'?'transport-ledger':'fee-ledger';
+            request('/api/'+path+'/'+encodeURIComponent(row.studentId)+'?compact=1',{cache:'no-store'}).then(r=>r.json()).then(d=>{
+                if(selected!==row)return;
+                const match=(d.monthly_receipts||[]).find(p=>p.receipt_no===row.receipt);
+                trace.textContent=match?'Fee month adjustment: '+match.allocation_breakdown.map(a=>a.month+' '+rupees(a.amount)+(a.unallocated?' (unallocated '+rupees(a.unallocated)+')':'')).join(' · '):'Original cash receipt; no monthly allocation recorded.';
+            }).catch(()=>{if(selected===row)trace.textContent='Unable to load month adjustment. Open Fee Management to check.';});
+        }
         if (row.source === 'fee') {
             box.append(
                 element('p', 'This receipt updates automatically. Manage it in Fee Management → '+feeTypes[feeTypeOf(row)]+'.', 'mr-hint'),
@@ -1010,6 +1019,9 @@
         const url='/api/'+path+'/'+encodeURIComponent(values.studentId)+(converting?'/convert-report':'/payments');
         const payYear=values.feeAllocationStart?Number(values.feeAllocationStart):null;
         const academicYear=payYear?payYear+'-'+(payYear+1):undefined;
+        const receiptWindow=!converting&&['school','transport'].includes(type)&&window.rfPrintFeeReceipts?window.open('','_blank','width=760,height=800'):null;
+        if(receiptWindow)receiptWindow.document.body.textContent='Saving payment… Receipt will appear after confirmation.';
+        let receiptCommitted=false;
         const payload=converting?{reportEntryId:selected.id,version:selected.version,academicYear,paymentComponent:values.paymentComponent}:{
             requestId:selected.id,academicYear,billingMonth:values.billingMonth||undefined,paymentComponent:values.paymentComponent,paymentDate:values.date,paymentTime:values.time,amount:values.amount,paymentMode:values.mode,transactionId:values.reference,remarks:values.notes,uniformSize:values.uniformSize,quantity:values.quantity,examTerm:values.examTerm,materialCategory:$('reportMaterialCategory').value==='__custom__'?values.materialCustomCategory:$('reportMaterialCategory').value,materialItem:values.materialItem
         };
@@ -1023,6 +1035,7 @@
                     result=await window.rfFeeRequest(url,{method:'POST',headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken'),'Content-Type':'application/json'},body:JSON.stringify(payload)},{idempotent:true,onRetry:()=>showError('Connection interrupted. Reconnecting without creating a duplicate…')});
                 }
                 if(!result.payment) return showError(result.error||'Could not save the student fee.');
+                receiptCommitted=true;if(receiptWindow&&!receiptWindow.closed)try{window.rfPrintFeeReceipts(result.payments||result.payment,receiptWindow,{type:type==='transport'?'transport':'school',student:{studentName:student.name,fatherName:student.fatherName,classSection:student.className},years:[]});}catch(_){}
                 dialog.close();
                 if(isModeFolder())folder=modeFolder(modeOf({mode:result.payment.payment_mode||values.mode||selected.mode}));
                 else if(!isExpenseFolder()&&!isFeeFolder())folder=null;
@@ -1039,7 +1052,7 @@
                 alert('Student fee saved. '+(result.payments?.length||1)+' receipt(s) available in Fee Management.');
                 await refresh;
             } catch(err){showError(err.message||'Could not confirm the fee receipt. Check its history before creating another payment.');}
-            finally{clearTimeout(timer);buttons.forEach(b=>b.disabled=false);saving=false;}
+            finally{if(receiptWindow&&!receiptCommitted&&!receiptWindow.closed)receiptWindow.close();clearTimeout(timer);buttons.forEach(b=>b.disabled=false);saving=false;}
         })();
     }
     async function save(remove) {
@@ -1320,7 +1333,7 @@
             const total=data.entries.reduce((n,r)=>n+Math.round(Number(r.amount)*100),0)/100;
             $('reportBillingStatus').textContent=data.entries.length+' receipt(s) · '+rupees(total)+' allocated to this fee month';
             const rows=document.createDocumentFragment();
-            for(const r of data.entries){const card=element('div',undefined,'mr-entry');const info=element('span');info.append(element('b',join([r.name,r.class,r.purpose])),element('small',join(['Paid '+dateLabel(r.date),r.payment_mode,r.receipt_no,r.billing_month?'Fee month recorded':'Legacy receipt date'])));card.append(info,element('strong',rupees(r.amount),'mr-in'));rows.append(card);}
+            for(const r of data.entries){const card=element('div',undefined,'mr-entry');const info=element('span');info.append(element('b',join([r.name,r.class,r.purpose])),element('small',join(['Paid '+dateLabel(r.date),r.payment_mode,r.receipt_no,r.allocation_view?'From '+rupees(r.original_amount)+' · '+r.allocation_breakdown.map(a=>a.month+' '+rupees(a.amount)).join(' / '):r.billing_month?'Fee month recorded':'Legacy receipt date'])));card.append(info,element('strong',rupees(r.amount),'mr-in'));rows.append(card);}
             $('reportBillingRows').replaceChildren(rows);
         }catch(e){if(version===billingReportVersion)$('reportBillingStatus').textContent=e.message||'Could not load receipts.';}
     }

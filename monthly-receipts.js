@@ -15,6 +15,7 @@ function monthFor(row,year){
 // in paise. No artificial future cash dates or extra incoming money.
 function split(amount,start,months){
  let remaining=cents(amount);const shares=[];
+ if(!months.some(m=>m.month===start&&m.due!=null))return [{month:start,amount:remaining/100}];
  const targets=months.filter(m=>m.month>=start&&m.due!=null).sort((a,b)=>a.month.localeCompare(b.month));
  for(const m of targets){const part=Math.min(remaining,cents(m.due));if(part>0){shares.push({month:m.month,amount:part/100});remaining-=part;}if(!remaining)break;}
  // Unconfigured or fully paid session: keep remaining credit in the selected
