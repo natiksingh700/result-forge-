@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ResultForge | School Portal</title>
+    <title>VidyaAxis | School Portal</title>
     <meta name="rf-app-release" content="__RF_APP_RELEASE__">
     <script src="session-startup.js?v=4"></script>
     <script src="android-app.js?v=1"></script>
@@ -22,16 +22,16 @@
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <link rel="stylesheet" href="/mobile-keyboard.css?v=1"><script defer src="/mobile-keyboard.js?v=1"></script></head>
 <body>
-    <div id="rfSessionSplash" role="status" aria-live="polite"><div class="rf-session-panel"><img src="/school-mark.svg" alt="" width="68" height="68"><strong>ResultForge</strong><span class="rf-session-spinner" aria-hidden="true"></span><small id="rfSessionMessage">Opening your school workspace…</small><button type="button" id="rfSessionRetry" hidden>Try again</button></div></div>
+    <div id="rfSessionSplash" role="status" aria-live="polite"><div class="rf-session-panel"><img src="/school-mark.svg" alt="" width="68" height="68"><strong>VidyaAxis</strong><span class="rf-session-spinner" aria-hidden="true"></span><small id="rfSessionMessage">Opening your school workspace…</small><button type="button" id="rfSessionRetry" hidden>Try again</button></div></div>
     <div id="authWrapper">
         <div class="welcome-panel">
             <div class="welcome-brands">
-                <div class="rf-brand"><img src="school-mark.svg" alt="" width="44" height="44">Result<span>Forge</span></div>
+                <div class="rf-brand"><img src="school-mark.svg" alt="" width="44" height="44">Vidya<span>Axis</span></div>
                 <img class="hrn-logo" src="hrn-infotech.webp?v=2" width="576" height="192" alt="HRN Infotech">
             </div>
             <div class="welcome-copy">
                 <h1>Your school,<br><span>in one place.</span></h1>
-                <p>Manage student records, results and fees from one school portal.</p>
+                <p>Manage academics, attendance, fees and school operations in one place.</p>
             </div>
         </div>
         <div class="signin-panel">
@@ -128,7 +128,7 @@
     <div id="mainAppWrapper" class="hidden">
         <aside id="portalNav" aria-label="School navigation" class="top-nav sidebar-nav no-print">
             <div class="nav-logo">
-                <div class="rf-brand"><img src="school-mark.svg" alt="" width="44" height="44">Result<span>Forge</span></div>
+                <div class="rf-brand"><img src="school-mark.svg" alt="" width="44" height="44">Vidya<span>Axis</span></div>
                 <button class="round-btn" id="closeNav" aria-label="Close menu"><i class="ph ph-x"></i></button>
             </div>
 
@@ -238,7 +238,7 @@
       <label><input type="checkbox" name="confirmActivation"> I confirm the n8n worker, approved template, WhatsApp Business sender, parent consent and charges are configured. I authorize the enabled school workflow.</label>
       <button type="submit" class="btn-primary">Save reminders settings</button></form>
       <button type="button" class="btn-secondary" id="rfRemindToken">Generate / rotate n8n worker credential</button>
-      <small>Generating a credential pauses delivery and invalidates the old credential. Copy the new token once into n8n Header Auth (Authorization: Bearer TOKEN). Never share it here or enter your Meta token in ResultForge.</small>
+      <small>Generating a credential pauses delivery and invalidates the old credential. Copy the new token once into n8n Header Auth (Authorization: Bearer TOKEN). Never share it here or enter your Meta token in VidyaAxis.</small>
       <div id="rfRemindTokenBox" hidden><label>Copy once <input id="rfRemindTokenValue" readonly type="password"></label><button type="button" id="rfRemindCopy" class="btn-secondary">Copy credential</button><button type="button" id="rfRemindHide" class="btn-secondary">Clear credential</button></div>
       <h3>Parent consent &amp; uniform obligation</h3><p>Record consent only for parents who agreed to these reminders. A changed registered mobile number invalidates consent until reconfirmed. No fee is inferred from a uniform receipt.</p>
       <form id="rfRemindStudentForm"><label>Student<select name="studentId" required></select></label>
@@ -1563,14 +1563,14 @@
         </div>
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-    <script src="result-publication-ui.js?v=2"></script><script src="staff-marks-ui.js?v=4"></script><script src="feature-access.js?v=6"></script><script src="school-state.js?v=2"></script><script src="results.js?v=4"></script>
+    <script src="result-publication-ui.js?v=2"></script><script src="staff-marks-ui.js?v=4"></script><script src="feature-access.js?v=7"></script><script src="school-state.js?v=2"></script><script src="results.js?v=4"></script>
     <script src="document.js?v=2.66.12"></script>
     <script src="fee-request.js?v=2"></script>
     <script src="fee-ledger.js?v=1.20"></script>
     <script src="transport-register.js?v=11"></script>
     <script src="extra-fee-register.js?v=9"></script>
     <script src="activity-history.js?v=1.2"></script>
-    <script src="money-report.js?v=24"></script>
+    <script src="money-report.js?v=25"></script>
     <script src="profit-loss.js?v=4"></script>
     <script src="transfer-tools.js?v=1.26"></script>
     <script src="gate-pass.js?v=2"></script>
@@ -1579,9 +1579,9 @@
     <script src="school.js?v=4"></script>
     <script src="payment-settings.js?v=3"></script>
     <script src="fee-reminders.js?v=1"></script>
-    <script defer src="portal-admin.js?v=8"></script>
-    <script src="app-layout.js?v=9"></script>
-    <script src="app-update.js?v=5"></script>
+    <script defer src="portal-admin.js?v=9"></script>
+    <script src="app-layout.js?v=10"></script>
+    <script src="app-update.js?v=6"></script>
 <dialog id="rfPortalDialog" class="rf-portal-dialog"><header><h2 id="rfPortalDialogTitle"></h2><button type="button" id="rfPortalDialogClose" class="btn-secondary">Close</button></header><div id="rfPortalDialogBody"></div></dialog>
 </body>
 </html>

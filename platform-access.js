@@ -31,8 +31,8 @@ async function assertActive(db,email){
  return assertPolicy(await status(db,email));
 }
 function assertPolicy(p){
- if(p.access_status==='suspended')throw fail('Your school account is suspended. Contact ResultForge Support to reactivate it.',423,'SCHOOL_ACCESS_BLOCKED');
- if(p.access_status==='expired')throw fail('Your school subscription has expired. Contact ResultForge Support to renew it.',423,'SCHOOL_ACCESS_BLOCKED');
+ if(p.access_status==='suspended')throw fail('Your school account is suspended. Contact VidyaAxis Support to reactivate it.',423,'SCHOOL_ACCESS_BLOCKED');
+ if(p.access_status==='expired')throw fail('Your school subscription has expired. Contact VidyaAxis Support to renew it.',423,'SCHOOL_ACCESS_BLOCKED');
  return p;
 }
 // Revalidate authenticated mutations that waited for the school lock: a
