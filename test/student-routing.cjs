@@ -56,7 +56,7 @@ async function run(){
   const newer=currentAcademicYear();
   await a.req(ledger2+'/years/'+newer,'PATCH',{openingBalance:12000});
   assert.equal(+(await a.req(ledger2)).years.find(y=>y.academic_year===newer).opening_balance,12000);
-  await a.req(ledger2+'/discounts/'+newer+'/12','PUT',{amount:100});
+  await a.req(ledger2+'/discounts/'+newer+'/12','PUT',{amount:100,category:'General',reason:'QA discount'});
   console.log('PASS student picker, ownership, automatic years, rollover, same-day receipts, retry, totals and atomic old entry conversion');
   if(!process.env.CHROME)return;
   const {chromium}=require('playwright-core');

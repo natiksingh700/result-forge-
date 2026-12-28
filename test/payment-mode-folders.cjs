@@ -33,7 +33,7 @@ async function run(){
         await p.goto(base);await fill('#loginEmail',email);await fill('#loginPassword',pass);await click('#loginForm [type=submit]');await p.waitForSelector('#newStudent');
         // Desktop for forms, then verify phone folder layout below.
         await p.setViewportSize({width:1200,height:900});if(!await p.isVisible('#navShowFeeManagerBtn'))await click('#navFeeSectionBtn');await click('#navShowFeeManagerBtn');if(!await p.isVisible('#navShowReportBtn'))await click('#navAccountSectionBtn');await click('#navShowReportBtn');await select('#reportPeriod','all');await p.waitForFunction(()=>reportOut.textContent!=='—');
-        assert.equal(await p.locator('#paymentModeFolders button').count(),6);
+        assert.equal(await p.locator('#paymentModeFolders button').count(),9);
         assert.equal(await p.locator('#moneyReportView').getAttribute('data-folder-view'),'overview');
         assert.equal(await p.locator('#reportFolderTitle').textContent(),'All folders');
         assert(!(await p.isVisible('#allFolders')));

@@ -61,7 +61,7 @@ const date=todayInIndia(),future=new Date(Date.parse(date)+86400000).toISOString
   const legacy=(await api('fee-ledger/'+fresh)).payments[0];
   assert.equal((await api('fee-ledger/'+fresh+'/import','POST',{payments:[legacy]})).skipped,1);
   const archive=await api('school-backup');
-  await api('fee-ledger/'+fresh+'/payments/'+p.id,'DELETE');
+  await require('./simulate-missing-receipt.cjs')(email,'fee_ledger_payments',p.id);
   assert.equal((await api('school-restore','POST',archive)).conflicts.length,0);
   assert((await api('fee-ledger/'+fresh)).payments.some(r=>r.receipt_no===legacy.receipt_no&&r.payment_date===past));
  }finally{await db.end();}
