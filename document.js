@@ -5002,19 +5002,20 @@ document.addEventListener('DOMContentLoaded', async () => {
         const form=make('form');form.id='rfLateFeeForm';const latest=rules.at(-1),today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()).slice(0,7);
         const field=(label,id,type,value)=>{const l=make('label',label),i=make('input');i.id=id;i.type=type;i.required=true;i.value=value;l.append(i);form.append(l);return i;};
         const amount=field('Late fee per overdue month (₹)','rfLateFeeAmount','number',latest?.amount??0);amount.min='0';amount.max='1000000';amount.step='0.01';
-        const starts=field('Apply from month','rfLateFeeStart','month',today);starts.min=window.rfCalendar.months(selectedFeeYear)[0];starts.max=window.rfCalendar.months(selectedFeeYear).at(-1);
-        form.append(make('p','Regular annual tuition is divided equally across enrolled months. One late charge is added on the first day of the next month if that month’s regular fee is unpaid; advance payments and discounts count. Late fees are paid separately before accepting regular fees. Earlier months remain unchanged unless you deliberately choose a past month. Set ₹0 to stop new charges.'));
+        const firstMonth=window.rfCalendar.months(selectedFeeYear)[0];
+        const starts=classKey?null:field('Apply from month','rfLateFeeStart','month',today);if(starts){starts.min=firstMonth;starts.max=window.rfCalendar.months(selectedFeeYear).at(-1);}
+        form.append(make('p',classKey?'One common rate for the entire current academic session. The late fee applies once after each unpaid month ends, starting at the student’s admission month. Existing individual overrides remain. Set ₹0 to waive the common late fee.':'One late charge is added after each unpaid month ends. Set ₹0 to stop new charges.'));
         if(classKey)form.append(make('p','This common class rule also applies automatically to newly admitted students and follows this class in future sessions.'));
         if(rules.length)form.append(make('p','Existing rules: '+rules.map(r=>r.effective_month+' · '+formatRupee(r.amount)+' · month end').join('; ')));
         const status=make('p');status.setAttribute('role','status');const save=make('button','Save Late Fee Rule'),cancel=make('button','Cancel');save.type='submit';save.className='btn-primary';cancel.type='button';cancel.className='btn-secondary';form.append(status,save,cancel);dialog.append(form);document.body.append(dialog);
         let busy=false;cancel.onclick=()=>{if(!busy)dialog.close();};dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});dialog.addEventListener('close',()=>dialog.remove(),{once:true});
         form.onsubmit=async e=>{
             e.preventDefault();if(busy)return;
-            if(starts.value<today&&!confirm('This rule starts in a past month and may recalculate late charges. Continue?'))return;
-            if(classKey&&!confirm('Apply this late fee rule to all '+students.length+' students in this class and future admissions?'))return;
+            if(starts&&starts.value<today&&!confirm('This rule starts in a past month and may recalculate late charges. Continue?'))return;
+            if(classKey&&!confirm('Apply '+formatRupee(amount.value)+' per overdue month across the whole current session for '+students.length+' students and future admissions? Past overdue charges will be recalculated. Existing individual overrides and payment receipts remain.'))return;
             busy=true;save.disabled=cancel.disabled=true;status.textContent='Saving…';
             try{
-                await window.rfFeeRequest('/api/fee-ledger/late-fee-rules',{method:'PUT',headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken'),'Content-Type':'application/json'},body:JSON.stringify({studentIds:students.map(s=>String(s.id)),...(classKey?{classKey}:{}),year:selectedFeeYear,amount:amount.value,dueDay:31,effectiveMonth:starts.value})},{idempotent:true});
+                await window.rfFeeRequest('/api/fee-ledger/late-fee-rules',{method:'PUT',headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken'),'Content-Type':'application/json'},body:JSON.stringify({studentIds:students.map(s=>String(s.id)),...(classKey?{classKey,fullSession:true}:{}),year:selectedFeeYear,amount:amount.value,dueDay:31,effectiveMonth:starts?.value||firstMonth})},{idempotent:true});
                 busy=false;dialog.close();await refreshFeeRegisterLedgerTotals(true);setFeeSaveStatus('✓ Late fee rule saved');window.dispatchEvent(new Event('resultForge:activity-updated'));
             }catch(err){busy=false;save.disabled=cancel.disabled=false;status.textContent=err.message;}
         };dialog.showModal();amount.focus();amount.select();
