@@ -540,7 +540,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
         CASE WHEN p.fee_type='uniform' THEN p.uniform_size END,CASE WHEN p.fee_type='uniform' THEN p.quantity END,
         CASE WHEN si.id IS NOT NULL THEN jsonb_build_object('item',si.item,'size',si.size,'unit_price',si.issued_unit_price,'quantity',si.quantity,'amount',si.amount) END
         FROM extra_fee_payments p LEFT JOIN school_supply_issues si ON p.fee_type='uniform' AND si.fee_type='uniform'
-        AND si.user_email=p.user_email AND si.student_id=p.student_id AND si.academic_year=p.academic_year AND p.request_key='supply-issue:'||si.id::text
+        AND si.user_email=p.user_email AND si.student_id=p.student_id AND si.academic_year=p.academic_year AND (p.supply_issue_id=si.id OR (p.supply_issue_id IS NULL AND p.request_key='supply-issue:'||si.id::text))
         WHERE p.user_email=$1 AND p.student_id=$2
      ORDER BY payment_date DESC,payment_time DESC,created_at DESC,id DESC`,params),
    pool.query(`SELECT COALESCE("resultData"::jsonb->>'usesTransport','false')='true' AS enabled

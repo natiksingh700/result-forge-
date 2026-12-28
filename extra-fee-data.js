@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS extra_fee_payments (
  UNIQUE(user_email,receipt_no),UNIQUE(user_email,fee_type,student_id,request_key)
 );
 -- Extend earlier installations without recreating or touching receipts.
-ALTER TABLE extra_fee_payments ADD COLUMN IF NOT EXISTS material_category TEXT, ADD COLUMN IF NOT EXISTS material_item TEXT;
+ALTER TABLE extra_fee_payments ADD COLUMN IF NOT EXISTS material_category TEXT, ADD COLUMN IF NOT EXISTS material_item TEXT, ADD COLUMN IF NOT EXISTS supply_issue_id UUID;
 ALTER TABLE extra_fee_payments DROP CONSTRAINT IF EXISTS extra_fee_payments_fee_type_check,
  DROP CONSTRAINT IF EXISTS extra_fee_payments_check;
 ALTER TABLE extra_fee_payments ADD CONSTRAINT extra_fee_payments_fee_type_check CHECK(fee_type IN ('uniform','exam','material')),
@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS material_fee_catalog(
 CREATE INDEX IF NOT EXISTS extra_fee_receipt_case_lookup ON extra_fee_payments(user_email,lower(btrim(receipt_no)));
 CREATE INDEX IF NOT EXISTS extra_fee_by_date ON extra_fee_payments(user_email,payment_date);
 CREATE INDEX IF NOT EXISTS extra_fee_by_student ON extra_fee_payments(user_email,student_id,fee_type,academic_year);
+CREATE INDEX IF NOT EXISTS extra_fee_supply_issue ON extra_fee_payments(user_email,supply_issue_id) WHERE supply_issue_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS material_fee_balances(
  user_email TEXT NOT NULL,student_id TEXT NOT NULL,academic_year TEXT NOT NULL,
  amount NUMERIC(12,2) NOT NULL CHECK(amount>=0),PRIMARY KEY(user_email,student_id,academic_year));
@@ -297,11 +298,12 @@ function install(route,audit){
   if(type==='uniform'&&(!validSize(b.uniformSize)||!validQuantity(rawQty)))throw bad('Enter a positive numerical clothing size and quantity.');
   if(type==='material'&&!validQuantity(rawQty))throw bad('Enter a valid material quantity.');
   const material=type==='material'?await remember(c,email,normalizeMaterial(b.materialCategory),normalizeMaterial(b.materialItem)):{category:null,item:null};
+  const linkedIssue=req.supplyIssueId||null;
   const key=b.requestId?String(b.requestId):null;if(key&&(key.length>120||key.includes('\0')))throw bad('Invalid request ID.');
   if(key){
    const old=(await c.query('SELECT * FROM extra_fee_payments WHERE user_email=$1 AND student_id=$2 AND fee_type=$3 AND request_key=$4',[email,s.id,type,key])).rows[0];
    if(old){
-    if(JSON.stringify(school.normalizeFeePayment(old))!==JSON.stringify(v)||Number(old.uniform_size||0)!==Number(size||0)||old.quantity!==qty||old.exam_term!==term||(old.material_category??null)!==material.category||(old.material_item??null)!==material.item)throw bad('This payment request already exists with different details.',409);
+    if(JSON.stringify(school.normalizeFeePayment(old))!==JSON.stringify(v)||Number(old.uniform_size||0)!==Number(size||0)||old.quantity!==qty||old.exam_term!==term||(old.material_category??null)!==material.category||(old.material_item??null)!==material.item||(old.supply_issue_id??null)!==linkedIssue)throw bad('This payment request already exists with different details.',409);
     return {payment:safe(old),skipped:true};
    }
   }
@@ -310,8 +312,8 @@ function install(route,audit){
   const cls=(await c.query('SELECT rf_fee_class($1,$2,$3,NULL) AS class',[email,s.id,year])).rows[0].class;
   const snapshot={name:s.studentName,class:cls,admission:JSON.parse(s.resultData||'{}').admitCardNo||''};
   const id=randomUUID(),receipt=({uniform:'UF-',exam:'EF-',material:'MF-'})[type]+v[1].slice(0,4)+'-'+id.toUpperCase();
-  const p=(await c.query(`INSERT INTO extra_fee_payments(id,user_email,student_id,fee_type,academic_year,payment_date,payment_time,amount,payment_mode,transaction_id,remarks,voucher_data,uniform_size,quantity,exam_term,receipt_no,request_key,student_snapshot,material_category,material_item)
-  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING *`,[id,email,s.id,type,...v,size,qty,term,receipt,key,snapshot,material.category,material.item])).rows[0];
+  const p=(await c.query(`INSERT INTO extra_fee_payments(id,user_email,student_id,fee_type,academic_year,payment_date,payment_time,amount,payment_mode,transaction_id,remarks,voucher_data,uniform_size,quantity,exam_term,receipt_no,request_key,student_snapshot,material_category,material_item,supply_issue_id)
+  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) RETURNING *`,[id,email,s.id,type,...v,size,qty,term,receipt,key,snapshot,material.category,material.item,linkedIssue])).rows[0];
   await log(req,c,s,type,'added',id,'Receipt '+receipt+' · ₹'+p.amount,null,safe(p));return {payment:safe(p)};
  };
  route('post','extra-fees/:type/:studentId/payments',recordPayment);
