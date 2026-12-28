@@ -115,7 +115,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  coalesce((SELECT jsonb_agg(jsonb_build_object('feature',l.feature,'locked_at',l.locked_at) ORDER BY l.feature) FROM rf_school_feature_locks l WHERE l.user_email=lower(u.email)),'[]'::jsonb) AS locked
  FROM users u LEFT JOIN user_settings s ON lower(s.email)=lower(u.email) LEFT JOIN rf_school_access_policy p ON p.user_email=lower(u.email) WHERE lower(u.email)<>'demo@school.com' ORDER BY name,email`);res.json({features,schools:r.rows.map(whiteLabel.ownerSummary),plans:await platformAccess.plans(pool)});}));
  app.post('/api/platform-control/build-apk',wrap(async(req,res)=>{await authorize(req);res.status(202).json(await apkBuilder.start(pool,req.body));}));
- app.put('/api/platform-control/branding',wrap(async(req,res)=>{await authorize(req);res.json(await whiteLabel.save(pool,req.body));}));
+ app.put('/api/platform-control/branding',wrap(async(req,res)=>{await authorize(req);const saved=await whiteLabel.save(pool,req.body);if(process.env.RF_DISPOSABLE!=='yes'&&!req.body?.deferAutomaticBuild)apkBuilder.startAutoUpdater(pool).kick();res.json(saved);}));
  app.put('/api/platform-control/lock',wrap(async(req,res)=>{await authorize(req);const {email,feature,locked}=req.body||{},school=normalize(email);
   if(!Object.hasOwn(features,feature)||typeof locked!=='boolean'||!school||school==='demo@school.com')throw fail('Select a valid school and feature.');
   const c=await pool.connect();try{await c.query('BEGIN');await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[school]);const exists=await c.query('SELECT 1 FROM users WHERE lower(email)=$1',[school]);if(!exists.rowCount)throw fail('School not found.',404);
@@ -139,7 +139,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   if(!platformAccess.validLimit(staffLimit))throw fail('Choose a whole-number staff limit from 0 to 1,000,000, or Unlimited.');
   res.json(await platformAccess.txn(pool,async c=>{const school=await platformAccess.target(c,email,schoolId);await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',['attendance:'+school]);await platformAccess.setLimit(c,school,'staff',staffLimit);return {ok:true,...await staffQuota.usage(c,school)};}));
  }));
- app.put('/api/platform-control/school-access',wrap(async(req,res)=>{await authorize(req);res.json(await platformAccess.updateAccess(pool,req.body));}));
+ app.put('/api/platform-control/school-access',wrap(async(req,res)=>{await authorize(req);const saved=await platformAccess.updateAccess(pool,req.body);if(process.env.RF_DISPOSABLE!=='yes')apkBuilder.startAutoUpdater(pool).kick();res.json(saved);}));
  app.put('/api/platform-control/plan-template',wrap(async(req,res)=>{await authorize(req);res.json(await platformAccess.saveTemplate(pool,req.body,features));}));
  app.put('/api/platform-control/school-plan',wrap(async(req,res)=>{await authorize(req);res.json(await platformAccess.applyPlan(pool,req.body,features));}));
  // Owner-assisted recovery never reads or returns the current school password.
