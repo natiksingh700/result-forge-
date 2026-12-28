@@ -530,14 +530,18 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   const params=[i.user_email,i.member_id];
   const [payments,transport,examFees,transportMonths,materialFees,uniformFees,materialIssues]=await Promise.all([
    pool.query(`SELECT 'regular' AS category,CAST(id AS text) AS id,academic_year,payment_date,payment_time,amount,payment_mode,receipt_no,
-        CASE WHEN payment_component='late_fee' THEN 'Late Fee' ELSE NULL END::text AS item,created_at FROM fee_ledger_payments WHERE user_email=$1 AND student_id=$2
+        CASE WHEN payment_component='late_fee' THEN 'Late Fee' ELSE NULL END::text AS item,created_at,NULL::numeric AS uniform_size,NULL::integer AS uniform_quantity,NULL::jsonb AS uniform_purchase FROM fee_ledger_payments WHERE user_email=$1 AND student_id=$2
      UNION ALL SELECT 'transport',CAST(id AS text),academic_year,payment_date,payment_time,amount,payment_mode,receipt_no,
-        NULL::text,created_at FROM transport_ledger_payments WHERE user_email=$1 AND student_id=$2
-     UNION ALL SELECT fee_type,CAST(id AS text),academic_year,payment_date,payment_time,amount,payment_mode,receipt_no,
-        CASE fee_type WHEN 'uniform' THEN concat('Size ',uniform_size)
-        WHEN 'material' THEN concat_ws(' · ',material_category,material_item,concat('Qty ',quantity))
-        WHEN 'exam' THEN CASE exam_term WHEN 'half-yearly' THEN 'Half Yearly' WHEN 'yearly' THEN 'Yearly' END END,created_at
-        FROM extra_fee_payments WHERE user_email=$1 AND student_id=$2
+        NULL::text,created_at,NULL::numeric,NULL::integer,NULL::jsonb FROM transport_ledger_payments WHERE user_email=$1 AND student_id=$2
+     UNION ALL SELECT p.fee_type,CAST(p.id AS text),p.academic_year,p.payment_date,p.payment_time,p.amount,p.payment_mode,p.receipt_no,
+        CASE p.fee_type WHEN 'uniform' THEN concat('Size ',p.uniform_size,' · Qty ',p.quantity)
+        WHEN 'material' THEN concat_ws(' · ',p.material_category,p.material_item,concat('Qty ',p.quantity))
+        WHEN 'exam' THEN CASE p.exam_term WHEN 'half-yearly' THEN 'Half Yearly' WHEN 'yearly' THEN 'Yearly' END END,p.created_at,
+        CASE WHEN p.fee_type='uniform' THEN p.uniform_size END,CASE WHEN p.fee_type='uniform' THEN p.quantity END,
+        CASE WHEN si.id IS NOT NULL THEN jsonb_build_object('item',si.item,'size',si.size,'unit_price',si.issued_unit_price,'quantity',si.quantity,'amount',si.amount) END
+        FROM extra_fee_payments p LEFT JOIN school_supply_issues si ON p.fee_type='uniform' AND si.fee_type='uniform'
+        AND si.user_email=p.user_email AND si.student_id=p.student_id AND si.academic_year=p.academic_year AND p.request_key='supply-issue:'||si.id::text
+        WHERE p.user_email=$1 AND p.student_id=$2
      ORDER BY payment_date DESC,payment_time DESC,created_at DESC,id DESC`,params),
    pool.query(`SELECT COALESCE("resultData"::jsonb->>'usesTransport','false')='true' AS enabled
      FROM students WHERE user_email=$1 AND id=$2`,params),
