@@ -1,4 +1,5 @@
 'use strict';
+const calendar=require('./school-calendar');
 const crypto=require('node:crypto'),academic=require('./academic-session'),school=require('./school-data'),billing=require('./transport-billing'),regular=require('./regular-late-fee'),transport=require('./transport-data'),platform=require('./platform-control'),access=require('./platform-access');
 const hash=x=>crypto.createHash('sha256').update(x).digest('hex'),cents=n=>Math.max(0,Math.round(Number(n||0)*100)),bad=(message,status=400)=>Object.assign(Error(message),{status});
 const schema=`
@@ -53,7 +54,8 @@ async function profileRow(c,email,sid){
  FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND s.id=$2 AND NOT p.completed AND (p.admission_date IS NULL OR p.admission_date <= (now() AT TIME ZONE 'Asia/Kolkata')::date)`,[email,sid]);return r.rows[0];
 }
 function metaFor(p){try{return JSON.parse(p.data||'{}');}catch{return {};}}
-async function dueFor(c,email,p,config,consent,today){
+async function dueFor(c,email,p,config,consent,today){return calendar.run(await calendar.read(c,email),()=>dueForCalendar(c,email,p,config,consent,today));}
+async function dueForCalendar(c,email,p,config,consent,today){
  const args=[email,p.id],current=academic.yearForDate(new Date(today+'T12:00:00+05:30')),meta=metaFor(p),lock=await platform.locks(c,email),yearStart=x=>Number(String(x).slice(0,4));
  const [history,settings,payments,discounts,ledgers,rules,transportYears,extraRows]=await Promise.all([
   c.query('SELECT start_year,base_fee,admission_fee,legacy_discount FROM student_session_history WHERE user_email=$1 AND student_id=$2',args),
@@ -79,8 +81,8 @@ async function dueFor(c,email,p,config,consent,today){
   if(e.category==='exam'){
    // Fee amount is not a calendar deadline. For this session require the
    // administrator's explicit examination due date; completed sessions are past due.
-   const date=year<current?(year+1)+'-03-31':e.term==='half-yearly'?config.exam_half_due:config.exam_year_due;
-   if(date&&(year<current||date>=current+'-04-01'&&date<=(current+1)+'-03-31'))extra.push({name:e.term==='half-yearly'?'Half-yearly exam fee':'Yearly exam fee',lock:'exam_fee',amount:e.due,due:String(date).slice(0,10)});
+   const date=year<current?calendar.endDate(year):e.term==='half-yearly'?config.exam_half_due:config.exam_year_due;
+   if(date&&(year<current||date>=calendar.startDate(current)&&date<=calendar.endDate(current)))extra.push({name:e.term==='half-yearly'?'Half-yearly exam fee':'Yearly exam fee',lock:'exam_fee',amount:e.due,due:String(date).slice(0,10)});
   }else if(e.category==='material')extra.push({name:'Material fee',lock:'material_fee',amount:e.due,due:today});
  }
  // Uniform ledger has receipts only. Require an explicitly entered obligation
@@ -144,7 +146,7 @@ function install(app,{pool,dbReady,requireAuth}){
  const worker=(path,fn)=>app.post('/api/fee-reminders/worker/'+path,response(async req=>{
   const token=(req.get('authorization')||'').match(/^Bearer (rfwa_[A-Za-z0-9_-]{43})$/)?.[1];if(!token||req.schoolBrand)throw bad('Invalid worker credential.',401);
   const digest=hash(token),match=(await pool.query(configSelect+' WHERE token_hash=$1',[digest])).rows[0];if(!match)throw bad('Invalid worker credential.',401);
-  return tx(match.user_email,async c=>{const config=await readConfig(c,match.user_email);if(config.token_hash!==digest)throw bad('Invalid worker credential.',401);return fn(c,config,req);});
+  return tx(match.user_email,async c=>{const config=await readConfig(c,match.user_email);if(config.token_hash!==digest)throw bad('Invalid worker credential.',401);return calendar.run(await calendar.read(c,match.user_email),()=>fn(c,config,req));});
  }));
  worker('candidates',async(c,config)=>{
   const email=config.user_email,today=billing.indiaDay(),slot=slotFor(today,config.end_offset),month=today.slice(0,7);

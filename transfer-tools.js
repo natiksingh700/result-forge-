@@ -691,7 +691,7 @@
                     importedIds.add(key);
                     const prior = map.get(key);
                     const date=new Date(),parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'numeric'}).formatToParts(date);
-                    const current=Number(parts.find(p=>p.type==='year').value)-(Number(parts.find(p=>p.type==='month').value)<4?1:0);
+                    const current=Number(parts.find(p=>p.type==='year').value)-(Number(parts.find(p=>p.type==='month').value)<window.rfCalendar.month?1:0);
                     const imported={...item};
                     // Old exports can contain unknown exact dates for current-session admissions; absence is not an invented date.
                     if(!prior&&!imported.admissionDate)delete imported.admissionDate;

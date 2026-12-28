@@ -73,13 +73,13 @@
         const now = new Date(year, month - 1, date);
         const y = now.getFullYear(),
             m = now.getMonth();
-        const academic = m < 3 ? y - 1 : y;
+        const academic = m < window.rfCalendar.month-1 ? y - 1 : y;
         const ranges = {
             month: [new Date(y, m, 1), new Date(y, m + 1, 0)],
             today: [now, now],
             week: [new Date(y, m, now.getDate() - 6), now],
             previous: [new Date(y, m - 1, 1), new Date(y, m, 0)],
-            session: [new Date(academic, 3, 1), new Date(academic + 1, 3, 0)],
+            session: [new Date(academic, window.rfCalendar.month-1, 1), new Date(academic + 1, window.rfCalendar.month-1, 0)],
         };
         $('reportPeriod').value = period;
         syncFilterVisibility();
@@ -977,7 +977,7 @@
         $('reportError').scrollIntoView({ block: 'nearest' });
     }
     const transportYears=student=>Array.isArray(student?.transportHistoryYears)?student.transportHistoryYears.map(Number):[];
-    const sessionForReceipt=date=>date?Number(date.slice(0,4))-(date.slice(5,7)<'04'?1:0):null;
+    const sessionForReceipt=date=>date?window.rfCalendar.startYear(date):null;
     function syncTransportHistorySelection(chooseDefault=false){
         if(form.elements.partyType.value!=='student'||form.elements.feeType.value!=='transport')return;
         const student=studentRoster.find(s=>String(s.id)===$('reportStudent').value);
@@ -1269,10 +1269,10 @@
             syncPayPeriod(false);
             form.elements.period.required=false;
             const date=converting?selected.date:form.elements.date.value;
-            const start=Number(date.slice(0,4))-(date.slice(5,7)<'04'?1:0);
+            const start=window.rfCalendar.startYear(date);
             form.elements.feeAllocationStart.max=String(start);
             const chosen=allocation&&form.elements.feeAllocationStart.value?Number(form.elements.feeAllocationStart.value):start;
-            if(paymentMonth&&date&&Number.isInteger(chosen)){const select=form.elements.billingMonth,prior=select.value,options=Array.from({length:12},(_,i)=>{const m=i+4;return (chosen+Math.floor((m-1)/12))+'-'+String((m-1)%12+1).padStart(2,'0');});const sameSession=select.dataset.feeSession===String(chosen);select.replaceChildren(...(chosen<start?[new Option('Late Receipts (no specific fee month)','')]:[]),new Option('Auto allocate · oldest unpaid first for multiple months','auto'),...options.map(m=>new Option(new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}),m)));select.required=chosen>=start;select.value=sameSession&&(prior==='auto'||options.includes(prior)||chosen<start&&prior==='')?prior:chosen<start?'':'auto';select.dataset.feeSession=String(chosen);}
+            if(paymentMonth&&date&&Number.isInteger(chosen)){const select=form.elements.billingMonth,prior=select.value,options=window.rfCalendar.months(chosen);const sameSession=select.dataset.feeSession===String(chosen);select.replaceChildren(...(chosen<start?[new Option('Late Receipts (no specific fee month)','')]:[]),new Option('Auto allocate · oldest unpaid first for multiple months','auto'),...options.map(m=>new Option(new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}),m)));select.required=chosen>=start;select.value=sameSession&&(prior==='auto'||options.includes(prior)||chosen<start&&prior==='')?prior:chosen<start?'':'auto';select.dataset.feeSession=String(chosen);}
             $('reportStudentYear').textContent=date?'Fee allocation: '+chosen+'-'+(chosen+1)+(chosen<start?' (late receipt; cash report uses actual payment date)':' (receipt session)'):'Choose a payment date';
             if(converting) $('reportStudentYear').textContent+=' · Convert original entry without changing its amount or date.';
             return;

@@ -41,15 +41,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     // --- Auto Session Logic ---
     const sessionInput = document.getElementById('sessionYear');
     if (sessionInput && !sessionInput.value) {
-        const now = new Date();
-        const year = now.getFullYear();
-        const month = now.getMonth();
-        // Indian academic session typically starts in April
-        if (month < 3) {
-            sessionInput.value = `${year - 1}-${year}`;
-        } else {
-            sessionInput.value = `${year}-${year + 1}`;
-        }
+        const year=window.rfCalendar.startYear();
+        sessionInput.value=year+'-'+(year+1);
     }
 
     // Authentication Logic
@@ -185,6 +178,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         try {
             const res = await apiFetch('/api/settings');
             const data = await res.json();
+            if(res.ok){window.rfCalendar.set(data.academic_start_month);const y=window.rfCalendar.startYear();if(sessionInput)sessionInput.value=y+'-'+(y+1);}
             if (data && data.email) {
                 // Keep the locally saved logo if the server has no logo yet.
                 // This prevents an empty settings response from erasing a logo already uploaded on this device.
@@ -247,6 +241,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const blockedMessage=sessionStorage.getItem('rfSchoolAccessMessage');if(!currentUser&&blockedMessage){sessionStorage.removeItem('rfSchoolAccessMessage');setTimeout(()=>alert(blockedMessage),0);}
     if(currentUser && authWrapper && mainAppWrapper) {
         await window.rfFeatureAccess?.refresh();
+        await loadSettingsFromServer(currentUser);
         authWrapper.classList.add('hidden');
         mainAppWrapper.classList.remove('hidden');
         
@@ -264,12 +259,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
         window.rfSessionStartup?.finish();
         
-        // Load settings from server, then apply to UI
-        loadSettingsFromServer(currentUser).then(() => {
-            if (typeof applySavedSettingsToUI === 'function') {
-                applySavedSettingsToUI(currentUser);
-            }
-        });
+        // Settings and calendar were loaded before exposing the workspace.
+        if(typeof applySavedSettingsToUI==='function')applySavedSettingsToUI(currentUser);
         
         schoolState.init().then(()=>{
             renderDbTable();
@@ -1759,8 +1750,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         const existingHint=document.getElementById('dbTransportStartExisting');existingHint.hidden=!(active&&existing?.usesTransport);existingHint.classList.toggle('hidden',existingHint.hidden);
         if(!show)return;
         const date=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-        const year=existing?.academicYearStart??(Number(date.slice(0,4))-(date.slice(5,7)<'04'?1:0)),floor=admissionDateInput.value.slice(0,7),old=reset?'':transportStartSelect.value;
-        const months=Array.from({length:12},(_,i)=>{const m=i+4;return (Number(year)+Math.floor((m-1)/12))+'-'+String((m-1)%12+1).padStart(2,'0');}).filter(m=>!floor||m>=floor);
+        const year=existing?.academicYearStart??window.rfCalendar.startYear(date),floor=admissionDateInput.value.slice(0,7),old=reset?'':transportStartSelect.value;
+        const months=window.rfCalendar.months(year).filter(m=>!floor||m>=floor);
         const signature=months.join(',');
         if(transportStartSelect.dataset.signature!==signature||reset){transportStartSelect.replaceChildren(new Option('Choose the first chargeable month',''),...months.map(m=>new Option(new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}),m)));transportStartSelect.dataset.signature=signature;transportStartSelect.value=months.includes(old)?old:'';}
     }
@@ -2483,7 +2474,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 );
                 const replaceDatabase = !mergeDatabase;
                 const isoToday=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-                const currentYear=Number(isoToday.slice(0,4))-(isoToday.slice(5,7)<'04'?1:0);
+                const currentYear=window.rfCalendar.startYear(isoToday);
                 importedData.forEach(student=>{student.newAdmission=student.admissionYearStart===currentYear;});
 
                 // Preserve the demo account's 10-student maximum for both
@@ -4569,7 +4560,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // ---------------- FEE MANAGEMENT (CLASS FOLDERS & PER-STUDENT LEDGER) ---------------- //
     let activeFeeClassKey = null;
     let feeSaveTimer = null,feeSaveVersion=null;
-    function schoolYearStart(){const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'numeric'}).formatToParts(new Date());return Number(parts.find(x=>x.type==='year').value)-(Number(parts.find(x=>x.type==='month').value)<4?1:0);}
+    function schoolYearStart(){const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'numeric'}).formatToParts(new Date());return Number(parts.find(x=>x.type==='year').value)-(Number(parts.find(x=>x.type==='month').value)<window.rfCalendar.month?1:0);}
     let currentFeeYear=schoolYearStart(),selectedFeeYear=currentFeeYear;
     let feeLedgerPaidTotals = new Map(),feeHistoryRows=[],archivedFeeRows=[];
     const archivedFeeKey='__ARCHIVED_FEES__',unknownHistoricalClass='__UNKNOWN_HISTORICAL_CLASS__';
@@ -4989,7 +4980,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const form=make('form');form.id='rfLateFeeForm';const latest=rules.at(-1),today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()).slice(0,7);
         const field=(label,id,type,value)=>{const l=make('label',label),i=make('input');i.id=id;i.type=type;i.required=true;i.value=value;l.append(i);form.append(l);return i;};
         const amount=field('Late fee per overdue month (₹)','rfLateFeeAmount','number',latest?.amount??0);amount.min='0';amount.max='1000000';amount.step='0.01';
-        const starts=field('Apply from month','rfLateFeeStart','month',today);starts.min=selectedFeeYear+'-04';starts.max=(selectedFeeYear+1)+'-03';
+        const starts=field('Apply from month','rfLateFeeStart','month',today);starts.min=window.rfCalendar.months(selectedFeeYear)[0];starts.max=window.rfCalendar.months(selectedFeeYear).at(-1);
         form.append(make('p','Regular annual tuition is divided equally across enrolled months. One late charge is added on the first day of the next month if that month’s regular fee is unpaid; advance payments and discounts count. Late fees are paid separately before accepting regular fees. Earlier months remain unchanged unless you deliberately choose a past month. Set ₹0 to stop new charges.'));
         if(classKey)form.append(make('p','This common class rule also applies automatically to newly admitted students and follows this class in future sessions.'));
         if(rules.length)form.append(make('p','Existing rules: '+rules.map(r=>r.effective_month+' · '+formatRupee(r.amount)+' · month end').join('; ')));

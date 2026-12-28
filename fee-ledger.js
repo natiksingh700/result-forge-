@@ -131,7 +131,7 @@
         const selectedMonth=monthCode||m?.month?.slice(5)||null;
         const actual=selectedMonth===null?null:monthEntries(yearRecord.academic_year)
             .filter(p=>(ledgerType==='transport'||p.payment_component!=='late_fee')&&
-                (p.billing_month?p.billing_month.slice(5):day(p.payment_date)>(Number(yearRecord.academic_year.slice(0,4))+1)+'-03-31'?'late':day(p.payment_date).slice(5,7))===selectedMonth)
+                (p.billing_month?p.billing_month.slice(5):day(p.payment_date)>window.rfCalendar.endDate(yearRecord.academic_year)?'late':day(p.payment_date).slice(5,7))===selectedMonth)
             .reduce((sum,p)=>sum+Number(p.amount||0),0);
         const paid=configured?(ledgerType==='transport'?m.paid:m.regular_paid):actual;
         const due=configured?(ledgerType==='transport'?m.due:m.regular_due):null;
@@ -297,7 +297,7 @@
     };
     async function createYear() {
         const today = receiptToday(),
-            start = Number(today.slice(0,4)) -(today.slice(5,7)<'04'?1:0),
+            start = window.rfCalendar.startYear(today),
             def = start + '-' + String(start + 1).slice(-2);
         const y = prompt('Academic year (example: 2026-27):', def);
         if (!y) return;
@@ -334,8 +334,8 @@
         }
     }
     const receiptToday = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-    const sessionEnd = () => (Number(year.slice(0,4))+1)+'-03-31';
-    const lateStart = () => (Number(year.slice(0,4))+1)+'-04-01';
+    const sessionEnd = () => window.rfCalendar.endDate(year);
+    const lateStart = () => window.rfCalendar.startDate(Number(year.slice(0,4))+1);
     const receiptMonth = (p) => p.billing_month?p.billing_month.slice(5):day(p.payment_date)>sessionEnd()?'late':day(p.payment_date).slice(5,7);
     function renderMonths() {
         const y = data.years.find((x) => x.academic_year === year);
@@ -350,7 +350,7 @@
             seenMonths = JSON.parse(localStorage.getItem(seenKey) || '{}') || {};
         } catch (_) {}
         const monthSignatures = {};
-        const folders = [...months];
+        const folders = window.rfCalendar.months(year).map(m=>months.find(x=>x[1]===m.slice(5)));
         if(receiptToday()>=lateStart()||monthEntries(year).some(p=>receiptMonth(p)==='late'))folders.push(['Late Receipts','late']);
         const cards = folders
             .map((m) => {
@@ -518,7 +518,7 @@
         const receiptDate = root.querySelector('#ledgerPaymentForm [name=paymentDate]');
         if (receiptDate) {
             receiptDate.max = receiptToday();
-            receiptDate.min = late?lateStart():year.slice(0,4)+'-04-01';
+            receiptDate.min = late?lateStart():window.rfCalendar.startDate(year);
             const receiptTime=root.querySelector('#ledgerPaymentForm [name=paymentTime]');
             const sync=()=>window.rfReceiptTimeLimit(receiptDate,receiptTime);
             receiptDate.addEventListener('change',sync);
@@ -695,7 +695,7 @@
         }
     };
     function monthStart() {
-        return Number(year.slice(0, 4)) + (month < '04' ? 1 : 0) + '-' + month + '-01';
+        return Number(year.slice(0, 4)) + (Number(month) < window.rfCalendar.month ? 1 : 0) + '-' + month + '-01';
     }
     async function savePayment(e) {
         e.preventDefault();
@@ -706,7 +706,7 @@
         const date = d.get('paymentDate');
         if (
             !date ||
-            (month==='late'?date<lateStart():date<year.slice(0,4)+'-04-01') || date>receiptToday() ||
+            (month==='late'?date<lateStart():date<window.rfCalendar.startDate(year)) || date>receiptToday() ||
             !Number.isFinite(Date.parse(date)) ||
             new Date(date).toISOString().slice(0, 10) !== date
         )

@@ -17,6 +17,7 @@ const feeReminders=require('./fee-reminders-api');
 const portals=require('./school-portals-api');
 const devices=require('./device-sessions');
 const academic = require('./academic-session');
+const calendar=require('./school-calendar');
 const platform = require('./platform-control');
 const schoolDeletion = require('./school-deletion');
 const studentQuota = require('./student-quota');
@@ -80,7 +81,7 @@ app.use((req,res,next)=>{
     if(['/platform-owner.html','/platform-owner.js'].includes(req.path))return res.sendStatus(404);
     if(req.path==='/platform-ui.js')return res.set('Cache-Control','no-cache, must-revalidate').sendFile(path.join(__dirname,'platform-owner.js'));
     if(req.path==='/feature-access.js')return res.sendFile(path.join(__dirname,'feature-access.js'));
-    if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:result-publication-ui|self-attendance-ui|fee-reminders|staff-marks-ui|supply-ui|portal-admin|role-portal|payment-settings|app-layout|app-update|android-app|session-startup|mobile-keyboard|activity-history|document|fee-ledger|transport-register|extra-fee-register|fee-request|money-report|profit-loss|results|school|school-state|transfer-tools|transfer-certificate|gate-pass|staff-attendance|script)\.js)$/.test(req.path))return next();
+    if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:academic-calendar-ui|result-publication-ui|self-attendance-ui|fee-reminders|staff-marks-ui|supply-ui|portal-admin|role-portal|payment-settings|app-layout|app-update|android-app|session-startup|mobile-keyboard|activity-history|document|fee-ledger|transport-register|extra-fee-register|fee-request|money-report|profit-loss|results|school|school-state|transfer-tools|transfer-certificate|gate-pass|staff-attendance|script)\.js)$/.test(req.path))return next();
     res.sendStatus(404);
 });
 app.use(express.static(__dirname, {
@@ -227,6 +228,7 @@ async function initDb() {
         await migration.query(`CREATE TABLE IF NOT EXISTS password_resets (
           id SERIAL PRIMARY KEY,email TEXT NOT NULL,token TEXT NOT NULL,expires_at TIMESTAMPTZ NOT NULL,used BOOLEAN DEFAULT FALSE)`);
         await migration.query(require('./report-api').schema);
+        await migration.query(calendar.schema);
         await migration.query(academic.schema);
         await migration.query(platform.schema);
         await migration.query(school.migration);
@@ -872,13 +874,14 @@ async function requireAuth(req, res, next) {
         await dbReady;
         const feature=platform.adminFeature(decodeURIComponent(req.path),req.method);
         const rolloverRead=req.method==='GET'&&(req.path==='/api/students'||req.path.startsWith('/api/fee-ledger/')||req.path==='/api/school-backup');
-        const session=await platformAccess.readAdminSession(pool,payload.email,payload.sid,feature,rolloverRead?academic.yearForDate():null);
+        const session=await platformAccess.readAdminSession(pool,payload.email,payload.sid,feature,rolloverRead?1:null);
         if(!session)return res.status(401).json({error:'Session ended. Please sign in again.'});
         try{
             platformAccess.assertPolicy(session);
             if(session.locked_feature)throw platform.lockedError(session.locked_feature);
             if(/^\/api\/(school-restore|migrate)\/?$/i.test(decodeURIComponent(req.path))&&req.method==='POST'){await dbReady;const l=await platform.locks(pool,req.user.email);if(l.size)throw platform.lockedError([...l][0]);}
         }catch(e){return res.status(e.status||503).json({error:e.status?e.message:'Feature access temporarily unavailable.',code:e.code==='SCHOOL_ACCESS_BLOCKED'?e.code:undefined});}
+        return calendar.run(session.academic_start_month,()=>{
         if(rolloverRead&&session.rollover_pending){
             // Render can sleep through April 1. The first relevant authenticated read
             // applies each missed session exactly once before returning the roster.
@@ -891,6 +894,7 @@ async function requireAuth(req, res, next) {
             return;
         }
         next();
+        });
     } catch (e) {
         if(e.status)return res.status(e.status).json({error:e.message});
         if(e instanceof URIError)return res.status(400).json({error:'Invalid request path.'});
@@ -1197,11 +1201,11 @@ app.get('/api/settings', requireAuth, async (req, res) => {
     
     try {
         const result = await pool.query(
-            `SELECT email,logo_img,watermark_img,principal_sig_img,logo_settings,school_name,school_tagline,school_affiliation,school_board,result_theme,remove_logo_bg,school_address,school_phone,school_contact_email FROM user_settings WHERE email = $1`,
+            `SELECT email,logo_img,watermark_img,principal_sig_img,logo_settings,school_name,school_tagline,school_affiliation,school_board,result_theme,remove_logo_bg,school_address,school_phone,school_contact_email,academic_start_month FROM user_settings WHERE email = $1`,
             [email]
         );
         if (result.rows.length === 0) {
-            return res.json({});
+            return res.json({academic_start_month:calendar.month()});
         }
         res.json(result.rows[0]);
     } catch(err) {
@@ -1215,6 +1219,28 @@ app.get('/api/school-profile',requireAuth,async(req,res)=>{
     res.set('Cache-Control','no-store');
     try{await dbReady;const email=req.user.email;const row=(await pool.query('SELECT '+profileColumns+' FROM user_settings WHERE email=$1',[email])).rows[0]||{};res.json({...Object.fromEntries(profileFields.map(k=>[k,row[k]??''])),demo:email==='demo@school.com'});}
     catch(e){res.status(500).json({error:'Unable to load school details.'});}
+});
+// Session dates define the identity of historical records; never reinterpret an existing ledger.
+const calendarHistoryTables=['students','student_session_profiles','student_session_history','fee_ledger_years','fee_ledger_payments','transport_ledger_years','transport_route_rates','transport_route_changes','regular_class_late_fee_rules','portal_exam_marks','portal_result_ptm','portal_homework','portal_assignments','portal_student_attendance','portal_daily_reports','portal_homework_batches','extra_fee_payments','material_fee_balances','exam_fee_amounts','report_entries','school_supply_issues','fee_ledger_month_discounts','transport_ledger_month_discounts','transport_ledger_month_charges','transport_ledger_payments','regular_late_fee_rules','transfer_certificates'];
+async function calendarSettings(db,email){
+    const row=(await db.query('SELECT '+calendarHistoryTables.map(t=>'EXISTS(SELECT 1 FROM '+t+' WHERE user_email=$1)').join(' OR ')+" OR EXISTS(SELECT 1 FROM audit_events WHERE user_email=$1 AND category IN ('student','fee')) AS locked",[email])).rows[0];
+    return {startMonth:await calendar.read(db,email),locked:row.locked||email==='demo@school.com'};
+}
+app.get('/api/school-calendar',requireAuth,async(req,res)=>{
+    res.set('Cache-Control','no-store');
+    try{res.json(await calendarSettings(pool,req.user.email));}catch(e){console.error('Calendar read:',e.code);res.status(503).json({error:'Unable to load academic calendar.'});}
+});
+app.put('/api/school-calendar',requireAuth,async(req,res)=>{
+    res.set('Cache-Control','no-store');const email=req.user.email,startMonth=req.body?.startMonth;
+    if(!Number.isInteger(startMonth)||startMonth<1||startMonth>12)return res.status(400).json({error:'Choose a valid session start month.'});
+    if(email==='demo@school.com')return res.status(403).json({error:'Shared demo calendar cannot change.'});
+    try{const result=await school.transaction(pool,async c=>{
+      await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);await platformAccess.assertAdminSession(c,email,req.user.sid);
+      const state=await calendarSettings(c,email);
+      if(startMonth!==state.startMonth&&state.locked)throw Object.assign(Error('Academic records already exist. The calendar is locked to protect historical results, fees and promotions.'),{status:409});
+      if(startMonth!==state.startMonth)await c.query('INSERT INTO user_settings(email,academic_start_month) VALUES($1,$2) ON CONFLICT(email) DO UPDATE SET academic_start_month=excluded.academic_start_month',[email,startMonth]);
+      return {...state,startMonth};
+    });res.json(result);}catch(e){console.error('Calendar update:',e.code||e.status);res.status(e.status||503).json({error:e.status?e.message:'Unable to save academic calendar.'});}
 });
 app.put('/api/school-profile',requireAuth,async(req,res)=>{
     res.set('Cache-Control','no-store');const email=req.user.email;
@@ -1722,7 +1748,7 @@ app.get('/api/fee-ledger/class-summary', requireAuth, async (req, res) => {
                 (SELECT MAX(pmt.id) FROM fee_ledger_payments pmt WHERE pmt.user_email=s.user_email AND pmt.student_id=s.id AND ($2::text IS NULL OR left(pmt.academic_year,4)=$2)) AS latest_payment_id,
                 (SELECT COALESCE(SUM(md.amount),0) FROM fee_ledger_month_discounts md WHERE md.user_email=s.user_email AND md.student_id=s.id AND ($2::text IS NULL OR left(md.academic_year,4)=$2)) AS discount_total,
                 (SELECT COALESCE(json_agg(json_build_object('year',md.academic_year,'month',md.month,'amount',md.amount) ORDER BY
-                    CASE md.month WHEN '04' THEN 1 WHEN '05' THEN 2 WHEN '06' THEN 3 WHEN '07' THEN 4 WHEN '08' THEN 5 WHEN '09' THEN 6 WHEN '10' THEN 7 WHEN '11' THEN 8 WHEN '12' THEN 9 WHEN '01' THEN 10 WHEN '02' THEN 11 WHEN '03' THEN 12 END),'[]'::json)
+                    left(md.academic_year,4), MOD(md.month::int-COALESCE((SELECT academic_start_month FROM user_settings WHERE email=md.user_email),4)+12,12)),'[]'::json)
                  FROM fee_ledger_month_discounts md WHERE md.user_email=s.user_email AND md.student_id=s.id AND md.amount>0 AND ($2::text IS NULL OR left(md.academic_year,4)=$2)) AS discount_months,
                 (EXISTS(SELECT 1 FROM fee_ledger_years y WHERE y.user_email=s.user_email AND y.student_id=s.id AND ($2::text IS NULL OR left(y.academic_year,4)=$2))
                   OR EXISTS(SELECT 1 FROM fee_ledger_payments y WHERE y.user_email=s.user_email AND y.student_id=s.id AND ($2::text IS NULL OR left(y.academic_year,4)=$2))

@@ -1,6 +1,7 @@
 'use strict';
 // Server-owned school sessions, running April through March in India.
 // Existing pupils are baselined in their currently recorded class on rollout.
+const calendar=require('./school-calendar');
 const order=['PG','LKG','UKG','1ST','2ND','3RD','4TH','5TH','6TH','7TH','8TH','9TH','10TH','11TH','12TH'];
 const schema=`
 CREATE TABLE IF NOT EXISTS student_session_profiles (
@@ -16,13 +17,13 @@ CREATE TABLE IF NOT EXISTS student_session_history (
 );
 ALTER TABLE student_session_profiles ADD COLUMN IF NOT EXISTS admission_date DATE;
 INSERT INTO student_session_profiles(user_email,student_id,start_year)
- SELECT user_email,id,EXTRACT(YEAR FROM (NOW() AT TIME ZONE 'Asia/Kolkata' - INTERVAL '3 months'))::integer FROM students
+ SELECT user_email,id,EXTRACT(YEAR FROM (NOW() AT TIME ZONE 'Asia/Kolkata' - make_interval(months=>COALESCE((SELECT academic_start_month FROM user_settings WHERE email=students.user_email),4)-1)))::integer FROM students
  ON CONFLICT DO NOTHING;
 `;
 const yearForDate=(date=new Date())=>{
  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'numeric'}).formatToParts(date);
  const year=Number(parts.find(x=>x.type==='year').value),month=Number(parts.find(x=>x.type==='month').value);
- return year-(month<4?1:0);
+ return year-(month<calendar.month()?1:0);
 };
 const yearLabel=y=>y+'-'+(Number(y)+1);
 const clean=raw=>String(raw||'').trim().toUpperCase().replace(/\s+/g,' ');
@@ -74,6 +75,7 @@ async function needsSync(db,email,target=yearForDate()){
  return r.rows[0].pending;
 }
 async function ensure(c,email,target=yearForDate()){
+ if(await calendar.read(c,email)!==calendar.month())throw schoolError('Academic calendar changed. Refresh and retry.');
  // Caller holds the same per-school advisory lock as student, fee and backup writes.
  // A profile inserted here is already in the target year, so it cannot
  // be a promotion candidate. Combine both statements in one network trip.
@@ -172,7 +174,7 @@ async function validateAdmissionChange(c,email,id,previous,next){
  )
  SELECT (SELECT MIN(payment_date)::text FROM receipts) AS first_payment,
  (SELECT MIN(left(academic_year,4)::int) FROM allocated WHERE academic_year~'^[0-9]{4}') AS first_year,
- (SELECT MIN((left(academic_year,4)::int+CASE WHEN month<'04' THEN 1 ELSE 0 END)::text||'-'||month)
+ (SELECT MIN((left(academic_year,4)::int+CASE WHEN month<(SELECT lpad(COALESCE((SELECT academic_start_month FROM user_settings WHERE email=$1),4)::text,2,'0')) THEN 1 ELSE 0 END)::text||'-'||month)
   FROM discounts WHERE academic_year~'^[0-9]{4}' AND month~'^(0[1-9]|1[0-2])$') AS first_discount_month`,[email,id])).rows[0];
  // Accept unchanged historical inconsistencies and corrections toward a valid
  // timeline. Never create or worsen a conflict, even if some old records are

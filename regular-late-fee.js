@@ -59,7 +59,7 @@ async function classPolicies(c,email,year=null){
  const r=await c.query('SELECT class_key,start_year,effective_month,amount,due_day FROM regular_class_late_fee_rules WHERE user_email=$1 AND ($2::int IS NULL OR start_year<=$2) ORDER BY start_year,effective_month',[email,year]);return r.rows;
 }
 function policiesForYear(policies,key,year){
- const local=policies.filter(p=>p.class_key===key&&p.start_year===year),prior=policies.filter(p=>p.class_key===key&&p.start_year<year).at(-1),start=year+'-04';
+ const local=policies.filter(p=>p.class_key===key&&p.start_year===year),prior=policies.filter(p=>p.class_key===key&&p.start_year<year).at(-1),start=sessionMonths(year)[0];
  return [...(prior&&!local.some(p=>p.effective_month===start)?[{...prior,start_year:year,effective_month:start,inherited:true}]:[]),...local];
 }
 async function rulesFor(c,email,sid=null,year=null){

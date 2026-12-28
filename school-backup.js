@@ -119,6 +119,8 @@ module.exports = (route, secret, audit) => {
         if (featureLocks.size) throw platform.lockedError([...featureLocks][0]);
         if (archive?.version !== 2 || archive.email !== email || sign(archive) !== signature)
             throw invalid('Use an unmodified backup from this school.');
+        const backupStart=Number(archive.data?.user_settings?.[0]?.academic_start_month||4);
+        if(backupStart!==await require('./school-calendar').read(c,email))throw invalid('Backup academic session differs from this school calendar. Restore cannot reinterpret historical records.');
         await c.query("SET LOCAL app.audit_suppress = 'on'");
         // A merge can skip a changed supporting payout while restoring its
         // historical refund. Check the final merged ledger, including all
@@ -257,7 +259,7 @@ module.exports = (route, secret, audit) => {
                         !old.rows.some(({ item }) =>
                             cols.every((k) => {
                                 // Old signed archives predate optional expense metadata. Treat absence as null.
-                                if(t==='user_settings'&&['school_address','school_pan','school_phone','school_contact_email'].includes(k)&&!Object.hasOwn(row,k))return true;
+                                if(t==='user_settings'&&['school_address','school_pan','school_phone','school_contact_email','academic_start_month'].includes(k)&&!Object.hasOwn(row,k))return true;
                                 if(t==='staff_attendance_rules'&&['school_location','attendance_enabled','attendance_generation','auto_resume_from'].includes(k)&&!Object.hasOwn(savedRow,k))return true;
                                 if(t==='extra_fee_payments'&&k==='uniform_item'&&!Object.hasOwn(savedRow,k))return true;
                                 if(t==='school_supply_issues'&&['issued_unit_price','purchase_cost','costed_quantity','voided_at','voided_receipts'].includes(k)&&!Object.hasOwn(savedRow,k))return true;
