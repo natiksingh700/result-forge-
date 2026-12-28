@@ -34,10 +34,12 @@ async function uniformBalances(db,email,student){
  SELECT b.academic_year,b.amount,COALESCE(p.paid,0) AS paid,GREATEST(b.amount-COALESCE(p.paid,0),0) AS due FROM billed b LEFT JOIN paid p USING(academic_year) ORDER BY b.academic_year DESC`,[email,student]);
  return result.rows;
 }
-async function uniformIssues(db,email,student){
- return (await db.query(`SELECT id,academic_year,item,size,quantity,amount,issued_unit_price,issued_at FROM school_supply_issues
-  WHERE user_email=$1 AND student_id=$2 AND fee_type='uniform' ORDER BY issued_at DESC,id`,[email,student])).rows;
+async function supplyIssues(db,email,student,type){
+ return (await db.query(`SELECT id,academic_year,category,item,size,quantity,amount,issued_unit_price,issued_at FROM school_supply_issues
+  WHERE user_email=$1 AND student_id=$2 AND fee_type=$3 ORDER BY issued_at DESC,id`,[email,student,typeOK(type)])).rows;
 }
+const uniformIssues=(db,email,student)=>supplyIssues(db,email,student,'uniform');
+const materialIssues=(db,email,student)=>supplyIssues(db,email,student,'material');
 function service(recordPayment,audit){
  const log=async(c,email,actor,event)=>audit(roleReq(email,actor),{...event,summary:event.summary+(actor?.staff_name?' · Entered by '+actor.staff_name:' · Admin')},c);
  async function read(c,email,type){
@@ -81,7 +83,7 @@ function service(recordPayment,audit){
   return {requestId,amount:paid,paymentDate:b.paymentDate,paymentTime:b.paymentTime,paymentMode:b.paymentMode,transactionId:b.transactionId||'',remarks:remarks||'',quantity,uniformSize:stock.size==null?undefined:Number(stock.size),materialCategory:stock.category,materialItem:stock.item};
  }
  async function issue(c,email,type,b,actor){
-  type=typeOK(type);const id=uuid(b.requestId),stockId=uuid(b.stockId),sid=String(b.studentId||''),quantity=integer(b.quantity,1,999),paid=amount(b.paidAmount??0);let total=type==='uniform'&&b.amount==null?null:amount(b.amount);
+  type=typeOK(type);const id=uuid(b.requestId),stockId=uuid(b.stockId),sid=String(b.studentId||''),quantity=integer(b.quantity,1,999),paid=amount(b.paidAmount??0);let total=b.amount==null?null:amount(b.amount);
   const chargeMode=type==='uniform'?'add':b.chargeMode;if(!['included','add'].includes(chargeMode))throw fail('Choose whether material charge is already in the opening balance.');
   const expectedBalance=type==='material'&&Object.hasOwn(b,'materialBalanceExpected')?(b.materialBalanceExpected===null?null:amount(b.materialBalanceExpected)):undefined;
   if(total!==null&&paid>total)throw fail('Payment cannot exceed this purchase amount. Record other dues separately.');
@@ -93,12 +95,12 @@ function service(recordPayment,audit){
   const s=await activeStudent(c,email,sid);await school.validateFeeAllocation(c,email,s.id,year());
   const stock=(await c.query('SELECT * FROM school_supply_stock WHERE user_email=$1 AND fee_type=$2 AND id=$3 FOR UPDATE',[email,type,stockId])).rows[0];
   if(!stock)throw fail('Stock item not found.',404);if(stock.remaining<quantity)throw fail('Not enough stock. Refresh the inventory.',409);
-  // The admin stock rate is the only source of uniform charges. The submitted
-  // total is a displayed-price confirmation, not authority to alter the fee.
-  const configuredRate=type==='uniform'?Number(stock.unit_price):null;
-  if(type==='uniform'){
+  // Saved inventory rate is authoritative for both supply types. The submitted
+  // total only confirms the displayed price; never rewrite older issues.
+  const configuredRate=Number(stock.unit_price);
+  {
    const computed=amount(Math.round(configuredRate*100)*quantity/100);
-   if(total!==null&&Math.round(total*100)!==Math.round(computed*100))throw fail('The uniform fee must match the saved size rate × quantity (₹'+computed+'). Refresh the stock and review the amount.',409);
+   if(total!==null&&Math.round(total*100)!==Math.round(computed*100))throw fail('The '+type+' fee must match the saved item rate × quantity (₹'+computed+'). Refresh the stock and review the amount.',409);
    total=computed;
   }
   if(paid>total)throw fail('Payment cannot exceed this purchase amount. Record other dues separately.');
@@ -155,4 +157,4 @@ function installMember({pool,memberRoute,service:s}){
  memberRoute('post','/supply/:type/issue',run('issue'));
  memberRoute('post','/supply/:type/payment',run('payment'));
 }
-module.exports={schema,service,installAdmin,installMember,uniformBalances,uniformIssues};
+module.exports={schema,service,installAdmin,installMember,uniformBalances,uniformIssues,materialIssues};

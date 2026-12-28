@@ -39,3 +39,5 @@ html.rf-android-app #rpAppNav[data-tab-count="9"] button{flex:0 0 55px;min-width
  .rf-supply-root .supply-card:not(.supply-stock-card){padding:8px;font-size:13px}
  .rf-supply-root .supply-stock-group-head{font-size:13px;padding:8px}
 }
+
+#materialIssuedHistory{margin:14px 0}#materialIssueOpen{margin:8px 0}.rf-supply-root .supply-stock-rows>[data-add-stock-category]{justify-self:start;font-size:12px;padding:7px 10px}

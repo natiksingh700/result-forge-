@@ -2,6 +2,7 @@
 'use strict';
 const text=(tag,value,cls)=>{const n=document.createElement(tag);if(value!=null)n.textContent=value;if(cls)n.className=cls;return n;};
 const money=n=>Number(n||0).toLocaleString('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2});
+const materialCategories=['Books','Notebooks','Diary'];
 const title=t=>t==='uniform'?'Uniform Records':'Material Records';
 const now=()=>({date:new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),time:new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date())});
 const itemLabel=x=>[x.category,x.item,x.size!=null?'Size '+Number(x.size):''].filter(Boolean).join(' · ');
@@ -26,12 +27,12 @@ function create(root,api,onCommit=()=>{}){
  function selected(){return data?.students.find(s=>s.id===field('student').value);}
  function stock(id){return data?.stock.find(x=>x.id===id);}
  function showFields(){for(const n of root.querySelectorAll('[data-only]'))n.hidden=n.dataset.only!==kind||n.dataset.manual==='yes'&&!!forms.payment.elements.stockId.value;for(const n of root.querySelectorAll('[data-only] input,[data-only] select'))n.disabled=n.closest('[data-only]').hidden;
- const uniform=kind==='uniform';forms.issue.elements.amount.readOnly=uniform;forms.stock.elements.unitPrice.readOnly=uniform&&!isAdmin;
- part('stockHeading').textContent=uniform?'Uniform stock by name & size':'Available stock by category';
- part('stockHint').textContent=uniform?(isAdmin?'Add stock names such as Shirt, Trousers or Dress, and set the fee for each size. Open a stock name to see remaining quantities.':'Open a stock name to see each size. Edit counts and reorder notes; Admin sets fee rates.'):'Open a category to see named stock items, remaining quantities and reorder notes.';
- part('rateLabel').textContent=uniform?'Uniform fee per piece (₹)':'Unit price (₹)';
- part('issueAmountLabel').textContent=uniform?'Issued fee (size rate × quantity)':'Purchase amount (₹)';
- part('stockDetails').querySelector('summary').textContent=uniform?(isAdmin?'Add / edit stock name, size & fee':'Edit stock count or reorder note'):'Add / edit stock item';
+ const uniform=kind==='uniform';forms.issue.elements.amount.readOnly=true;forms.stock.elements.unitPrice.readOnly=uniform&&!isAdmin;
+ part('stockHeading').textContent=uniform?'Uniform stock by name & size':'Material stock by category & item';
+ part('stockHint').textContent=uniform?(isAdmin?'Add stock names such as Shirt, Trousers or Dress, and set the fee for each size. Open a stock name to see remaining quantities.':'Open a stock name to see each size. Edit counts and reorder notes; Admin sets fee rates.'):'Books, notebooks and diaries have separate stock. Set the fee per item and issue at the saved rate.';
+ part('rateLabel').textContent=uniform?'Uniform fee per piece (₹)':'Material fee per item (₹)';
+ part('issueAmountLabel').textContent=uniform?'Issued fee (size rate × quantity)':'Issued fee (item rate × quantity)';
+ part('stockDetails').querySelector('summary').textContent=uniform?(isAdmin?'Add / edit stock name, size & fee':'Edit stock count or reorder note'):'Add / edit material stock and fee';
  q('[data-action=newStock]').hidden=uniform&&!isAdmin;forms.stock.hidden=uniform&&!isAdmin&&!edit;
  }
  function resetStock(){edit=null;stockDraft=crypto.randomUUID();forms.stock.reset();forms.stock.elements.item.readOnly=false;forms.stock.elements.category.readOnly=false;forms.stock.elements.size.readOnly=false;delete requestCache.stock;showFields();}
@@ -41,8 +42,8 @@ function create(root,api,onCommit=()=>{}){
  function calcAmount(){const p=stock(forms.issue.elements.stockId.value);forms.issue.elements.amount.value=p?Math.round(Number(p.unit_price)*Number(forms.issue.elements.quantity.value||0)*100)/100:0;}
  function cards(where,arr){where.replaceChildren(...arr.map(([name,value,accent])=>{const d=text('div',null,'supply-stat');d.append(text('small',name),text('strong',value,accent?'rf-fee-due-pulse':''));return d;}));}
  function renderBalances(){const st=selected();cards(part('balance'),st?[['Fee / issued balance',st.amount==null?'Not set':money(st.amount)],['Paid',money(st.paid)],['Due',st.due==null?'Not set':money(st.due),Number(st.due)>0]]:[['Student','Select a student']]);
- const box=part('issued');box.replaceChildren();if(!st||kind!=='uniform')return;
- const rows=data.issues.filter(i=>i.student_id===st.id);box.append(text('h4','Uniforms issued to '+st.name));for(const i of rows){const row=text('article',null,'supply-card');row.append(text('strong',itemLabel(i)+' × '+i.quantity+' · '+money(i.amount)),text('small',(i.issued_unit_price==null?'Recorded issue total':money(i.issued_unit_price)+' per piece at issue')+' · '+new Date(i.issued_at).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'})));box.append(row);}if(!rows.length)box.append(text('p','No uniforms issued in this session.'));}
+ const box=part('issued');box.replaceChildren();if(!st)return;
+ const rows=data.issues.filter(i=>i.student_id===st.id);box.append(text('h4',(kind==='uniform'?'Uniforms':'Materials')+' issued to '+st.name));for(const i of rows){const row=text('article',null,'supply-card');row.append(text('strong',itemLabel(i)+' × '+i.quantity+' · '+money(i.amount)),text('small',(i.issued_unit_price==null?'Recorded issue total':money(i.issued_unit_price)+' per piece at issue')+' · '+new Date(i.issued_at).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'})));box.append(row);}if(!rows.length)box.append(text('p','No '+kind+' stock issued in this session.'));}
  function openIssueFor(id){pendingStudent=String(id);if(data)render();}
  function openStockSettings(){part('stockDetails').open=true;part('stockDetails').scrollIntoView({block:'nearest'});}
 
@@ -56,6 +57,7 @@ function create(root,api,onCommit=()=>{}){
  function renderStock(){
   const box=part('stock'),groups=new Map();
   for(const p of data.stock){const name=stockGroup(p),key=name.toLowerCase();if(!groups.has(key))groups.set(key,{name,items:[]});groups.get(key).items.push(p);}
+  if(kind==='material')for(const name of materialCategories){const key=name.toLowerCase();if(!groups.has(key))groups.set(key,{name,items:[]});}
   const entries=[...groups].sort((a,b)=>a[1].name.localeCompare(b[1].name,undefined,{numeric:true}));
   box.replaceChildren();
   for(const [key,g] of entries){
@@ -63,7 +65,7 @@ function create(root,api,onCommit=()=>{}){
    const total=g.items.reduce((n,p)=>n+Number(p.remaining),0),head=text('summary',null,'supply-stock-group-head');
    const label=text('span',g.name,'supply-stock-name'),count=text('span',total+' remaining','supply-stock-count');
    head.append(label,count,text('small',g.items.length+(kind==='uniform'?' sizes':' items'),'supply-stock-subtitle'));folder.append(head);
-   folder.open=stockOpen.has(key)?stockOpen.get(key):true;
+   folder.open=stockOpen.has(key)?stockOpen.get(key):g.items.length>0;
    folder.ontoggle=()=>{if(folder.isConnected)stockOpen.set(key,folder.open);};
    const rows=text('div',null,'supply-stock-rows');
    for(const p of g.items){
@@ -73,13 +75,14 @@ function create(root,api,onCommit=()=>{}){
     const controls=text('div',null,'supply-stock-controls');controls.append(text('strong',p.remaining+' left',Number(p.remaining)===0?'supply-stock-empty':''));
     const b=text('button','Edit stock','btn-secondary');b.type='button';b.onclick=()=>{edit=p;const f=forms.stock;for(const k of ['category','item','size','remaining','note'])f.elements[k].value=p[k]??'';f.elements.unitPrice.value=p.unit_price;f.elements.item.readOnly=true;f.elements.category.readOnly=true;f.elements.size.readOnly=true;part('stockDetails').open=true;delete requestCache.stock;showFields();f.scrollIntoView({block:'nearest'});};controls.append(b);row.append(info,controls);rows.append(row);
    }
+   if(kind==='material'){const add=text('button','Add '+g.name+' item','btn-secondary');add.type='button';add.dataset.addStockCategory=key;add.onclick=()=>{resetStock();forms.stock.elements.category.value=g.name;part('stockDetails').open=true;forms.stock.elements.item.focus({preventScroll:true});forms.stock.scrollIntoView({block:'nearest'});};rows.append(add);}
    folder.append(rows);box.append(folder);
   }
   if(!box.children.length)box.append(text('p',kind==='uniform'&&!isAdmin?'No uniform sizes yet. Ask Admin to set stock and fee rates.':'No stock yet. Add an item or size.'));
  }
  function render(){if(!data)return;part('body').hidden=false;cards(part('overview'),[['Stock remaining',String(data.stock.reduce((n,x)=>n+x.remaining,0))],['Items issued',String(data.issues.reduce((n,x)=>n+x.quantity,0))],['Collected this session',money(data.payments.reduce((n,x)=>n+Math.round(Number(x.amount)*100),0)/100)]]);renderStock();
 
-  options(field('class'),[...new Set(data.students.map(s=>s.class).filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).map(c=>[c,c]),'All classes');renderStudentOptions();if(pendingStudent){const p=data.students.find(x=>x.id===pendingStudent);pendingStudent=null;if(p){field('class').value=p.class||'';renderStudentOptions();field('student').value=p.id;renderBalances();setChargeMode();part('issueDetails').open=true;part('issueDetails').scrollIntoView({block:'nearest'});}}if(chargeModeDefault){setChargeMode();chargeModeDefault=false;}for(const k of ['issue','payment'])options(forms[k].elements.stockId,data.stock.map(p=>[p.id,itemLabel(p)+(k==='issue'?' ('+p.remaining+' left · '+money(p.unit_price)+'/piece)':'')]),k==='issue'?'Choose stock':'Manual item details');if(!forms.issue.elements.paymentDate.value)times(forms.issue);if(!forms.payment.elements.paymentDate.value)times(forms.payment);renderReceipts();renderSummary();showFields();if(kind==='uniform')calcAmount();
+  options(field('class'),[...new Set(data.students.map(s=>s.class).filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).map(c=>[c,c]),'All classes');renderStudentOptions();if(pendingStudent){const p=data.students.find(x=>x.id===pendingStudent);pendingStudent=null;if(p){field('class').value=p.class||'';renderStudentOptions();field('student').value=p.id;renderBalances();setChargeMode();part('issueDetails').open=true;part('issueDetails').scrollIntoView({block:'nearest'});}}if(chargeModeDefault){setChargeMode();chargeModeDefault=false;}for(const k of ['issue','payment'])options(forms[k].elements.stockId,data.stock.map(p=>[p.id,itemLabel(p)+(k==='issue'?' ('+p.remaining+' left · '+money(p.unit_price)+'/piece)':'')]),k==='issue'?'Choose stock':'Manual item details');if(!forms.issue.elements.paymentDate.value)times(forms.issue);if(!forms.payment.elements.paymentDate.value)times(forms.payment);renderReceipts();renderSummary();showFields();calcAmount();
  }
  async function refresh(quiet=false){if(!kind||loading||busy||!active)return;loading=true;const v=generation,t=kind;try{if(!quiet&&!data)say('Loading school records…');const r=await api('/supply/'+t);if(v!==generation||!active)return;const changed=!data||JSON.stringify(data)!==JSON.stringify(r);data=r;if(changed)render();if(!quiet)say('Records synced.');}catch(e){if(v===generation){if(e.status===403){data=null;part('body').hidden=true;}say(e.message,true);}}finally{loading=false;if(v!==generation&&active&&kind)setTimeout(()=>refresh(true),0);}}
  function selectType(type){if(!allowed.includes(type)||type===kind)return;generation++;kind=type;data=null;stockOpen.clear();summaryOpen=false;part('body').hidden=true;field('class').replaceChildren();field('student').replaceChildren();pendingStudent=null;resetStock();resetTransaction('issue');resetTransaction('payment');showFields();renderTabs();refresh();}
