@@ -21,7 +21,7 @@ if(admin){
     rights.replaceChildren();
     for(const name of presets[role.value]||[]){
      const line=node('label'),box=node('input');box.type='checkbox';box.value=name;box.style.width='auto';box.checked=(saved||defaults[role.value]||[]).includes(name);
-     line.style.cssText='display:flex;align-items:center;gap:8px;padding:4px 0;';line.append(box,labels[name]||name);rights.append(line);
+     line.style.cssText='display:flex;align-items:center;gap:8px;padding:4px 0;';if(name==='opening'||name==='transport_opening'){line.style.display='none';box.checked=!!saved?.includes(name);}line.append(box,labels[name]||name);rights.append(line);
     }
    }
    staff.onchange=()=>{const p=rows[staff.selectedIndex];role.value=p.access_role||'None';show(p.rights);};role.onchange=()=>show();staff.onchange();
@@ -58,7 +58,7 @@ window.rfStaffFees=async(api,member)=>{
  function details(title){const section=node('details');section.className='rf-fee-office-section';section.append(node('summary',title));return section;}
  function controls(t){
   const pre=prefix(t),title=t==='transport'?'Transportation fees':'School fees';
-  if(!config.rights.some(x=>x===pre+'receive'||x===pre+'history'||x===pre+'export'||x===pre+'discount'||x===pre+'opening'))return;
+  if(!config.rights.some(x=>x===pre+'receive'||x===pre+'history'||x===pre+'export'||x===pre+'discount'))return;
   const section=details(title),list=node('div'),canAct=x=>can(pre+x);
   async function history(){
    if(!canAct('history'))return;
@@ -100,7 +100,7 @@ window.rfStaffFees=async(api,member)=>{
     }catch(e){alert(e.message);}finally{submit.disabled=false;}
    });receive.append(wrap,field('Amount',amount),field('Payment mode',mode));if(t==='school')receive.append(field('Fee category',component));receive.append(submit);section.append(receive);
   }
-  for(const action of ['discount','opening'])if(canAct(action)){
+  for(const action of ['discount'])if(canAct(action)){
    const form=details(config.labels[pre+action]),{wrap,student}=studentChooser(t==='transport'),amount=input('Amount in rupees',{inputMode:'decimal'}),reason=input('Required explanation'),month=select(config.months.map(m=>[new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}),m.slice(5)]));
    const submit=button('Preview change',async()=>{
     if(!student.value||!amount.value.trim()||!reason.value.trim())return alert('Choose a student, amount and reason.');

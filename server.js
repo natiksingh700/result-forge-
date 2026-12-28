@@ -1305,11 +1305,11 @@ app.post('/api/settings', requireAuth, async (req, res) => {
 // ---------------- STUDENTS ENDPOINTS ---------------- //
 
 
-const rosterSQL=`SELECT s.*,p.start_year AS "academicYearStart",p.admission_year AS "admissionYearStart",p.admission_date::text AS "admissionDate",p.completed AS "academicCompleted",r.roll_number AS "portalRollNumber",(pc.member_id IS NOT NULL) AS "portalEnabled",(pc.temporary_password IS NOT NULL) AS "portalInitialAvailable" FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id LEFT JOIN portal_roll_numbers r ON r.user_email=s.user_email AND r.role='student' AND r.member_id=s.id LEFT JOIN portal_credentials pc ON pc.user_email=s.user_email AND pc.role='student' AND pc.member_id=s.id WHERE s.user_email=$1 ORDER BY s.id`;
+const rosterSQL=`SELECT s.*,p.start_year AS "academicYearStart",p.admission_year AS "admissionYearStart",p.admission_date::text AS "admissionDate",p.admission_date_precision AS "admissionDatePrecision",p.completed AS "academicCompleted",r.roll_number AS "portalRollNumber",(pc.member_id IS NOT NULL) AS "portalEnabled",(pc.temporary_password IS NOT NULL) AS "portalInitialAvailable" FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id LEFT JOIN portal_roll_numbers r ON r.user_email=s.user_email AND r.role='student' AND r.member_id=s.id LEFT JOIN portal_credentials pc ON pc.user_email=s.user_email AND pc.role='student' AND pc.member_id=s.id WHERE s.user_email=$1 ORDER BY s.id`;
 const rosterVersion=rows=>crypto.createHash('sha256').update(JSON.stringify(rows.map(({portalRollNumber,portalEnabled,portalInitialAvailable,...row})=>row))).digest('hex');
 const rosterView=rows=>rows.map(r=>({
     ...r,resultData:undefined,subjects:JSON.parse(r.subjects||'[]'),...JSON.parse(r.resultData||'{}'),
-    academicYearStart:r.academicYearStart,admissionYearStart:r.admissionYearStart,admissionDate:r.admissionDate,academicCompleted:r.academicCompleted,portalRollNumber:r.portalRollNumber,portalEnabled:r.portalEnabled,portalInitialAvailable:r.portalInitialAvailable
+    academicYearStart:r.academicYearStart,admissionYearStart:r.admissionYearStart,admissionDate:r.admissionDate,admissionDatePrecision:r.admissionDate?r.admissionDatePrecision:null,academicCompleted:r.academicCompleted,portalRollNumber:r.portalRollNumber,portalEnabled:r.portalEnabled,portalInitialAvailable:r.portalInitialAvailable
 }));
 async function rosterSnapshot(c,email){
     const rows=(await c.query(rosterSQL,[email])).rows;
@@ -1417,7 +1417,7 @@ app.patch('/api/students/:id', requireAuth, async (req, res) => {
             await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[user_email]);
             await academic.ensure(c,user_email);
             checkRosterVersion(req,(await c.query(rosterSQL,[user_email])).rows);
-            const profile=(await c.query('SELECT start_year,admission_year,admission_date::text,completed FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[user_email,studentId])).rows[0];
+            const profile=(await c.query('SELECT start_year,admission_year,admission_date::text,admission_date_precision,completed FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[user_email,studentId])).rows[0];
             if(!profile)return {rowCount:0,rows:[]};
             if(req.body.academicYearStart!=null&&Number(req.body.academicYearStart)!==profile.start_year)return {stale:true};
             const previous=new Map((await c.query('SELECT id,"studentName","classSection","fatherName","motherName",address,dob,"resultData" FROM students WHERE user_email=$1',[user_email])).rows.map(row=>[String(row.id),row]));
@@ -1444,12 +1444,12 @@ app.patch('/api/students/:id', requireAuth, async (req, res) => {
             );
             if(updated.rowCount){
                 if(req.body.transportStartMonth!==undefined)await platform.assertUnlocked(c,user_email,'transport_fee');
-                await academic.setAdmission(c,user_email,studentId,req.body.newAdmission,req.body.admissionDate);
+                await academic.setAdmission(c,user_email,studentId,req.body.newAdmission,req.body.admissionDate,req.body.admissionDatePrecision);
                 await require('./transport-data').recordRouteChange(c,user_email,{...old,completed:profile.completed},{...updated.rows[0],completed:profile.completed},profile.start_year,new Date(),req.body.transportStartMonth);
             }
-            updated.profile=(await c.query('SELECT start_year AS "academicYearStart",admission_year AS "admissionYearStart",admission_date::text AS "admissionDate",completed AS "academicCompleted" FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[user_email,studentId])).rows[0];
-            if((dobChanged||updated.profile?.admissionDate!==profile.admission_date)&&!school.birthBeforeAdmission(nextDob,updated.profile?.admissionDate))throw Object.assign(Error('Date of birth must be before the actual admission date.'),{studentValidation:true});
-            if(updated.profile?.admissionYearStart!==profile.admission_year||updated.profile?.admissionDate!==profile.admission_date)await writeAuditEvent(req,{category:'fee',action:'edited',entityType:'admission_status',entityId:studentId,studentId,studentName,classSection,summary:'Admission status changed · '+studentName,beforeData:{admissionYear:profile.admission_year,admissionDate:profile.admission_date},afterData:{admissionYear:updated.profile.admissionYearStart,admissionDate:updated.profile.admissionDate}},c);
+            updated.profile=(await c.query('SELECT start_year AS "academicYearStart",admission_year AS "admissionYearStart",admission_date::text AS "admissionDate",admission_date_precision AS "admissionDatePrecision",completed AS "academicCompleted" FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[user_email,studentId])).rows[0];
+            if((dobChanged||updated.profile?.admissionDate!==profile.admission_date||updated.profile?.admissionDatePrecision!==profile.admission_date_precision)&&!school.birthBeforeAdmission(nextDob,updated.profile?.admissionDate,updated.profile?.admissionDatePrecision))throw Object.assign(Error('Date of birth must be before the actual admission date.'),{studentValidation:true});
+            if(updated.profile?.admissionYearStart!==profile.admission_year||updated.profile?.admissionDate!==profile.admission_date||updated.profile?.admissionDatePrecision!==profile.admission_date_precision)await writeAuditEvent(req,{category:'fee',action:'edited',entityType:'admission_status',entityId:studentId,studentId,studentName,classSection,summary:'Admission status changed · '+studentName,beforeData:{admissionYear:profile.admission_year,admissionDate:profile.admission_date,admissionDatePrecision:profile.admission_date_precision},afterData:{admissionYear:updated.profile.admissionYearStart,admissionDate:updated.profile.admissionDate,admissionDatePrecision:updated.profile.admissionDatePrecision}},c);
             updated.snapshot=await rosterSnapshot(c,user_email);
             return updated;
         });
@@ -1562,8 +1562,8 @@ app.post('/api/students', requireAuth, async (req, res) => {
                 const priorStudent=oldStudents.get(String(student.id));
                 if(student.dob===undefined&&priorStudent)student.dob=priorStudent.dob;
                 if(student.dob!==priorStudent?.dob&&!school.dobOK(student.dob))throw Error('Enter a valid date of birth, not a future date.');
-                const proposedAdmission=student.admissionDate===undefined?priorStudent?.admissionDate:student.admissionDate;
-                if((!priorStudent||student.dob!==priorStudent.dob||proposedAdmission!==priorStudent.admissionDate)&&!school.birthBeforeAdmission(student.dob,proposedAdmission))
+                const proposedAdmission=academic.admissionInput(student.admissionDate,student.admissionDatePrecision,priorStudent);
+                if((!priorStudent||student.dob!==priorStudent.dob||proposedAdmission.date!==priorStudent.admissionDate||proposedAdmission.precision!==priorStudent.admissionDatePrecision)&&!school.birthBeforeAdmission(student.dob,proposedAdmission.date,proposedAdmission.precision))
                     throw Error('Date of birth must be before the actual admission date.');
                 const old=JSON.parse(priorStudent?.resultData||'{}');
                 const changedContact={};
@@ -1584,14 +1584,14 @@ app.post('/api/students', requireAuth, async (req, res) => {
         const rows = students.map(s => {
             const {
                 id, user_email: ignoredEmail, studentName, classSection,
-                fatherName, motherName, address, dob, subjects, resultData: ignoredRaw, academicYearStart, admissionYearStart, admissionDate, academicCompleted, newAdmission, transportStartMonth, ...resultData
+                fatherName, motherName, address, dob, subjects, resultData: ignoredRaw, academicYearStart, admissionYearStart, admissionDate, admissionDatePrecision, academicCompleted, newAdmission, transportStartMonth, ...resultData
             } = s;
             const prior=oldStudents.get(String(id)),priorResult=JSON.parse(prior?.resultData||'{}');
             for(const k of ['usesTransport','mobileNumber','category','admitCardNo'])if(resultData[k]===undefined&&priorResult[k]!==undefined)resultData[k]=priorResult[k];
             return {
                 id: String(id ?? crypto.randomUUID()),
                 newAdmission: newAdmission!==false,
-                admissionDate,admissionYearStart,transportStartMonth,
+                admissionDate,admissionDatePrecision,admissionYearStart,transportStartMonth,
                 studentName: studentName || '',
                 classSection: classSection || '',
                 fatherName: fatherName || '',
@@ -1641,9 +1641,9 @@ app.post('/api/students', requireAuth, async (req, res) => {
             }
         }
         for(const row of rows){
-            if(!oldStudents.has(String(row.id)))await academic.enroll(client,user_email,row.id,row.newAdmission,academic.yearForDate(),row.admissionDate,row.admissionYearStart);
-            else if(row.admissionDate!==undefined&&row.admissionDate!==(oldStudents.get(String(row.id)).admissionDate??null))
-                await academic.setAdmission(client,user_email,row.id,undefined,row.admissionDate);
+            if(!oldStudents.has(String(row.id)))await academic.enroll(client,user_email,row.id,row.newAdmission,academic.yearForDate(),row.admissionDate,row.admissionYearStart,row.admissionDatePrecision);
+            else if(row.admissionDate!==undefined&&(row.admissionDate!==(oldStudents.get(String(row.id)).admissionDate??null)||row.admissionDatePrecision&&row.admissionDatePrecision!==oldStudents.get(String(row.id)).admissionDatePrecision))
+                await academic.setAdmission(client,user_email,row.id,undefined,row.admissionDate,row.admissionDatePrecision);
         }
         // Capture adds, removals and meaningful edits from the bulk-save path (results, fee fields and student details).
         const newIds = new Set(rows.map(r => String(r.id)));
@@ -1689,7 +1689,7 @@ app.post('/api/students', requireAuth, async (req, res) => {
         for (const [id, old] of oldStudents) {
             if (!appendOnly&&!newIds.has(id)) await auditInsert({category:'student',action:'deleted',entityType:'student',studentId:id,studentName:old.studentName,classSection:old.classSection,summary:'Student record removed: '+(old.studentName||id),beforeData:old});
         }
-        const profiles=(await client.query('SELECT p.student_id AS id,p.start_year AS "academicYearStart",p.admission_year AS "admissionYearStart",p.admission_date::text AS "admissionDate",p.completed AS "academicCompleted" FROM student_session_profiles p JOIN students s ON s.user_email=p.user_email AND s.id=p.student_id WHERE p.user_email=$1',[user_email])).rows;
+        const profiles=(await client.query('SELECT p.student_id AS id,p.start_year AS "academicYearStart",p.admission_year AS "admissionYearStart",p.admission_date::text AS "admissionDate",p.admission_date_precision AS "admissionDatePrecision",p.completed AS "academicCompleted" FROM student_session_profiles p JOIN students s ON s.user_email=p.user_email AND s.id=p.student_id WHERE p.user_email=$1',[user_email])).rows;
         const snapshot=await rosterSnapshot(client,user_email);
         await client.query('COMMIT');
         res.json({ message: "Database saved successfully",sessions:profiles,...snapshot });
@@ -1714,7 +1714,8 @@ app.post('/api/migrate', requireAuth, async (req, res) => {
         for(const student of students){
             if(!student||typeof student!=='object'||Array.isArray(student))throw Error('Every student must be a valid record.');
             if(!school.dobOK(student.dob))throw Error('Enter a valid date of birth, not a future date.');
-            if(!school.birthBeforeAdmission(student.dob,student.admissionDate))throw Error('Date of birth must be before the actual admission date.');
+            const input=academic.admissionInput(student.admissionDate,student.admissionDatePrecision);
+            if(!school.birthBeforeAdmission(student.dob,input.date,input.precision))throw Error('Date of birth must be before the actual admission date.');
             for(const record of [student,...Object.values(student.savedResults||{})])if(record.subjectsData){
                 const {rows,...grades}=require('./results')(record.subjectsData,record.passingPolicy||{min:record.minMarksVal??33});
                 Object.assign(record,grades);
@@ -1744,7 +1745,7 @@ app.post('/api/migrate', requireAuth, async (req, res) => {
             catch(err){throw Object.assign(err,{studentValidation:true});}
             let count=0;
             for (const s of incoming) {
-                const { id, user_email: ue, studentName, classSection, fatherName, motherName, address, dob, subjects, resultData: ignoredRaw, academicYearStart, admissionYearStart, admissionDate, academicCompleted,newAdmission, ...resultData } = s;
+                const { id, user_email: ue, studentName, classSection, fatherName, motherName, address, dob, subjects, resultData: ignoredRaw, academicYearStart, admissionYearStart, admissionDate, admissionDatePrecision, academicCompleted,newAdmission, ...resultData } = s;
                 const inserted = await client.query(
                     `INSERT INTO students (id, user_email, "studentName", "classSection", "fatherName", "motherName", address, dob, subjects, "resultData")
                      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -1752,7 +1753,7 @@ app.post('/api/migrate', requireAuth, async (req, res) => {
                     [id,email,studentName,classSection,fatherName,motherName,address,dob,JSON.stringify(subjects||[]),JSON.stringify(resultData)]
                 );
                 if(!inserted.rowCount)throw Object.assign(Error('Student ID already in use. Review the imported file.'),{studentValidation:true});
-                await academic.enroll(client,email,id,false,academic.yearForDate(),admissionDate,admissionYearStart);
+                await academic.enroll(client,email,id,false,academic.yearForDate(),admissionDate,admissionYearStart,admissionDatePrecision);
                 count++;
             }
             await writeAuditEvent(req, {
@@ -1922,6 +1923,7 @@ app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
             const opts=rules.filter(r=>r.start_year===start);
             const admissionDate=profile?.admission_date?new Date(profile.admission_date).toISOString().slice(0,10):null;
             y.admission_date=admissionDate;
+            y.admission_date_precision=profile?.admission_date_precision||'day';
             const opening=late.openingAmount(y.opening_balance,y.opening_balance_source==='manual',y.base_fee==null?null:{base:y.base_fee,admission:y.admission_fee});
             y.opening_balance=opening.amount;y.opening_balance_automatic=opening.automatic;if(!opening.automatic)y.admission_proration=null;
             const calc=late.calculate({year:start,base:opening.automatic?y.base_fee:opening.amount,admission:opening.automatic?y.admission_fee:0,admissionFirst:opening.automatic&&!!y.admission_prorated,admissionDate,rules:opts,payments:pays.map(p=>({...p,date:new Date(p.payment_date).toISOString().slice(0,10)})),discounts:d,legacyDiscount:!d.length&&!pays.length&&!y.created_at?(h?.legacy_discount??JSON.parse(profile?.resultData||'{}').feeDiscount):0});
@@ -1953,7 +1955,9 @@ app.post('/api/fee-ledger/:studentId/years', requireAuth, async (req, res) => {
             if(!(await c.query('SELECT id FROM students WHERE id=$1 AND user_email=$2 FOR KEY SHARE',[studentId,email])).rowCount) return {rows:[]};
             if((await c.query('SELECT 1 FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=$3',[email,studentId,academicYear.slice(0,4)])).rowCount) return {rows:[]};
             await school.validateFeeAllocation(c,email,studentId,academicYear);
-            return c.query(`INSERT INTO fee_ledger_years (user_email, student_id, academic_year, opening_balance,opening_balance_source) VALUES ($1,$2,$3,$4,'manual') ON CONFLICT DO NOTHING RETURNING academic_year,opening_balance,opening_balance_source,created_at`,[email,studentId,academicYear,openingBalance]);
+            const automatic=req.body?.automatic===true;
+            if(automatic&&openingBalance!==0)throw Object.assign(Error('An automatic session cannot have a separate manual fee amount.'),{status:400});
+            return c.query(`INSERT INTO fee_ledger_years (user_email, student_id, academic_year, opening_balance,opening_balance_source) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING academic_year,opening_balance,opening_balance_source,created_at`,[email,studentId,academicYear,openingBalance,automatic?null:'manual']);
         });
         if (!result.rows.length) return res.status(409).json({ error: 'This academic year folder already exists.' });
         res.status(201).json({ year: result.rows[0] });

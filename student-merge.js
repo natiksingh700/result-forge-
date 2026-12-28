@@ -53,7 +53,7 @@ const keyFor=(r,keys)=>JSON.stringify(keys.map(k=>k==='academic_year'?String(r[k
 const ignored=new Set(['student_id','user_email','id','created_at','updated_at','version','academic_year']);
 function comparable(r){return Object.fromEntries(Object.entries(r).filter(([k])=>!ignored.has(k)));}
 const labels={student_session_profiles:'Admission and session profile',student_session_history:'Academic session history',fee_ledger_years:'School opening balance',fee_ledger_month_discounts:'School discount',regular_late_fee_rules:'Late fee rule',transport_ledger_years:'Transport opening balance',transport_ledger_month_discounts:'Transport discount',transport_ledger_month_charges:'Transport charge',material_fee_balances:'Material fee balance',exam_fee_amounts:'Exam fee',portal_exam_marks:'Exam marks',portal_student_attendance:'Attendance',rf_fee_reminder_consents:'WhatsApp consent',rf_fee_reminder_jobs:'Reminder history',transfer_certificates:'Transfer certificate'};
-const presentationKeys=new Set(['portalRollNumber','portalEnabled','portalInitialAvailable','academicYearStart','admissionYearStart','admissionDate','academicCompleted']);
+const presentationKeys=new Set(['portalRollNumber','portalEnabled','portalInitialAvailable','academicYearStart','admissionYearStart','admissionDate','admissionDatePrecision','academicCompleted']);
 function mergeObject(a,b,conflicts,path='Student details'){
  const result={...a};
  for(const [k,val] of Object.entries(b)){

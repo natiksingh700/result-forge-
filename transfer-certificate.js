@@ -139,7 +139,10 @@
     function fillStudent() {
         const s = students.find(r=>String(r.id)===select.value);
         const values = {name:s?.studentName,admission:s?.admitCardNo,pen:s?.studentPen||s?.panId,apaar:s?.apaar||s?.apaarId||s?.apaarNumber,father:s?.fatherName,mother:s?.motherName,
-            category:s?.category, dob:iso(s?.dob),joined:s?.admissionDate,lastClass:s?.classSection};
+            category:s?.category, dob:iso(s?.dob),joined:s?.admissionDatePrecision==='month'?'':s?.admissionDate,lastClass:s?.classSection};
+        const monthOnly=s?.admissionDatePrecision==='month'&&s.admissionDate;
+        input('joined').required=!!monthOnly;
+        input('joined').title=monthOnly?'Recorded admission month '+s.admissionDate.slice(0,7)+'. Enter the verified actual day before issuing.':'';
         for (const key of Object.keys(fields)) if (!Object.hasOwn(header,key) && !['issued','left'].includes(key))
             input(key).value = values[key] || '';
     }
@@ -247,6 +250,8 @@
     form.onsubmit = e => {
         e.preventDefault();
         draft = {...Object.fromEntries(new FormData(form)),studentId:select.value};
+        const selected=students.find(r=>String(r.id)===select.value);
+        if(selected?.admissionDatePrecision==='month'&&draft.joined?.slice(0,7)!==selected.admissionDate.slice(0,7))return error('Enter the verified admission date within the recorded month '+selected.admissionDate.slice(0,7)+'.');
         if (draft.left > draft.issued || draft.joined > draft.left || (draft.dob && draft.dob >= (draft.joined||draft.left)))
             return error('Check the order of birth, admission, leaving and issue dates.');
         const old = saved.find(row=>row.student_id===draft.studentId);

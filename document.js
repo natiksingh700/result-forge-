@@ -1738,9 +1738,20 @@ document.addEventListener('DOMContentLoaded', async () => {
         mobileNumber:document.getElementById('dbMobileNumber').value.trim(),
         category:document.getElementById('dbCategory').value
     });
-    const admissionDateInput=document.getElementById('dbAdmissionDate');
+    const admissionDateInput=document.getElementById('dbAdmissionDate'),admissionMonthInput=document.getElementById('dbAdmissionMonth'),admissionPrecisionInput=document.getElementById('dbAdmissionPrecision');
+    const admissionMode=()=>admissionPrecisionInput.value==='month'?'month':'day';
+    const admissionValue=()=>admissionMode()==='month'?admissionMonthInput.value:admissionDateInput.value;
+    const readAdmission=()=>({admissionDate:admissionValue()||null,admissionDatePrecision:admissionMode()});
+    function updateAdmissionMode(transfer=false){const month=admissionMode()==='month';
+        if(transfer){if(month&&admissionDateInput.value)admissionMonthInput.value=admissionDateInput.value.slice(0,7);
+            else if(!month&&admissionDateInput.value.slice(0,7)!==admissionMonthInput.value)admissionDateInput.value='';}
+        document.getElementById('dbAdmissionDateField').hidden=month;document.getElementById('dbAdmissionMonthField').hidden=!month;
+        admissionDateInput.disabled=month;admissionMonthInput.disabled=!month;
+        updateAdmissionDateRequired();
+    }
+    admissionPrecisionInput.addEventListener('change',()=>{updateAdmissionMode(true);syncTransportStart();});
     const admissionStatusInput=document.getElementById('dbAdmissionStatus');
-    const updateAdmissionDateRequired=()=>{const existing=currentDbState.find(s=>String(s.id)===String(editingStudentId.value));admissionDateInput.required=!!existing?.admissionDate||(admissionStatusInput.value==='new'&&(!existing||existing.admissionYearStart!==existing.academicYearStart));};
+    const updateAdmissionDateRequired=()=>{const existing=currentDbState.find(s=>String(s.id)===String(editingStudentId.value));const required=!!existing?.admissionDate||(admissionStatusInput.value==='new'&&(!existing||existing.admissionYearStart!==existing.academicYearStart));admissionDateInput.required=required&&admissionMode()==='day';admissionMonthInput.required=required&&admissionMode()==='month';};
     admissionStatusInput.addEventListener('change',updateAdmissionDateRequired);
     const transportStartField=document.getElementById('dbTransportStartField'),transportStartSelect=document.getElementById('dbTransportStartMonth');
     const selectedTransport=()=>addStudentForm.querySelector('[name=dbTransport]:checked')?.value==='yes';
@@ -1750,20 +1761,21 @@ document.addEventListener('DOMContentLoaded', async () => {
         const existingHint=document.getElementById('dbTransportStartExisting');existingHint.hidden=!(active&&existing?.usesTransport);existingHint.classList.toggle('hidden',existingHint.hidden);
         if(!show)return;
         const date=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-        const year=existing?.academicYearStart??window.rfCalendar.startYear(date),floor=admissionDateInput.value.slice(0,7),old=reset?'':transportStartSelect.value;
+        const year=existing?.academicYearStart??window.rfCalendar.startYear(date),floor=admissionValue().slice(0,7),old=reset?'':transportStartSelect.value;
         const months=window.rfCalendar.months(year).filter(m=>!floor||m>=floor);
         const signature=months.join(',');
         if(transportStartSelect.dataset.signature!==signature||reset){transportStartSelect.replaceChildren(new Option('Choose the first chargeable month',''),...months.map(m=>new Option(new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}),m)));transportStartSelect.dataset.signature=signature;transportStartSelect.value=months.includes(old)?old:'';}
     }
     for(const radio of addStudentForm.querySelectorAll('[name=dbTransport]'))radio.addEventListener('change',()=>syncTransportStart(true));
-    admissionDateInput.addEventListener('change',()=>syncTransportStart());
+    admissionDateInput.addEventListener('change',()=>syncTransportStart());admissionMonthInput.addEventListener('change',()=>syncTransportStart());
     const readTransportStart=()=>transportStartSelect.disabled?{}:{transportStartMonth:transportStartSelect.value};
-    const updateAdmissionDateMax=()=>{admissionDateInput.max=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());};
+    const updateAdmissionDateMax=()=>{admissionDateInput.max=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());admissionMonthInput.max=admissionDateInput.max.slice(0,7);};
     document.getElementById('newStudent').addEventListener('click', () => {
         updateAdmissionDateMax();
         addStudentForm.reset();
         setCategoryChoice();
         editingStudentId.value = '';
+        updateAdmissionMode();
         syncTransportStart(true);
         document.getElementById('dbAdmissionStatus').disabled=false;
         updateAdmissionDateRequired();
@@ -1799,7 +1811,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         academicYearStart:currentDbState.find(x=>String(x.id)===String(editingId))?.academicYearStart,
                         usesTransport:addStudentForm.querySelector('[name=dbTransport]:checked')?addStudentForm.querySelector('[name=dbTransport]:checked').value==='yes':undefined,
                         ...readTransportStart(),
-                        admissionDate:admissionDateInput.value||null,
+                        ...readAdmission(),
                         newAdmission:document.getElementById('dbAdmissionStatus').value==='new'
                     };
                     if(rosterWritePending){alert('A student save is already running. Retry when it finishes.');return;}
@@ -1833,7 +1845,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                 const student = {
                     id: crypto.randomUUID(),
-                    admissionDate:admissionDateInput.value||null,
+                    ...readAdmission(),
                         newAdmission:document.getElementById('dbAdmissionStatus').value==='new',
                     usesTransport:addStudentForm.querySelector('[name=dbTransport]:checked')?.value==='yes',
                     ...readTransportStart(),
@@ -1908,11 +1920,14 @@ document.addEventListener('DOMContentLoaded', async () => {
                 document.getElementById('dbPanId').value = student.panId || student.studentPen || '';
                 for(const radio of addStudentForm.querySelectorAll('[name=dbTransport]')){radio.required=false;radio.checked=student.usesTransport===true?radio.value==='yes':student.usesTransport===false?radio.value==='no':false;}
                 updateAdmissionDateMax();
-                admissionDateInput.value=student.admissionDate||'';
+                admissionPrecisionInput.value=student.admissionDatePrecision==='month'?'month':'day';
+                admissionDateInput.value=student.admissionDatePrecision==='month'?'':student.admissionDate||'';
+                admissionMonthInput.value=student.admissionDate?.slice(0,7)||'';
                 const admission=document.getElementById('dbAdmissionStatus');
                 admission.value=student.admissionYearStart!=null&&student.admissionYearStart===student.academicYearStart?'new':'continuing';
                 admission.disabled=!!student.academicCompleted||(student.admissionYearStart!=null&&student.admissionYearStart<student.academicYearStart);
                 editingStudentId.value = String(student.id);
+                updateAdmissionMode();
                 syncTransportStart(true);
                 editingRosterVersion=currentRosterVersion;
                 updateAdmissionDateRequired();
@@ -2186,7 +2201,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const importDbFile = document.getElementById('importDbFile');
 
     function convertToCSV(objArray) {
-        let str = "ID,Class/Section,Student Name,Father's Name,Mother's Name,PAN / PEN ID,DOB,Exam Name,Session,Term,Min Marks,Subjects & Marks,Total Obtained,Max Marks,Percentage,Grade,CGPA,Result Status,Remarks,School Reopen,CoScholastic,Address,Mobile Number,Category,Admission Date,Admission Year Start\r\n";
+        let str = "ID,Class/Section,Student Name,Father's Name,Mother's Name,PAN / PEN ID,DOB,Exam Name,Session,Term,Min Marks,Subjects & Marks,Total Obtained,Max Marks,Percentage,Grade,CGPA,Result Status,Remarks,School Reopen,CoScholastic,Address,Mobile Number,Category,Admission Date,Admission Year Start,Admission Date Precision\r\n";
         for (let i = 0; i < objArray.length; i++) {
             const s = objArray[i];
             // RFC-compatible CSV: escape every field, preserve numeric zero,
@@ -2195,7 +2210,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             const fields = [s.id,s.classSection,s.studentName,s.fatherName,s.motherName,s.panId,
                 s.dob,s.examName,s.sessionYear,s.termName,s.minMarksVal,s.subjectsData,s.grandTotal,
                 s.maxTotalMarks,s.percentage,s.overallGrade,s.cgpa,s.resultStatus,s.autoRemark,
-                s.reopenDate,s.coScholasticData,s.address,s.mobileNumber,s.category,s.admissionDate,s.admissionYearStart];
+                s.reopenDate,s.coScholasticData,s.address,s.mobileNumber,s.category,s.admissionDatePrecision==='month'?s.admissionDate?.slice(0,7):s.admissionDate,s.admissionYearStart,s.admissionDatePrecision];
             str += fields.map(csvCell).join(',') + '\r\n';
         }
         return str;
@@ -2335,7 +2350,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                     const admitNumberCol=findCol('admitcardno','admissionnumber','admissionno','admitcardnumber');
                     const admissionDateCol=findCol('admissiondate','actualadmissiondate','dateofadmission');
                     const admissionYearCol=findCol('admissionyearstart');
-                    const admissionFields=row=>({...((admissionDateCol>=0&&clean(row[admissionDateCol]))?{admissionDate:clean(row[admissionDateCol])}:{}),...((admissionYearCol>=0&&clean(row[admissionYearCol]))?{admissionYearStart:Number(clean(row[admissionYearCol]))}:{})});
+                    const admissionPrecisionCol=findCol('admissiondateprecision');
+                    const admissionFields=row=>({...((admissionPrecisionCol>=0&&clean(row[admissionPrecisionCol]))?{admissionDatePrecision:clean(row[admissionPrecisionCol])}:{}),...((admissionDateCol>=0&&clean(row[admissionDateCol]))?{admissionDate:clean(row[admissionDateCol])}:{}),...((admissionYearCol>=0&&clean(row[admissionYearCol]))?{admissionYearStart:Number(clean(row[admissionYearCol]))}:{})});
 
                     // Standard Result Forge backup has ID, Class, Student Name, Father's Name...
                     const backupHeader = headers.length >= 7 &&
@@ -5149,9 +5165,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 makeNumInput(vals.paid, 'feePaid'),
                 remCell,
                 (()=>{const td=document.createElement('td'),amount=document.createElement('strong');if(ledgerNotice?.carry)td.append(Object.assign(document.createElement('small'),{textContent:(ledgerNotice.carry>0?'Previous dues ':'Prior credit ')+formatRupee(Math.abs(ledgerNotice.carry))+' · '}));amount.dataset.openingBalance='1';amount.textContent=formatRupee(ledgerNotice?.openingBalance??((vals.base||0)+(vals.admission||0)));td.append(amount);if(ledgerNotice?.openingAutomatic){const auto=document.createElement('small');auto.style.display='block';auto.textContent=ledgerNotice.proration?.prorationReview?'Review: saved discount exceeds prorated fee':ledgerNotice.proration?.prorated?'Automatic · '+ledgerNotice.proration.eligibleMonths+' admission-eligible months':'Automatic · session fee';td.append(auto);}
-                    const b=document.createElement('button');b.type='button';b.className='btn-secondary';b.dataset.editClassOpening=student.id;b.textContent='Edit';b.style.cssText='display:block;margin-top:6px;padding:5px 9px;font-size:12px';
-                    b.onclick=()=>window.rfEditOpeningBalance?.(student,'school',selectedFeeYear+'-'+(selectedFeeYear+1),feeLedgerPaidTotals.get(String(student.id))?.openingBalance||0,saved=>{amount.textContent=formatRupee(saved.opening_balance);const next=feeLedgerPaidTotals.get(String(student.id))||{};next.openingBalance=Number(saved.opening_balance);next.openingAutomatic=false;feeLedgerPaidTotals.set(String(student.id),next);setFeeSaveStatus('✓ Opening balance saved');renderFeeTable();},undefined,{admission_date:student.admissionDate,admission_proration:ledgerNotice?.proration});
-                    td.append(b);return td;})()
+                    if(ledgerNotice&&!ledgerNotice.openingAutomatic){const note=document.createElement('small');note.style.display='block';note.textContent='Previously saved manual session fee retained';td.append(note);}return td;})()
             );
             tbody.appendChild(tr);
         });

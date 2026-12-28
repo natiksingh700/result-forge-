@@ -423,11 +423,11 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   return school.transaction(pool,async c=>{
    await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[i.user_email]);await academic.ensure(c,i.user_email);
    const currentSession=await c.query("SELECT 1 FROM portal_sessions WHERE token_hash=$1 AND user_email=$2 AND role='student' AND member_id=$3 AND expires_at>now()",[i.tokenHash,i.user_email,i.member_id]);if(!currentSession.rowCount)throw fail('Sign in again.',401);
-   const old=(await c.query('SELECT s.*,p.start_year,p.completed,p.admission_date::text FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND s.id=$2 AND NOT p.completed FOR UPDATE OF s',[i.user_email,i.member_id])).rows[0];
+   const old=(await c.query('SELECT s.*,p.start_year,p.completed,p.admission_date::text,p.admission_date_precision FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND s.id=$2 AND NOT p.completed FOR UPDATE OF s',[i.user_email,i.member_id])).rows[0];
    if(!old)throw fail('Student record is no longer active.',404);
    const meta=JSON.parse(old.resultData||'{}')||{},currentMobile=['mobileNumber','mobile','mobileNo','phone','phoneNumber','contactNumber','parentMobileNumber'].map(k=>clean(meta[k])).find(Boolean)||'';
    for(const k of keys){const prior=k==='mobileNumber'?currentMobile:clean(old[k]);if(prior)throw fail('A submitted field is already filled. Refresh and ask your school admin to change it.',409);}
-   if(values.dob&&!school.birthBeforeAdmission(values.dob,old.admission_date))throw fail('Date of birth must be before the actual admission date.');
+   if(values.dob&&!school.birthBeforeAdmission(values.dob,old.admission_date,old.admission_date_precision))throw fail('Date of birth must be before the actual admission date.');
    const next={...old,motherName:values.motherName??old.motherName,dob:values.dob??old.dob,address:values.address??old.address,resultData:JSON.stringify({...meta,...(values.mobileNumber?{mobileNumber:values.mobileNumber}:{})})};
    if(values.motherName){const previous=new Map((await c.query('SELECT id,"studentName","classSection","fatherName","motherName","resultData" FROM students WHERE user_email=$1',[i.user_email])).rows.map(r=>[r.id,r]));try{require('./student-validation').validateRoster([...previous.values()].map(r=>r.id===old.id?next:r),previous,{strictId:old.id});}catch(e){throw fail(e.message);}}
    await c.query("SET LOCAL app.audit_suppress = 'on'");

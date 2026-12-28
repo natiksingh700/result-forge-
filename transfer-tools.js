@@ -529,7 +529,7 @@
                 return;
             }
             if (scope === 'students') {
-                const students = freshStudents;
+                const students = freshStudents.map(s=>s.admissionDatePrecision==='month'?{...s,admissionDate:s.admissionDate?.slice(0,7)}:s);
                 if (!students.length) throw Error('No student data found.');
                 if (fmt === 'json')
                     download(
@@ -895,6 +895,7 @@
                                 else throw Error('Invalid academic year in student export.');
                             }
                             if(row.admissionDate==='null'||row.admissionDate==='')row.admissionDate=null;
+                            if(row.admissionDatePrecision==='null'||row.admissionDatePrecision==='')delete row.admissionDatePrecision;
                             return row;
                         });
                     }

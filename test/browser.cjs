@@ -356,9 +356,7 @@ module.exports = async ({ school, base, pass, randomUUID }) => {
         await p.waitForTimeout(900);
         await click('#feeTableBody button');
         await p.waitForSelector('[data-year]');
-        await click('[data-edit-opening]');
-        await fill('#rfOpeningBalanceInput','12000');
-        await click('#rfOpeningBalanceForm button[type=submit]');
+        assert.equal(await p.locator('[data-edit-opening]').count(),0);
         await wait('#feeLedgerView','12,000');
         await click('[data-year]');
         await click('[data-month="12"]');
