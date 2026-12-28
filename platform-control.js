@@ -162,6 +162,20 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   await clearRate(req,'school-password');
   res.json({ok:true});
  }));
+ app.post('/api/platform-control/school-logout',wrap(async(req,res)=>{
+  await authorize(req);await rate(req,'school-logout');
+  const {email,schoolId,confirmEmail,ownerPassword}=req.body||{},target=normalize(email);
+  if(!target||target==='demo@school.com'||confirmEmail!==target||!Number.isSafeInteger(schoolId)||schoolId<1)throw fail('Confirm the exact school email.');
+  const owner=await getOwner();
+  if(!owner||typeof ownerPassword!=='string'||Buffer.byteLength(ownerPassword)>72||!await bcrypt.compare(ownerPassword,owner.password_hash))throw fail('Incorrect Super Admin password.',403);
+  const revoked=await platformAccess.txn(pool,async c=>{
+   const school=await platformAccess.target(c,target,schoolId);
+   const deleted=await c.query('DELETE FROM admin_device_sessions WHERE user_email=$1',[school]);
+   await c.query('INSERT INTO rf_school_access_history(user_email,action,details) VALUES($1,$2,$3)',[school,'admin_logout_all','School Admin sessions revoked by Super Admin ('+deleted.rowCount+' sessions)']);
+   return deleted.rowCount;
+  });
+  await clearRate(req,'school-logout');res.json({ok:true,revoked});
+ }));
  app.delete('/api/platform-control/school',wrap(async(req,res)=>{
   await authorize(req);await rate(req,'school-delete');
   const {email,schoolId,confirmEmail,password,permanent}=req.body||{},target=normalize(email);
