@@ -10,6 +10,8 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.net.http.SslError;
+import android.location.LocationManager;
+import android.provider.Settings;
 import android.os.Bundle;
 import android.os.Build;
 import android.os.Message;
@@ -35,6 +37,7 @@ public final class MainActivity extends Activity {
     private PermissionRequest cameraRequest;
     private GeolocationPermissions.Callback locationCallback;
     private String locationOrigin;
+    private int locationSettingsPending=0;
     private ValueCallback<Uri[]> filePicker;
     private File exportFile;
     private FileOutputStream exportStream;
@@ -71,7 +74,11 @@ public final class MainActivity extends Activity {
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setGeolocationEnabled(!child);
         s.setSupportZoom(true);s.setBuiltInZoomControls(true);s.setDisplayZoomControls(false);
         s.setUseWideViewPort(true);s.setLoadWithOverviewMode(false);
-        s.setUserAgentString(s.getUserAgentString()+" ResultForgeAndroid/1.0");
+        // Report the actual installed signed package version; otherwise the
+        // update prompt would reappear forever after successful installation.
+        String installedVersion="1.0.0";
+        try {String v=getPackageManager().getPackageInfo(getPackageName(),0).versionName;if(v!=null&&v.matches("[0-9]+(\\.[0-9]+)*"))installedVersion=v;}catch(PackageManager.NameNotFoundException ignored){}
+        s.setUserAgentString(s.getUserAgentString()+" ResultForgeAndroid/"+installedVersion);
         CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(w,false);
         if(Build.VERSION.SDK_INT>=26)s.setSafeBrowsingEnabled(true);
         w.setWebViewClient(new WebViewClient(){
@@ -118,10 +125,15 @@ public final class MainActivity extends Activity {
             @Override public void onPermissionRequestCanceled(PermissionRequest req){if(cameraRequest==req)cameraRequest=null;}
             @Override public void onGeolocationPermissionsShowPrompt(String origin,GeolocationPermissions.Callback callback){
                 if(child || !own(origin) || !own(main.getUrl()) || locationCallback!=null){callback.invoke(origin,false,false);return;}
+                if(!deviceLocationEnabled()){
+                    callback.invoke(origin,false,false);showLocationSettings(false);return;
+                }
                 if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED){
                     callback.invoke(origin,true,false);return;
                 }
                 locationOrigin=origin;locationCallback=callback;
+                // Android 12+ offers the Precise / Approximate selector when
+                // both permissions are requested together.
                 requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},LOCATION);
             }
             @Override public void onGeolocationPermissionsHidePrompt(){if(!child)denyPendingLocation();}
@@ -236,6 +248,38 @@ public final class MainActivity extends Activity {
             }).start();
         }
     }
+    private boolean deviceLocationEnabled(){
+        try{
+            LocationManager manager=(LocationManager)getSystemService(Context.LOCATION_SERVICE);
+            if(manager==null)return false;
+            if(Build.VERSION.SDK_INT>=28)return manager.isLocationEnabled();
+            return manager.isProviderEnabled(LocationManager.GPS_PROVIDER)||manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
+        }catch(Exception ignored){return false;}
+    }
+    private void showLocationSettings(boolean permission){
+        if(isFinishing()||isDestroyed()||!own(main.getUrl()))return;
+        new AlertDialog.Builder(this)
+            .setTitle(permission?"Allow precise location":"Turn on device location")
+            .setMessage(permission?"Choose Location, Allow only while using the app, and Use precise location. Return here to capture the school location.":"Turn on Location in device settings, then return here to capture the school location.")
+            .setNegativeButton("Cancel",null)
+            .setPositiveButton("Open settings",(dialog,which)->{
+                try{
+                    locationSettingsPending=permission?2:1;
+                    Intent intent=permission?new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())):new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS);
+                    startActivity(intent);
+                }catch(ActivityNotFoundException e){locationSettingsPending=0;toast("Open Android Settings and allow precise location.");}
+            }).show();
+    }
+    @Override protected void onResume(){
+        super.onResume();
+        int pending=locationSettingsPending;locationSettingsPending=0;
+        if(pending!=0&&main!=null&&own(main.getUrl())&&deviceLocationEnabled()&&
+           (pending==1||checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED)){
+            // The web page only retries a school-location button the user had
+            // already pressed. No background GPS or automatic attendance.
+            main.postDelayed(()->main.evaluateJavascript("window.dispatchEvent(new Event('rf-native-location-settings-return'))",null),300);
+        }
+    }
     private void denyPendingLocation(){
         if(locationCallback!=null){GeolocationPermissions.Callback callback=locationCallback;String origin=locationOrigin;locationCallback=null;locationOrigin=null;callback.invoke(origin,false,false);}
     }
@@ -245,6 +289,7 @@ public final class MainActivity extends Activity {
             GeolocationPermissions.Callback callback=locationCallback;String origin=locationOrigin;locationCallback=null;locationOrigin=null;
             boolean allowed=own(origin)&&own(main.getUrl())&&checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED;
             callback.invoke(origin,allowed,false);
+            if(!allowed&&own(origin)&&own(main.getUrl()))showLocationSettings(true);
         }
 
         if(request==CAMERA && cameraRequest!=null){PermissionRequest req=cameraRequest;cameraRequest=null;

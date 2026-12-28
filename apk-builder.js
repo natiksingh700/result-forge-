@@ -7,6 +7,9 @@ CREATE TABLE IF NOT EXISTS rf_school_apk_builds (
  job_id uuid, sealed_key text, apk bytea, sha256 text, version_code integer NOT NULL DEFAULT 0,
  version_name text, package_id text, error text, updated_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE rf_school_apk_builds ADD COLUMN IF NOT EXISTS native_revision text;
+ALTER TABLE rf_school_apk_builds ADD COLUMN IF NOT EXISTS auto_attempt_revision text;
+ALTER TABLE rf_school_apk_builds ADD COLUMN IF NOT EXISTS auto_attempts integer NOT NULL DEFAULT 0;
 CREATE TABLE IF NOT EXISTS rf_apk_build_reservation(
  singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),job_id uuid,lease_until timestamptz
 );
@@ -18,6 +21,16 @@ function ready(){try{master();const root=sdk();return (process.env.RF_DISPOSABLE
 function seal(email,id,value){const iv=crypto.randomBytes(12),c=crypto.createCipheriv('aes-256-gcm',master(),iv);c.setAAD(Buffer.from(email+':'+id));return Buffer.concat([iv,c.update(JSON.stringify(value)),c.final(),c.getAuthTag()]).toString('base64');}
 function open(email,id,value){const b=Buffer.from(value,'base64'),d=crypto.createDecipheriv('aes-256-gcm',master(),b.subarray(0,12));d.setAAD(Buffer.from(email+':'+id));d.setAuthTag(b.subarray(-16));return JSON.parse(Buffer.concat([d.update(b.subarray(12,-16)),d.final()]));}
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
+// Rebuild only when the native shell or its build inputs change, not on every
+// website deployment. Paths and bytes are hashed in a deterministic order.
+function nativeRevision(root=path.join(__dirname,'android')){
+ const digest=crypto.createHash('sha256');
+ function add(rel){const full=path.join(root,rel),stat=fs.statSync(full);if(stat.isDirectory()){for(const n of fs.readdirSync(full).sort())add(path.join(rel,n));}else{digest.update(rel);digest.update('\0');digest.update(fs.readFileSync(full));digest.update('\0');}}
+ for(const rel of ['AndroidManifest.xml','build-apk.sh','build-branded-apk.sh','res','src'])add(rel);
+ return digest.digest('hex');
+}
+const revision=nativeRevision();
+const autoWorkers=new WeakMap();
 const minEnv=(work,pass)=>{const root=sdk(),java=path.join(root,'java','bin');return {PATH:(fs.existsSync(java)?java+':':'')+(process.env.PATH||'/usr/bin:/bin'),HOME:work,TMPDIR:work,LANG:'C.UTF-8',JAVA_TOOL_OPTIONS:'-Xmx160m -XX:ActiveProcessorCount=1',RF_ANDROID_KEY_PASS:pass,RF_ANDROID_KEYSTORE:path.join(work,'key.p12'),ANDROID_BUILD_TOOLS:path.join(root,'tools/android-15'),ANDROID_PLATFORM_JAR:path.join(root,'platform/android-35/android.jar'),ECJ_JAR:path.join(root,'ecj.jar')};};
 const opts=(work,env)=>({cwd:work,env,timeout:240000,maxBuffer:1024*1024,killSignal:'SIGKILL'});
 async function build(c,brand,job){
@@ -52,14 +65,14 @@ async function build(c,brand,job){
   if(bytes.length<1000||bytes.length>2*1024*1024)throw fail('Generated app size is invalid.');
   // Check the school data and enabled state again. A concurrent edit or deletion
   // must not publish an outdated installer or resurrect a deleted account.
-  const result=await c.query(`UPDATE rf_school_apk_builds a SET status='ready',apk=$4,sha256=$5,version_code=$6,version_name=$7,package_id=$8,error=NULL,updated_at=now()
+  const result=await c.query(`UPDATE rf_school_apk_builds a SET status='ready',apk=$4,sha256=$5,version_code=$6,version_name=$7,package_id=$8,native_revision=$10,error=NULL,updated_at=now()
    WHERE a.user_email=$1 AND a.job_id=$2 AND a.school_id=$3 AND EXISTS(SELECT 1 FROM rf_apk_build_reservation z WHERE z.singleton AND z.job_id=$2 AND z.lease_until>now()) AND EXISTS(SELECT 1 FROM rf_school_branding b JOIN users u ON lower(u.email)=b.user_email WHERE b.user_email=a.user_email AND u.id=a.school_id AND b.enabled AND b.updated_at=$9::timestamptz)`,
-   [email,job,id,bytes,hash(bytes),code,version,cfg.packageId,brand.brand_revision]);
+   [email,job,id,bytes,hash(bytes),code,version,cfg.packageId,brand.brand_revision,revision]);
   if(!result.rowCount)throw fail('School branding changed during the build. Save and generate again.');
  }catch(e){const message=e.status?e.message:'Android build failed. Please try again after the builder is ready.';console.error('School APK build failed:',e.status?message:(e.code||'BUILD_FAILED'));try{await c.query("UPDATE rf_school_apk_builds SET status='failed',error=$3,updated_at=now() WHERE user_email=$1 AND job_id=$2",[email,job,message]);}catch{}}
  finally{try{if(work)fs.rmSync(work,{recursive:true,force:true});}finally{try{await c.query('UPDATE rf_apk_build_reservation SET job_id=NULL,lease_until=NULL WHERE singleton AND job_id=$1',[job]);}catch{}}}
 }
-async function start(pool,body){
+async function start(pool,body,{automatic=false}={}){
  if(!ready())throw fail('Android build tools are not ready. Please try later.',503);
  const c=await pool.connect();let brand,job;
  try{
@@ -76,7 +89,12 @@ async function start(pool,body){
   const email=await access.target(c,body?.email,body?.schoolId);
   brand=(await c.query('SELECT b.*,b.updated_at::text AS brand_revision,u.id AS school_id FROM rf_school_branding b JOIN users u ON lower(u.email)=b.user_email WHERE b.user_email=$1 AND b.enabled',[email])).rows[0];
   if(!brand)throw fail('Enable and save the school branding first.');
-  const previous=(await c.query('SELECT sealed_key,apk IS NOT NULL AS has_apk FROM rf_school_apk_builds WHERE user_email=$1',[email])).rows[0];
+  const previous=(await c.query('SELECT sealed_key,apk IS NOT NULL AS has_apk,native_revision,auto_attempt_revision,auto_attempts FROM rf_school_apk_builds WHERE user_email=$1',[email])).rows[0];
+  if(automatic){
+   await access.assertActive(c,email);
+   if(!previous?.has_apk||!previous?.sealed_key||previous.native_revision===revision||
+     (previous.auto_attempt_revision===revision&&previous.auto_attempts>=2))throw fail('No automatic native update needed.',409);
+  }
   if((require('./white-label').release(brand)||previous?.has_apk)&&!previous?.sealed_key)throw fail('The published app needs its original signing key before rebuilding.',409);
   job=crypto.randomUUID();
   // Keep the global reservation independent from the school's row, so a
@@ -88,11 +106,47 @@ async function start(pool,body){
   const reserved=await c.query(`INSERT INTO rf_school_apk_builds(user_email,school_id,status,job_id) VALUES($1,$2,'building',$3)
    ON CONFLICT(user_email) DO UPDATE SET status='building',job_id=excluded.job_id,error=NULL,updated_at=now() WHERE rf_school_apk_builds.school_id=excluded.school_id`,[email,brand.school_id,job]);
   if(!reserved.rowCount)throw fail('School account changed. Refresh the school list.',409);
+  if(automatic)await c.query(`UPDATE rf_school_apk_builds SET auto_attempts=CASE WHEN auto_attempt_revision=$3 THEN auto_attempts+1 ELSE 1 END,auto_attempt_revision=$3 WHERE user_email=$1 AND job_id=$2`,[email,job,revision]);
   await c.query('COMMIT');
  }catch(e){try{await c.query('ROLLBACK');}catch{}throw e;}
  finally{c.release();}
- setImmediate(()=>{build(pool,brand,job).catch(()=>{});});
+ setImmediate(()=>{build(pool,brand,job).catch(()=>{}).finally(()=>autoWorkers.get(pool)?.kick(1000));});
  return {ok:true,status:'building',jobId:job};
 }
-const metadataSQL=(alias='b')=>`(SELECT jsonb_build_object('status',CASE WHEN a.status='building' AND a.updated_at<now()-interval '10 minutes' THEN 'failed' ELSE a.status END,'error',CASE WHEN a.status='building' AND a.updated_at<now()-interval '10 minutes' THEN 'Previous build interrupted. Generate again.' ELSE a.error END,'school_id',a.school_id,'version',a.version_name,'sha256',a.sha256,'has_apk',a.apk IS NOT NULL) FROM rf_school_apk_builds a WHERE a.user_email=${alias}.user_email)`;
-module.exports={schema,ready,start,seal,metadataSQL,hash};
+// Only previously signed, published school apps are eligible. Always use
+// the existing encrypted signing key, same immutable package and build lease.
+async function nextNativeUpdate(pool){
+ return (await pool.query(`SELECT a.user_email AS email,a.school_id AS "schoolId" FROM rf_school_apk_builds a
+  JOIN rf_school_branding b ON b.user_email=a.user_email AND b.enabled
+  JOIN users u ON lower(u.email)=a.user_email AND u.id=a.school_id
+  LEFT JOIN rf_school_access_policy p ON p.user_email=a.user_email
+  WHERE a.apk IS NOT NULL AND a.sealed_key IS NOT NULL AND a.native_revision IS DISTINCT FROM $1
+   AND (a.auto_attempt_revision IS DISTINCT FROM $1 OR a.auto_attempts<2)
+   AND NOT coalesce(p.suspended,false) AND (p.expires_on IS NULL OR p.expires_on >= (now() AT TIME ZONE 'Asia/Kolkata')::date)
+   AND (a.status<>'building' OR a.updated_at<now()-interval '10 minutes')
+  ORDER BY a.updated_at,a.school_id LIMIT 1`,[revision])).rows[0];
+}
+function startAutoUpdater(pool,{retryMs=30000,maxRetries=22}={}){
+ if(autoWorkers.has(pool))return autoWorkers.get(pool);
+ let timer=null,running=false,retries=0,stopped=false;
+ const worker={kick(delay=0){if(stopped||timer)return;timer=setTimeout(pump,delay);timer.unref?.();},stop(){stopped=true;clearTimeout(timer);timer=null;autoWorkers.delete(pool);}};
+ async function pump(){
+  timer=null;if(stopped||running)return;if(!ready())return;
+  running=true;
+  try{
+   const candidate=await nextNativeUpdate(pool);
+   if(!candidate){
+    // A deployment can replace a worker mid-build. Wait for the old lease
+    // to clear only while an outdated, previously published app is building.
+    const blocked=(await pool.query(`SELECT 1 FROM rf_school_apk_builds a JOIN rf_school_branding b ON b.user_email=a.user_email AND b.enabled WHERE a.status='building' AND a.apk IS NOT NULL AND a.native_revision IS DISTINCT FROM $1 LIMIT 1`,[revision])).rowCount;
+    if(blocked&&retries++<maxRetries)worker.kick(retryMs);else retries=0;
+    return;
+   }
+   await start(pool,candidate,{automatic:true});retries=0;
+  }catch(e){if(retries++<maxRetries)worker.kick(retryMs);else console.error('Automatic Android update deferred:',e.status||e.code||'BUILD_FAILED');}
+  finally{running=false;}
+ }
+ autoWorkers.set(pool,worker);worker.kick();return worker;
+}
+const metadataSQL=(alias='b')=>`(SELECT jsonb_build_object('status',CASE WHEN a.status='building' AND a.updated_at<now()-interval '10 minutes' THEN 'failed' ELSE a.status END,'error',CASE WHEN a.status='building' AND a.updated_at<now()-interval '10 minutes' THEN 'Previous build interrupted. Generate again.' ELSE a.error END,'school_id',a.school_id,'version',a.version_name,'sha256',a.sha256,'has_apk',a.apk IS NOT NULL,'can_auto_update',a.sealed_key IS NOT NULL,'native_revision',a.native_revision,'auto_attempt_revision',a.auto_attempt_revision,'auto_attempts',a.auto_attempts) FROM rf_school_apk_builds a WHERE a.user_email=${alias}.user_email)`;
+module.exports={schema,ready,start,seal,metadataSQL,hash,nativeRevision,revision,nextNativeUpdate,startAutoUpdater};

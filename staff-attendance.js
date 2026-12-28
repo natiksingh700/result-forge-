@@ -181,6 +181,11 @@ $('#staffUseLocation').addEventListener('click',()=>action(async()=>{
  const f=$('#staffLocationForm').elements;f.latitude.value=p.coords.latitude.toFixed(7);f.longitude.value=p.coords.longitude.toFixed(7);locationDirty=true;
  status('Location captured (accuracy '+Math.round(p.coords.accuracy)+' m). GPS stopped. Check the coordinates and save school location.');
 },$('#staffLocationMessage')));
+// Returning from Android settings retries only the previously requested
+// admin location capture, never starts background tracking.
+window.addEventListener('rf-native-location-settings-return',()=>{
+ if(isOpen()&&pageMode==='rules'&&!$('#staffUseLocation').disabled)$('#staffUseLocation').click();
+});
 $('#staffLocationForm').addEventListener('submit',e=>{e.preventDefault();const f=e.currentTarget.elements;if(!f.latitude.value.trim()||!f.longitude.value.trim()||!f.radius.value.trim())return;if(!confirm('Save these coordinates as the physical school location for all staff self-attendance?'))return;action(async()=>{const body={latitude:Number(f.latitude.value),longitude:Number(f.longitude.value),radius:Number(f.radius.value)};const result=await request('/location','PUT',body);locationDirty=false;applyConfirmed(d=>{d.schoolLocation=result.schoolLocation;});status('School attendance location saved.');},$('#staffLocationMessage'));});
 
 $('#staffRulesForm').addEventListener('submit',e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.currentTarget));action(async()=>{status('Saving school attendance rules…');const saved=await request('/schedule','PUT',f);rulesDirty=false;await refresh();status('Attendance rules saved. Effective '+saved.effectiveFrom+'.');},$('#staffRulesMessage'));});

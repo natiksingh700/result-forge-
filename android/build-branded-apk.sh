@@ -29,7 +29,6 @@ if cfg.get('logo'):
 tree.write(root/'AndroidManifest.xml',encoding='UTF-8',xml_declaration=True)
 java=root/'src/com/resultforge/school/MainActivity.java'; s=java.read_text()
 s=s.replace('HOME=ORIGIN+"/";','HOME=ORIGIN+"/school/'+slug+'/";')
-s=s.replace('ResultForgeAndroid/1.0','ResultForgeAndroid/'+manifest.get('{'+ns+'}versionName','1.0.0'))
 # Native navigation stays on the branded entry point (assets and API calls are
 # same-origin subresources and are not top-level WebView navigations).
 # Native messages and error titles use the school name, escaped as Java string.

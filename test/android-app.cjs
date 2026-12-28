@@ -79,7 +79,7 @@ const base='http://127.0.0.1:'+ (process.env.PORT||5091)+'/',apk=fs.readFileSync
   await ctx.route('**/api/app-version',r=>r.fulfill({json:{...current,revision:'test-deployment'}}));
   await p.evaluate(()=>window.RFCheckAppUpdate());await p.getByText('ResultForge update available',{exact:true}).waitFor();assert(await p.getByText('Update now',{exact:true}).isVisible());await p.getByText('Later',{exact:true}).click();
   await ctx.route('**/api/app-version',r=>r.fulfill({json:{...current,apkVersion:'2.0.0'}}));
-  await p.evaluate(()=>window.RFCheckAppUpdate());await p.getByText('New Android app available',{exact:true}).waitFor();assert.equal(await p.getByText('Download APK',{exact:true}).getAttribute('href'),'/download/resultforge.apk');await p.getByText('Later',{exact:true}).click();
+  await p.evaluate(()=>window.RFCheckAppUpdate());await p.getByText('New Android app available',{exact:true}).waitFor();assert.equal(await p.getByText('Update app',{exact:true}).getAttribute('href'),'/download/resultforge.apk');await p.getByText('Later',{exact:true}).click();
   console.log('PASS update popup for both web and downloadable APK versions');
   assert.deepEqual(errors,[]);console.log('PASS all 18 app sections reachable at 320/390/430px with no page-level horizontal clipping');
  }finally{await browser.close();}
