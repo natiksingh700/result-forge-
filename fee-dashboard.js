@@ -27,7 +27,7 @@ panel.innerHTML=`<style>
 .rf-books .msg{font-size:13px;padding-top:6px}
 @media(max-width:540px){.rf-books{padding:10px}.rf-books .cards{grid-template-columns:1fr 1fr}.rf-books .cards strong{font-size:16px}}
 </style>
-<header><h3>Fee overview</h3><div class="bar"><button data-refresh>Refresh</button><button data-close hidden>Close</button></div></header>
+<header><h3>Fee overview</h3><div class="bar"><button data-closeyear hidden>Close session</button><button data-refresh>Refresh</button><button data-close hidden>Close</button></div></header>
 <div class="bar"><label>Session<select data-session></select></label><label>Class<select data-class></select></label><label style="flex:2">Student or parent<input data-search type="search" placeholder="Name, admission no. or ID"></label></div>
 <p class="msg" data-msg role="status"></p><div data-main hidden>
 <div class="cards" data-summary></div>
@@ -45,7 +45,7 @@ function options(key,values,label){
  s.replaceChildren(...(label?[new Option(label,'')]:[]),...values.map(x=>new Option(x,x)));
  if([...s.options].some(o=>o.value===old))s.value=old;
 }
-options('view',['Student register','Outstanding','Advances','Discounts','Transactions','Daily','Monthly','Yearly','By mode','By class','By student','By fee type','Cancelled receipts','Refunds']);
+options('view',['Student register','Outstanding','Advances','Previous dues','Discounts','Transactions','Daily','Monthly','Yearly','By mode','By class','By student','By staff','By fee type','Cancelled receipts','Refunds']);
 const cards=(key,pairs)=>el(key).replaceChildren(...pairs.map(([a,b])=>{const d=node('div',a);d.append(node('strong',b));return d;}));
 let payload,seq=0,page=0,rows=[],columns=[],amounts=[],owner='',request='',key='';
 function render(){
@@ -56,13 +56,13 @@ function render(){
  const matches=r=>byId.has(r.student_id)&&(!v('mode')||v('mode')===r.mode)&&(!v('kind')||v('kind')===r.kind)&&(!v('from')||r.date>=v('from'))&&(!v('to')||r.date<=v('to'));
  const items=payload.entries.filter(matches);
  cards('summary',[['Collected',fmt(sum(people,'paid'))],['Outstanding',fmt(sum(people,'remaining'))],['Net fee',fmt(sum(people,'net'))],['Advance',fmt(sum(people,'advance'))],['Students',live.length],['Classes',new Set(live.map(r=>r.class)).size]]);
- cards('details',[['School opening',fmt(sum(people,'opening'))],['Transport opening',fmt(sum(people,'transport'))],['Total opening',fmt(sum(people,'opening')+sum(people,'transport'))],['Late fee',fmt(sum(people,'extra'))],['Discount',fmt(sum(people,'discount'))],['Gross fee',fmt(sum(people,'gross'))],...['Fully Paid','Partially Paid','Unpaid','Advance Paid','No Fee Assigned'].map(s=>[s,live.filter(r=>r.status===s).length])]);
+ cards('details',[['School opening',fmt(sum(people,'opening'))],['Transport opening',fmt(sum(people,'transport'))],['Total opening',fmt(sum(people,'opening')+sum(people,'transport'))],['Previous dues',fmt(sum(people,'previous'))],['Prior credit',fmt(sum(people,'credit'))],['Late fee',fmt(sum(people,'extra'))],['Discount',fmt(sum(people,'discount'))],['Gross fee',fmt(sum(people,'gross'))],...['Fully Paid','Partially Paid','Unpaid','Advance Paid','No Fee Assigned'].map(s=>[s,live.filter(r=>r.status===s).length])]);
  cards('cash',[['Selected receipts',fmt(sum(items,'amount'))],...[[10,'Today'],[7,'This month'],[4,'Calendar year']].map(([len,name])=>[name,fmt(sum(items.filter(r=>r.date.startsWith(today.slice(0,len))),'amount'))])]);
  const view=v('view');
- if(['Student register','Outstanding','Advances','Discounts'].includes(view)){
-  columns=['Student','Class','ID','Admission','Father','School','Transport','Late fee','Gross','Discount','Net','Paid','Due','Advance','Status','Receipts','Last payment'];
-  amounts=[5,6,7,8,9,10,11,12,13];
-  rows=people.filter(r=>view==='Student register'||r[{'Outstanding':'remaining','Advances':'advance','Discounts':'discount'}[view]]>0).map(r=>[r.name,r.class,r.id,r.admission,r.father,r.opening,r.transport,r.extra,r.gross,r.discount,r.net,r.paid,r.remaining,r.advance,r.review||r.unresolved||r.archived?'Review':r.status,r.count,r.last]);
+ if(['Student register','Outstanding','Advances','Previous dues','Discounts'].includes(view)){
+  columns=['Student','Class','ID','Admission','Father','School','Transport','Late fee','Gross','Discount','Net','Paid','Due','Advance','Status','Receipts','Last payment','Previous dues','Prior credit'];
+  amounts=[5,6,7,8,9,10,11,12,13,17,18];
+  rows=people.filter(r=>view==='Student register'||r[{'Outstanding':'remaining','Advances':'advance','Previous dues':'previous','Discounts':'discount'}[view]]>0).map(r=>[r.name,r.class,r.id,r.admission,r.father,r.opening,r.transport,r.extra,r.gross,r.discount,r.net,r.paid,r.remaining,r.advance,r.review||r.unresolved||r.archived?'Review':r.status,r.count,r.last,r.previous,r.credit]);
  }else if(['Transactions','Cancelled receipts','Refunds'].includes(view)){
   columns=['Date','Receipt','Student','Class','Fee type','Mode','Amount','State','Reason'];amounts=[6];
   const list=view==='Transactions'?items:payload.reversals.filter(r=>matches(r)&&r.state===(view==='Refunds'?'REFUNDED':'CANCELLED'));
@@ -71,7 +71,7 @@ function render(){
   columns=[view,'Receipts','Collected'];amounts=[2];
   const grouped=new Map();
   for(const r of items){
-   const s=byId.get(r.student_id),label=({'By class':s.class,'By student':s.name+' · '+s.id,'By mode':r.mode,'By fee type':r.kind})[view]||r.date.slice(0,({Daily:10,Monthly:7,Yearly:4})[view]);
+   const s=byId.get(r.student_id),label=({'By class':s.class,'By student':s.name+' · '+s.id,'By mode':r.mode,'By staff':r.receiver||'Not recorded','By fee type':r.kind})[view]||r.date.slice(0,({Daily:10,Monthly:7,Yearly:4})[view]);
    const group=grouped.get(label)||[label,0,0];group[1]++;group[2]=(Math.round(group[2]*100)+Math.round(r.amount*100))/100;grouped.set(label,group);
   }
   rows=[...grouped.values()];
@@ -88,10 +88,10 @@ function render(){
     if(columns[0]!=='Student')return;
     const s=byId.get(row[2]);
     if(i===14)td.style.color=({'Fully Paid':'#15803d','Unpaid':'#dc2626','Partially Paid':'#b45309','Advance Paid':'#2563eb'})[value]||'#64748b';
-    if(i===9)for(const m of s.months)td.append(node('small',m.kind+' · '+window.rfCalendar.monthLabel(Number(m.month))+' '+fmt(m.amount)));
+    if(i===9)for(const m of s.months)td.append(node('small',m.kind+' · '+window.rfCalendar.monthLabel(Number(m.month))+' '+fmt(m.amount)+(m.approval?' · '+m.approval.category+' · '+m.approval.reason:'')));
     if(amounts.includes(i)&&!print){
      const btn=node('button',td.firstChild.textContent);td.firstChild.replaceWith(btn);
-     btn.onclick=()=>alert([s.name+' · '+s.class,'School '+fmt(s.opening),'Transport '+fmt(s.transport),'Late fee '+fmt(s.extra),'Discount '+fmt(s.discount),'Net '+fmt(s.net),'Paid '+fmt(s.paid),'Due '+fmt(s.remaining),'Advance '+fmt(s.advance),...payload.entries.filter(r=>r.student_id===s.id).map(r=>r.date+' · '+r.receipt+' · '+r.mode+' · '+fmt(r.amount))].join('\n'));
+     btn.onclick=()=>alert([s.name+' · '+s.class,'School '+fmt(s.opening),'Transport '+fmt(s.transport),'Previous dues '+fmt(s.previous),'Prior credit '+fmt(s.credit),'Late fee '+fmt(s.extra),'Discount '+fmt(s.discount),'Net '+fmt(s.net),'Paid '+fmt(s.paid),'Due '+fmt(s.remaining),'Advance '+fmt(s.advance),...payload.entries.filter(r=>r.student_id===s.id).map(r=>r.date+' · '+r.receipt+' · '+r.mode+' · '+fmt(r.amount))].join('\n'));
     }
    });
   }
@@ -138,6 +138,8 @@ async function load(force=false){
    options('mode',[...new Set([...data.entries,...data.reversals].map(r=>r.mode))].sort(),'All modes');
    render();
   }
+  el('closeyear').hidden=data.schoolOnly||data.year>=window.rfCalendar.startYear()||sessionStorage.currentUser==='demo@school.com';
+  el('closeyear').textContent=data.closed?'Reopen session':'Close session & carry balances';
   el('main').hidden=false;
  }catch(e){if(version===seq){el('msg').textContent=e.message;el('main').hidden=true;}}
  finally{if(version===seq)request='';}
@@ -154,6 +156,16 @@ panel.oninput=e=>{page=0;if(e.target===el('session')){
  load(true);
 }else render();};
 el('clear').onclick=()=>{for(const k of ['search','class','from','to','mode','kind'])el(k).value='';page=0;render();};
+el('closeyear').onclick=async()=>{
+ const year=payload.year;
+ const send=confirm=>window.rfFeeRequest('/api/fee-ledger/session-close',{method:'PUT',headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken'),'Content-Type':'application/json'},body:JSON.stringify({year,confirm})});
+ el('closeyear').disabled=true;
+ try{
+  const p=await send();
+  if(!confirm([p.action+' '+year+'–'+(year+1)+' for ALL '+p.students+' students?',p.action==='Close'?'Lock payments and carry balances to the next session.':'Unlock payments and remove these balances from the next session.','Dues '+fmt(p.dues/100)+' · Credit '+fmt(p.credits/100),'No collections will be added.'].join('\n')))return;
+  await send(p.revision);await load(true);window.dispatchEvent(new Event('resultForge:activity-updated'));
+ }catch(e){alert(e.message);}finally{el('closeyear').disabled=false;}
+};
 el('refresh').onclick=()=>load(true);el('next').onclick=()=>{page++;render();};el('prev').onclick=()=>{page--;render();};
 $('rfReportFees').onclick=()=>{dialog.append(panel);el('close').hidden=false;el('report').open=true;dialog.showModal();sync();};
 el('close').onclick=()=>dialog.close();dialog.onclose=()=>{home.append(panel);el('close').hidden=true;sync();};

@@ -15,7 +15,7 @@
  const months=y=>window.rfCalendar.months(y);
  const monthLabel=m=>new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'});
  const monthly=r=>r.monthly?.months?.find(m=>m.month===billingMonth);
- const balance=r=>{if(billingMonth){const m=monthly(r);return {net:cents(m?.net),paid:cents(m?.paid),due:cents(m?.due),configured:!!m?.configured};}const net=Math.max(0,cents(r.feeAmount)-cents(r.discount)),paid=cents(r.paid);return {net,paid,due:Math.max(0,net-paid),configured:!!r.configured};};
+ const balance=r=>{if(billingMonth){const m=monthly(r);return {net:cents(m?.net),paid:cents(m?.paid),due:cents(m?.due),configured:!!m?.configured};}const net=Math.max(0,cents(r.openingBalance)+Math.max(0,cents(r.previous))-cents(r.discount)),paid=cents(r.paid);return {net,paid,due:Math.max(0,net-paid+Math.min(0,cents(r.previous))),configured:!!r.configured||!!r.previous||!!r.openingBalance};};
  const sums=rows=>rows.reduce((s,r)=>{const b=balance(r);s.net+=b.net;s.paid+=b.paid;s.due+=b.due;s.unknown+=b.configured?0:1;return s;},{net:0,paid:0,due:0,unknown:0});
  const amountText=(v,unknown)=>money(v/100)+(unknown?' (known)':'');
  function renderMonthPicker(reset=false){
@@ -136,12 +136,12 @@
    const due=node('td'),future=!!billingMonth&&billingMonth>currentMonth();
    const dueText=!b.configured?'Monthly fee not set':b.due?(future?'Upcoming ':'DUE ')+money(b.due/100):'₹0 · Paid';
    due.append(node('span',dueText,b.configured&&b.due&&!future?'rf-fee-due-pulse':b.due?'fee-status-due':'fee-status-paid'));
-   const fee=node('td',billingMonth?m?.configured?money(m.amount):'Not set':r.configured?money(r.feeAmount):'Not set');
+   const fee=node('td',billingMonth?m?.configured?money(m.amount):'Not set':r.configured||r.openingBalance?money(r.openingBalance):'Not set');
    if(billingMonth&&m?.route&&m.route!==r.routeName)fee.append(node('small',' · Billed route: '+m.route));
    if(billingMonth&&m?.manual)fee.append(node('small',' · Manually set'));
    if(billingMonth&&!r.archived){const edit=node('button','Edit Monthly Fee','btn-secondary');edit.type='button';edit.dataset.editTransportMonth=r.id;edit.style.cssText='display:block;margin-top:6px;padding:5px 8px;font-size:12px';edit.onclick=()=>editMonthlyFee(r,m);fee.append(edit);}
 
-   const opening=node('small','Opening balance: '+money(r.openingBalance));opening.style.cssText='display:block;font-weight:750;margin-top:6px;';fee.append(opening);
+   const opening=node('small','Opening balance: '+money(r.openingBalance));opening.style.cssText='display:block;font-weight:750;margin-top:6px;';fee.append(opening);if(r.previous)fee.append(node('small',(r.previous>0?'Previous dues ':'Prior credit ')+money(Math.abs(r.previous))));
    const paidCell=node('td',money(b.paid/100));if(billingMonth&&m&&cents(m.received)!==b.paid){const note=node('small','Actual receipts in month: '+money(m.received));note.style.display='block';paidCell.append(note);}
    tr.append(node('td',r.admitCardNo||'—'),name,fee,d,paidCell,due);body.append(tr);
   }

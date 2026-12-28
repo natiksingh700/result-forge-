@@ -434,6 +434,7 @@
         const lateCharge=ledgerType==='school'&&!late?data.years.find(y=>y.academic_year===year)?.late_fee_months?.find(m=>m.month.slice(5,7)===month):null;
         const ledgerYear=data.years.find(y=>y.academic_year===year),lateDue=Number(ledgerYear?.late_fee_due||0);
         const paymentComponent=ledgerType==='school'&&ledgerYear?.late_fee_rules?.length?'<div class="form-group"><label>Payment type</label><select name="paymentComponent"><option value="regular"'+(lateDue?'':' selected')+'>Regular Fee</option><option value="late_fee"'+(lateDue?' selected':'')+'>Late Fee</option></select><small>'+(lateDue?'Late fee due '+money(lateDue)+' must be paid first.':'No pending late fee.')+'</small></div>':'';
+        const approved=data.discounts.find(x=>x.academic_year===year&&x.month===month);
         const balanceMarkup=billed?'<div class="stats-grid"><div class="stat-card"><div class="stat-details"><span class="stat-label">Monthly transport fee</span><strong class="stat-value">'+(billed.configured?money(billed.amount):'Not set')+'</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Paid toward month</span><strong class="stat-value">'+money(billed.paid)+'</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Monthly due</span><strong class="stat-value">'+(billed.due==null?'Not set':billed.month>receiptToday().slice(0,7)?money(billed.due)+' upcoming':billed.due>0?'<span class="rf-fee-due-pulse">DUE '+money(billed.due)+'</span>':money(0))+'</strong></div></div></div>':lateCharge?'<div class="stats-grid"><div class="stat-card"><div class="stat-details"><span class="stat-label">Monthly regular fee</span><strong class="stat-value">'+money(lateCharge.installment)+'</strong><small>Discount '+money(lateCharge.discount)+(lateCharge.recorded_discount!=null&&lateCharge.recorded_discount!==lateCharge.discount?' applied · '+money(lateCharge.recorded_discount)+' recorded':'')+'</small></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Regular paid toward month</span><strong class="stat-value">'+money(lateCharge.regular_paid)+'</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Monthly regular due</span><strong class="stat-value">'+(lateCharge.month>receiptToday().slice(0,7)?money(lateCharge.regular_due)+' upcoming':lateCharge.regular_due>0?'<span class="rf-fee-due-pulse">DUE '+money(lateCharge.regular_due)+'</span>':money(0))+'</strong></div></div>'+(lateCharge.configured?'<div class="stat-card"><div class="stat-details"><span class="stat-label">Late fee added</span><strong class="stat-value">'+money(lateCharge.late_fee)+'</strong><small>Paid '+money(lateCharge.late_paid)+' · Due '+money(lateCharge.late_due)+' · Deadline '+esc(lateCharge.due_date)+'</small></div></div>':'')+'</div>':'';
         const m = late?['Late Receipts','late']:months.find((x) => x[1] === month),
             entries = monthEntries(year)
@@ -499,7 +500,7 @@
             m[0] +
             ' (₹)</label><input type="number" name="discount" min="0" max="100000000" step="0.01" value="' +
             esc((data.discounts.find((x) => x.academic_year === year && x.month === month) || {}).amount || 0) +
-            '" style="width:100%;"></div><button class="btn-primary" type="submit">Save Monthly Discount</button></form></div>')+'<div class="option-card" style="padding:16px;margin-bottom:16px;"><h3>Add '+feeLabel()+' Payment</h3><form id="ledgerPaymentForm"><div class="form-row"><div class="form-group"><label>Payment Date</label><input required type="date" name="paymentDate" value="' +
+            '" style="width:100%;"></div><div class="form-group"><label>Category</label><input required maxlength="80" name="category" value="'+esc(approved?.approval?.category||'General')+'"></div><div class="form-group"><label>Reason for discount or removal</label><input required name="reason" maxlength="300" placeholder="Enter reason"><small>'+esc(approved?.approval?approved.approval.reason+' · '+approved.approval.approvedBy+' · '+new Date(approved.updated_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST':'')+'</small></div><button class="btn-primary" type="submit">Save Monthly Discount</button></form></div>')+'<div class="option-card" style="padding:16px;margin-bottom:16px;"><h3>Add '+feeLabel()+' Payment</h3><form id="ledgerPaymentForm"><div class="form-row"><div class="form-group"><label>Payment Date</label><input required type="date" name="paymentDate" value="' +
             (late||receiptToday().slice(0,7)===monthStart().slice(0,7)||!late&&monthStart()>receiptToday()
                 ? receiptToday()
                 : monthStart()) +
@@ -536,7 +537,7 @@
         if(!late)root.querySelector('#ledgerDiscountForm').onsubmit = async (e) => {
             e.preventDefault();
             if(student.archived)return;
-            const amount = Number(new FormData(e.currentTarget).get('discount'));
+            const values=new FormData(e.currentTarget),amount=Number(values.get('discount'));
             if (!Number.isFinite(amount) || amount < 0 || amount > 100000000)
                 return alert('Enter a valid non-negative discount.');
             const form=e.currentTarget,button=form.querySelector('button[type=submit]');
@@ -555,7 +556,7 @@
                     {
                         method: 'PUT',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ amount }),
+                        body: JSON.stringify({amount,reason:values.get('reason'),category:values.get('category')}),
                     },
                 );
                 if(version===openVersion&&root.contains(form)){

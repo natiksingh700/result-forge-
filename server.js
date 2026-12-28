@@ -235,6 +235,7 @@ async function initDb() {
         await migration.query(require('./transport-data').schema);
         await migration.query(require('./fee-accounts').schema);
         await migration.query(require('./fee-notices').schema);
+        await migration.query(require('./fee-session-close').schema);
         await migration.query(require('./regular-late-fee').schema);
         await migration.query(require('./extra-fee-data').schema);
         await migration.query(require('./school-supply').schema);
@@ -1777,6 +1778,8 @@ app.get('/api/fee-ledger/class-summary', requireAuth, async (req, res) => {
           UNION SELECT left(academic_year,4)::integer FROM fee_ledger_month_discounts WHERE user_email=$1
           ORDER BY 1 DESC`,[email])]);
         await require('./fee-notices').counts(pool,email,'school',result.rows,year);
+        const carry=await require('./fee-session-close').previous(pool,email,year);
+        for(const r of result.rows)r.schoolCarry=(carry.get(r.student_id)?.school||0)/100;
         const classLateRules=await require('./regular-late-fee').classData(pool,email,year,result.rows)||[];
         for(const row of result.rows){delete row.fee_data;delete row.admission_date;}
         const archived=archivedResult.rows,history=historyResult.rows.map(x=>x.start_year);
@@ -1823,7 +1826,7 @@ app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
             pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]),
             pool.query('SELECT academic_year, opening_balance, opening_balance_source, created_at FROM fee_ledger_years WHERE user_email = $1 AND student_id = $2 ORDER BY created_at DESC', [email, studentId]),
             pool.query(`SELECT id, student_id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, ${voucherField}, receipt_no, student_snapshot, created_at,payment_component,billing_month,rf_fee_class(user_email,student_id,academic_year,student_snapshot->>'class') AS resolved_class FROM fee_ledger_payments WHERE user_email = $1 AND student_id = $2 ORDER BY payment_date DESC, payment_time DESC, id DESC`, [email, studentId]),
-            pool.query('SELECT academic_year, month, amount, updated_at FROM fee_ledger_month_discounts WHERE user_email = $1 AND student_id = $2 ORDER BY academic_year DESC, month', [email, studentId]),
+            pool.query('SELECT academic_year, month, amount, updated_at,approval FROM fee_ledger_month_discounts WHERE user_email = $1 AND student_id = $2 ORDER BY academic_year DESC, month', [email, studentId]),
             pool.query(`SELECT p.*,s."classSection",jsonb_build_object('feeAmount',s."resultData"::jsonb->'feeAmount','feeDiscount',s."resultData"::jsonb->'feeDiscount')::text AS "resultData" FROM student_session_profiles p JOIN students s ON s.user_email=p.user_email AND s.id=p.student_id WHERE p.user_email=$1 AND p.student_id=$2`,[email,studentId]),
             pool.query('SELECT * FROM student_session_history WHERE user_email=$1 AND student_id=$2 ORDER BY start_year DESC',[email,studentId]),
             pool.query(`SELECT jsonb_build_object('fees',payload->'fees','admissionFees',payload->'admissionFees') AS payload FROM school_records WHERE user_email=$1`,[email])
@@ -1971,9 +1974,9 @@ app.put('/api/fee-ledger/:studentId/discounts/:academicYear/:month', requireAuth
                 if(Math.round(amount*100)+Math.round(Number(other.rows[0].total)*100)>balance.eligibleCents)
                     throw Object.assign(Error('Discounts cannot exceed the school opening balance.'),{status:400});
             }
-            return c.query(`INSERT INTO fee_ledger_month_discounts (user_email,student_id,academic_year,month,amount,updated_at)
-                 VALUES ($1,$2,$3,$4,$5,NOW()) ON CONFLICT (user_email,student_id,academic_year,month)
-                 DO UPDATE SET amount=EXCLUDED.amount,updated_at=NOW() RETURNING academic_year,month,amount,updated_at`,[email,studentId,year,month,amount]);
+            return c.query(`INSERT INTO fee_ledger_month_discounts (user_email,student_id,academic_year,month,amount,updated_at,approval)
+                 VALUES ($1,$2,$3,$4,$5,NOW(),$6) ON CONFLICT (user_email,student_id,academic_year,month)
+                 DO UPDATE SET amount=EXCLUDED.amount,updated_at=NOW(),approval=EXCLUDED.approval RETURNING academic_year,month,amount,updated_at,approval`,[email,studentId,year,month,amount,require('./fee-accounts').approval(req.body,email)]);
         });
         if(!saved.rows.length) return res.status(404).json({error:'Academic year not found.'});
         res.json({discount:saved.rows[0]});

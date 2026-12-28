@@ -10,13 +10,20 @@ const cents=n=>{
  if(!Number.isSafeInteger(p))throw bad('Amount exceeds supported precision.');
  return p;
 };
-function totals({opening=0,transport=0,extra=0,previous=0,discount=0,paid=0}){
+function totals({opening=0,transport=0,extra=0,previous=0,credit=0,discount=0,paid=0}){
  const gross=cents(opening)+cents(transport)+cents(extra)+cents(previous);
- const net=Math.max(0,gross-cents(discount)),cash=cents(paid);
- return {gross:gross/100,net:net/100,paid:cash/100,remaining:Math.max(0,net-cash)/100,advance:Math.max(0,cash-net)/100,
+ const net=Math.max(0,gross-cents(discount)),cash=cents(paid)+cents(credit);
+ return {gross:gross/100,net:net/100,paid:cents(paid)/100,remaining:Math.max(0,net-cash)/100,advance:Math.max(0,cash-net)/100,
   status:cash>net?'Advance Paid':!gross?'No Fee Assigned':cash===net?'Fully Paid':cash?'Partially Paid':'Unpaid',review:cents(discount)>gross};
 }
+function approval(body,email){
+ const reason=String(body?.reason||'').trim(),category=String(body?.category||'General').trim();
+ if(!reason||reason.length>300||!category||category.length>80)throw bad('Enter the discount category and reason.');
+ return {category,reason,approvedBy:email};
+}
 const schema=`
+ALTER TABLE fee_ledger_month_discounts ADD COLUMN IF NOT EXISTS approval jsonb;
+ALTER TABLE transport_ledger_month_discounts ADD COLUMN IF NOT EXISTS approval jsonb;
 ALTER TABLE transport_route_rates ADD COLUMN IF NOT EXISTS auto_opening BOOLEAN NOT NULL DEFAULT TRUE;
 CREATE TABLE IF NOT EXISTS rf_receipt_archive(
  user_email text NOT NULL,kind text NOT NULL,original_id bigint NOT NULL,student_id text NOT NULL,
@@ -76,22 +83,25 @@ async function overview(c,email,body,req,register){
  WHERE s.user_email=$1 AND ((p.start_year=$2::text::int AND NOT p.completed) OR h.student_id IS NOT NULL OR y.student_id IS NOT NULL)`,args)).rows;
  const kinds=locked?['fee']:['fee','transport'];
  const entries=(await c.query(kinds.map(k=>`SELECT '${k==='fee'?'School':'Transport'}' AS kind,student_id,receipt_no AS receipt,
- payment_date::text AS date,payment_time::text AS time,payment_mode AS mode,amount,student_snapshot->>'name' AS name,
+ payment_date::text AS date,payment_time::text AS time,payment_mode AS mode,amount,student_snapshot->>'receiver' AS receiver,student_snapshot->>'name' AS name,
  rf_fee_class(user_email,student_id,academic_year,student_snapshot->>'class') AS class
  FROM ${k}_ledger_payments WHERE user_email=$1 AND left(academic_year,4)=$2`).join(' UNION ALL ')+' ORDER BY date DESC,time DESC,receipt',args)).rows;
- const discounts=(await c.query(kinds.map(k=>`SELECT '${k==='fee'?'School':'Transport'}' AS kind,student_id,month,amount FROM ${k}_ledger_month_discounts WHERE user_email=$1 AND left(academic_year,4)=$2 AND amount>0`).join(' UNION ALL '),args)).rows;
+ const discounts=(await c.query(kinds.map(k=>`SELECT '${k==='fee'?'School':'Transport'}' AS kind,student_id,month,amount,approval FROM ${k}_ledger_month_discounts WHERE user_email=$1 AND left(academic_year,4)=$2 AND amount>0`).join(' UNION ALL '),args)).rows;
  const reversals=(await c.query(`SELECT initcap(kind) AS kind,student_id,receipt_no AS receipt,state,reason,
  (recorded_at AT TIME ZONE 'Asia/Kolkata')::date::text AS date,original->>'payment_mode' AS mode,original->>'amount' AS amount,
  original->'student_snapshot'->>'name' AS name,original->'student_snapshot'->>'class' AS class
  FROM rf_receipt_archive WHERE user_email=$1 AND left(academic_year,4)=$2 AND ($3::boolean=false OR kind='school') ORDER BY recorded_at DESC`,[...args,!!locked])).rows;
  await late.classData(c,email,year,people);
  const sessions=(await c.query(kinds.map(k=>'SELECT DISTINCT left(academic_year,4)::integer AS y FROM '+k+'_ledger_years WHERE user_email=$1').join(' UNION ')+' UNION SELECT start_year FROM student_session_history WHERE user_email=$1 ORDER BY 1 DESC',[email])).rows.map(r=>r.y);
- return {year,sessions,schoolOnly:!!locked,entries,reversals,students:combine(people,transport,entries,discounts)};
+ const carry=await require('./fee-session-close').previous(c,email,year);
+ if(locked)for(const r of carry.values())r.transport=0;
+ const closed=(await c.query('SELECT 1 FROM rf_session_closures WHERE user_email=$1 AND start_year=$2',[email,year])).rowCount>0;
+ return {year,sessions,closed,schoolOnly:!!locked,entries,reversals,students:combine(people,transport,entries,discounts,carry)};
 }
-function combine(people,transport,entries,discounts){
+function combine(people,transport,entries,discounts,carry=new Map()){
  const rows=new Map();
  function row(id,name,cls){
-  if(!rows.has(id))rows.set(id,{id,name:name||id,class:cls||'Unclassified',opening:0,transport:0,extra:0,discount:0,paid:0,count:0,months:[],archived:true});
+  if(!rows.has(id))rows.set(id,{id,name:name||id,class:cls||'Unclassified',opening:0,transport:0,extra:0,discount:0,paid:0,transportPaid:0,transportDiscount:0,count:0,months:[],archived:true});
   return rows.get(id);
  }
  for(const s of people){
@@ -107,14 +117,23 @@ function combine(people,transport,entries,discounts){
  for(const d of discounts){
   const r=row(d.student_id);
   r.discount=(cents(r.discount)+cents(d.amount))/100;
+  if(d.kind==='Transport')r.transportDiscount+=cents(d.amount);
   r.months.push(d);
  }
  for(const p of entries){
   const r=row(p.student_id,p.name,p.class);
   r.paid=(cents(r.paid)+cents(p.amount))/100;
+  if(p.kind==='Transport')r.transportPaid+=cents(p.amount);
   r.count++;if(!r.last||p.date>r.last)r.last=p.date;
  }
- return [...rows.values()].map(r=>({...r,...totals(r)}));
+ return [...rows.values()].map(r=>{
+  const {school=0,transport=0}=carry.get(r.id)||{};
+  r.previous=(Math.max(0,school)+Math.max(0,transport))/100;
+  r.credit=(Math.max(0,-school)+Math.max(0,-transport))/100;
+  r.transportBalance=cents(r.transport)+transport-r.transportPaid-r.transportDiscount;
+  r.schoolBalance=cents(r.opening)+cents(r.extra)+school-cents(r.paid)+r.transportPaid-cents(r.discount)+r.transportDiscount;
+  return {...r,...totals(r)};
+ });
 }
 function install(route,audit){
  for(const [path,table] of [['fee-ledger','fee_ledger_payments'],['transport-ledger','transport_ledger_payments']]){
@@ -145,4 +164,4 @@ function install(route,audit){
   });
  }
 }
-module.exports={install,schema,totals,combine,reverse,overview,cents};
+module.exports={approval,install,schema,totals,combine,reverse,overview,cents};

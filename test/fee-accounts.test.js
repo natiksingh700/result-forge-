@@ -18,3 +18,27 @@ test('Reason is required before any reversal',async()=>assert.rejects(reverse(nu
 test('Payment mode is independent of collected amount',()=>assert.equal(ledger([payment(5000,'UPI')]).paid,ledger([payment(5000)]).paid));
 test('Paise and Indian separators',()=>{assert.equal(cents('1,20,000.01'),12000001);assert.equal(ledger([payment(.10),payment(.20)]).paid,.30);assert.throws(()=>cents('5.678'));});
 test('Manual zero and initial automatic principal',()=>{assert.equal(openingAmount(0,true,{base:2000}).amount,0);assert.equal(openingAmount(0,false,{base:12000}).amount,12000);});
+test('Carry forward keeps previous cash outside collection',()=>{
+ const [r]=combine([student],[{id:'S',openingBalance:8000}],[payment(5000)],[],new Map([['S',{school:200000,transport:-100000}]]));
+ assert.deepEqual([r.previous,r.credit,r.gross,r.paid,r.remaining],[2000,1000,22000,5000,16000]);
+ assert.deepEqual(require('../fee-session-close').plan([r]),[{id:'S',school:900000,transport:700000}]);
+});
+test('Carry-forward does not turn excess credits into cash',()=>{
+ const [r]=combine([student],[],[],[],new Map([['S',{school:-1500000,transport:0}]]));
+ assert.deepEqual([r.paid,r.advance,r.remaining],[0,3000,0]);
+});
+test('Unknown transport contracts stop bulk close',()=>{
+ assert.throws(()=>require('../fee-session-close').plan([{unresolved:true}]),/Review/);
+});
+test('Saved annual route produces an automatic opening unless disabled',async()=>{
+ const routes={};require('../transport-data').install((method,path,fn)=>{routes[path]=fn;},async()=>{});
+ const academic=require('../academic-session'),ensure=academic.ensure;
+ try{
+  academic.ensure=async()=>{};
+  for(const auto_opening of [true,false]){
+   const c={query:async sql=>({rows:sql.startsWith('SELECT s.*,p.completed')?[{id:'s',studentName:'Test',address:'Mathura',resultData:'{"usesTransport":true}'}]:sql.startsWith('SELECT DISTINCT ON(route_key)')?[{route_key:'mathura',rate:12000,basis:'annual',months:12,annual_split_months:12,auto_opening}]:[]})};
+   const r=await routes['transport-ledger/register'](c,'qa',{}, {query:{}});
+   assert.equal(r.students[0].openingBalance,auto_opening?12000:0);
+  }
+ }finally{academic.ensure=ensure;}
+});

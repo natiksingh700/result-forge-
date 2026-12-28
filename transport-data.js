@@ -367,10 +367,13 @@ function install(route,writeAuditEvent){
   const prior=(await c.query(`SELECT left(academic_year,4)::integer AS y FROM transport_ledger_years WHERE user_email=$1
    UNION SELECT left(academic_year,4)::integer FROM transport_ledger_payments WHERE user_email=$1
    UNION SELECT left(academic_year,4)::integer FROM transport_ledger_month_discounts WHERE user_email=$1 ORDER BY y DESC`,[email])).rows.map(x=>x.y);
+  const carry=await require('./fee-session-close').previous(c,email,year);
+  for(const r of rows)r.previous=(carry.get(r.id)?.transport||0)/100;
   await require('./fee-notices').counts(c,email,'transport',rows,year);
   return {currentYear:now,year,years:[...new Set([now,...prior])].filter(y=>y<=now),students:rows,rates,routeCollections,monthlyCollections};
  };
  route('get','transport-ledger/register',register);
+ require('./fee-session-close').install(route,register,writeAuditEvent);
  route('get','fee-ledger/overview',(c,email,body,req)=>require('./fee-accounts').overview(c,email,body,req,register));
  route('delete','fee-ledger/:studentId/payments/:paymentId',async(c,email,body,req)=>{
   const s=await owned(c,email,req.params.studentId),id=req.params.paymentId;
@@ -538,9 +541,9 @@ function install(route,writeAuditEvent){
    const other=(await c.query('SELECT COALESCE(sum(amount),0) AS total FROM transport_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 AND academic_year=$3 AND month<>$4',args)).rows[0];
    if(Math.round(amount*100)+Math.round(Number(other.total)*100)>Math.round(Number(y.opening_balance||0)*100))throw bad('Discounts cannot exceed the transport opening balance.');
   }
-  const saved=(await c.query(`INSERT INTO transport_ledger_month_discounts(user_email,student_id,academic_year,month,amount) VALUES($1,$2,$3,$4,$5)
-   ON CONFLICT(user_email,student_id,academic_year,month) DO UPDATE SET amount=excluded.amount,updated_at=NOW() RETURNING *`,[...args,amount])).rows[0];
-  if(!before||Number(before.amount)!==amount)await audit(req,c,s,before?'edited':'added','transport_month_discount',y.academic_year+'-'+month,'Monthly discount ₹'+amount,before,saved);
+  const saved=(await c.query(`INSERT INTO transport_ledger_month_discounts(user_email,student_id,academic_year,month,amount,approval) VALUES($1,$2,$3,$4,$5,$6)
+   ON CONFLICT(user_email,student_id,academic_year,month) DO UPDATE SET amount=excluded.amount,approval=excluded.approval,updated_at=NOW() RETURNING *`,[...args,amount,require('./fee-accounts').approval(body,email)])).rows[0];
+  await audit(req,c,s,before?'edited':'added','transport_month_discount',y.academic_year+'-'+month,'Monthly discount ₹'+amount,before,saved);
   return {discount:saved};
  });
  async function add(c,email,s,body,req,importing=false){
