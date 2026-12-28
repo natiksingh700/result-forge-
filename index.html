@@ -1063,6 +1063,7 @@
                 <button type="button" data-report-jump="personFolderSection">Staff &amp; people ↓</button>
                 <button type="button" data-report-jump="expenseFolderSection">Expenses ↓</button>
             </nav>
+            <details id="reportBillingDetails" class="option-card" style="margin:12px 0;padding:14px;"><summary style="cursor:pointer;font-weight:700">Fee month report</summary><p class="mr-hint">Regular and Transport receipts by fee month, including advance payments. Cash totals above always use the actual payment date.</p><div class="mr-dates"><label>Fee month<input id="reportBillingMonth" type="month"></label><button type="button" id="reportBillingLoad">Show receipts</button></div><p id="reportBillingStatus" class="mr-hint" role="status"></p><div id="reportBillingRows"></div></details>
             <p class="mr-hint" id="reportPerspective" hidden>School perspective: money paid by the school is You Gave.</p>
             <div id="ledgerPanel">
                 <div id="paymentModeSection">
@@ -1179,7 +1180,7 @@
                         <label>Class<select id="reportStudentClass"><option value="">All classes</option></select></label>
                         <label>Student<select name="studentId" id="reportStudent"><option value="">Select student</option></select></label>
                         <label id="reportFeeAllocationLabel" hidden>Earlier academic session start year (optional)<input name="feeAllocationStart" type="number" min="1000" max="9998" step="1" placeholder="Leave blank for receipt session"></label>
-                        <small id="reportStudentYear"></small>
+                        <label id="reportFeeMonthLabel" hidden>Fee Month<select name="billingMonth"><option value="">Select fee month</option></select></label><small id="reportStudentYear"></small>
                         <p id="reportStudentHint" class="mr-hint" hidden></p>
                     </div>
                     <div class="mr-direction" id="reportDirectionFields">
@@ -1575,13 +1576,13 @@
     <script src="result-publication-ui.js?v=2"></script><script src="staff-marks-ui.js?v=4"></script><script src="feature-access.js?v=7"></script><script src="school-state.js?v=2"></script><script src="results.js?v=4"></script>
     <script src="document.js?v=2.66.12"></script>
     <script src="fee-request.js?v=2"></script>
-    <script src="fee-ledger.js?v=1.20"></script>
+    <script src="fee-ledger.js?v=1.21"></script>
     <script src="transport-register.js?v=11"></script>
     <script src="supply-ui.js?v=11"></script><script src="extra-fee-register.js?v=20"></script>
     <script src="activity-history.js?v=1.2"></script>
-    <script src="money-report.js?v=25"></script>
+    <script src="money-report.js?v=26"></script>
     <script src="profit-loss.js?v=4"></script>
-    <script src="transfer-tools.js?v=1.27"></script>
+    <script src="transfer-tools.js?v=1.28"></script>
     <script src="gate-pass.js?v=2"></script>
     <script src="staff-attendance.js?v=26"></script>
     <script src="transfer-certificate.js?v=5"></script>

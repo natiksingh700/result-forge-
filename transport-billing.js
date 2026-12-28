@@ -56,7 +56,7 @@ function applyMonthlyOverrides(year,plan,overrides=[]){
 // known month. Cash dates and original route attribution are never modified.
 function monthlyBalances(year,plan,payments=[],discounts=[]){
  const months=sessionMonths(year),received=new Map(),discountMap=new Map();
- for(const p of payments){const m=String(p.month||p.payment_date||'').slice(0,7);received.set(m,(received.get(m)||0)+cents(p.amount));}
+ for(const p of payments){const m=String(p.billing_month||p.month||p.payment_date||'').slice(0,7);received.set(m,(received.get(m)||0)+cents(p.amount));}
  for(const d of discounts){const m=String(d.month||'').slice(-2);discountMap.set(m,(discountMap.get(m)||0)+cents(d.amount));}
  const byMonth=new Map((Array.isArray(plan)?plan:[]).map(p=>[p.month,p]));
  let credit=0,unknownCredit=0,discountCredit=0;

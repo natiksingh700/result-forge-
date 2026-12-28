@@ -12,7 +12,7 @@ const installReport = require('../report-api');
 function setup(t) {
     const db = new DatabaseSync(':memory:');
     t.after(() => db.close());
-    db.function('to_char', (value, format) => value);
+    db.function('to_char', (value, format) => format==='FMMonth YYYY'?new Date(value+'T12:00:00Z').toLocaleDateString('en-GB',{month:'long',year:'numeric',timeZone:'UTC'}):value);
     // Real historical-class resolution is covered by disposable PostgreSQL tests.
     db.function('rf_fee_class', (owner, pupil, session, snapshot) => snapshot || null);
     // SQLite cannot test PostgreSQL advisory locks; the disposable PG integration tests do.
@@ -34,6 +34,7 @@ function setup(t) {
     db.exec("ALTER TABLE fee_ledger_payments ADD COLUMN student_snapshot TEXT");
     db.exec("ALTER TABLE fee_ledger_payments ADD COLUMN request_key TEXT");
     db.exec("ALTER TABLE fee_ledger_payments ADD COLUMN payment_component TEXT NOT NULL DEFAULT 'regular'");
+    db.exec("ALTER TABLE fee_ledger_payments ADD COLUMN billing_month TEXT");
     db.exec("CREATE TABLE transport_ledger_payments AS SELECT * FROM fee_ledger_payments WHERE 1=0");
     db.exec("CREATE TABLE extra_fee_payments AS SELECT *, 'uniform' AS fee_type, 28 AS uniform_size, 1 AS quantity, NULL AS exam_term, NULL AS material_category, NULL AS material_item FROM fee_ledger_payments WHERE 1=0");
     db.exec(require('../school-data').folderArchiveSchema.replace('DEFAULT NOW()','DEFAULT CURRENT_TIMESTAMP'));
@@ -42,7 +43,7 @@ function setup(t) {
         connect: async () => pool,
         release() {},
         async query(sql, args = []) {
-            const query = sql.replace('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY','BEGIN').replaceAll('::jsonb', '').replace('DEFAULT NOW()', 'DEFAULT CURRENT_TIMESTAMP').replace(' FOR UPDATE', '').replace(' FOR SHARE', '');
+            const query = sql.replace('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY','BEGIN').replaceAll('::jsonb', '').replaceAll('::date','').replace('DEFAULT NOW()', 'DEFAULT CURRENT_TIMESTAMP').replace(' FOR UPDATE', '').replace(' FOR SHARE', '');
             const params = Object.fromEntries(args.map((v, i) => ['$' + (i + 1), v]));
             const rows = db.prepare(query).all(params);
             return {rows, rowCount: rows.length};

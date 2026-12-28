@@ -72,11 +72,11 @@ function assertEnrolledSession(profile,year) {
 
 // Enforce at the insertion boundary, not when reading/comparing saved receipts.
 // That preserves pre-existing records, identical import replay and signed backups.
-async function validateStudentReceipt(c, email, sid, date, year) {
+async function validateStudentReceipt(c, email, sid, date, year, monthly=false) {
     if (!dateOK(date) || date > todayInIndia()) throw bad('Actual payment date cannot be in the future.');
     const profile = await feeAdmissionProfile(c,email,sid);
     assertEnrolledSession(profile,year);
-    if(profile?.admission_date && (date<profile.admission_date || Number(year.slice(0,4))<Number(academicYearForDate(profile.admission_date).slice(0,4))))
+    if(profile?.admission_date && ((monthly?date.slice(0,7)<profile.admission_date.slice(0,7):date<profile.admission_date) || Number(year.slice(0,4))<Number(academicYearForDate(profile.admission_date).slice(0,4))))
         throw bad('Payment cannot be recorded before this student’s admission date.');
     if (profile?.admission_year != null && Number(year.slice(0, 4)) < Number(profile.admission_year))
         throw bad('Payment cannot be recorded for a session before this student was admitted.');
@@ -122,6 +122,7 @@ ALTER TABLE report_entries ADD COLUMN IF NOT EXISTS staff_ref TEXT NOT NULL DEFA
 ALTER TABLE fee_ledger_payments ADD COLUMN IF NOT EXISTS student_snapshot JSONB,
  ADD COLUMN IF NOT EXISTS request_key TEXT,
  ADD COLUMN IF NOT EXISTS archive_id UUID DEFAULT gen_random_uuid();
+${require("./monthly-receipts").schema("fee_ledger_payments")}
 CREATE UNIQUE INDEX IF NOT EXISTS rf_archive_receipt ON fee_ledger_payments(user_email,archive_id);
 CREATE UNIQUE INDEX IF NOT EXISTS payment_requests ON fee_ledger_payments(user_email,student_id,request_key);
 CREATE INDEX IF NOT EXISTS receipt_lookup ON fee_ledger_payments(user_email,receipt_no);
@@ -223,7 +224,9 @@ async function addPayment(c, email, sid, row, importing, occurrences) {
         row = {...row, academicYear:await ensureAcademicYear(c,email,sid,year)};
     }
     const values = normalize(row);
+    const billingMonth=require("./monthly-receipts").monthFor(row,values[0]);
     const component=row.paymentComponent??row.payment_component??'regular';
+    if(billingMonth&&component==='late_fee')throw bad('Late fee receipts are separate.');
     if(!['regular','late_fee'].includes(component))throw bad('Choose Regular Fee or Late Fee.');
     const snapshot=importing?importedStudentSnapshot(row,sid):null;
     let receipt = importing ? receiptIdentity.importedReceiptNumber(row,'school') : '';
@@ -241,11 +244,12 @@ async function addPayment(c, email, sid, row, importing, occurrences) {
         ? await receiptIdentity.findImportedReceipt(c,email,'school',receipt)
         : key ? (await c.query('SELECT * FROM fee_ledger_payments WHERE user_email=$1 AND student_id=$2 AND request_key=$3',[email,sid,key])).rows[0] : null;
     if (prior) {
-        if (prior.student_id !== sid || (prior.payment_component||'regular')!==component || JSON.stringify(normalize(prior)) !== JSON.stringify(values))
+        if (prior.student_id !== sid || (prior.payment_component||'regular')!==component || (prior.billing_month||null)!==billingMonth || JSON.stringify(normalize(prior)) !== JSON.stringify(values))
             throw bad('That receipt already exists with different details.');
         return { payment: prior, skipped: true };
     }
-    await validateStudentReceipt(c, email, sid, values[1], values[0]);
+    await validateStudentReceipt(c, email, sid, values[1], values[0],!!billingMonth&&component==='regular');
+    if(billingMonth)await validateFeeAllocation(c,email,sid,values[0],billingMonth.slice(5));
     require('./payment-datetime').assertActualPaymentTime(values[1],values[2]);
     if(!importing)await require('./regular-late-fee').enforcePayment(c,email,sid,values[0],values[1],values[3],component);
     if (!receipt) receipt = 'RF-' + values[1].slice(0, 4) + '-' + crypto.randomUUID().toUpperCase();
@@ -258,9 +262,9 @@ async function addPayment(c, email, sid, row, importing, occurrences) {
     const payment = (
         await c.query(
             `INSERT INTO fee_ledger_payments
-        (user_email,student_id,academic_year,payment_date,payment_time,amount,payment_mode,transaction_id,remarks,voucher_data,receipt_no,request_key,student_snapshot,payment_component)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
-            [email, sid, ...values, receipt, key,snapshot,component],
+        (user_email,student_id,academic_year,payment_date,payment_time,amount,payment_mode,transaction_id,remarks,voucher_data,receipt_no,request_key,student_snapshot,payment_component,billing_month)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
+            [email, sid, ...values, receipt, key,snapshot,component,billingMonth],
         )
     ).rows[0];
     return { payment };
@@ -446,8 +450,9 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
             )
                 throw Object.assign(bad('Student not found.'), { status: 404 });
             if(action==='import')return importFees(c,email,sid,body);
-            const result=await addPayment(c,email,sid,body,false);
-            if(req.query.compact==='1'){const {voucher_data,...payment}=result.payment;return {...result,payment:{...payment,hasVoucher:!!voucher_data}};}
+            const monthly=require("./monthly-receipts");
+            const result=await monthly.save(c,email,sid,body,"school",b=>addPayment(c,email,sid,b,false),async y=>(await require("./regular-late-fee").studentBalance(c,email,sid,y,undefined,true))?.months.map(m=>({month:m.month,due:m.regular_due})));
+            if(req.query.compact==='1')return monthly.compact(result);
             return result;
         });
     // Correct an existing manually recorded student fee without counting it twice.

@@ -58,7 +58,7 @@ async function dueFor(c,email,p,config,consent,today){
  const [history,settings,payments,discounts,ledgers,rules,transportYears,extraRows]=await Promise.all([
   c.query('SELECT start_year,base_fee,admission_fee,legacy_discount FROM student_session_history WHERE user_email=$1 AND student_id=$2',args),
   c.query("SELECT jsonb_build_object('fees',payload->'fees','admissionFees',payload->'admissionFees') AS payload FROM school_records WHERE user_email=$1",[email]),
-  c.query("SELECT academic_year,payment_date::text AS date,amount,payment_component FROM fee_ledger_payments WHERE user_email=$1 AND student_id=$2 AND payment_date<=$3",[...args,today]),
+  c.query("SELECT academic_year,payment_date::text AS date,amount,payment_component,billing_month FROM fee_ledger_payments WHERE user_email=$1 AND student_id=$2 AND payment_date<=$3",[...args,today]),
   c.query('SELECT academic_year,month,amount FROM fee_ledger_month_discounts WHERE user_email=$1 AND student_id=$2',args),
   c.query('SELECT academic_year FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2',args),
   regular.rulesFor(c,email,p.id),transport.studentMonthlyBalances(c,email,p.id),

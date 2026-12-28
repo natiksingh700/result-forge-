@@ -139,7 +139,22 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
 
     const path = '/api/money-report';
     app.get(path, requireAuth, ensureReport, async (req, res) => {
-        const { from = '1000-01-01', to = '9999-12-31' } = req.query;
+        const { from = '1000-01-01', to = '9999-12-31', feeMonth } = req.query;
+        // Billing-month report is deliberately separate from cash-basis totals.
+        if(feeMonth!==undefined){
+            if(typeof feeMonth!=='string'||!validDate(feeMonth+'-01'))return res.status(400).json({error:'Choose a valid fee month.'});
+            try{
+                const records=await pool.query(`SELECT 'School fee' AS purpose, receipt_no, billing_month,
+                    to_char(payment_date,'YYYY-MM-DD') AS date,payment_mode,amount,
+                    COALESCE(student_snapshot->>'name','Student '||student_id) AS name,rf_fee_class(user_email,student_id,academic_year,student_snapshot->>'class') AS class
+                    FROM fee_ledger_payments WHERE user_email=$1 AND payment_component='regular' AND COALESCE(billing_month,to_char(payment_date,'YYYY-MM'))=$2
+                    UNION ALL SELECT 'Transportation fee',receipt_no,billing_month,to_char(payment_date,'YYYY-MM-DD'),payment_mode,amount,
+                    COALESCE(student_snapshot->>'name','Student '||student_id),rf_fee_class(user_email,student_id,academic_year,student_snapshot->>'class')
+                    FROM transport_ledger_payments WHERE user_email=$1 AND COALESCE(billing_month,to_char(payment_date,'YYYY-MM'))=$2
+                    ORDER BY class,name,date,receipt_no`,[req.user.email,feeMonth]);
+                return res.set('Cache-Control','no-store').json({feeMonth,entries:records.rows});
+            }catch(err){console.error('Fee month report read failed',err.code);return res.status(500).json({error:'Could not load fee month report.'});}
+        }
         if (!validDate(from) || !validDate(to) || from > to) {
             return res.status(400).json({ error: 'Choose a valid date range.' });
         }
@@ -165,7 +180,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                        COALESCE(NULLIF(p.student_snapshot->>'name',''),NULLIF(s."studentName", ''), 'Student ' || p.student_id),
                        CASE WHEN p.payment_component='late_fee' THEN 'Late fee' ELSE 'School fee' END, p.amount, to_char(p.payment_date, 'YYYY-MM-DD'), p.payment_time,
                        p.payment_mode, COALESCE(rf_fee_class(p.user_email,p.student_id,p.academic_year,p.student_snapshot->>'class'),'Unknown historical class'), COALESCE(p.transaction_id, ''),
-                       COALESCE(p.remarks, ''), '', '', '', NULL, NULL, NULL, FALSE, COALESCE(p.receipt_no, ''),
+                       concat_ws(' · ',CASE WHEN p.billing_month IS NOT NULL THEN 'Fee month: '||to_char((p.billing_month||'-01')::date,'FMMonth YYYY') END,NULLIF(p.remarks,'')), '', '', '', NULL, NULL, NULL, FALSE, COALESCE(p.receipt_no, ''),
                        p.academic_year, p.student_id, COALESCE(p.student_snapshot->>'admission',s."resultData"::jsonb->>'admitCardNo',''), p.created_at
                 FROM fee_ledger_payments p
                 LEFT JOIN students s ON s.id = p.student_id AND s.user_email = p.user_email
@@ -175,7 +190,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                        COALESCE(NULLIF(p.student_snapshot->>'name',''),NULLIF(s."studentName", ''), 'Student ' || p.student_id),
                        'Transportation fee', p.amount, to_char(p.payment_date, 'YYYY-MM-DD'), p.payment_time,
                        p.payment_mode, COALESCE(rf_fee_class(p.user_email,p.student_id,p.academic_year,p.student_snapshot->>'class'),'Unknown historical class'), COALESCE(p.transaction_id, ''),
-                       COALESCE(p.remarks, ''), '', '', '', NULL, NULL, NULL, FALSE, p.receipt_no,
+                       concat_ws(' · ',CASE WHEN p.billing_month IS NOT NULL THEN 'Fee month: '||to_char((p.billing_month||'-01')::date,'FMMonth YYYY') END,NULLIF(p.remarks,'')), '', '', '', NULL, NULL, NULL, FALSE, p.receipt_no,
                        p.academic_year,p.student_id,COALESCE(p.student_snapshot->>'admission',s."resultData"::jsonb->>'admitCardNo',''),p.created_at
                 FROM transport_ledger_payments p LEFT JOIN students s ON s.id=p.student_id AND s.user_email=p.user_email
                 WHERE p.user_email=$1 AND p.payment_date BETWEEN $2 AND $3
