@@ -52,7 +52,7 @@ function uniformItemFor(p){
  const old=/^Payment recorded for (.+) · Size (\d+(?:\.\d+)?)$/.exec(p.remarks||'');
  return old&&Number(old[2])===Number(p.uniform_size)&&old[1]!=='Uniform'?old[1]:null;
 }
-const itemJoin=`LEFT JOIN school_supply_issues i ON i.user_email=p.user_email AND i.student_id=p.student_id AND i.academic_year=p.academic_year AND i.fee_type=p.fee_type
+const itemJoin=`LEFT JOIN school_supply_issues i ON i.user_email=p.user_email AND i.student_id=p.student_id AND i.academic_year=p.academic_year AND i.fee_type=p.fee_type AND i.voided_at IS NULL
  AND (p.supply_issue_id=i.id OR (p.supply_issue_id IS NULL AND p.request_key='supply-issue:'||i.id::text))`;
 const resolveItem=({linked_uniform_item,...p})=>({...p,uniform_item:uniformItemFor({...p,linked_uniform_item})});
 function install(route,audit){
@@ -193,6 +193,7 @@ function install(route,audit){
       const fields=[...v,size,qty,term,mat.category,mat.item];
       let receipt=receiptIdentity.importedReceiptNumber(row,type);
       if(!receipt){const hash=createHash('sha256').update(JSON.stringify([type,sid,...fields])).digest('hex'),n=(occurrences.get(hash)||0)+1;occurrences.set(hash,n);receipt=prefix(type)+'LEG-'+hash+'-'+n;}
+      if(type==='uniform'&&await require('./school-supply').isVoidedUniformReceipt(c,email,{...row,receipt_no:receipt}))throw bad('This receipt belonged to a deleted uniform sale and cannot be restored.',409);
       const old=await receiptIdentity.findImportedReceipt(c,email,type,receipt);
       if(old){
        const prior=[...school.normalizeFeePayment(old),old.uniform_size==null?null:Number(old.uniform_size),old.quantity,old.exam_term,old.material_category,old.material_item];
@@ -230,11 +231,11 @@ function install(route,audit){
    c.query(`SELECT student_id,exam_term,SUM(amount) AS paid,COUNT(*) AS count,SUM(quantity) AS quantity,
      (array_agg(student_snapshot ORDER BY payment_date DESC,created_at DESC))[1] AS snapshot,(array_agg(rf_fee_class(user_email,student_id,academic_year,student_snapshot->>'class') ORDER BY payment_date DESC,created_at DESC))[1] AS resolved_class FROM extra_fee_payments
      WHERE user_email=$1 AND fee_type=$2 AND academic_year=$3 AND ($4::text IS NULL OR lower(material_category)=$4) GROUP BY student_id,exam_term`,[email,type,year,category]),
-   type==='exam'?c.query('SELECT student_id,exam_term,amount FROM exam_fee_amounts WHERE user_email=$1 AND academic_year=$2',[email,year]):type==='material'?c.query('SELECT student_id,amount FROM material_fee_balances WHERE user_email=$1 AND academic_year=$2',[email,year]):c.query("SELECT student_id,SUM(amount) AS amount,SUM(quantity) AS issued_quantity,(array_agg(student_name ORDER BY issued_at DESC))[1] AS student_name,(array_agg(class_section ORDER BY issued_at DESC))[1] AS class_section FROM school_supply_issues WHERE user_email=$1 AND fee_type='uniform' AND academic_year=$2 GROUP BY student_id",[email,year]),
+   type==='exam'?c.query('SELECT student_id,exam_term,amount FROM exam_fee_amounts WHERE user_email=$1 AND academic_year=$2',[email,year]):type==='material'?c.query('SELECT student_id,amount FROM material_fee_balances WHERE user_email=$1 AND academic_year=$2',[email,year]):c.query("SELECT student_id,SUM(amount) AS amount,SUM(quantity) AS issued_quantity,(array_agg(student_name ORDER BY issued_at DESC))[1] AS student_name,(array_agg(class_section ORDER BY issued_at DESC))[1] AS class_section FROM school_supply_issues WHERE user_email=$1 AND fee_type='uniform' AND academic_year=$2 AND voided_at IS NULL GROUP BY student_id",[email,year]),
    c.query(`SELECT DISTINCT academic_year FROM extra_fee_payments WHERE user_email=$1 AND fee_type=$2
       UNION SELECT academic_year FROM exam_fee_amounts WHERE user_email=$1 AND $2='exam'
       UNION SELECT academic_year FROM material_fee_balances WHERE user_email=$1 AND $2='material'
-      UNION SELECT academic_year FROM school_supply_issues WHERE user_email=$1 AND fee_type=$2
+      UNION SELECT academic_year FROM school_supply_issues WHERE user_email=$1 AND fee_type=$2 AND voided_at IS NULL
       UNION SELECT start_year::text||'-'||(start_year+1)::text FROM student_session_history WHERE user_email=$1`,[email,type]),
    type==='material'?c.query("SELECT student_id,SUM(amount) AS paid FROM extra_fee_payments WHERE user_email=$1 AND fee_type='material' AND academic_year=$2 GROUP BY student_id",[email,year]):Promise.resolve({rows:[]})
   ]);
@@ -265,10 +266,10 @@ function install(route,audit){
  });
  route('get','extra-fees/:type/:studentId',async(c,email,b,req)=>{
   const type=validType(req.params.type),id=req.params.studentId;
-  const rows=(await c.query(`SELECT p.id,p.user_email,p.student_id,p.fee_type,p.academic_year,p.payment_date,p.payment_time,p.amount,p.payment_mode,p.transaction_id,p.remarks,p.uniform_size,p.quantity,p.exam_term,p.receipt_no,p.request_key,p.student_snapshot,p.created_at,p.material_category,p.material_item,p.uniform_item,i.item AS linked_uniform_item,p.voucher_data IS NOT NULL AND p.voucher_data <> '' AS "hasVoucher",rf_fee_class(p.user_email,p.student_id,p.academic_year,p.student_snapshot->>'class') AS resolved_class FROM extra_fee_payments p ${itemJoin} WHERE p.user_email=$1 AND p.student_id=$2 AND p.fee_type=$3 ORDER BY p.payment_date DESC,p.payment_time DESC,p.created_at DESC`,[email,id,type])).rows.map(resolveItem);
+  const rows=(await c.query(`SELECT p.id,p.user_email,p.student_id,p.fee_type,p.academic_year,p.payment_date,p.payment_time,p.amount,p.payment_mode,p.transaction_id,p.remarks,p.uniform_size,p.quantity,p.exam_term,p.receipt_no,p.request_key,p.student_snapshot,p.created_at,p.material_category,p.material_item,p.uniform_item,i.item AS linked_uniform_item,i.id AS issue_id,p.voucher_data IS NOT NULL AND p.voucher_data <> '' AS "hasVoucher",rf_fee_class(p.user_email,p.student_id,p.academic_year,p.student_snapshot->>'class') AS resolved_class FROM extra_fee_payments p ${itemJoin} WHERE p.user_email=$1 AND p.student_id=$2 AND p.fee_type=$3 ORDER BY p.payment_date DESC,p.payment_time DESC,p.created_at DESC`,[email,id,type])).rows.map(resolveItem);
   const active=(await c.query('SELECT 1 FROM students WHERE user_email=$1 AND id=$2',[email,id])).rowCount;
   if(!active&&!rows.length){
-   const charges=type==='exam'?(await c.query('SELECT 1 FROM exam_fee_amounts WHERE user_email=$1 AND student_id=$2 LIMIT 1',[email,id])).rowCount:type==='material'?(await c.query('SELECT 1 FROM material_fee_balances WHERE user_email=$1 AND student_id=$2 LIMIT 1',[email,id])).rowCount:(await c.query("SELECT 1 FROM school_supply_issues WHERE user_email=$1 AND student_id=$2 AND fee_type='uniform' LIMIT 1",[email,id])).rowCount;
+   const charges=type==='exam'?(await c.query('SELECT 1 FROM exam_fee_amounts WHERE user_email=$1 AND student_id=$2 LIMIT 1',[email,id])).rowCount:type==='material'?(await c.query('SELECT 1 FROM material_fee_balances WHERE user_email=$1 AND student_id=$2 LIMIT 1',[email,id])).rowCount:(await c.query("SELECT 1 FROM school_supply_issues WHERE user_email=$1 AND student_id=$2 AND fee_type='uniform' AND voided_at IS NULL LIMIT 1",[email,id])).rowCount;
    if(!charges)throw bad('Student fee history not found in this school.',404);
   }
   return {payments:rows,archived:!active,uniformIssues:type==='uniform'?await require('./school-supply').uniformIssues(c,email,id):[],materialIssues:type==='material'?await require('./school-supply').materialIssues(c,email,id):[]};
