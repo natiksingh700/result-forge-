@@ -423,6 +423,9 @@ function install(app,{pool,dbReady,requireAuth,secret}){
    return {saved:keys};
   });
  });
+ memberRoute('get','/self-attendance',async(i,req)=>{if(Object.keys(req.query||{}).length)throw fail('Self attendance is available only for your own account.',400);return app.locals.staffSelfAttendance(i,'status');});
+ memberRoute('post','/self-attendance/challenge',async(i,req)=>app.locals.staffSelfAttendance(i,'challenge',req.body||{}));
+ memberRoute('post','/self-attendance/scan',async(i,req)=>app.locals.staffSelfAttendance(i,'scan',req.body||{}));
  memberRoute('get','/class-attendance',async(i,req)=>{
   if(i.role!=='staff')throw fail('Staff access required.',403);
   await rollSync(i.user_email);const date=attendanceDate(req.query.date),classKey=norm(req.query.classKey);

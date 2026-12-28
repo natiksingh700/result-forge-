@@ -12,6 +12,7 @@ require('dotenv').config();
 
 const school = require('./school-data');
 const paymentSettings=require('./payment-settings-api');
+const feeReminders=require('./fee-reminders-api');
 const portals=require('./school-portals-api');
 const devices=require('./device-sessions');
 const academic = require('./academic-session');
@@ -63,6 +64,7 @@ app.get('/download/resultforge.apk',(req,res)=>{
     res.set('X-Content-Type-Options','nosniff');
     res.download(path.join(__dirname,'android','releases','ResultForge.apk'),'ResultForge.apk');
 });
+app.get('/download/fee-reminders-n8n.json',(_req,res)=>res.download(path.join(__dirname,'workflows','resultforge-whatsapp-fee-reminders.json'),'resultforge-whatsapp-fee-reminders.json'));
 // Private owner workspace: deliberately no links from any login screen.
 app.get('/platform-control',(req,res)=>res.set({'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}).sendFile(path.join(__dirname,'platform-owner.html')));
 // Only publish browser assets. Keep tests and server modules private.
@@ -70,7 +72,7 @@ app.use((req,res,next)=>{
     if(['/platform-owner.html','/platform-owner.js'].includes(req.path))return res.sendStatus(404);
     if(req.path==='/platform-ui.js')return res.sendFile(path.join(__dirname,'platform-owner.js'));
     if(req.path==='/feature-access.js')return res.sendFile(path.join(__dirname,'feature-access.js'));
-    if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:staff-marks-ui|portal-admin|role-portal|payment-settings|app-layout|app-update|android-app|session-startup|activity-history|document|fee-ledger|transport-register|extra-fee-register|fee-request|money-report|profit-loss|results|school|school-state|transfer-tools|transfer-certificate|gate-pass|staff-attendance|script)\.js)$/.test(req.path))return next();
+    if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:self-attendance-ui|fee-reminders|staff-marks-ui|portal-admin|role-portal|payment-settings|app-layout|app-update|android-app|session-startup|activity-history|document|fee-ledger|transport-register|extra-fee-register|fee-request|money-report|profit-loss|results|school|school-state|transfer-tools|transfer-certificate|gate-pass|staff-attendance|script)\.js)$/.test(req.path))return next();
     res.sendStatus(404);
 });
 app.use(express.static(__dirname, {
@@ -318,6 +320,7 @@ async function initDb() {
         await staffAttendance.setup(migration);
         await portals.setupTriggers(migration);
         await paymentSettings.setup(migration);
+        await feeReminders.setup(migration);
         await studentQuota.setup(migration);
         await staffQuota.setup(migration);
         await migration.query(platformAccess.schema);
@@ -736,6 +739,7 @@ require('./report-api')(app, { pool, dbReady, requireAuth, writeAuditEvent });
 staffAttendance.install(app,{pool,dbReady,requireAuth,secret:AUTH_TOKEN_SECRET,writeAuditEvent});
 portals.install(app,{pool,dbReady,requireAuth,secret:AUTH_TOKEN_SECRET});
 platform.install(app,{pool,dbReady,requireAuth,secret:AUTH_TOKEN_SECRET});
+feeReminders.install(app,{pool,dbReady,requireAuth});
 // Payment collection was cancelled. Retain legacy preference table only for signed backup compatibility.
 app.all('/api/payment-settings',requireAuth,(_req,res)=>res.status(410).json({error:'Online payment settings are no longer available.'}));
 
