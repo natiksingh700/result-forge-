@@ -11,6 +11,13 @@ CREATE TABLE IF NOT EXISTS school_supply_stock(
 ALTER TABLE school_supply_stock ADD COLUMN IF NOT EXISTS rate_pending boolean NOT NULL DEFAULT false;
 ALTER TABLE school_supply_stock ADD COLUMN IF NOT EXISTS purchase_lots jsonb NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE school_supply_stock ADD COLUMN IF NOT EXISTS archived_at timestamptz;
+-- Removed inventory IDs are not stock. Preserve only purchase accounting and
+-- the removal marker so a stale request/backup cannot recreate deleted stock.
+CREATE TABLE IF NOT EXISTS school_supply_stock_removals(
+ user_email text NOT NULL,id uuid NOT NULL,fee_type text NOT NULL CHECK(fee_type IN ('material','uniform')),
+ category text NOT NULL,item text NOT NULL,size numeric(6,2),purchase_lots jsonb NOT NULL DEFAULT '[]'::jsonb,
+ removed_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(user_email,id));
+
 CREATE TABLE IF NOT EXISTS school_supply_issues(
  user_email text NOT NULL,id uuid NOT NULL,fee_type text NOT NULL CHECK(fee_type IN ('material','uniform')),
  stock_id uuid NOT NULL,student_id text NOT NULL,academic_year text NOT NULL,student_name text NOT NULL,class_section text NOT NULL,
@@ -73,8 +80,8 @@ function service(recordPayment,audit){
  const log=async(c,email,actor,event)=>audit(roleReq(email,actor),{...event,summary:event.summary+(actor?.staff_name?' · Entered by '+actor.staff_name:' · Admin')},c);
  async function read(c,email,type){
   type=typeOK(type);await academic.ensure(c,email);const y=year();
-  const [stock,roster,issues,payments,uncostedSales]=await Promise.all([
-   c.query('SELECT id,category,item,size,remaining,unit_price,note,version,rate_pending,purchase_lots,archived_at FROM school_supply_stock WHERE user_email=$1 AND fee_type=$2 ORDER BY category,item,size',[email,type]),
+  const [stock,roster,issues,payments,uncostedSales,removedPurchases]=await Promise.all([
+   c.query('SELECT id,category,item,size,remaining,unit_price,note,version,rate_pending,purchase_lots,archived_at FROM school_supply_stock WHERE user_email=$1 AND fee_type=$2 AND archived_at IS NULL ORDER BY category,item,size',[email,type]),
    c.query(`WITH paid AS (SELECT student_id,SUM(amount) AS paid FROM extra_fee_payments WHERE user_email=$1 AND fee_type=$2 AND academic_year=$3 GROUP BY student_id),
    billed AS (SELECT student_id,SUM(amount) AS amount FROM school_supply_issues WHERE user_email=$1 AND fee_type='uniform' AND academic_year=$3 AND voided_at IS NULL GROUP BY student_id)
    SELECT s.id,s."studentName" AS name,s."classSection" AS class,CASE WHEN $2='material' THEN m.amount ELSE b.amount END AS amount,coalesce(p.paid,0) AS paid,
@@ -87,9 +94,11 @@ function service(recordPayment,audit){
     FROM extra_fee_payments p LEFT JOIN school_supply_issues i ON i.user_email=p.user_email AND i.student_id=p.student_id AND i.academic_year=p.academic_year AND i.fee_type=p.fee_type AND i.voided_at IS NULL
     AND (p.supply_issue_id=i.id OR (p.supply_issue_id IS NULL AND p.request_key='supply-issue:'||i.id::text))
     WHERE p.user_email=$1 AND p.fee_type=$2 AND p.academic_year=$3 ORDER BY p.payment_date DESC,p.payment_time DESC,p.created_at DESC`,[email,type,y]),
-   c.query('SELECT id,stock_id,student_name,class_section,academic_year,quantity,costed_quantity,issued_at FROM school_supply_issues WHERE user_email=$1 AND fee_type=$2 AND voided_at IS NULL AND COALESCE(costed_quantity,0)<quantity ORDER BY issued_at,id',[email,type])
+   c.query('SELECT id,stock_id,student_name,class_section,academic_year,quantity,costed_quantity,issued_at FROM school_supply_issues WHERE user_email=$1 AND fee_type=$2 AND voided_at IS NULL AND COALESCE(costed_quantity,0)<quantity ORDER BY issued_at,id',[email,type]),
+   c.query(`SELECT id,category,item,size,purchase_lots,removed_at FROM school_supply_stock_removals WHERE user_email=$1 AND fee_type=$2
+    UNION ALL SELECT id,category,item,size,purchase_lots,archived_at AS removed_at FROM school_supply_stock WHERE user_email=$1 AND fee_type=$2 AND archived_at IS NOT NULL`,[email,type])
   ]);
-  return {year:y,today:school.todayInIndia(),stock:stock.rows,students:roster.rows,issues:issues.rows,payments:payments.rows,uncostedSales:uncostedSales.rows};
+  return {year:y,today:school.todayInIndia(),stock:stock.rows,students:roster.rows,issues:issues.rows,payments:payments.rows,uncostedSales:uncostedSales.rows,removedPurchases:removedPurchases.rows};
  }
  async function saveStock(c,email,type,b,actor){
   type=typeOK(type);const id=uuid(b.id),request=uuid(b.requestId),item=label(b.item),category=type==='material'?label(b.category||'Books'):'',size=type==='uniform'?amount(b.size):null;
@@ -100,12 +109,14 @@ function service(recordPayment,audit){
   const requestHash=request+':'+hash([type,item,category,size,remaining,unit,note,version,...(restock?['restock']:[])]);
   if(existing?.last_request?.startsWith(request+':')){if(existing.last_request!==requestHash)throw fail('This stock request already has different details.',409);return {stock:existing,skipped:true};}
   if(existing&&existing.fee_type!==type)throw fail('Stock item not found.',404);
-  if(existing?.archived_at)throw fail('This stock was deleted from active inventory. Ask Admin to restore it.',409);
+  if(existing?.archived_at||(!existing&&(await c.query('SELECT 1 FROM school_supply_stock_removals WHERE user_email=$1 AND id=$2',[email,id])).rowCount))throw fail('This stock was deleted. Create a new item instead.',409);
   if(restock&&(!existing||remaining<=existing.remaining||Math.round(Number(existing.unit_price)*100)!==Math.round(unit*100)))throw fail('Restocking must increase quantity without changing the saved rate. Refresh and review.',409);
   const ratePending=restock&&!!existing.rate_pending;
   if(existing&&existing.version!==version||!existing&&version!==0)throw fail('Stock has changed. Refresh and review the remaining quantity.',409);
   if(existing&&(existing.item_key!==key))throw fail('Create a separate item or size instead of changing an existing stock identity.');
-  const collision=await c.query('SELECT 1 FROM school_supply_stock WHERE user_email=$1 AND fee_type=$2 AND item_key=$3 AND id<>$4',[email,type,key,id]);if(collision.rowCount)throw fail('This item and size already exist. Edit its stock count.',409);
+  const collision=(await c.query('SELECT * FROM school_supply_stock WHERE user_email=$1 AND fee_type=$2 AND item_key=$3 AND id<>$4 FOR UPDATE',[email,type,key,id])).rows[0];
+  if(collision?.archived_at)await retireStock(c,email,collision,actor);
+  else if(collision)throw fail('Use Edit stock to set the remaining quantity or Add stock to increase the quantity of the existing item.',409);
   const lots=existing&&remaining<existing.remaining?consumeStock(existing,existing.remaining-remaining).lots:existing?.purchase_lots||[];
   const row=(await c.query(`INSERT INTO school_supply_stock(user_email,id,fee_type,category,item,size,item_key,remaining,unit_price,note,last_request,rate_pending,purchase_lots) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb)
    ON CONFLICT(user_email,id) DO UPDATE SET remaining=excluded.remaining,unit_price=excluded.unit_price,note=excluded.note,last_request=excluded.last_request,rate_pending=excluded.rate_pending,purchase_lots=excluded.purchase_lots,version=school_supply_stock.version+1 RETURNING *`,[email,id,type,category,item,size,key,remaining,unit,note,requestHash,ratePending,JSON.stringify(lots)])).rows[0];
@@ -141,13 +152,19 @@ function service(recordPayment,audit){
   await log(c,email,actor,{category:'fee',action:'added',entityType:type+'_school_purchase',entityId:request,summary:'School bought '+stockName(stock)+' × '+quantity+' · ₹'+(cents*quantity/100),afterData:{quantity,unitCost:unit,total:cents*quantity/100,purchaseDate:date,supplier,reference,stockTreatment:included?'existing':'delivery',historyIssueIds:historyIds,allocatedToSales:allocated}});
   return {stock:updated};
  }
+ async function retireStock(c,email,stock,actor=null){
+  await c.query(`INSERT INTO school_supply_stock_removals(user_email,id,fee_type,category,item,size,purchase_lots,removed_at)
+   VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,COALESCE($8::timestamptz,now())) ON CONFLICT(user_email,id) DO NOTHING`,[email,stock.id,stock.fee_type,stock.category,stock.item,stock.size,JSON.stringify(stock.purchase_lots||[]),stock.archived_at||null]);
+  await c.query('DELETE FROM school_supply_stock WHERE user_email=$1 AND id=$2',[email,stock.id]);
+  await log(c,email,actor,{category:'fee',action:'deleted',entityType:stock.fee_type+'_stock',entityId:stock.id,summary:'Permanently deleted stock: '+stockName(stock)+' · '+stock.remaining+' remaining pieces removed; earlier sales, receipts and purchase costs kept',beforeData:{remaining:stock.remaining,unitPrice:stock.unit_price},afterData:{deleted:true}});
+ }
  async function archiveStock(c,email,type,b){
-  type=typeOK(type);const id=uuid(b.stockId),version=integer(b.version,1,1000000000),archived=b.archived!==false;
+  type=typeOK(type);const id=uuid(b.stockId),version=integer(b.version,1,1000000000);
+  if(b.archived===false)throw fail('Deleted stock cannot be restored. Add a new stock item.',409);
   const stock=(await c.query('SELECT * FROM school_supply_stock WHERE user_email=$1 AND fee_type=$2 AND id=$3 FOR UPDATE',[email,type,id])).rows[0];
-  if(!stock)throw fail('Stock item not found.',404);if(!!stock.archived_at===archived)return {skipped:true};
-  if(stock.version!==version)throw fail('Stock changed. Refresh and review before deleting or restoring.',409);
-  await c.query('UPDATE school_supply_stock SET archived_at=CASE WHEN $3 THEN now() ELSE NULL END,version=version+1 WHERE user_email=$1 AND id=$2',[email,id,archived]);
-  await log(c,email,null,{category:'fee',action:archived?'deleted':'edited',entityType:type+'_stock',entityId:id,summary:(archived?'Removed stock from active inventory: ':'Restored stock: ')+stockName(stock)+' · '+stock.remaining+' pieces; purchase and sales retained',afterData:{archived,remaining:stock.remaining}});
+  if(!stock){if((await c.query('SELECT 1 FROM school_supply_stock_removals WHERE user_email=$1 AND fee_type=$2 AND id=$3',[email,type,id])).rowCount)return {skipped:true};throw fail('Stock item not found.',404);}
+  if(stock.version!==version)throw fail('Stock changed. Refresh and review before deleting.',409);
+  await retireStock(c,email,stock);
   return {success:true};
  }
  async function cancelPurchase(c,email,type,b){
@@ -182,23 +199,24 @@ function service(recordPayment,audit){
   const receipts=receiptResult.rows,actualIds=receipts.map(p=>p.id).sort();
   if(JSON.stringify(expectedIds)!==JSON.stringify(actualIds))throw fail('Linked payments changed. Refresh and review the entire sale before deleting.',409);
   const stock=(await c.query('SELECT * FROM school_supply_stock WHERE user_email=$1 AND fee_type=$2 AND id=$3 FOR UPDATE',[email,type,i.stock_id])).rows[0];
-  if(!stock)throw fail('Original stock item cannot be found. Sale not deleted.',409);
-  if(stock.remaining+i.quantity>1000000)throw fail('Returning this sale exceeds the stock quantity limit.',409);
-  const lots=structuredClone(stock.purchase_lots||[]),known=Number(i.costed_quantity||0),costCents=Math.round(Number(i.purchase_cost||0)*100);
-  if(known<0||known>i.quantity||costCents<0||!Number.isSafeInteger(costCents)||known===0&&costCents!==0||lots.reduce((n,l)=>n+l.remaining,0)>stock.remaining)throw fail('The original inventory cost needs review before this sale can be deleted.',409);
-  if(known){
+  const removedStock=!stock&&(await c.query('SELECT 1 FROM school_supply_stock_removals WHERE user_email=$1 AND fee_type=$2 AND id=$3',[email,type,i.stock_id])).rowCount;
+  if(!stock&&!removedStock)throw fail('Original stock item cannot be found. Sale not deleted.',409);
+  if(stock&&stock.remaining+i.quantity>1000000)throw fail('Returning this sale exceeds the stock quantity limit.',409);
+  const lots=structuredClone(stock?.purchase_lots||[]),known=Number(i.costed_quantity||0),costCents=Math.round(Number(i.purchase_cost||0)*100);
+  if(known<0||known>i.quantity||costCents<0||!Number.isSafeInteger(costCents)||known===0&&costCents!==0||(stock&&lots.reduce((n,l)=>n+l.remaining,0)>stock.remaining))throw fail('The original inventory cost needs review before this sale can be deleted.',409);
+  if(stock&&known){
    const unit=Math.floor(costCents/known),extra=costCents-unit*known;
    // Keep the original school purchase cost unchanged. The returned pieces
    // carry the saved cost of this exact sale, even for old mixed-rate batches.
    for(const [quantity,unitCostCents] of [[known-extra,unit],[extra,unit+1]])if(quantity)lots.push({id:randomUUID(),kind:'sale_return',returnedIssueId:id,quantity,remaining:quantity,unitCostCents,purchaseDate:school.todayInIndia(),enteredAt:new Date().toISOString(),enteredBy:'Admin'});
   }
-  await c.query('UPDATE school_supply_stock SET remaining=remaining+$3,purchase_lots=$4::jsonb,version=version+1 WHERE user_email=$1 AND id=$2',[email,stock.id,i.quantity,JSON.stringify(lots)]);
+  if(stock)await c.query('UPDATE school_supply_stock SET remaining=remaining+$3,purchase_lots=$4::jsonb,version=version+1 WHERE user_email=$1 AND id=$2',[email,stock.id,i.quantity,JSON.stringify(lots)]);
   await c.query('UPDATE school_supply_issues SET voided_at=now(),voided_receipts=$3::jsonb WHERE user_email=$1 AND id=$2',[email,id,JSON.stringify(receipts)]);
   if(receipts.length)await c.query("SELECT set_config('app.rf_receipt_reason',$1,true)",['Linked uniform sale cancelled']);
   if(receipts.length)await c.query('DELETE FROM extra_fee_payments WHERE user_email=$1 AND id=ANY($2::uuid[])',[email,actualIds]);
   for(const p of receipts)await log(c,email,null,{category:'fee',action:'deleted',entityType:'uniform_fee',entityId:p.id,studentId:i.student_id,studentName:i.student_name,classSection:i.class_section,summary:'Receipt '+p.receipt_no+' removed with cancelled uniform sale · ₹'+p.amount,beforeData:p});
-  await log(c,email,null,{category:'fee',action:'deleted',entityType:'uniform_issue',entityId:id,studentId:i.student_id,studentName:i.student_name,classSection:i.class_section,summary:'Deleted uniform sale '+stockName(i)+' × '+i.quantity+' · ₹'+i.amount+'; '+receipts.length+' linked receipts removed, stock returned',beforeData:{quantity:i.quantity,amount:i.amount,purchaseCost:i.purchase_cost,stockRemaining:stock.remaining},afterData:{voided:true,stockRemaining:stock.remaining+i.quantity,receipts:receipts.map(p=>p.receipt_no)}});
-  return {success:true,removedReceipts:receipts.length,returnedQuantity:i.quantity,chargeRemoved:Number(i.amount)};
+  await log(c,email,null,{category:'fee',action:'deleted',entityType:'uniform_issue',entityId:id,studentId:i.student_id,studentName:i.student_name,classSection:i.class_section,summary:'Deleted uniform sale '+stockName(i)+' × '+i.quantity+' · ₹'+i.amount+'; '+receipts.length+' linked receipts removed, '+(stock?'stock returned':'original stock permanently deleted; no inventory recreated'),beforeData:{quantity:i.quantity,amount:i.amount,purchaseCost:i.purchase_cost,stockRemaining:stock?.remaining??null},afterData:{voided:true,stockRemaining:stock?stock.remaining+i.quantity:null,receipts:receipts.map(p=>p.receipt_no)}});
+  return {success:true,removedReceipts:receipts.length,returnedQuantity:stock?i.quantity:0,chargeRemoved:Number(i.amount)};
  }
  async function activeStudent(c,email,id){
   const s=(await c.query('SELECT s.id,s."studentName" AS name,s."classSection" AS class,p.completed FROM students s LEFT JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND s.id=$2',[email,id])).rows[0];
@@ -289,6 +307,7 @@ function service(recordPayment,audit){
 function installAdmin(route,s){
  route('get','supply/:type',(c,e,b,r)=>s.read(c,e,r.params.type));
  route('put','supply/:type/stock',(c,e,b,r)=>s.saveStock(c,e,r.params.type,b));
+ route('put','supply/:type/delete-stock',(c,e,b,r)=>s.archiveStock(c,e,r.params.type,b));
  route('put','supply/:type/archive-stock',(c,e,b,r)=>s.archiveStock(c,e,r.params.type,b));
  route('put','supply/:type/cancel-purchase',(c,e,b,r)=>s.cancelPurchase(c,e,r.params.type,b));
  route('put','supply/:type/void-sale',(c,e,b,r)=>s.voidSale(c,e,r.params.type,b));

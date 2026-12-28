@@ -77,3 +77,14 @@ html.rf-android-app #rpAppNav[data-tab-count="9"] button{flex:0 0 55px;min-width
 .rf-supply-root .supply-sale-check input[type=checkbox]{width:auto;flex:0 0 auto;margin-top:2px}
 .rf-supply-root .btn-danger{background:#fff0ee;color:#9b302b;border:1px solid #f0c5c1}
 .rf-supply-root [data-part=buyPreview]{padding:8px 10px;background:#eaf4ff;border-radius:8px;color:#214f83;font-weight:650}
+
+/* Inventory workspace is a real folder view, not stacked fee sections. */
+#extraFeeView:has(#extraSupplyPanel:not([hidden])) > :not(header):not(#extraSupplyOpen):not(#extraSupplyPanel):not(dialog){display:none!important}
+#extraFeeView:has(#extraSupplyPanel:not([hidden])) > header #extraFeeTransfer{display:none!important}
+#extraFeeView #extraSupplyPanel .supply-panel[hidden],#rpSupplyRecords .supply-panel[hidden]{display:none!important}
+
+#extraFeeView .page-title .extra-fee-header-actions{grid-column:2;grid-row:1 / span 2;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px}
+#extraFeeView .extra-fee-header-actions button[aria-pressed=true]{background:#2059ce;color:white!important}
+#extraFeeView #extraSupplyPurchasesOpen[hidden]{display:none!important}
+#extraFeeView:has(#extraSupplyPanel:not([hidden])) #extraSupplyOpen{display:none!important}
+@media(max-width:740px){#extraFeeView .page-title .extra-fee-header-actions{grid-area:auto;justify-content:flex-start}}
