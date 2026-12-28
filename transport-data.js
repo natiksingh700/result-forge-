@@ -382,7 +382,7 @@ function install(route,writeAuditEvent){
   await writeAuditEvent(req,{category:'fee',action:'edited',entityType:'receipt_reversal',entityId:id,studentId:s.id,studentName:s.studentName,classSection:s.classSection,summary:(body.state||'CANCELLED')+' · '+r.receipt_no+' · ₹'+r.amount+' · '+body.reason,beforeData:r,afterData:{reason:body.reason,state:body.state||'CANCELLED'}},c);
   return {success:true,deletedPaymentId:id};
  });
- route('put','transport-ledger/route-fee',async(c,email,body,req)=>{
+ const saveRouteFee=async(c,email,body,req)=>{
   await academic.ensure(c,email);
   const key=routeKey(body.routeKey),year=Number(body.year),basis=body.basis,rate=money(body.rate),months=monthCount(basis==='monthly'?body.months:body.months===undefined?12:body.months);
   if(!key||key.length>1000||year!==current()||!['annual','monthly'].includes(basis)||!Number.isInteger(months)||months<1||months>12||(basis==='monthly'?rate*months:rate)>9999999999.99)
@@ -422,7 +422,38 @@ function install(route,writeAuditEvent){
   if(!before||before.auto_opening!==autoOpening||Number(before.rate)!==rate||before.basis!==basis||before.months!==months||before.annual_split_months!==after.annual_split_months||initialized)
    await writeAuditEvent(req,{category:'fee',action:'edited',entityType:'transport_route_fee',entityId:key,summary:'Transport route fee set · '+name+' · ₹'+rate+' '+basis,beforeData:before,afterData:after},c);
   return {success:true,rate:after,annualFee:rateTotal(after),initialized,unchanged};
+ };
+ route('put','transport-ledger/route-fee',saveRouteFee);
+ // Import only missing, explicitly reviewed rates. The school transaction lock
+ // prevents another administrator changing a route between checking and saving.
+ route('post','transport-ledger/routes/import',async(c,email,body,req)=>{
+   const rows=body.rows;if(!Array.isArray(rows)||!rows.length||rows.length>500)throw bad('Choose 1 to 500 route rate rows.');
+   const result={added:0,skipped:0,rejected:0,errors:[]},seen=new Set();
+   for(const [i,r] of rows.entries()){
+     await c.query('SAVEPOINT route_import_row');
+     try{
+       if(!r||typeof r!=='object'||Array.isArray(r))throw bad('Invalid row.');
+       const key=routeKey(r.routeKey),year=yearStart(r.academicYear),basis=r.basis,rate=money(r.rate),months=monthCount(r.months);
+       const auto=r.autoOpening;if(auto!==true&&auto!==false&&auto!=='true'&&auto!=='false')throw bad('Choose true or false for automatic opening.');
+       const autoOpening=String(auto)==='true';
+       if(year!==current()||!key||!['annual','monthly'].includes(basis))throw bad('Only current-session active route rates can be imported.');
+       if(seen.has(key))throw bad('Duplicate route in this file.');seen.add(key);
+       const old=(await c.query('SELECT * FROM transport_route_rates WHERE user_email=$1 AND route_key=$2 AND start_year=$3',[email,key,year])).rows[0];
+       if(old){
+         if(old.basis!==basis||Number(old.rate)!==rate||Number(basis==='annual'?old.annual_split_months||old.months:old.months)!==months||old.auto_opening!==autoOpening)
+           throw bad('Route already has a different rate. Review it manually; nothing overwritten.');
+         result.skipped++;
+       }else{await saveRouteFee(c,email,{routeKey:key,year,basis,rate,months,autoOpening},req);result.added++;}
+       await c.query('RELEASE SAVEPOINT route_import_row');
+     }catch(error){
+       await c.query('ROLLBACK TO SAVEPOINT route_import_row');await c.query('RELEASE SAVEPOINT route_import_row');
+       if(!error.status)throw error;
+       result.rejected++;result.errors.push('Row '+(i+1)+': '+error.message);
+     }
+   }
+   return result;
  });
+
  route('get','transport-ledger/:studentId',async(c,email,body,req)=>{
   await academic.ensure(c,email);
   const s=await owned(c,email,req.params.studentId,true);
@@ -584,9 +615,10 @@ function install(route,writeAuditEvent){
   if(providedClass!=null&&(typeof providedClass!=='string'||providedClass.length>1000||providedClass.includes('\0')))throw bad('Invalid saved receipt class.');
   const cls=(await c.query('SELECT rf_fee_class($1,$2,$3,$4) AS class',[email,s.id,values[0],providedClass??(y.class_section||null)])).rows[0].class;
   const snapshot={...(importedIdentity||{name:s.studentName,class:cls,admission:JSON.parse(s.resultData||'{}').admitCardNo||''}),route:importing?tidy(importedRoute):billing.receiptRoute(await routeEvents(c,email,s.id,Number(y.academic_year.slice(0,4))),values[1],values[2],y.route_name||'')};
+  if(!importing)await require('./receipt-versions').markIssue(c,email,s.id,values[0],'transport');
   const payment=(await c.query(`INSERT INTO transport_ledger_payments(user_email,student_id,academic_year,payment_date,payment_time,amount,payment_mode,transaction_id,remarks,voucher_data,receipt_no,request_key,student_snapshot,billing_month)
    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,[email,s.id,...values,no,requestId,snapshot,billingMonth])).rows[0];
-  const {voucher_data,...safe}=payment;await audit(req,c,s,'added','transport_payment',payment.id,'Receipt '+no+' · ₹'+payment.amount,null,safe);
+  const {voucher_data,receipt_versions,...safe}=payment;await audit(req,c,s,'added','transport_payment',payment.id,'Receipt '+no+' · ₹'+payment.amount,null,safe);
   return {payment};
  }
  route('post','fee-ledger/:studentId/combined/payments',async(c,email,body,req)=>{

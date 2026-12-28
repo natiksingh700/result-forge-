@@ -19,7 +19,7 @@ async function api(path,method='GET',body,status){const r=await fetch(origin+'ap
   await p.goto(origin);await p.fill('#loginEmail',email);await p.fill('#loginPassword',pass);await p.click('#loginForm [type=submit]');await p.locator('.edit-student-btn[data-id="'+sid+'"]').waitFor();
   await p.evaluate(()=>openResultForgeTransfer('students'));await p.selectOption('#rfTransferFormat','json');
   await p.setInputFiles('#rfTransferFile',{name:'old-student-backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({type:'result-forge-student-backup',students:[oldFile]}))});
-  await p.click('#rfTransferImport');await p.waitForSelector('#rfTransferModal',{state:'hidden'});
+  await p.click('#rfTransferImport');await require('./transfer-review.cjs').confirmTransferReview(p,'students');await p.waitForSelector('#rfTransferModal',{state:'hidden'});
   const stored=(await api('students'))[0];
   console.log('AFTER OLD TRANSFER',stored.examName,stored.subjectsData,Object.values(stored.savedResults||{}).map(x=>[x.examName,x.subjectsData]));
   assert.equal(stored.examName,'Second Exam');assert.equal(stored.grandTotal,95);
@@ -32,7 +32,7 @@ async function api(path,method='GET',body,status){const r=await fetch(origin+'ap
   XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet([flat]),'Students');
   await p.evaluate(()=>openResultForgeTransfer('students'));await p.selectOption('#rfTransferFormat','xlsx');
   await p.setInputFiles('#rfTransferFile',{name:'old-student-backup.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:XLSX.write(wb,{type:'buffer',bookType:'xlsx'})});
-  await p.click('#rfTransferImport');await p.waitForSelector('#rfTransferModal',{state:'hidden'});
+  await p.click('#rfTransferImport');await require('./transfer-review.cjs').confirmTransferReview(p,'students');await p.waitForSelector('#rfTransferModal',{state:'hidden'});
   const replay=(await api('students'))[0];assert.equal(replay.examName,'Second Exam');assert.equal(Object.values(replay.savedResults).length,3);
   console.log('PASS stale student JSON/XLSX transfer merges distinct historical exams, preserves conflicting live records and is replay-safe');
  }finally{await browser.close();}

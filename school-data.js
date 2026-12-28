@@ -260,6 +260,7 @@ async function addPayment(c, email, sid, row, importing, occurrences) {
             [email, sid, values[0]],
         );
 
+    if(!importing)await require('./receipt-versions').markIssue(c,email,sid,values[0],'school',{component});
     const payment = (
         await c.query(
             `INSERT INTO fee_ledger_payments
@@ -742,6 +743,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
     });
     require('./fee-notices').install(route);
     require('./fee-accounts').install(route,writeAuditEvent);
+    require('./receipt-versions').install(route);
     require('./transport-data').install(route,writeAuditEvent);
     require('./regular-late-fee').install(route,writeAuditEvent);
     const extraFees=require('./extra-fee-data').install(route,writeAuditEvent);

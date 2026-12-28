@@ -36,7 +36,7 @@ const base='http://127.0.0.1:'+(process.env.PORT||5091)+'/',year=academic.yearFo
     const downloaded=p.waitForEvent('download');await p.click('#rfTransferExport');const f=await (await downloaded).path(),raw=fs.readFileSync(f);
     assert(raw.length>50);
     await p.setInputFiles('#rfTransferFile',{name:'transport.'+format,mimeType:'application/octet-stream',buffer:raw});
-    await p.click('#rfTransferImport');await p.waitForSelector('#rfTransferModal',{state:'hidden'});assert.match(dialogs.at(-1),/rejected entries 0/i);
+    await p.click('#rfTransferImport');await require('./transfer-review.cjs').confirmTransferReview(p,'transport');await p.waitForSelector('#rfTransferModal',{state:'hidden'});assert.match(dialogs.at(-1),/rejected entries 0/i);
     assert.equal((await y(s)).created_at,undefined);
    }
   }finally{await browser.close();}

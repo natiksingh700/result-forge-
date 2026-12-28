@@ -417,6 +417,7 @@ module.exports = async ({ school, base, pass, randomUUID }) => {
             };
             await p.setInputFiles('#rfTransferFile', file);
             await click('#rfTransferImport');
+            await require('./transfer-review.cjs').confirmTransferReview(p,scope);
             await p.waitForSelector('#rfTransferModal', { state: 'hidden' });
             assert.equal((await api('students')).length, 1);
             assert.equal(+(await api('students'))[0].cgpa, 10);

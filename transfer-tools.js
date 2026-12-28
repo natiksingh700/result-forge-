@@ -61,11 +61,13 @@
             else r.readAsArrayBuffer(file);
         });
     const parseFile = async (file) => {
+        if(file.name.toLowerCase().endsWith('.pdf')&&file.size>12*1024*1024)throw Error('Choose a PDF under 12 MB. Split larger files before review.');
         const ext = file.name.split('.').pop().toLowerCase(),
             raw = await readFile(file);
         if (ext === 'json') return { format: 'json', data: JSON.parse(raw) };
+        if(ext==='pdf')return await extractPdf(raw);
         if (!['csv', 'xlsx', 'xls'].includes(ext))
-            throw Error('Supported import formats: JSON, CSV, XLSX and XLS.');
+            throw Error('Supported import formats: JSON, CSV, XLSX, XLS and text-based PDF.');
         if (typeof XLSX === 'undefined') throw Error('Excel import library is not available.');
         const wb = XLSX.read(raw, ext === 'csv' ? { type: 'string', raw: true } : { type: 'array' });
         const sheets = {};
@@ -74,6 +76,86 @@
         );
         return { format: ext, sheets };
     };
+    async function extractPdf(raw){
+        const originalScope=scope,destination=$('rfTransferStudent').value;
+        if(!window.rfTransferPreview.fieldsByScope[originalScope])throw Error('This section only supports structured imports.');
+        if(['fees','transport','uniform','exam','material'].includes(originalScope)&&!destination)throw Error('Select the destination student first.');
+        $('rfTransferHint').textContent='Extracting searchable text locally. No document is uploaded…';
+        let task;
+        try{
+            const pdfjs=await import('/pdf-reader/pdf.mjs?v=4.10.38');
+            pdfjs.GlobalWorkerOptions.workerSrc='/pdf-reader/pdf.worker.mjs?v=4.10.38';
+            task=pdfjs.getDocument({data:new Uint8Array(raw),isEvalSupported:false,disableFontFace:true,useSystemFonts:false,stopAtErrors:true,enableXfa:false});
+            const pdf=await task.promise;
+            if(pdf.numPages>50)throw Error('Review up to 50 pages per PDF. Split larger documents.');
+            const pages=[];
+            let totalItems=0;
+            for(let i=1;i<=pdf.numPages;i++){
+                $('rfTransferHint').textContent='Reading PDF page '+i+' of '+pdf.numPages+'…';
+                const page=await pdf.getPage(i),content=await page.getTextContent();
+                totalItems+=content.items.length;
+                if(totalItems>60000)throw Error('This PDF has too much text to review in one import. Split it into smaller documents.');
+                pages.push(window.rfTransferPreview.groupPdfLines(content.items));
+                page.cleanup();
+            }
+            if(pages.some(page=>!page.length))throw Error('Some pages have no searchable text. Scanned/image PDF OCR is not supported; use the original CSV/XLSX or a verified text PDF.');
+            const result=await reviewPdf(window.rfTransferPreview.suggestPdfTable(pages,originalScope),originalScope,destination);
+            if(!result)return null;
+            if(originalScope!==scope||destination!==$('rfTransferStudent').value)throw Error('Selection changed during review. Choose the file again.');
+            const rows=result.map(row=>{
+                if(originalScope==='students')return row;
+                if(originalScope==='admit')return {...row,className:row.classSection,session:row.academicYear};
+                if(originalScope==='routes')return row;
+                return {...row,recordType:String(row.recordType||'PAYMENT').toUpperCase().replace(/\s+/g,'_'),
+                    feeType:originalScope==='fees'?'school':originalScope,studentId:destination,
+                    amount:row.amount==null?'':String(row.amount).replace(/[₹,\s]/g,''),paymentTime:row.paymentTime?.slice(0,5)};
+            });
+            return {format:'pdf',sheets:{'Verified PDF':rows}};
+        }catch(error){
+            if(error?.name==='PasswordException')throw Error('Password-protected PDF. Unlock the file locally before import.');
+            throw error;
+        }finally{
+            if(task)await task.destroy().catch(()=>{});
+            $('rfTransferHint').textContent='PDF extraction is a draft only. Review the original and confirm each import.';
+        }
+    }
+    function reviewPdf(draft,selectedScope,destination){
+        return new Promise(resolve=>{
+            const dlg=document.createElement('dialog');
+            dlg.id='rfPdfReview';dlg.style.cssText='width:min(980px,95vw);border:0;border-radius:16px;padding:20px;max-height:90vh;overflow:auto';
+            const add=(tag,text='',parent=dlg)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;};
+            add('h3','PDF Text Extraction · Manual Verification');
+            add('p','This is only a draft, not an OCR result or a financial record. Compare every line with the source PDF. Wrapped text, missing columns and page footers may need correction.');
+            if(destination)add('p','Destination: '+$('rfTransferStudent').selectedOptions[0]?.textContent+' · '+selectedScope+'.');
+            const warnings=add('p',draft.warnings.join(' '));warnings.style.color='#9a570a';
+            const source=add('textarea');source.id='rfPdfRaw';source.readOnly=true;source.value=draft.raw;source.rows=8;source.style.cssText='width:100%;white-space:pre;font-family:monospace';
+            add('h4','Editable import table (tab-separated). Keep one header row and one row per record.');
+            add('p','Expected columns: '+window.rfTransferPreview.fieldsByScope[selectedScope].join(', ')+'. Use the actual data; never invent missing receipts, dates or time.');
+            const table=add('textarea');table.id='rfPdfTable';table.value=draft.tsv;table.rows=10;table.wrap='off';table.style.cssText='width:100%;font-family:monospace;white-space:pre';
+            table.addEventListener('keydown',e=>{if(e.key==='Tab'){e.preventDefault();table.setRangeText('\t',table.selectionStart,table.selectionEnd,'end');table.dispatchEvent(new Event('input'));}});
+            const label=add('label');label.style.cssText='display:flex;align-items:center;gap:8px;margin:12px 0';
+            const checked=add('input','',label);checked.type='checkbox';checked.id='rfPdfVerified';
+            add('span','I compared every table row against the original PDF and verified all amounts, identities and dates.',label);
+            const error=add('p');error.id='rfPdfErrors';error.style.color='#a12525';error.setAttribute('role','alert');
+            let errors=[];
+            const clear=()=>{checked.checked=false;error.textContent='';};table.addEventListener('input',clear);
+            add('button','Cancel').onclick=()=>dlg.close();
+            const exportErrors=add('button','Download validation errors');exportErrors.hidden=true;
+            exportErrors.onclick=()=>download('pdf-import-errors.txt',errors.join('\n'),'text/plain;charset=utf-8');
+            const proceed=add('button','Continue to record preview');proceed.id='rfPdfProceed';proceed.className='btn-primary';
+            proceed.onclick=()=>{
+                try{
+                    const rows=window.rfTransferPreview.parseTsv(table.value,selectedScope);
+                    errors=window.rfTransferPreview.pdfValidation(rows,selectedScope,destination);
+                    if(errors.length){error.textContent=errors.slice(0,10).join(' • ');exportErrors.hidden=false;checked.checked=false;return;}
+                    if(!checked.checked){error.textContent='Confirm that all table rows match the original PDF before proceeding.';return;}
+                    resolve(rows);dlg.close();
+                }catch(e){error.textContent=e.message;checked.checked=false;}
+            };
+            dlg.onclose=()=>{dlg.remove();resolve(null);};
+            document.body.appendChild(dlg);dlg.showModal();
+        });
+    }
     const printLabels = {
         studentName:'Student name', classSection:'Class', className:'Class', fatherName:'Father’s name',
         motherName:'Mother’s name', panId:'PAN / PEN ID', admitCardNo:'Admission no.', recordType:'Record type',
@@ -127,6 +209,7 @@
         w.onload = () => w.print();
     };
     const rowsToFile = (rows, format, name) => {
+        if(format==='pdf')return printRows(name,rows);
         if (format === 'json') return download(name + '.json', JSON.stringify(rows, null, 2), 'application/json');
         if (typeof XLSX === 'undefined') throw Error('Excel export library is not available.');
         const ws = XLSX.utils.json_to_sheet(rows);
@@ -144,7 +227,7 @@
         modal.style.cssText =
             'position:fixed;inset:0;background:rgba(15,23,42,.62);z-index:100000;display:none;align-items:center;justify-content:center;padding:16px;';
         modal.innerHTML =
-            '<div style="background:var(--surface,#fff);color:var(--text-primary,#172033);width:min(620px,100%);max-height:90vh;overflow:auto;border-radius:16px;padding:22px;box-shadow:0 20px 70px #0005;"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;"><h2 style="margin:0;">Import / Export Center</h2><button type="button" id="rfTransferClose" class="btn-secondary">✕</button></div><p style="color:var(--text-muted);margin:8px 0 18px;">Choose what you want to transfer and select your preferred file format. Import reads the source file structure and keeps available columns.</p><div class="form-group"><label>Data section</label><select id="rfTransferScope"><option value="all">Complete School Backup (JSON)</option><option value="students">Student Database + Results + Student Fee Fields</option><option value="fees">School Fee Transactions</option><option value="transport">Transportation Fee Transactions</option><option value="uniform">Uniform Fee Transactions</option><option value="exam">Examination Fee Transactions</option><option value="material">Material Fee Transactions</option><option value="admit">Admit Card Exam Templates</option></select></div><div class="form-group" id="rfTransferStudentWrap"><label>Select Student (Fee Transactions)</label><select id="rfTransferStudent"></select></div><div class="form-group"><label>File format</label><select id="rfTransferFormat"><option value="xlsx">Excel Workbook (.xlsx)</option><option value="csv">CSV (.csv)</option><option value="json">JSON Full Backup (.json)</option><option value="pdf">PDF / Print (export only)</option></select></div><div class="form-group"><label>Import file</label><input id="rfTransferFile" type="file" accept=".json,.csv,.xlsx,.xls"></div><div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:16px;"><button type="button" class="btn-primary" id="rfTransferExport">Export Selected Data</button><button type="button" class="btn-secondary" id="rfTransferImport">Import File</button></div><p id="rfTransferHint" role="status" aria-live="polite" style="font-size:12px;color:var(--text-muted);margin:12px 0 0;">Import supports JSON, CSV, XLSX and XLS. PDF is intended for printable exports only.</p></div>';
+            '<div style="background:var(--surface,#fff);color:var(--text-primary,#172033);width:min(620px,100%);max-height:90vh;overflow:auto;border-radius:16px;padding:22px;box-shadow:0 20px 70px #0005;"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;"><h2 style="margin:0;">Import / Export Center</h2><button type="button" id="rfTransferClose" class="btn-secondary">✕</button></div><p style="color:var(--text-muted);margin:8px 0 18px;">Choose what you want to transfer and select your preferred file format. Import reads the source file structure and keeps available columns.</p><div class="form-group"><label>Data section</label><select id="rfTransferScope"><option value="all">Complete School Backup (JSON)</option><option value="students">Student Database + Results + Student Fee Fields</option><option value="fees">School Fee Transactions</option><option value="transport">Transportation Fee Transactions</option><option value="uniform">Uniform Fee Transactions</option><option value="exam">Examination Fee Transactions</option><option value="material">Material Fee Transactions</option><option value="admit">Admit Card Exam Templates</option><option value="routes">Transport Route Rates</option><option value="register">Combined Fee Register / Outstanding</option><option value="collection">Collection Report (cash basis)</option></select></div><div class="form-group" id="rfTransferStudentWrap"><label>Select Student (Fee Transactions)</label><select id="rfTransferStudent"></select></div><div class="form-group"><label>File format</label><select id="rfTransferFormat"><option value="xlsx">Excel Workbook (.xlsx)</option><option value="csv">CSV (.csv)</option><option value="json">JSON Full Backup (.json)</option><option value="pdf">PDF / Print (text import review)</option></select></div><div class="form-group"><label>Import file</label><input id="rfTransferFile" type="file" accept=".json,.csv,.xlsx,.xls,.pdf"></div><div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:16px;"><button type="button" class="btn-primary" id="rfTransferExport">Export Selected Data</button><button type="button" class="btn-secondary" id="rfTransferImport">Import File</button></div><p id="rfTransferHint" role="status" aria-live="polite" style="font-size:12px;color:var(--text-muted);margin:12px 0 0;">Import supports JSON, CSV, XLSX, XLS and verified text-based PDF.</p></div>';
         document.body.appendChild(modal);
         modal.querySelector('#rfTransferClose').onclick = close;
         modal.addEventListener('click', (e) => {
@@ -155,19 +238,22 @@
             sync();
         };
         modal.querySelector('#rfTransferFormat').onchange = () => {
-            if(extraScope()){$('rfTransferImport').disabled=$('rfTransferStudent').disabled||$('rfTransferStudent').selectedOptions[0]?.dataset.archived==='yes'||$('rfTransferFormat').value==='pdf';}
-            else sync();
+            if(extraScope()){$('rfTransferImport').disabled=$('rfTransferStudent').disabled||$('rfTransferStudent').selectedOptions[0]?.dataset.archived==='yes';}
         };
         modal.querySelector('#rfTransferExport').onclick = exportData;
         const sample=document.createElement('button');
         sample.id='rfLedgerSample';sample.textContent='Download sample CSV';sample.type='button';
         sample.onclick=()=>{
-            const link=document.createElement('a');
-            link.download=scope+'-template.csv';
-            link.href='data:text/csv;charset=utf-8,'+encodeURIComponent('recordType,feeType,studentId,academicYear,paymentDate,paymentTime,amount,paymentMode,receiptNo,transactionId,remarks,billingMonth,openingBalance,month\r\n');
-            link.click();
+            const fields=window.rfTransferPreview.fieldsByScope[scope]||[];
+            if(fields.length)download(scope+'-template.csv',fields.join(',')+'\r\n','text/csv;charset=utf-8');
         };
         modal.querySelector('#rfTransferImport').after(sample);
+        const options=document.createElement('div');options.id='rfTransferReportOptions';options.hidden=true;
+        options.innerHTML='<label>Session start year <input id="rfTransferPeriodYear" type="number" min="1000" max="9998"></label><label>From <input id="rfTransferFrom" type="date"></label><label>To <input id="rfTransferTo" type="date"></label>';
+        $('rfTransferScope').parentElement.after(options);
+        $('rfTransferPeriodYear').value=window.rfCalendar.startYear();
+        $('rfTransferFrom').value=window.rfCalendar.startDate(window.rfCalendar.startYear());
+        $('rfTransferTo').value=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
         modal.querySelector('#rfTransferImport').onclick = importData;
         return modal;
     }
@@ -207,7 +293,14 @@
         });
         if (scope === 'all') fmt.value = 'json';
         else if (fmt.selectedOptions[0]?.disabled) fmt.value = 'xlsx';
-        $('rfLedgerSample').hidden=!['fees','transport'].includes(scope);
+        $('rfLedgerSample').hidden=!window.rfTransferPreview.fieldsByScope[scope];
+        const readOnly=['register','collection'].includes(scope);
+        importBtn.disabled=readOnly||isExtra;
+        $('rfTransferFile').disabled=readOnly;
+        $('rfTransferReportOptions').hidden=!readOnly&&scope!=='routes';
+        $('rfTransferPeriodYear').parentElement.hidden=scope==='collection';
+        $('rfTransferFrom').parentElement.hidden=scope!=='collection';
+        $('rfTransferTo').parentElement.hidden=scope!=='collection';
         modal.querySelector('#rfTransferFile').value = '';
         if(isExtra){
             sel.replaceChildren(new Option('Loading students…',''));
@@ -220,12 +313,12 @@
                 }));
                 if(r.students.some(x=>String(x.id)===String(current)))sel.value=current;
                 sel.disabled=false;exportBtn.disabled=false;
-                const onSelection=()=>{importBtn.disabled=sel.selectedOptions[0]?.dataset.archived==='yes'||fmt.value==='pdf';};
+                const onSelection=()=>{importBtn.disabled=sel.selectedOptions[0]?.dataset.archived==='yes';};
                 onSelection();sel.onchange=onSelection;
-                $('rfTransferHint').textContent='Export or import this student’s '+extraTitle()+' across all academic sessions. Existing identical receipts are skipped. Archived ledgers are export only. Use JSON for large vouchers.';
+                $('rfTransferHint').textContent='Export or import this student’s '+extraTitle()+' across all academic sessions. Existing identical receipts are skipped. Archived ledgers are export only. Use JSON for large vouchers. PDF imports require verified original receipt details.';
             }catch(e){if(generation===pickerSeq){$('rfTransferHint').textContent=e.message;sel.replaceChildren(new Option('Unable to load students',''));}}
         }else{
-            $('rfTransferHint').textContent='Import supports JSON, CSV, XLSX and XLS. PDF is intended for printable exports only.';
+            $('rfTransferHint').textContent=readOnly?'Calculated reports are export only. Import underlying receipts/openings/discounts rather than overwriting calculated totals.':'Import supports JSON, CSV, XLSX, XLS and verified text-based PDF.';
             sel.onchange=null;
         }
     }
@@ -276,6 +369,30 @@
         const m=v.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
         return m?m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0'):v;
     };
+    function previewRows(rows,title,notes=''){
+        return new Promise(resolve=>{
+            const d=document.createElement('dialog');d.id='rfTransferReview';d.style.cssText='width:min(900px,95vw);max-height:85vh;overflow:auto;border:0;border-radius:16px;padding:20px';
+            const add=(parent,tag,label='')=>{const n=document.createElement(tag);n.textContent=label;parent.append(n);return n;};
+            add(d,'h3',title);add(d,'p',notes);
+            const wrap=add(d,'div');wrap.style.cssText='overflow:auto;max-height:45vh';
+            const table=add(wrap,'table'),head=add(table,'tr');
+            const headers=[...new Set(rows.flatMap(Object.keys))].filter(k=>!['voucherData','voucher_data','studentSnapshot','student_snapshot'].includes(k));
+            for(const h of headers)add(head,'th',printLabel(h));
+            let cursor=0;
+            const more=add(d,'button','Show more rows');
+            function render(){for(const row of rows.slice(cursor,cursor+50)){const tr=add(table,'tr');for(const h of headers){const v=row[h];add(tr,'td',typeof v==='object'?JSON.stringify(v):String(v??''));}}cursor+=50;more.hidden=cursor>=rows.length;}
+            more.onclick=render;render();
+            const downloadBtn=add(d,'button','Download review as CSV');downloadBtn.onclick=()=>rowsToFile(rows.map(r=>Object.fromEntries(headers.map(h=>[h,typeof r[h]==='object'?JSON.stringify(r[h]):r[h]]))),'csv','import-preview');
+            add(d,'button','Cancel').onclick=()=>d.close();
+            const proceed=add(d,'button','Confirm these records');proceed.className='btn-primary';proceed.onclick=()=>{resolve(true);d.close();};
+            d.onclose=()=>{d.remove();resolve(false);};document.body.appendChild(d);d.showModal();
+        });
+    }
+    function finalErrors(result){
+        const errors=Array.isArray(result.errors)?result.errors:[];
+        if(!errors.length)return;
+        if(confirm('Some import records were rejected. Download the full validation/error report?'))download('import-errors.txt',errors.join('\n'),'text/plain;charset=utf-8');
+    }
     async function importExtra(parsed){
         const selectedType=scope,id=$('rfTransferStudent').value;
         if(!id)throw Error('Select the student whose fee ledger you want to import into.');
@@ -301,17 +418,64 @@
         }
         const payments=payload.payments||[],amounts=payload.amounts||[],catalog=payload.catalog||[];
         if(![payments,amounts,catalog].every(Array.isArray)||!(payments.length+amounts.length+catalog.length))throw Error('No records found to import.');
+        const prior=await extraRequest(selectedType+'/'+encodeURIComponent(id)+'?compact=1');
+        const known=new Set((prior.payments||[]).map(r=>String(r.receipt_no||'').toLowerCase()));
+        const preview=[...payments.map(r=>({type:'Payment',session:r.academicYear||r.academic_year,date:r.paymentDate||r.payment_date,time:r.paymentTime||r.payment_time,amount:r.amount,receipt:r.receiptNo||r.receipt_no,mode:r.paymentMode||r.payment_mode,existing:known.has(String(r.receiptNo||r.receipt_no||'').toLowerCase())?'Existing receipt — backend compares':'New or legacy receipt'})),...amounts.map(r=>({type:'Fee setting',session:r.academicYear||r.academic_year,amount:r.amount,term:r.examTerm||r.exam_term})),...catalog.map(r=>({type:'Catalog',...r}))];
+        if(!await previewRows(preview,'Review additional fee import · '+preview.length+' records', 'Matching receipt IDs are skipped; conflicting values are rejected. The server validates every record against this school.'))return;
         if(!confirm('Import '+payments.length+' receipts, '+amounts.length+' fee settings and '+catalog.length+' catalog records? Matching receipts will be skipped. Existing changed values will not be overwritten.'))return;
         const result=await extraRequest(selectedType+'/'+encodeURIComponent(id)+'/import','POST',{feeType:selectedType,fee_type:payload.fee_type,student:{id},studentId:payload.studentId,student_id:payload.student_id,payments,amounts,catalog});
         await window.refreshExtraFeeRegister?.(selectedType);
         window.dispatchEvent(new Event('resultForge:activity-updated'));
         alert('Receipts added '+result.added+', skipped '+result.skipped+', rejected '+result.rejected+'. Fee settings added '+result.amounts+', catalog records processed '+result.catalog+'. '+result.errors.slice(0,10).join(' '));
-        close();
+        finalErrors(result);close();
+    }
+    const apiRead=async path=>{
+        const response=await fetch('/api/'+path,{headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken')}});
+        const payload=await response.json();if(!response.ok)throw Error(payload.error||'Unable to load export data.');return payload;
+    };
+    async function exportSummary(fmt){
+        const year=Number($('rfTransferPeriodYear').value);
+        if(scope==='collection'){
+            const from=$('rfTransferFrom').value,to=$('rfTransferTo').value;
+            if(!from||!to||from>to)throw Error('Select a valid date range.');
+            const report=await apiRead('money-report?from='+encodeURIComponent(from)+'&to='+encodeURIComponent(to));
+            const rows=(report.entries||[]).filter(r=>r.source==='fee'&&r.direction==='in').map(r=>({date:r.date,time:r.time,name:r.name,class:r.className,academicYear:r.year,purpose:r.purpose,amount:r.amount,paymentMode:r.mode,reference:r.reference,receiptNo:r.receipt}));
+            if(!rows.length)throw Error('No fee collections in this date range.');
+            const sum=rows.reduce((n,r)=>n+Math.round(Number(r.amount)*100),0);
+            rows.push({purpose:'Total collected',amount:(sum/100).toFixed(2)});
+            return rowsToFile(rows,fmt,'Fee collections '+from+' to '+to);
+        }
+        if(!Number.isInteger(year)||year<1000||year>window.rfCalendar.startYear())throw Error('Choose a valid academic session start year.');
+        if(scope==='register'){
+            const report=await apiRead('fee-ledger/overview?year='+year);
+            const rows=report.students.map(r=>Object.fromEntries(Object.entries(r).filter(([key,v])=>v==null||typeof v!=='object').map(([key,v])=>[key,v])));
+            if(!rows.length)throw Error('No fee register rows for this session.');
+            return rowsToFile(rows,fmt,'Fee register '+year+'-'+(year+1));
+        }
+        const report=await apiRead('transport-ledger/register?year='+year);
+        const rows=report.rates.filter(r=>Number(r.start_year)===year).map(r=>({routeKey:r.route_key,routeName:r.route_name,academicYear:year+'-'+(year+1),basis:r.basis,rate:r.rate,months:r.basis==='annual'?r.annual_split_months||r.months:r.months,autoOpening:String(r.auto_opening)}));
+        if(!rows.length)throw Error('No configured transport route rates for this session.');
+        return rowsToFile(rows,fmt,'Transport route rates '+year+'-'+(year+1));
+    }
+    async function importRoutes(parsed){
+        const rows=parsed.format==='json'?parsed.data:parsed.sheets[Object.keys(parsed.sheets)[0]];
+        if(!Array.isArray(rows)||!rows.length)throw Error('Choose an exported route rate file or sample template.');
+        const mapped=rows.map(r=>({...r,academicYear:String(r.academicYear||''),rate:String(r.rate??''),months:String(r.months??''),autoOpening:String(r.autoOpening??'')}));
+        const errors=window.rfTransferPreview.pdfValidation(mapped,'routes');
+        if(errors.length){download('route-import-errors.txt',errors.join('\n'),'text/plain');throw Error(errors.slice(0,4).join(' '));}
+        if(!await previewRows(mapped,'Review transport route rates','Only missing rates for active current-session routes can be added. Existing different rates are not overwritten.'))return;
+        if(!confirm('Import route rates? Existing rates will be retained.'))return;
+        const response=await fetch('/api/transport-ledger/routes/import',{method:'POST',headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken'),'Content-Type':'application/json'},body:JSON.stringify({rows:mapped})});
+        const result=await response.json();
+        if(!response.ok)throw Error(result.error||'Route import failed.');
+        alert('Routes added '+result.added+', skipped '+result.skipped+', rejected '+result.rejected+'.');
+        finalErrors(result);await window.refreshTransportRegister?.(true);close();
     }
     async function exportData() {
         try {
             const fmt = modal.querySelector('#rfTransferFormat').value;
             if(extraScope()){await exportExtra(fmt);return;}
+            if(['register','collection','routes'].includes(scope)){await exportSummary(fmt);return;}
             const freshStudents=scope==='students'?await window.rfStudents.fetchRoster():null;
             if (fmt === 'pdf') {
                 if (scope === 'admit') {
@@ -339,30 +503,16 @@
                     }),
                     pp = await rr.json();
                 if (!rr.ok) throw Error(pp.error || 'Unable to export fee history.');
-                printRows(feeTitle()+' Payment History', [
-                    ...pp.years.map((y) => ({
-                        record: 'Opening',
-                        academicYear: y.academic_year,
-                        amount: y.opening_balance,
-                    })),
-                    ...pp.discounts.map((d) => ({
-                        record: 'Discount',
-                        academicYear: d.academic_year,
-                        date: d.month,
-                        amount: d.amount,
-                    })),
-                    ...pp.payments.map((p) => ({
-                        record: 'Receipt',
-                        academicYear: p.academic_year,
-                        date: String(p.payment_date).slice(0, 10),
-                        time: p.payment_time,
-                        amount: p.amount,
-                        mode: p.payment_mode,
-                        transactionId: p.transaction_id || '',
-                        receipt: p.receipt_no || '',
-                        remarks: p.remarks || '',
-                    })),
-                ]);
+                const rows=[
+                    ...pp.years.map(y=>({recordType:'OPENING_BALANCE',academicYear:y.academic_year,openingBalance:y.opening_balance,
+                        openingBalanceSource:(scope==='transport'?y.automatic:y.opening_balance_automatic)?'automatic':'manual'})),
+                    ...pp.discounts.map(d=>({recordType:'DISCOUNT',academicYear:d.academic_year,month:d.month,amount:d.amount})),
+                    ...(pp.charges||[]).map(c=>({recordType:'MONTHLY_FEE',academicYear:c.academic_year,month:c.month,amount:c.amount})),
+                    ...pp.payments.map(p=>({recordType:'PAYMENT',academicYear:p.academic_year,paymentDate:String(p.payment_date).slice(0,10),
+                        paymentTime:p.payment_time,amount:p.amount,paymentMode:p.payment_mode,billingMonth:p.billing_month||'',
+                        paymentComponent:p.payment_component||'',transactionId:p.transaction_id||'',receiptNo:p.receipt_no||'',remarks:p.remarks||'',routeAtPayment:p.student_snapshot?.route||''}))
+                ];
+                printRows(feeTitle()+' Payment History · '+($('rfTransferStudent').selectedOptions[0]?.textContent||''), rows);
                 return;
             }
             if (scope === 'all') {
@@ -706,15 +856,21 @@
             document.body.append(dialog);dialog.showModal();
         });
     }
+    let importBusy=false;
     async function importData() {
+        if(importBusy)return;
+        if(['register','collection'].includes(scope))return alert('Import underlying fee records; calculated reports are export only.');
         const file = modal.querySelector('#rfTransferFile').files[0];
         if (!file) return alert('Choose a file to import first.');
+        importBusy=true;$('rfTransferImport').disabled=true;
         try {
             if(scope==='all'){await importCompleteBackup(file);return;}
             const originalScope=scope,originalStudent=$('rfTransferStudent').value;
             const parsed = await parseFile(file);
+            if(!parsed)return;
             if(scope!==originalScope||originalStudent!==$('rfTransferStudent').value)throw Error('Selection changed. Choose the file again.');
             if(extraScope()){await importExtra(parsed);return;}
+            if(scope==='routes'){await importRoutes(parsed);return;}
             if (scope === 'students') {
                 if (parsed.sheets) {
                     const rows = Object.values(parsed.sheets)[0];
@@ -744,23 +900,29 @@
                     }
                 }
                 if (parsed.format !== 'json') {
+                    const rawRows=Object.values(parsed.sheets).flat();
+                    if(!await previewRows(rawRows,'Review student import · '+rawRows.length+' rows','The import adds students and fills empty fields only. Existing students and financial records are kept.'))return;
                     const legacy = $('importDbFile');
                     if (!legacy) throw Error('Existing student import control was not found.');
                     const dt = new DataTransfer();
-                    dt.items.add(file);
+                    if(parsed.format==='pdf'){const ws=XLSX.utils.json_to_sheet(Object.values(parsed.sheets).flat().map(row=>({...row,studentPen:row.panId||row.studentPen||''})));dt.items.add(new File([XLSX.utils.sheet_to_csv(ws)],'verified-pdf.csv',{type:'text/csv'}));}
+                    else dt.items.add(file);
                     legacy.files = dt.files;
                     legacy.dispatchEvent(new Event('change', { bubbles: true }));
                     close();
                     return;
                 }
-                const source = Array.isArray(parsed.data) ? parsed.data : parsed.data.students || parsed.data.data;
+                const source = Array.isArray(parsed.data) ? parsed.data : parsed.data?.students || parsed.data?.data;
                 if (!Array.isArray(source)) throw Error('JSON must contain a students array.');
+                if(!await previewRows(source.map(r=>({id:r?.id,name:r?.studentName,class:r?.classSection,father:r?.fatherName,mother:r?.motherName,admission:r?.admitCardNo})), 'Review student backup · '+source.length+' records','Matching IDs keep existing fields and only add non-conflicting historical results. Existing settings are not overwritten.'))return;
                 await rfStudents.flush();
                 const existing = db(),
                     map = new Map(existing.map((s) => [String(s.id), s]));
                 let added = 0,
                     updated = 0,retainedResults=0;
                 const importedIds=new Set();
+                const identity=s=>[s.studentName,s.classSection,s.fatherName,s.motherName].map(v=>String(v??'').normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase()).join('|');
+                let conflicts=0;
                 source.forEach((item) => {
                     if (!item||typeof item!=='object'||Array.isArray(item)||typeof item.studentName!=='string'||!item.studentName.trim()||typeof item.classSection!=='string'||!item.classSection.trim()) throw Error('Student name and class are required for every student record. Review the import file.');
                     const key = String(
@@ -774,32 +936,46 @@
                     const imported={...item};
                     // Old exports can contain unknown exact dates for current-session admissions; absence is not an invented date.
                     if(!prior&&!imported.admissionDate)delete imported.admissionDate;
-                    if(prior){const merged=rfStudents.mergeImportedStudentResults(prior,imported);retainedResults+=merged.retained;map.set(key,merged.student);}
-                    else map.set(key,{...imported,id:key,newAdmission:item.admissionYearStart===current});
+                    if(prior){
+                        const norm=v=>String(v??'').normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
+                        if(['studentName','fatherName','motherName'].some(f=>prior[f]&&item[f]&&norm(prior[f])!==norm(item[f]))){conflicts++;return;}
+                        const merged=rfStudents.mergeImportedStudentResults(prior,imported);retainedResults+=merged.retained;
+                        for(const [k,v] of Object.entries(prior))if(k!=='savedResults'&&v!==undefined&&v!==null&&v!=='')merged.student[k]=v;
+                        map.set(key,merged.student);
+                    }
+                    else{
+                        if([...map.values()].some(s=>identity(s)===identity(item))){conflicts++;return;}
+                        map.set(key,{...imported,id:key,newAdmission:item.admissionYearStart===current});
+                    }
                     prior ? updated++ : added++;
                 });
-                await saveDb([...map.values()]);
-                if (parsed.data.classFeeDefaults)
-                    schoolState.setItem(
-                        'resultForgeClassFees_' + userKey(),
-                        JSON.stringify(parsed.data.classFeeDefaults),
-                    );
-                if(parsed.data.classAdmissionFeeDefaults)schoolState.set('admissionFees',parsed.data.classAdmissionFeeDefaults);
+                if(!confirm('Add '+added+' new student(s), update '+updated+' matching student(s), skip '+conflicts+' potential duplicates or ID conflicts? Existing financial records will not be replaced.'))return;
+                if(added||updated)await saveDb([...map.values()]);
+                const feeDefaults=JSON.parse(schoolState.getItem('resultForgeClassFees_' + userKey())||'{}'),admissionDefaults=schoolState.data.admissionFees||{};
+                const newFeeDefaults=Object.fromEntries(Object.entries(parsed.data.classFeeDefaults||{}).filter(([k])=>!Object.hasOwn(feeDefaults,k)));
+                const newAdmissionDefaults=Object.fromEntries(Object.entries(parsed.data.classAdmissionFeeDefaults||{}).filter(([k])=>!Object.hasOwn(admissionDefaults,k)));
+                if(Object.keys(newFeeDefaults).length+Object.keys(newAdmissionDefaults).length&&await previewRows([
+                    ...Object.entries(newFeeDefaults).map(([className,amount])=>({className,type:'Regular default',amount})),
+                    ...Object.entries(newAdmissionDefaults).map(([className,amount])=>({className,type:'Admission default',amount}))],
+                    'Review missing class fee settings','Optional: adding a new class fee default can affect eligible students with no override. Cancel to leave current class fee settings unchanged.')){
+                    schoolState.setItem('resultForgeClassFees_' + userKey(),JSON.stringify({...newFeeDefaults,...feeDefaults}));
+                    schoolState.set('admissionFees',{...newAdmissionDefaults,...admissionDefaults});
+                }
                 if (parsed.data.admitTemplates)
-                    schoolState.setItem(templateKey(), JSON.stringify(parsed.data.admitTemplates));
+                    schoolState.setItem(templateKey(), JSON.stringify({...parsed.data.admitTemplates,...templates()}));
                 const retainedCards=Array.isArray(parsed.data.savedAdmitCards)?mergeCards(parsed.data.savedAdmitCards):0;
                 if (parsed.data.institution && typeof parsed.data.institution === 'object')
                     Object.entries(parsed.data.institution).forEach(([k, v]) =>
-                        localStorage.setItem(k + '_' + userKey(), String(v ?? '')),
+                        !localStorage.getItem(k + '_' + userKey())&&localStorage.setItem(k + '_' + userKey(), String(v ?? '')),
                     );
-                if (parsed.data.logo) localStorage.setItem('logoImg_' + userKey(), parsed.data.logo);
-                if (parsed.data.principalSignature)
+                if (parsed.data.logo&&!localStorage.getItem('logoImg_'+userKey())) localStorage.setItem('logoImg_' + userKey(), parsed.data.logo);
+                if (parsed.data.principalSignature&&!localStorage.getItem('principalSig_'+userKey()))
                     localStorage.setItem('principalSig_' + userKey(), parsed.data.principalSignature);
-                if (parsed.data.removeLogoBackground !== undefined)
+                if (parsed.data.removeLogoBackground !== undefined&&!localStorage.getItem('removeLogoBgBtn_'+userKey()))
                     localStorage.setItem('removeLogoBgBtn_' + userKey(), String(parsed.data.removeLogoBackground));
                 await schoolState.flush();
                 rfStudents.refreshSavedAdmitCards();
-                alert('Student import complete. Added: '+added+', updated: '+updated+'.'+(retainedResults?' Kept '+retainedResults+' existing exam result(s) unchanged; non-conflicting historical results were merged.':'')+(retainedCards?' Kept '+retainedCards+' existing admit card(s) unchanged.':''));
+                alert('Student import complete. Added: '+added+', updated: '+updated+'. Skipped potential duplicates/conflicts: '+conflicts+'.'+(retainedResults?' Kept '+retainedResults+' existing exam result(s) unchanged; non-conflicting historical results were merged.':'')+(retainedCards?' Kept '+retainedCards+' existing admit card(s) unchanged.':''));
                 close();
             } else if (scope === 'admit') {
                 let incoming = [];
@@ -821,13 +997,15 @@
                     }));
                 }
                 const all = templates();
-                const retainedCards=parsed.format==='json'&&Array.isArray(parsed.data.savedAdmitCards)?mergeCards(parsed.data.savedAdmitCards):0;
+                const cards=parsed.format==='json'&&Array.isArray(parsed.data.savedAdmitCards)?parsed.data.savedAdmitCards:[];
+                if(!await previewRows([...incoming,...cards.map(c=>({type:'Saved admit card',studentName:c.name,className:c.className,examName:c.examName,session:c.session}))],'Review admit templates · '+incoming.length+' records','Existing class templates and saved cards are retained. Missing class templates can be imported.'))return;
+                const retainedCards=mergeCards(cards);
                 let count = 0;
                 incoming.forEach((r) => {
                     const cls = String(r.className || r.class || '')
                         .trim()
                         .toUpperCase();
-                    if (!cls) return;
+                    if (!cls||Object.hasOwn(all,cls)) return;
                     let schedule = r.schedule || [];
                     if (typeof schedule === 'string') {
                         try {
@@ -847,7 +1025,7 @@
                     };
                     count++;
                 });
-                if (!count && !(parsed.format === 'json' && Array.isArray(parsed.data.savedAdmitCards)))
+                if (!incoming.length && !(parsed.format === 'json' && Array.isArray(parsed.data.savedAdmitCards)))
                     throw Error('No valid class templates found in this file.');
                 schoolState.setItem(templateKey(), JSON.stringify(all));
                 await schoolState.flush();
@@ -973,8 +1151,10 @@
                                       r.openingBalance ?? r.opening_balance ?? r['Opening Balance'] ?? 0,
                                   ),
                               }));
+                const priorLedger=await apiRead((scope==='transport'?'transport-ledger/':'fee-ledger/')+encodeURIComponent(id)+'?compact=1');
+                const byReceipt=new Map((priorLedger.payments||[]).filter(p=>p.receipt_no).map(p=>[p.receipt_no.toLowerCase(),p]));
                 const preview=[
-                    ...mapped.map(r=>({type:'Payment',session:r.academicYear,date:r.paymentDate,amount:r.amount,mode:r.paymentMode,receipt:r.receiptNo,month:r.billingMonth})),
+                    ...mapped.map(r=>({type:'Payment',session:r.academicYear,date:r.paymentDate,amount:r.amount,time:r.paymentTime,mode:r.paymentMode,receipt:r.receiptNo,month:r.billingMonth,reference:r.transactionId,notes:r.remarks,existing:r.receiptNo&&byReceipt.has(String(r.receiptNo).toLowerCase())?'Existing receipt — backend will compare and skip/reject':'New or legacy receipt'})),
                     ...[...years.map(r=>[r,'Opening']),...charges.map(r=>[r,'Charge']),...discounts.map(r=>[r,'Discount'])].map(([r,type])=>({type,session:r.academicYear||r.academic_year,amount:r.amount??r.openingBalance??r.opening_balance,month:r.month}))
                 ];
                 if(!preview.length)throw Error('No supported records found.');
@@ -1016,11 +1196,11 @@
                         '. ' +
                         result.errors.slice(0, 5).join(' '),
                 );
-                close();
+                finalErrors(result);close();
             }
         } catch (e) {
             alert(e.message || 'Import failed. Please check the original file and its column headers.');
-        }
+        }finally{importBusy=false;$('rfTransferImport').disabled=['register','collection'].includes(scope)||$('rfTransferStudent').selectedOptions[0]?.dataset.archived==='yes';}
     }
     function addButton(parent, title, which) {
         if (!parent || parent.querySelector('[data-rf-transfer="' + which + '"]')) return;

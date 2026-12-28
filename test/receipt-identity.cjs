@@ -70,7 +70,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
    await p.waitForFunction(id=>rfTransferStudent.value===id&&!rfTransferExport.disabled,sid);
    const payload={type:'result-forge-extra-fee-ledger',version:1,feeType:'uniform',student:{id:sid},payments:[{...receipts.uniform,receipt_no:receipts.uniform.receipt_no.toLowerCase()}],amounts:[],catalog:[]};
    await p.setInputFiles('#rfTransferFile',{name:'ledger.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(payload))});
-   await p.click('#rfTransferImport');await p.waitForSelector('#rfTransferModal',{state:'hidden'});
+   await p.click('#rfTransferImport');await require('./transfer-review.cjs').confirmTransferReview(p,'uniform');await p.waitForSelector('#rfTransferModal',{state:'hidden'});
    assert.match(messages.at(-1),/Receipts added 0, skipped 1, rejected 0/);
    assert.equal((await list('uniform')).length,3);
    console.log('PASS browser JSON import case variant skips existing receipt');

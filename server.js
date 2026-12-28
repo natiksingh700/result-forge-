@@ -44,6 +44,13 @@ app.get('/brand-manifest.json',whiteLabel.manifest);
 app.get('/school-brand-ui.js',(req,res)=>res.sendFile(path.join(__dirname,'school-brand-ui.js')));
 // Serve only the pinned on-device face model files, not the package tree.
 app.get('/attendance-model/:asset',(req,res)=>{const asset=req.params.asset;if(!/^(?:human\.js|(?:blazeface|facemesh|faceres|antispoof|liveness)\.(?:json|bin))$/.test(asset))return res.sendStatus(404);const root=path.join(__dirname,'node_modules','@vladmandic','human',asset==='human.js'?'dist':'models');res.set('Cache-Control','public,max-age=86400');res.sendFile(asset,{root});});
+// PDF text extraction runs locally in the browser. Only serve these two pinned
+// library assets; the uploaded PDF never leaves the user's device.
+app.get('/pdf-reader/:asset',(req,res)=>{
+    if(!['pdf.mjs','pdf.worker.mjs'].includes(req.params.asset))return res.sendStatus(404);
+    res.type('application/javascript').set('Cache-Control','public,max-age=86400');
+    res.sendFile(req.params.asset,{root:path.join(__dirname,'node_modules','pdfjs-dist','legacy','build')});
+});
 // Publish an immutable build identifier for the installed app. It is embedded in
 // the served HTML and compared with the latest release while the app is open.
 const appManifest=fs.readFileSync(path.join(__dirname,'android','AndroidManifest.xml'),'utf8');
@@ -81,7 +88,7 @@ app.use((req,res,next)=>{
     if(['/platform-owner.html','/platform-owner.js'].includes(req.path))return res.sendStatus(404);
     if(req.path==='/platform-ui.js')return res.set('Cache-Control','no-cache, must-revalidate').sendFile(path.join(__dirname,'platform-owner.js'));
     if(req.path==='/feature-access.js')return res.sendFile(path.join(__dirname,'feature-access.js'));
-    if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:academic-calendar-ui|result-publication-ui|self-attendance-ui|fee-reminders|staff-marks-ui|supply-ui|portal-admin|role-portal|payment-settings|app-layout|app-update|android-app|session-startup|mobile-keyboard|activity-history|document|fee-dashboard|fee-office-ui|fee-ledger|transport-register|extra-fee-register|fee-request|money-report|profit-loss|results|school|school-state|transfer-tools|transfer-certificate|gate-pass|staff-attendance|script)\.js)$/.test(req.path))return next();
+    if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:student-merge-ui|academic-calendar-ui|result-publication-ui|self-attendance-ui|fee-reminders|staff-marks-ui|supply-ui|portal-admin|role-portal|payment-settings|app-layout|app-update|android-app|session-startup|mobile-keyboard|activity-history|document|fee-dashboard|fee-office-ui|professional-receipt|fee-ledger|transport-register|extra-fee-register|fee-request|money-report|profit-loss|results|school|school-state|transfer-tools|transfer-preview|transfer-certificate|gate-pass|staff-attendance|script)\.js)$/.test(req.path))return next();
     res.sendStatus(404);
 });
 app.use(express.static(__dirname, {
@@ -345,6 +352,8 @@ async function initDb() {
         await migration.query(platformActivity.schema);
         await migration.query(whiteLabel.schema);
         await migration.query(apkBuilder.schema);
+        await migration.query(require('./receipt-versions').schema);
+        await migration.query(require('./student-merge').schema);
         await schoolDeletion.setup(migration);
         await migration.query('COMMIT');
     } catch (error) {
@@ -807,16 +816,17 @@ app.get('/api/audit-events', requireAuth, async (req, res) => {
     const studentId = String(req.query.studentId || '').trim();
     const hideSettings = req.query.hideSettings === '1';
     try {
+        const resolvedStudent=`COALESCE((SELECT target_id FROM rf_student_merges m WHERE m.user_email=audit_events.user_email AND m.source_id=audit_events.student_id),student_id)`;
         const resolvedClass=`CASE WHEN category='fee' AND COALESCE(after_data->>'academic_year',before_data->>'academic_year') IS NOT NULL
-              THEN rf_fee_class(user_email,student_id,COALESCE(after_data->>'academic_year',before_data->>'academic_year'),COALESCE(after_data->'student_snapshot'->>'class',before_data->'student_snapshot'->>'class'))
+              THEN rf_fee_class(user_email,${resolvedStudent},COALESCE(after_data->>'academic_year',before_data->>'academic_year'),COALESCE(after_data->'student_snapshot'->>'class',before_data->'student_snapshot'->>'class'))
               ELSE class_section END`;
         const [result, count] = await Promise.all([
             pool.query(
-                `SELECT id, category, action, entity_type, entity_id, student_id, student_name,
+                `SELECT id, category, action, entity_type, entity_id, (${resolvedStudent}) AS student_id, student_id AS original_student_id, student_name,
                         (${resolvedClass}) AS class_section, summary, before_data, after_data, actor_email, created_at
                  FROM audit_events
                  WHERE user_email = $1 AND ($2 = '' OR category = $2)
-                   AND ($3 = '' OR COALESCE((${resolvedClass}),'Unknown historical class') = $3) AND ($4 = '' OR student_id = $4)
+                   AND ($3 = '' OR COALESCE((${resolvedClass}),'Unknown historical class') = $3) AND ($4 = '' OR student_id = $4 OR (${resolvedStudent}) = $4)
                    AND (NOT $7::boolean OR lower(category) <> 'settings')
                  ORDER BY created_at DESC, id DESC LIMIT $5 OFFSET $6`,
                 [req.user.email, category, classSection, studentId, limit, offset, hideSettings]
@@ -824,7 +834,7 @@ app.get('/api/audit-events', requireAuth, async (req, res) => {
             pool.query(
                 `SELECT COUNT(*)::int AS total FROM audit_events
                  WHERE user_email = $1 AND ($2 = '' OR category = $2)
-                   AND ($3 = '' OR COALESCE((${resolvedClass}),'Unknown historical class') = $3) AND ($4 = '' OR student_id = $4)
+                   AND ($3 = '' OR COALESCE((${resolvedClass}),'Unknown historical class') = $3) AND ($4 = '' OR student_id = $4 OR (${resolvedStudent}) = $4)
                    AND (NOT $5::boolean OR lower(category) <> 'settings')`,
                 [req.user.email, category, classSection, studentId, hideSettings]
             )
@@ -1317,6 +1327,53 @@ app.get('/api/students', requireAuth, async (req, res) => {
         const snapshot=await rosterSnapshot(pool,email);
         res.set('X-Roster-Version',snapshot.rosterVersion).set('Cache-Control','no-store').json(snapshot.students);
     }catch(err){res.status(500).json({error:err.message});}
+});
+
+// Read-only duplicate review; this route never changes a pupil or ledger.
+const studentMerge=require('./student-merge');
+app.get('/api/students/duplicates',requireAuth,async(req,res)=>{
+ try{await platform.assertUnlocked(pool,req.user.email,'academics');res.set('Cache-Control','no-store').json({groups:await studentMerge.list(pool,req.user.email)});}
+ catch(e){res.status(e.status||500).json({error:e.status?e.message:'Unable to review duplicates.'});}
+});
+app.post('/api/students/duplicates/preview',requireAuth,async(req,res)=>{
+ const email=req.user.email,{targetId,sourceId}=req.body||{};
+ try{
+  const data=await school.transaction(pool,async c=>{
+   await c.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+   await platform.assertUnlocked(c,email,'academics','regular_fee','transport_fee','uniform_fee','exam_fee','material_fee','staff_marks','student_attendance','admit_cards','transfer_certificates','student_portal');
+   return studentMerge.publicPlan(await studentMerge.plan(c,email,targetId,sourceId));
+  });
+  res.set('Cache-Control','no-store').json(data);
+ }catch(e){res.status(e.status||500).json({error:e.status?e.message:'Unable to review linked student records.'});}
+});
+// Only explicit, fresh administrator confirmation enables a merge.
+app.post('/api/students/duplicates/merge',requireAuth,async(req,res)=>{
+    const email=req.user.email;
+    if(email==='demo@school.com')return res.status(403).json({error:'Duplicate merge is not available on the demo account.'});
+    try{
+        const result=await school.transaction(pool,async c=>{
+            await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);
+            await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',['portal:'+email]);
+            await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',['class-attendance:'+email]);
+            await c.query("SELECT pg_advisory_xact_lock(hashtextextended('rf:student:merge:'||$1,0))",[email]);
+            await platformAccess.assertAdminSession(c,email,req.user.sid);
+            await platform.assertUnlocked(c,email,'academics','regular_fee','transport_fee','uniform_fee','exam_fee','material_fee','staff_marks','student_attendance','admit_cards','transfer_certificates','student_portal');
+            const {targetId,sourceId,confirmation,confirm}=req.body||{};
+            const p=await studentMerge.plan(c,email,targetId,sourceId);
+            if(confirm!==true||typeof confirmation!=='string'||confirmation!==p.proof)
+                throw Object.assign(Error('Student records changed or the merge was not confirmed. Review again.'),{status:409});
+            await studentMerge.apply(c,email,p);
+            await writeAuditEvent(req,{category:'student',action:'edited',entityType:'student_merge',entityId:sourceId,studentId:targetId,
+               studentName:p.target.studentName,classSection:p.target.classSection,
+               summary:'Merged duplicate student '+p.source.studentName+' into retained record; receipt amounts and numbers unchanged.',
+               beforeData:{sourceId,targetId},afterData:{targetId,linkedRecords:p.counts}},c);
+            return {merged:true,...await rosterSnapshot(c,email)};
+        });
+        res.set('Cache-Control','no-store').json(result);
+    }catch(e){
+        console.error('Confirmed duplicate merge:',e.code||e.status||e.message);
+        res.status(e.status||(['23505','23514','55000','40P01'].includes(e.code)?409:500)).json({error:e.status?e.message:e.code==='23505'?'A linked record conflicts. No changes were saved.':'Unable to merge safely. No changes were saved.'});
+    }
 });
 
 // Optional student details. Keep phone values as strings so leading zeroes and

@@ -62,7 +62,7 @@ async function reverse(c,email,sid,id,kind,body){
  DELETE FROM ${table} WHERE user_email=$1 AND student_id=$2 AND id=$3 RETURNING *)
  INSERT INTO rf_receipt_archive(user_email,student_id,original_id,academic_year,receipt_no,request_key,kind,reason,state,actor,original)
  SELECT user_email,student_id,id,academic_year,COALESCE(NULLIF(receipt_no,''),'LEGACY-'||id),request_key,$4,$5,$6,COALESCE(NULLIF(current_setting('app.fee_receiver',true),''),user_email),to_jsonb(m) FROM moved m
- RETURNING original-'voucher_data' AS record`,[email,sid,id,kind,reason,state]);
+ RETURNING original-'voucher_data'-'receipt_versions' AS record`,[email,sid,id,kind,reason,state]);
  if(!r.rowCount)throw bad('Receipt not found or already reversed.');
  return r.rows[0].record;
 }
@@ -90,7 +90,7 @@ async function overview(c,email,body,req,register){
  const reversals=(await c.query(`SELECT initcap(kind) AS kind,student_id,receipt_no AS receipt,state,reason,
  (recorded_at AT TIME ZONE 'Asia/Kolkata')::date::text AS date,original->>'payment_mode' AS mode,original->>'amount' AS amount,
  original->'student_snapshot'->>'name' AS name,original->'student_snapshot'->>'class' AS class
- FROM rf_receipt_archive WHERE user_email=$1 AND left(academic_year,4)=$2 AND ($3::boolean=false OR kind='school') ORDER BY recorded_at DESC`,[...args,!!locked])).rows;
+ FROM rf_receipt_archive WHERE user_email=$1 AND left(academic_year,4)=$2 AND kind IN ('school','transport') AND ($3::boolean=false OR kind='school') ORDER BY recorded_at DESC`,[...args,!!locked])).rows;
  await late.classData(c,email,year,people);
  const sessions=(await c.query(kinds.map(k=>'SELECT DISTINCT left(academic_year,4)::integer AS y FROM '+k+'_ledger_years WHERE user_email=$1').join(' UNION ')+' UNION SELECT start_year FROM student_session_history WHERE user_email=$1 ORDER BY 1 DESC',[email])).rows.map(r=>r.y);
  const carry=await require('./fee-session-close').previous(c,email,year);
@@ -158,6 +158,7 @@ function install(route,audit){
     if(table==='fee_ledger_payments'&&(await c.query("SELECT 1 FROM fee_ledger_payments WHERE user_email=$1 AND student_id=$2 AND id=$3 AND payment_component='late_fee'",params)).rowCount)throw bad('Reverse and reissue late fee payments.');
     field='amount';value=p/100;summary='Amount changed from ₹'+before.amount+' to ₹'+value+' · '+body.reason;
    }
+   if(!voucher)await c.query("SELECT set_config('app.rf_receipt_reason',$1,true)",[String(body.reason).trim()]);
    await c.query(`UPDATE ${table} SET ${field}=$4 WHERE user_email=$1 AND student_id=$2 AND id=$3`,[...params,value]);
    await audit(req,{category:'fee',action:'edited',entityType:voucher?'receipt_voucher':'receipt_correction',entityId:paymentId,studentId,studentName:before.student_snapshot?.name,classSection:before.student_snapshot?.class,summary:(before.receipt_no||paymentId)+' · '+summary,beforeData:{amount:before.amount,attached:before.attached},afterData:voucher?{attached:!!value}:{amount:value,reason:body.reason}},c);
    return {success:true};

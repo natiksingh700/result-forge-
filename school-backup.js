@@ -5,6 +5,7 @@ const {collectBackupReceiptConflicts,reconcileBackupReceipt,isReceiptTable}=requ
 const tables = {
     portal_roll_numbers: ['role','member_id'],
     students: ['id'],
+    rf_student_merges: ['source_id'],
     student_session_profiles: ['student_id'],
     student_session_history: ['student_id','start_year'],
     user_settings: ['email'],
@@ -15,6 +16,7 @@ const tables = {
     regular_late_fee_rules: ['student_id','start_year','effective_month'],
     fee_ledger_years: ['student_id', 'academic_year'],
     fee_ledger_month_discounts: ['student_id', 'academic_year', 'month'],
+    rf_receipt_assets: ['asset_key'],
     rf_receipt_archive: ['kind','receipt_no'],
     fee_ledger_payments: ['receipt_no'],
     transport_route_rates: ['route_key','start_year'],
@@ -123,6 +125,11 @@ module.exports = (route, secret, audit) => {
             throw invalid('Use an unmodified backup from this school.');
         const backupStart=Number(archive.data?.user_settings?.[0]?.academic_start_month||4);
         if(backupStart!==await require('./school-calendar').read(c,email))throw invalid('Backup academic session differs from this school calendar. Restore cannot reinterpret historical records.');
+        const retainedMerges=(await c.query('SELECT source_id,target_id FROM rf_student_merges WHERE user_email=$1',[email])).rows;
+        const incomingMerges=Array.isArray(archive.data?.rf_student_merges)?archive.data.rf_student_merges:[];
+        const sources=new Set([...retainedMerges,...incomingMerges].map(r=>r.source_id));
+        if((archive.data?.students||[]).some(r=>sources.has(r.id)))throw invalid('This backup predates a student merge. Restoring it could recreate duplicate fees or students. Use a newer backup.');
+        if(incomingMerges.length&&(await c.query('SELECT 1 FROM students WHERE user_email=$1 AND id=ANY($2::text[]) LIMIT 1',[email,incomingMerges.map(r=>r.source_id)])).rowCount)throw invalid('This backup includes a merge that conflicts with existing students. Review Duplicate Students before restoring.');
         await c.query("SET LOCAL app.audit_suppress = 'on'");
         // A merge can skip a changed supporting payout while restoring its
         // historical refund. Check the final merged ledger, including all
@@ -199,7 +206,7 @@ module.exports = (route, secret, audit) => {
                 'transport_ledger_payments',
                 'audit_events',
             ].includes(t);
-            const rows = ['rf_session_closures','rf_receipt_archive','regular_class_late_fee_rules','regular_late_fee_rules','portal_roll_numbers','portal_school_config','portal_assignments','portal_homework','portal_exam_marks','portal_result_ptm','portal_daily_reports','portal_class_teachers','portal_student_attendance','portal_homework_batches','school_payment_preferences','transfer_certificates','report_folder_archives','report_cashbook_names','student_session_profiles','student_session_history','transport_route_rates','transport_route_changes','transport_ledger_years','transport_ledger_month_discounts','transport_ledger_month_charges','transport_ledger_payments','extra_fee_payments','exam_fee_amounts','material_fee_catalog','material_fee_balances','school_supply_stock','school_supply_issues','staff_directory_categories','staff_attendance_people','staff_attendance_days','staff_attendance_rules','staff_attendance_schedules','staff_attendance_workdays'].includes(t) && !Object.hasOwn(archive.data,t) ? [] : archive.data[t];
+            const rows = ['rf_student_merges','rf_session_closures','rf_receipt_assets','rf_receipt_archive','regular_class_late_fee_rules','regular_late_fee_rules','portal_roll_numbers','portal_school_config','portal_assignments','portal_homework','portal_exam_marks','portal_result_ptm','portal_daily_reports','portal_class_teachers','portal_student_attendance','portal_homework_batches','school_payment_preferences','transfer_certificates','report_folder_archives','report_cashbook_names','student_session_profiles','student_session_history','transport_route_rates','transport_route_changes','transport_ledger_years','transport_ledger_month_discounts','transport_ledger_month_charges','transport_ledger_payments','extra_fee_payments','exam_fee_amounts','material_fee_catalog','material_fee_balances','school_supply_stock','school_supply_issues','staff_directory_categories','staff_attendance_people','staff_attendance_days','staff_attendance_rules','staff_attendance_schedules','staff_attendance_workdays'].includes(t) && !Object.hasOwn(archive.data,t) ? [] : archive.data[t];
             if (!Array.isArray(rows)) throw invalid('Incomplete backup.');
             const cols = (await c.query('SELECT * FROM ' + t + ' LIMIT 0')).fields
                 .map((x) => x.name)
@@ -208,8 +215,8 @@ module.exports = (route, secret, audit) => {
             for (const savedRow of rows) {
                 const row=t==='school_salaries'?{...savedRow,former_parties:savedRow.former_parties??[]}:t==='report_entries'?{...savedRow,salary_excluded:savedRow.salary_excluded??false}:t==='extra_fee_payments'?{...savedRow,material_category:savedRow.material_category??null,material_item:savedRow.material_item??null,supply_issue_id:savedRow.supply_issue_id??null,uniform_item:savedRow.uniform_item??null}:t==='fee_ledger_years'?{...savedRow,opening_balance_source:savedRow.opening_balance_source??null}:t==='fee_ledger_payments'?{...savedRow,payment_component:savedRow.payment_component??'regular'}:t==='transport_route_rates'?{...savedRow,auto_opening:savedRow.auto_opening??true,annual_split_months:savedRow.annual_split_months??null}:t==='transport_ledger_years'?{...savedRow,billing_months:savedRow.billing_months??null,opening_balance_source:savedRow.opening_balance_source??null,route_auto_split:savedRow.route_auto_split??false}:t==='school_supply_stock'?{...savedRow,rate_pending:savedRow.rate_pending??false,purchase_lots:savedRow.purchase_lots??[],archived_at:savedRow.archived_at??null}:t==='school_supply_issues'?{...savedRow,issued_unit_price:savedRow.issued_unit_price??null,purchase_cost:savedRow.purchase_cost??null,costed_quantity:savedRow.costed_quantity??null,voided_at:savedRow.voided_at??null,voided_receipts:savedRow.voided_receipts??[]}:t==='staff_attendance_people'?{...savedRow,secondary_role:savedRow.secondary_role??'',directory_category:savedRow.directory_category??'',record_modules:savedRow.record_modules??[]}:t==='staff_attendance_rules'?{...savedRow,attendance_enabled:savedRow.attendance_enabled??true,attendance_generation:savedRow.attendance_generation??0,auto_resume_from:savedRow.auto_resume_from??null}:t==='staff_attendance_workdays'?{...savedRow,automatic:savedRow.automatic??false}:t==='staff_attendance_days'?{...savedRow,entry_at:savedRow.entry_at??null,departure_at:savedRow.departure_at??null,departure_method:savedRow.departure_method??null,shift_rules:savedRow.shift_rules??null,day_override:savedRow.day_override??null}:savedRow;
                 if (row[owner(t)] !== email) throw invalid('School mismatch.');
-                if(t==='rf_receipt_archive'||t==='fee_ledger_payments'||t==='transport_ledger_payments'){
-                    const opposite=t==='rf_receipt_archive'?(row.kind==='transport'?'transport_ledger_payments':'fee_ledger_payments'):'rf_receipt_archive';
+                if(t==='rf_receipt_archive'||t==='fee_ledger_payments'||t==='transport_ledger_payments'||t==='extra_fee_payments'){
+                    const opposite=t==='rf_receipt_archive'?(row.kind==='transport'?'transport_ledger_payments':row.kind==='school'?'fee_ledger_payments':'extra_fee_payments'):'rf_receipt_archive';
                     if((await c.query('SELECT 1 FROM '+opposite+' WHERE user_email=$1 AND lower(trim(receipt_no))=lower(trim($2))',[email,row.receipt_no])).rowCount){
                         skipped++;conflicts.push('Reversal status differs for '+row.receipt_no);continue;
                     }

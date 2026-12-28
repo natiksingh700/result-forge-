@@ -85,7 +85,13 @@ function render(){
    const tr=body.insertRow();
    row.forEach((value,i)=>{
     const td=tr.insertCell();td.textContent=amounts.includes(i)?fmt(value):value??'—';
-    if(columns[0]!=='Student')return;
+    if(columns[0]!=='Student'){
+     if(!print&&i===1&&['Transactions','Cancelled receipts','Refunds'].includes(view)){
+      const btn=node('button',String(value||'Receipt'));td.replaceChildren(btn);
+      btn.onclick=()=>window.rfProfessionalReceipt({type:String(row[4]||'School').toLowerCase(),receipt_no:value});
+     }
+     return;
+    }
     const s=byId.get(row[2]);
     if(i===14)td.style.color=({'Fully Paid':'#15803d','Unpaid':'#dc2626','Partially Paid':'#b45309','Advance Paid':'#2563eb'})[value]||'#64748b';
     if(i===9)for(const m of s.months)td.append(node('small',m.kind+' · '+window.rfCalendar.monthLabel(Number(m.month))+' '+fmt(m.amount)+(m.approval?' · '+m.approval.category+' · '+m.approval.reason:'')));

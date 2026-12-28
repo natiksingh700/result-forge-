@@ -131,12 +131,7 @@ function closeStudent(){
  selected=null;examDirty=false;materialDirty=false;histSeq++;$('extraFeeDetail').classList.add('hidden');$('extraFeeTableBox').classList.remove('hidden');renderMaterialFolders();
 }
 function print(p){
- const w=window.open('','_blank','width=650,height=600');if(!w){status('Allow pop-ups to print this receipt.',true);return;}
- const doc=w.document;doc.title=title()+' Receipt';
- const add=(tag,text)=>{const e=doc.createElement(tag);e.textContent=text;doc.body.append(e);};
- add('h1',title()+' Payment Receipt');add('p',p.receipt_no);add('h2',money(p.amount));
- for(const item of ['Student: '+p.student_snapshot.name,'Class: '+(p.student_snapshot.class||p.resolved_class||'Not recorded'),'Admission: '+p.student_snapshot.admission,'Academic session: '+p.academic_year,'Date: '+String(p.payment_date).slice(0,10)+' '+p.payment_time,'Mode: '+p.payment_mode,labelFor(p),p.transaction_id?'Reference: '+p.transaction_id:'',p.remarks?'Notes: '+p.remarks:''])if(item)add('p',item);
- const btn=doc.createElement('button');btn.textContent='Print / Save PDF';btn.onclick=()=>w.print();doc.body.append(btn);
+ return window.rfProfessionalReceipt({...p,type});
 }
 async function deleteUniformSale(i,receipts,button){
  if(type!=='uniform'||!selected||selected.archived||selected.former&&year===current())return;
@@ -165,12 +160,15 @@ async function loadHistory(silent=false){
     const actions=create('div','','extra-history-actions'),mode=create('select');mode.setAttribute('aria-label','Receipt payment mode');for(const m of modes)mode.add(new Option(m,m));mode.value=p.payment_mode;
     mode.onchange=async()=>{mode.disabled=true;try{await api(path+'/payments/'+p.id,'PUT',{paymentMode:mode.value});window.dispatchEvent(new Event('resultForge:activity-updated'));await loadHistory();}catch(e){status(e.message,true);mode.value=p.payment_mode;}finally{mode.disabled=false;}};
     const receipt=create('button','Receipt','btn-secondary');receipt.type='button';receipt.onclick=()=>print(p);
-    const sale=type==='uniform'&&uniformItems.find(i=>i.id===p.issue_id);const remove=create('button',sale?'Delete payment only':'Delete','btn-danger');remove.type='button';remove.disabled=selected.archived||selected.former&&year===current();remove.onclick=async()=>{if(!confirm('Delete this receipt and update all linked totals?'))return;remove.disabled=true;try{await api(path+'/payments/'+p.id,'DELETE');window.dispatchEvent(new Event('resultForge:activity-updated'));await load();await loadHistory();}catch(e){status(e.message,true);remove.disabled=false;}};
+    const sale=type==='uniform'&&uniformItems.find(i=>i.id===p.issue_id);const remove=create('button',sale?'Delete payment only':'Delete','btn-danger');remove.type='button';remove.disabled=selected.archived||selected.former&&year===current();remove.onclick=async()=>{const reason=prompt('Enter the reason for cancelling this receipt.');if(!reason||!reason.trim()||!confirm('Cancel this receipt and update all linked totals?'))return;remove.disabled=true;try{await api(path+'/payments/'+p.id,'DELETE',{reason:reason.trim()});window.dispatchEvent(new Event('resultForge:activity-updated'));await load();await loadHistory();}catch(e){status(e.message,true);remove.disabled=false;}};
     actions.append(mode,receipt);if(sale)actions.append(voidSaleButton(sale,payments));actions.append(remove);
     if(p.hasVoucher){const vp=create('button','Voucher','btn-secondary');vp.type='button';vp.onclick=async()=>{try{const r=await api(path+'/payments/'+p.id+'/voucher'),blob=await (await fetch(r.voucher)).blob(),url=URL.createObjectURL(blob);window.open(url,'_blank');setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){status(e.message,true);}};actions.append(vp);}
     item.append(text,actions);details.append(item);
    }box.append(details);
   }
+  const reversed=(result.cancelled||[]).filter(p=>p.academic_year===year);
+  if(reversed.length){const details=create('details');details.append(create('summary','Cancelled receipts · '+reversed.length));
+   for(const p of reversed){const row=create('div','','extra-history-row'),label=create('div'),b=create('button','View cancelled receipt','btn-secondary');label.append(create('strong',money(p.amount)+' · '+p.state),create('div',p.receipt_no),create('small',p.reason||''));b.type='button';b.onclick=()=>print(p);row.append(label,b);details.append(row);}box.append(details);}
  }catch(e){if(v===histSeq)box.textContent=e.message;}
 }
 function syncCatalogItems(){
