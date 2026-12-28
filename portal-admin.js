@@ -7,6 +7,19 @@ function button(label,handler){const e=element('button',label,'btn-secondary');e
 async function api(path='',method='GET',payload){const token=sessionStorage.getItem('authToken');const r=await fetch('/api/portal-admin'+path,{method,cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:payload===undefined?undefined:JSON.stringify(payload)});const result=await r.json();if(!r.ok)throw Object.assign(Error(result.error||'Portal operation failed.'),{status:r.status});return result;}
 function modal(title){$('rfPortalDialogTitle').textContent=title;body.replaceChildren();if(!dialog.open)dialog.showModal();return body;}
 $('rfPortalDialogClose').onclick=()=>dialog.close();dialog.addEventListener('close',()=>body.replaceChildren());
+async function copyCredential(value,feedback,source=null){
+ let temp=null;const previous=document.activeElement;
+ try{
+  if(!source){temp=element('textarea');temp.readOnly=true;temp.value=value;temp.setAttribute('aria-label','Credentials to copy');temp.style.cssText='position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;';body.append(temp);source=temp;}
+  source.focus({preventScroll:true});source.select();source.setSelectionRange(0,source.value.length);
+  // Android WebView may omit the modern Clipboard API; native selection and
+  // the synchronous copy command still work on an explicit button press.
+  let copied=false;try{copied=document.execCommand('copy');}catch{}
+  if(!copied&&navigator.clipboard?.writeText){try{await navigator.clipboard.writeText(value);copied=true;}catch{}}
+  if(copied){feedback.textContent='Copied. Paste in the login field or share privately.';if(temp)temp.remove();previous?.focus?.({preventScroll:true});return;}
+  if(temp){temp.style.cssText='';temp.className='rf-credential-copy-fallback';temp.rows=3;}feedback.textContent='Copy manually: touch and hold the selected text, then choose Copy.';source.focus({preventScroll:true});source.select();
+ }catch{if(temp)temp.remove();feedback.textContent='Copy manually: touch and hold the credential text.';}
+}
 function message(t){$('rfPortalAdminStatus').textContent=t;}
 async function refresh(){if(!panel.open)return;message('Loading school portal settings…');try{snapshot=await api();render();message(snapshot.demo?'Shared demo is read-only.':'School portal settings · '+snapshot.year);}catch(e){message(e.message);}}
 function refreshRows(role){if(role==='staff'&&window.switchStaffSection){/* staff directory refreshes on navigation and background sync */}if(panel.open)refresh();}
@@ -14,8 +27,11 @@ window.RFPortalCredential=async(role,id,action,name)=>{
  if(requesting)return;if(action==='reset'&&!confirm('Reset '+name+'’s password? Existing password and sessions will stop working.'))return;
  requesting=true;modal('Login credentials · '+name).append(element('p','Generating or retrieving temporary credentials…'));
  try{const result=await api('/credential','POST',{role,memberId:id,action});if(!dialog.open)return;body.replaceChildren();
-  if(result.rollNumber)body.append(element('p',(role==='staff'?'Staff':'Student')+' Roll Number: '+result.rollNumber));
-  body.append(element('p',result.passwordIsRollNumber?'Password (student roll number):':'Temporary password (copy now):'));const secret=element('input');secret.type='text';secret.readOnly=true;secret.value=result.password;secret.autocomplete='off';body.append(secret,button('Copy password',async()=>{try{await navigator.clipboard.writeText(secret.value);}catch{secret.select();}}));
+  const copyStatus=element('p','','rf-credential-copy-status');copyStatus.setAttribute('role','status');
+  if(result.rollNumber){body.append(element('p',(role==='staff'?'Staff':'Student')+' Roll Number'));const roll=element('input');roll.type='text';roll.readOnly=true;roll.value=result.rollNumber;roll.autocomplete='off';roll.setAttribute('aria-label','Roll number');body.append(roll,button('Copy roll number',()=>copyCredential(roll.value,copyStatus,roll)));}
+  body.append(element('p',result.passwordIsRollNumber?'Password (student roll number):':'Temporary password (copy now):'));const secret=element('input');secret.type='text';secret.readOnly=true;secret.value=result.password;secret.autocomplete='off';secret.setAttribute('aria-label','Temporary password');body.append(secret,button('Copy password',()=>copyCredential(secret.value,copyStatus,secret)));
+  if(role==='staff'&&result.rollNumber)body.append(button('Copy both credentials',()=>copyCredential('Staff Roll Number: '+result.rollNumber+'\nPassword: '+secret.value,copyStatus)));
+  body.append(copyStatus);
   body.append(element('p',role==='staff'?'Staff must change this password at first login. The new password is private. Use Reset if needed.':result.passwordIsRollNumber?'Student login uses student name, father name and the 12-digit roll number as password. Share it privately with the parent.':'Give this password privately to the parent. Student login uses student name, father name and this password.','rf-portal-muted'));
   document.querySelectorAll('[data-portal-member]').forEach(b=>{if(b.dataset.portalMember===id&&b.dataset.portalRole===role){b.dataset.portalAction='reset';b.textContent='Reset password';}});
   const rowBtn=document.querySelectorAll('.rf-portal-row-button');for(const b of rowBtn)if(b.dataset.member===id){b.textContent='Reset password';b.dataset.action='reset';}

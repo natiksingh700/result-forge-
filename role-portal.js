@@ -9,7 +9,7 @@ const supply=window.RFSupplyUI?.create($('rpSupplyRecords'),api);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const msg=t=>{$('rpMessage').textContent=t;$('rpAuthMessage').textContent=t;};
 function page(name){for(const k of ['Login','Change','Dashboard'])$('rp'+k).hidden=k!==name;const inDashboard=name==='Dashboard';$('authWrapper').hidden=inDashboard;$('rpTop').hidden=!inDashboard;$('rpMain').hidden=!inDashboard;$('rpLogout').hidden=!inDashboard;window.rfSessionStartup?.finish();}
-function signout(){if(localStorage.getItem(deviceKey('rfLastDeviceRole'))===role)localStorage.removeItem(deviceKey('rfLastDeviceRole'));sessionStorage.removeItem(key);token='';dash=null;appView='home';dashboardRequest++;resetFeeDetails();supply?.reset();window.rfResultPublication?.reset();resetDailyReport();window.rfStaffMarks?.hide();window.rfSelfAttendance?.configure(false,api,false);resetAttendance();subjectOptions=[];subjectClass='';subjectRequest++;$('rpLoginForm').reset();$('rpChangeForm').reset();for(const b of document.querySelectorAll('[data-password-toggle]')){$(b.dataset.passwordToggle).type='password';b.setAttribute('aria-label','Show password');b.setAttribute('aria-pressed','false');}$('rpMissingFields').replaceChildren();$('rpStaffProfile').replaceChildren();$('rpProfileMessage').textContent='';$('rpHomeworkRows').replaceChildren();$('rpDashboard').querySelectorAll('img').forEach(x=>{x.removeAttribute('src');x.hidden=true;});page('Login');}
+function signout(){if(localStorage.getItem(deviceKey('rfLastDeviceRole'))===role)localStorage.removeItem(deviceKey('rfLastDeviceRole'));sessionStorage.removeItem(key);token='';dash=null;appView='home';dashboardRequest++;resetFeeDetails();supply?.reset();window.rfResultPublication?.reset();resetDailyReport();window.rfStaffMarks?.hide();window.rfSelfAttendance?.configure(false,api,false);resetAttendance();subjectOptions=[];subjectClass='';subjectRequest++;$('rpLoginForm').reset();clearCredentialClipboard();$('rpChangeForm').reset();for(const b of document.querySelectorAll('[data-password-toggle]')){$(b.dataset.passwordToggle).type='password';b.setAttribute('aria-label','Show password');b.setAttribute('aria-pressed','false');}$('rpMissingFields').replaceChildren();$('rpStaffProfile').replaceChildren();$('rpProfileMessage').textContent='';$('rpHomeworkRows').replaceChildren();$('rpDashboard').querySelectorAll('img').forEach(x=>{x.removeAttribute('src');x.hidden=true;});page('Login');}
 async function api(path,method='GET',body){const active=token,result=await fetch('/api/portal'+path,{method,cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await result.json();if(!result.ok){if(result.status===401&&token===active)signout();throw Object.assign(Error(data.error||'Portal request failed.'),{status:result.status});}return data;}
 $('rpTitle').textContent=role==='staff'?'Staff Login':'Student Login';
 $('rpRoleLabel').textContent=role==='staff'?'Teacher & staff portal':'Student & parent portal';
@@ -22,7 +22,46 @@ document.title=(window.rfBrand?.name||'VidyaAxis')+(role==='staff'?' | Staff Log
 for(const b of document.querySelectorAll('[data-password-toggle]'))b.addEventListener('click',()=>{const f=$(b.dataset.passwordToggle),on=f.type==='password';f.type=on?'text':'password';b.setAttribute('aria-label',on?'Hide password':'Show password');b.setAttribute('aria-pressed',String(on));});
 $('rpRollLabel').hidden=role!=='staff';$('rpStudentLabel').hidden=$('rpFatherLabel').hidden=role!=='student';
 const lf=$('rpLoginForm');lf.elements.rollNumber.required=role==='staff';lf.elements.studentName.required=lf.elements.fatherName.required=role==='student';
-lf.onsubmit=async e=>{e.preventDefault();try{msg('Signing in…');const payload=Object.fromEntries(new FormData(lf));const r=await api('/login','POST',{...payload,role});token=r.token;localStorage.removeItem(logoutKey);sessionStorage.setItem(key,token);localStorage.setItem(deviceKey('rfLastDeviceRole'),role);if(inApp){location.reload();return;}lf.reset();lf.elements.password.type='password';document.querySelector('[data-password-toggle=rpPassword]').setAttribute('aria-label','Show password');msg('');if(r.mustChange){$('rpChangeForm').reset();page('Change');}else await load();}catch(err){msg(err.message);}};
+// Clipboard reads occur only after an explicit Paste button tap. The native
+// long-press paste menu remains available even if Android WebView does not
+// expose navigator.clipboard.readText. Never persist or submit pasted secrets.
+const clipboardPanel=$('rpStaffClipboard'),clipboardFallback=$('rpClipboardFallback'),clipboardText=$('rpCredentialText'),clipboardStatus=$('rpClipboardStatus');
+let pasteTarget='both';
+function clearCredentialClipboard(){clipboardText.value='';clipboardFallback.hidden=true;clipboardStatus.textContent='';}
+function parseStaffCredentials(raw){
+ const lines=String(raw??'').replace(/\r\n/g,'\n').split('\n');
+ const roll=lines.map(x=>x.match(/^\s*(?:Staff\s+)?Roll\s*Number\s*:\s*([0-9]{12})\s*$/i)).find(Boolean);
+ const password=lines.map(x=>x.match(/^\s*(?:Temporary\s+)?Password:[ \t]?(.*)$/i)).find(Boolean);
+ return roll&&password&&password[1]?{roll:roll[1],password:password[1]}:null;
+}
+function setCredential(input,value){input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));}
+function applyStaffClipboard(raw,target){
+ if(role!=='staff')return false;
+ const value=String(raw??'');if(!value)return false;
+ const pair=parseStaffCredentials(value);
+ if(pair){setCredential($('rpRollNumber'),pair.roll);setCredential($('rpPassword'),pair.password);}
+ else if(target==='roll'){const m=value.trim().match(/^(?:(?:Staff\s+)?Roll\s*Number\s*:\s*)?([0-9]{12})$/i);if(!m)return false;setCredential($('rpRollNumber'),m[1]);}
+ else if(target==='password'){if(/[\r\n]/.test(value))return false;setCredential($('rpPassword'),value);}
+ else return false;
+ clearCredentialClipboard();clipboardStatus.textContent=pair?'Both credentials pasted. Tap Sign in.':target==='roll'?'Roll number pasted.':'Password pasted.';return true;
+}
+if(role==='staff'){
+ clipboardPanel.hidden=false;for(const b of document.querySelectorAll('[data-staff-paste]'))b.hidden=false;
+ for(const [id,target] of [['rpRollNumber','roll'],['rpPassword','password']])$(id).addEventListener('paste',e=>{
+  const raw=e.clipboardData?.getData('text/plain');if(!raw)return;
+  // Leave ordinary password paste to the OS unchanged, including spaces.
+  if(parseStaffCredentials(raw)||target==='roll'&&/^\s*(?:(?:Staff\s+)?Roll\s*Number\s*:\s*)?[0-9]{12}\s*$/i.test(raw)){if(applyStaffClipboard(raw,target))e.preventDefault();}
+ });
+ for(const b of document.querySelectorAll('[data-staff-paste]'))b.addEventListener('click',async()=>{
+  pasteTarget=b.dataset.staffPaste;clearCredentialClipboard();
+  try{if(navigator.clipboard?.readText){const raw=await navigator.clipboard.readText();if(applyStaffClipboard(raw,pasteTarget))return;}}catch{}
+  clipboardFallback.hidden=false;clipboardStatus.textContent='Touch and hold the box below, choose Paste, then tap Use pasted text.';clipboardText.focus();
+ });
+ $('rpClipboardApply').onclick=()=>{if(!applyStaffClipboard(clipboardText.value,pasteTarget))clipboardStatus.textContent=pasteTarget==='both'?'Paste the Staff Roll Number and Password together, or use the separate Paste buttons.':pasteTarget==='roll'?'Paste a valid 12-digit staff roll number.':'Paste your password.';};
+ $('rpClipboardCancel').onclick=clearCredentialClipboard;
+ clipboardText.addEventListener('paste',e=>{const raw=e.clipboardData?.getData('text/plain');if(raw&&applyStaffClipboard(raw,pasteTarget))e.preventDefault();});
+}
+lf.onsubmit=async e=>{e.preventDefault();clearCredentialClipboard();try{msg('Signing in…');const payload=Object.fromEntries(new FormData(lf));const r=await api('/login','POST',{...payload,role});token=r.token;localStorage.removeItem(logoutKey);sessionStorage.setItem(key,token);localStorage.setItem(deviceKey('rfLastDeviceRole'),role);if(inApp){location.reload();return;}lf.reset();lf.elements.password.type='password';document.querySelector('[data-password-toggle=rpPassword]').setAttribute('aria-label','Show password');msg('');if(r.mustChange){$('rpChangeForm').reset();page('Change');}else await load();}catch(err){msg(err.message);}};
 $('rpLogout').onclick=async()=>{const old=token;localStorage.setItem(logoutKey,'1');signout();msg('Signed out.');try{await fetch('/api/portal/logout',{method:'POST',cache:'no-store',headers:{Authorization:'Bearer '+old,'Content-Type':'application/json'},body:JSON.stringify({role})});}catch{}};
 $('rpAuthLogout').onclick=$('rpLogout').onclick;$('rpAppSignout').onclick=$('rpLogout').onclick;
 $('rpChangePassword').onclick=()=>page('Change');
