@@ -20,3 +20,7 @@ is not overwritten. Distribute the signed per-school output securely to the
 customer; do not commit generated school APKs or private signing credentials.
 For an updated APK, increment versionCode in the template before rebuilding with
 the same package and signing key. No separate database is required.
+
+## Screen privacy
+
+The native activity sets Android FLAG_SECURE before displaying any portal content. This blocks ordinary screenshots, screen recording and non-secure display capture, including task previews. The shared activity is also used for school-branded APKs. It does not restrict browsers, exported documents or photography of the physical screen. Existing installs require the same-signed native update.
