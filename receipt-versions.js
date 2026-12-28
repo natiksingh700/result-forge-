@@ -104,6 +104,7 @@ async function markIssue(c,email,sid,year,type,opts={}){
 }
 function legacy(row){
  const fields=Object.fromEntries(['receipt_no','academic_year','payment_date','payment_time','amount','payment_mode','transaction_id','remarks','billing_month','payment_component','uniform_size','quantity','exam_term','uniform_item','material_category','material_item'].map(x=>[x,row[x]??null]));
+ fields.issue_id=row.supply_issue_id??null;
  const date=fields.payment_date;if(date instanceof Date)fields.payment_date=date.toISOString().slice(0,10);
  const {school,receiver,...student}=row.student_snapshot||{};
  return {number:1,recordedAt:row.created_at,state:'LEGACY',fields,student,school:school||null,receiver:receiver||null};
@@ -117,7 +118,17 @@ async function get(c,email,type,id,receipt,studentId=null){
  const cancelled=(await c.query("SELECT original-'voucher_data' AS record,state,reason,actor,recorded_at FROM rf_receipt_archive WHERE user_email=$1 AND kind=$2 AND ($3::text IS NULL OR COALESCE(original_id::text,original_extra_id::text)=$3) AND ($4::text IS NULL OR receipt_no=$4) AND ($5::text IS NULL OR student_id=$5) LIMIT 2",args)).rows;
  if(rows.length+cancelled.length!==1)throw fail(rows.length+cancelled.length?'Multiple receipts share that number. Choose the exact receipt from its ledger.':'Receipt not found.',rows.length+cancelled.length?409:404);
  const found=rows[0]||cancelled[0],r=found.record;
- const versions=Array.isArray(r.receipt_versions)&&r.receipt_versions.length?r.receipt_versions:[legacy(r)];
+ let versions=Array.isArray(r.receipt_versions)&&r.receipt_versions.length?r.receipt_versions:[legacy(r)];
+ // Item names for older receipts may be missing in a snapshot even though
+ // the original immutable issue request uniquely identifies the item.
+ // Never rewrite the stored version or guess by size alone.
+ if(type==='uniform'){
+  const key=/^supply-issue:([a-f0-9-]{36})$/i.exec(String(r.request_key||''))?.[1];
+  const ref=v=>{const f=v.fields||{};const candidate=f.issue_id||key||/^(?:Inventory issue|Payment for purchase) ([a-f0-9-]{36})$/i.exec(String(f.remarks||''))?.[1];return /^[a-f0-9-]{36}$/i.test(String(candidate||''))?String(candidate).toLowerCase():null;};
+  const ids=[...new Set(versions.filter(v=>!v.fields?.uniform_item).map(ref).filter(Boolean))];
+  const items=ids.length?(await c.query("SELECT id,item,size FROM school_supply_issues WHERE user_email=$1 AND student_id=$2 AND academic_year=$3 AND fee_type='uniform' AND id=ANY($4::uuid[])",[email,r.student_id,r.academic_year,ids])).rows:[];
+  versions=versions.map(v=>{if(v.fields?.uniform_item)return v;const f=v.fields||{},i=items.find(x=>x.id===ref(v)&&Number(x.size)===Number(f.uniform_size));const prior=/^Payment recorded for (.+) · Size (\d+(?:\.\d+)?)$/.exec(String(f.remarks||''));const item=i?.item||(prior&&prior[1]!=='Uniform'&&Number(prior[2])===Number(f.uniform_size)?prior[1]:null);return item?{...v,fields:{...f,uniform_item:item}}:v;});
+ }
  const keys=[...new Set(versions.flatMap(v=>[v.logoKey,v.signatureKey]).filter(Boolean))];
  const assets=keys.length?Object.fromEntries((await c.query('SELECT asset_key,image_data FROM rf_receipt_assets WHERE user_email=$1 AND asset_key=ANY($2::text[])',[email,keys])).rows.map(x=>[x.asset_key,x.image_data])):{};
  // Receiver e-mail for an administrator is a login identifier, not a public cashier name.

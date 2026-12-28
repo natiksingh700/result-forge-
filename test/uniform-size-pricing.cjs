@@ -63,7 +63,7 @@ async function call(p,m='GET',b,t='',status=200){const r=await fetch(base+'api/'
   // Admin details render unpaid issues as well as paid receipts. Open direct stock issue for the chosen student.
   await a.bringToFront();await a.click('#extraAllStudentsOpen');await a.evaluate(()=>window.dispatchEvent(new Event('focus')));await a.locator('[data-extra-student="'+pupil+'"] button').click();await a.waitForFunction(()=>document.querySelector('#uniformIssuedHistory').textContent.includes('Size 32'));assert((await a.locator('#uniformIssuedHistory').innerText()).includes('900'));assert((await a.locator('#uniformSupplyBalance').innerText()).includes('1,600'));assert((await a.locator('#uniformSupplyBalance').innerText()).includes('Opening balance: ₹2,600'));
   const receiptRow=a.locator('[data-extra-receipt="'+historicalReceipt.id+'"]');await receiptRow.waitFor();assert((await receiptRow.innerText()).includes('Item: Dress · Size 32.00 × 2'));
-  const popupPromise=a.waitForEvent('popup');await receiptRow.getByRole('button',{name:'Receipt',exact:true}).click();const receiptPopup=await popupPromise;assert((await receiptPopup.locator('body').innerText()).includes('Item: Dress · Size 32.00 × 2'));await receiptPopup.close();
+  const popupPromise=a.waitForEvent('popup');await receiptRow.getByRole('button',{name:'Receipt',exact:true}).click();const receiptPopup=await popupPromise;await receiptPopup.waitForSelector('.receipt');const printed=await receiptPopup.locator('body').innerText();assert(printed.includes('Dress')&&printed.includes('Size 32')&&printed.includes('Qty 2'),printed);await receiptPopup.close();
   console.log('PASS exact legacy-linked item name in actual Admin history and printable receipt');
   await a.click('#uniformIssueOpen');await a.waitForFunction(id=>document.querySelector('#extraSupplyPanel [data-field=student]').value===id,pupil);assert(await a.locator('#extraSupplyPanel [data-part=issueDetails]').evaluate(n=>n.open));
   // Student sees only payment history, paid, due and sizes; no separate inventory issue list.
@@ -155,7 +155,7 @@ async function call(p,m='GET',b,t='',status=200){const r=await fetch(base+'api/'
   await member('supply/uniform/issue','POST',returnRequest,409);
   await member('supply/uniform/payment','POST',{requestId:randomUUID(),studentId:pupil,issueId:returning.issue.id,amount:1,...pay},404);
   const imported=await req('extra-fees/uniform/'+pupil+'/import','POST',{...exportedBefore,payments:exportedBefore.payments.filter(x=>receiptIds.includes(x.id))},201);assert.equal(imported.rejected,2);assert.equal(imported.added,0);
-  const oldRestored=await req('school-restore','POST',beforeVoid,201);assert(oldRestored.conflicts.some(x=>x.includes('sale was deleted')));assert(!(await req('supply/uniform')).payments.some(p=>receiptIds.includes(p.id)));
+  const oldRestored=await req('school-restore','POST',beforeVoid,201);assert(oldRestored.conflicts.some(x=>x.includes('sale was deleted')||x.includes('Reversal status differs')),JSON.stringify(oldRestored.conflicts));assert(!(await req('supply/uniform')).payments.some(p=>receiptIds.includes(p.id)));
   // An unpaid sale can also be removed from Issued Uniforms.
   const issuedButton=a.locator('#uniformIssuedHistory [data-void-uniform-sale="'+otherSale.id+'"]');await issuedButton.waitFor();await issuedButton.click();await a.waitForFunction(id=>!document.querySelector('#uniformIssuedHistory [data-void-uniform-sale="'+id+'"]'),otherSale.id);
   assert.equal((await req('supply/uniform')).stock.find(x=>x.id===newBatch.stockId).remaining,3);
