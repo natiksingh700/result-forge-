@@ -48,7 +48,7 @@ app.get('/attendance-model/:asset',(req,res)=>{const asset=req.params.asset;if(!
 const appManifest=fs.readFileSync(path.join(__dirname,'android','AndroidManifest.xml'),'utf8');
 const apkVersion=appManifest.match(/android:versionName="([0-9.]+)"/)?.[1]||'1.0.0';
 const appRevision=crypto.createHash('sha256').update(process.env.RENDER_GIT_COMMIT||'local').update(
-    ['index.html','role-portal.html','role-portal.js','result-publication-ui.js','portal.css','premium.css','assets/campus-premium.webp','app-layout.js','app-layout.css','app-update.js','android-app.js','session-startup.js','mobile-keyboard.js','mobile-keyboard.css','platform-owner.html','server.js'].map(file=>fs.readFileSync(path.join(__dirname,file))).reduce((a,b)=>Buffer.concat([a,b]),Buffer.alloc(0))
+    ['index.html','role-portal.html','role-portal.js','result-publication-ui.js','portal.css','premium.css','assets/campus-premium.webp','app-layout.js','app-layout.css','app-update.js','android-app.js','session-startup.js','session-startup.css','platform-owner.js','mobile-keyboard.js','mobile-keyboard.css','platform-owner.html','server.js'].map(file=>fs.readFileSync(path.join(__dirname,file))).reduce((a,b)=>Buffer.concat([a,b]),Buffer.alloc(0))
 ).digest('hex').slice(0,24);
 app.get('/api/app-builder-ready',(_req,res)=>res.set('Cache-Control','no-store').json({ready:apkBuilder.ready()}));
 app.get('/api/app-version',(req,res)=>{
@@ -74,11 +74,11 @@ app.get('/download/resultforge.apk',(req,res)=>{
 });
 app.get('/download/fee-reminders-n8n.json',(_req,res)=>res.download(path.join(__dirname,'workflows','resultforge-whatsapp-fee-reminders.json'),'resultforge-whatsapp-fee-reminders.json'));
 // Private owner workspace: deliberately no links from any login screen.
-app.get('/platform-control',(req,res)=>res.set({'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}).sendFile(path.join(__dirname,'platform-owner.html')));
+app.get('/platform-control',(req,res)=>res.set({'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}).type('html').send(fs.readFileSync(path.join(__dirname,'platform-owner.html'),'utf8').replace('__RF_APP_RELEASE__',appRevision)));
 // Only publish browser assets. Keep tests and server modules private.
 app.use((req,res,next)=>{
     if(['/platform-owner.html','/platform-owner.js'].includes(req.path))return res.sendStatus(404);
-    if(req.path==='/platform-ui.js')return res.sendFile(path.join(__dirname,'platform-owner.js'));
+    if(req.path==='/platform-ui.js')return res.set('Cache-Control','no-cache, must-revalidate').sendFile(path.join(__dirname,'platform-owner.js'));
     if(req.path==='/feature-access.js')return res.sendFile(path.join(__dirname,'feature-access.js'));
     if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:result-publication-ui|self-attendance-ui|fee-reminders|staff-marks-ui|portal-admin|role-portal|payment-settings|app-layout|app-update|android-app|session-startup|mobile-keyboard|activity-history|document|fee-ledger|transport-register|extra-fee-register|fee-request|money-report|profit-loss|results|school|school-state|transfer-tools|transfer-certificate|gate-pass|staff-attendance|script)\.js)$/.test(req.path))return next();
     res.sendStatus(404);

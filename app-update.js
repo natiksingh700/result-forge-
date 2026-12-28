@@ -21,7 +21,7 @@
   const later=document.createElement('button');later.type='button';later.className='rf-app-update-secondary';later.textContent=kind==='web'||kind==='apk'?'Later':'Got it';
   later.onclick=()=>{store(snoozeKey,JSON.stringify({key,until:Date.now()+3600000}));dismiss();};actions.append(later);
   if(kind==='apk'){
-   const link=document.createElement('a');link.href=downloadPath||'/download/resultforge.apk';if(!window.rfBrand)link.download='ResultForge.apk';link.className='rf-app-update-primary';link.textContent='Update app';actions.append(link);
+   const link=document.createElement('a');link.href=downloadPath||'/download/resultforge.apk';if(!window.rfBrand)link.download='VidyaAxis.apk';link.className='rf-app-update-primary';link.textContent='Update app';actions.append(link);
   }else if(kind==='web'){
    const apply=document.createElement('button');apply.type='button';apply.className='rf-app-update-primary';apply.textContent='Update now';
    apply.onclick=()=>{if(confirm('Apply the update now? Save any unfinished entries before continuing.'))location.reload();};actions.append(apply);
