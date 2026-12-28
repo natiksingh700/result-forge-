@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS student_session_history (
  PRIMARY KEY(user_email,student_id,start_year)
 );
 ALTER TABLE student_session_profiles ADD COLUMN IF NOT EXISTS admission_date DATE;
+ALTER TABLE student_session_history ADD COLUMN IF NOT EXISTS admission_prorated BOOLEAN NOT NULL DEFAULT FALSE;
 INSERT INTO student_session_profiles(user_email,student_id,start_year)
  SELECT user_email,id,EXTRACT(YEAR FROM (NOW() AT TIME ZONE 'Asia/Kolkata' - make_interval(months=>COALESCE((SELECT academic_start_month FROM user_settings WHERE email=students.user_email),4)-1)))::integer FROM students
  ON CONFLICT DO NOTHING;
@@ -47,6 +48,20 @@ const has=x=>x!==undefined&&x!==null&&x!=='';
 function feeFor(className,data,settings,newAdmission){
  const key=normalizeClass(className),defaults=settings.fees||{},admissions=settings.admissionFees||{};
  return {base:has(data.feeAmount)?num(data.feeAmount):num(defaults[key]),admission:newAdmission?num(admissions[key]):0,discount:num(data.feeDiscount)};
+}
+// A known mid-session admission owes only the remaining share of the
+// annual regular fee. The one-time admission charge is never prorated.
+function feeForProfile(className,data,settings,newAdmission,{year,admissionDate,recordedDiscount=0,hasLedger=false}={}){
+ const f=feeFor(className,data,settings,newAdmission),date=admissionDate instanceof Date?admissionDate.toISOString().slice(0,10):String(admissionDate||'').slice(0,10);
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isInteger(year))return f;
+ const months=calendar.months(year),eligible=months.filter(m=>m>=date.slice(0,7));
+ if(eligible.length===12||eligible.length===0)return f;
+ const annualCents=Math.round(f.base*100),base=Math.round(annualCents*eligible.length/12)/100,proposed=Math.round((base+f.admission)*100)/100;
+ const discount=Math.max(0,Number(recordedDiscount||0),hasLedger?0:Number(f.discount||0));
+ const review=Math.round(discount*100)>Math.round(proposed*100);
+ // Existing valid waivers must not be silently reduced or discarded. Keep
+ // legacy full liability until Admin reviews the contradictory waiver.
+ return {...f,base:review?f.base:base,annualBase:f.base,eligibleMonths:eligible.length,admissionDate:date,prorated:!review,prorationReview:review,proposedOpening:proposed,savedDiscount:discount};
 }
 // Save the last generated result under its historical class before a promotion,
 // and clear only the current result fields; all saved results and identity stay.
@@ -82,7 +97,7 @@ async function ensure(c,email,target=yearForDate()){
  const candidates=(await c.query(`WITH seeded AS (
    INSERT INTO student_session_profiles(user_email,student_id,start_year)
    SELECT user_email,id,$2 FROM students WHERE user_email=$1 ON CONFLICT DO NOTHING
- ) SELECT s.*,p.start_year,p.admission_year,p.completed FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND p.start_year<$2 FOR UPDATE OF s,p`,[email,target])).rows;
+ ) SELECT s.*,p.start_year,p.admission_year,p.admission_date::text AS admission_date,p.completed FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND p.start_year<$2 FOR UPDATE OF s,p`,[email,target])).rows;
  if(!candidates.length)return 0;
  const settings=(await c.query('SELECT payload FROM school_records WHERE user_email=$1',[email])).rows[0]?.payload||{};
  const available=(await c.query('SELECT DISTINCT "classSection" AS cls FROM students WHERE user_email=$1',[email])).rows.map(r=>normalizeClass(r.cls));
@@ -94,10 +109,12 @@ async function ensure(c,email,target=yearForDate()){
   let data=JSON.parse(s.resultData||'{}');
   if(completed){await c.query('UPDATE student_session_profiles SET start_year=$3 WHERE user_email=$1 AND student_id=$2',[email,s.id,target]);continue;}
   while(oldYear<target&&!completed){
-   const isNew=s.admission_year===oldYear,fees=feeFor(cls,data,settings,isNew);
+   const isNew=s.admission_year===oldYear;
+   const record=(await c.query(`SELECT (SELECT COALESCE(sum(amount),0) FROM fee_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=$3) AS discount,EXISTS(SELECT 1 FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=$3) AS has_ledger`,[email,s.id,String(oldYear)])).rows[0];
+   const fees=feeForProfile(cls,data,settings,isNew,{year:oldYear,admissionDate:s.admission_date,recordedDiscount:record.discount,hasLedger:record.has_ledger});
    await require('./transport-data').snapshotYear(c,email,{...s,classSection:cls,resultData:JSON.stringify(data)},oldYear);
-   await c.query(`INSERT INTO student_session_history(user_email,student_id,start_year,class_section,base_fee,admission_fee,new_admission,legacy_discount)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,[email,s.id,oldYear,cls,fees.base,fees.admission,isNew,fees.discount]);
+   await c.query(`INSERT INTO student_session_history(user_email,student_id,start_year,class_section,base_fee,admission_fee,new_admission,legacy_discount,admission_prorated)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING`,[email,s.id,oldYear,cls,fees.base,fees.admission,isNew,fees.discount,!!fees.prorated]);
    const next=nextClass(cls,max),from=cls;
    // Unknown custom class labels are retained for manual review. Never guess a destination.
    data=rolloverResult(data,from,oldYear);cls=next.classSection||'';completed=next.completed;
@@ -214,4 +231,4 @@ async function setAdmission(c,email,id,isNew,date){
  if(year!==profile.admission_year||value!==profile.admission_date)
   await c.query('UPDATE student_session_profiles SET admission_year=$3,admission_date=$4 WHERE user_email=$1 AND student_id=$2',[email,id,year,value]);
 }
-module.exports={needsSync,schema,yearForDate,yearLabel,normalizeClass,nextClass,feeFor,rolloverResult,ensure,enroll,setAdmission,admissionDate};
+module.exports={needsSync,schema,yearForDate,yearLabel,normalizeClass,nextClass,feeFor,feeForProfile,rolloverResult,ensure,enroll,setAdmission,admissionDate};

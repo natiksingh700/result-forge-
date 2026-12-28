@@ -147,7 +147,7 @@
         const cell=(label,value,kind='',metric='')=>'<span class="ledger-balance-cell '+kind+'" data-ledger-metric="'+metric+'"><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></span>';
         return '<div class="ledger-balance-grid" data-ledger-balance-summary="1">'+
             (!monthCode?cell('Session opening balance',money(yearRecord.opening_balance),'opening','opening'):'')+
-            cell((monthCode?'Monthly fee':'Monthly fee'+(monthName?' · '+monthName:''))+(ledgerType==='school'&&Number(yearRecord.admission_fee)>0?' (incl. admission)':''),amount==null?'Not set':money(amount),'','fee')+
+            cell((monthCode?'Monthly fee':'Monthly fee'+(monthName?' · '+monthName:''))+(ledgerType==='school'&&Number(yearRecord.admission_fee)>0&&(!yearRecord.admission_prorated||Number(m?.admission_charge)>0)?' (incl. admission)':''),amount==null?'Not set':money(amount),'','fee')+
             cell('Discount applied',discount==null?'—':money(discount),'discount','discount')+
             cell('Fee after discount',net==null?'Not set':money(net),'','net')+
             cell('Received in month',actual==null?'—':money(actual),'cash','received')+
@@ -286,6 +286,7 @@
         const dialog=document.createElement('dialog');dialog.id='rfOpeningBalanceDialog';dialog.className='rf-portal-dialog';
         const header=document.createElement('header'),title=document.createElement('h2');title.textContent='Edit Opening Balance';header.append(title);dialog.append(header);
         const description=document.createElement('p');description.textContent=String(record.studentName||'Student')+' · '+academicYear;dialog.append(description);
+        if(type==='school'&&yearRecord?.admission_proration){const info=yearRecord.admission_proration,n=document.createElement('p');n.className='ledger-month-explain';n.textContent=info.prorationReview?'Review required: recorded discount '+money(info.savedDiscount)+' exceeds the proposed opening balance '+money(info.proposedOpening)+'. Existing charge is retained until the discount is reviewed.':'Annual regular fee '+money(info.annualBase)+' × '+info.eligibleMonths+'/12 = '+money(info.base)+' + admission '+money(info.admission)+' = '+money(info.proposedOpening)+'.';dialog.append(n);}
         const admission=document.createElement('p');admission.id='rfOpeningAdmissionReason';admission.className='ledger-month-explain';admission.textContent=admissionExplanation(yearRecord,record,academicYear);dialog.append(admission);
         const form=document.createElement('form');form.id='rfOpeningBalanceForm';
         const label=document.createElement('label');label.textContent='Opening balance (₹)';
@@ -419,7 +420,7 @@
             money(y.opening_balance) +(ledgerType==='school'&&y.late_fee_rules?.length?' · Late fee: '+money(y.late_fee)+' · Total yearly charge: '+money(Number(y.base_fee||0)+Number(y.admission_fee||0)+Number(y.late_fee||0)):'')+
             ' · Actual receipts total: ' +
             money(total(year)) +
-            '</p><p class="ledger-month-explain">'+esc(admissionExplanation(y,student,year))+'</p><p class="ledger-month-explain">Received in month = actual payment date. Adjusted to fee month = amount used for that month after discount. They are two views of the same receipts, not extra money.</p></div>'+transportBillingHistory(y)+'<div class="ledger-month-grid">' +
+            '</p><p class="ledger-month-explain">'+esc(admissionExplanation(y,student,year))+'</p>'+(y.admission_proration?.prorationReview?'<p class="ledger-month-explain">Review required: saved discount '+money(y.admission_proration.savedDiscount)+' exceeds proposed admission-based opening '+money(y.admission_proration.proposedOpening)+'. Existing charge retained.</p>':y.admission_proration?.prorated?'<p class="ledger-month-explain">Annual regular fee '+money(y.admission_proration.annualBase)+' prorated over '+y.admission_proration.eligibleMonths+' eligible months = '+money(y.admission_proration.base)+'; one-time admission '+money(y.admission_proration.admission)+' added in the admission month.</p>':'')+'<p class="ledger-month-explain">Received in month = actual payment date. Adjusted to fee month = amount used for that month after discount. They are two views of the same receipts, not extra money.</p></div>'+transportBillingHistory(y)+'<div class="ledger-month-grid">' +
             cards +
             '</div>';
         root.querySelector('#ledgerBackYears').onclick = renderYears;

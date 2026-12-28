@@ -94,10 +94,14 @@ function effectiveFee(start,events,s,rate,autoSplit=false){
   // Annual defaults explicitly chosen in the new route form. Do not invent
   // monthly allocations for legacy annual/mixed-rate transfer histories.
   const explicit=events.length===1&&events[0].to_state?.initialStart===true?events[0].effective_month:null;
-  const calendar=billing.sessionMonths(start),available=explicit?eligibleTransportMonths(start,s.admission_date).filter(m=>m>=explicit):calendar,count=Math.min(Number(rate.annual_split_months),available.length);
+  const calendar=billing.sessionMonths(start),count=Math.min(Number(rate.annual_split_months),calendar.length);
   if(count){
-   const split=billing.splitOpeningBalance(start,Number(rate.rate),count,available);
-   plan={months:split.map((r,i)=>({month:calendar[i],amount:r.amount,configured:true,route:state.name,routeKey:state.key,...(explicit&&calendar[i]<explicit?{serviceDisabled:true}:{})})),total:Number(rate.rate),configured:true,partial:false};
+   // Split the annual route rate over its configured session months first.
+   // A later service start waives the earlier share instead of collecting the
+   // entire annual price from the few remaining months.
+   const split=billing.splitOpeningBalance(start,Number(rate.rate),count,calendar);
+   const rows=split.map((r,i)=>({month:calendar[i],amount:explicit&&calendar[i]<explicit?0:r.amount,configured:true,route:state.name,routeKey:state.key,...(explicit&&calendar[i]<explicit?{serviceDisabled:true}:{})}));
+   plan={months:rows,total:rows.reduce((n,r)=>n+Math.round(r.amount*100),0)/100,configured:true,partial:false};
   }
  }
  // Only auto route allocations are adjusted to the verified admission month;

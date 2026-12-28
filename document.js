@@ -4648,7 +4648,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 feeClassLateRules=Array.isArray(payload.classLateRules)?payload.classLateRules:[];
                 archivedFeeRows=Array.isArray(payload.archived)?payload.archived:[];
                 feeHistoryRows.forEach(item => {
-                    next.set(String(item.student_id), { carry:Number(item.schoolCarry||0),unread:item.unread,hasLedger:item.has_ledger,openingBalance: parseNonNegNum(item.opening_balance_total), openingAutomatic:!!item.opening_balance_automatic, payments: parseNonNegNum(item.payments_total), discount: parseNonNegNum(item.discount_total), discountMonths: Array.isArray(item.discount_months) ? item.discount_months : [], lateFee:parseNonNegNum(item.late_fee),latePaid:parseNonNegNum(item.late_payment_total),lateDue:parseNonNegNum(item.late_fee_due),lateMonths:item.late_fee_months||[],lateRules:item.late_fee_rules||[], latestPaymentId: item.latest_payment_id || null });
+                    next.set(String(item.student_id), { carry:Number(item.schoolCarry||0),unread:item.unread,hasLedger:item.has_ledger,openingBalance: parseNonNegNum(item.opening_balance_total), openingAutomatic:!!item.opening_balance_automatic,proration:item.admission_proration||null, payments: parseNonNegNum(item.payments_total), discount: parseNonNegNum(item.discount_total), discountMonths: Array.isArray(item.discount_months) ? item.discount_months : [], lateFee:parseNonNegNum(item.late_fee),latePaid:parseNonNegNum(item.late_payment_total),lateDue:parseNonNegNum(item.late_fee_due),lateMonths:item.late_fee_months||[],lateRules:item.late_fee_rules||[], latestPaymentId: item.latest_payment_id || null });
                 });
                 updateFeeYearOptions(payload.years);
                 feeLedgerPaidTotals = next;
@@ -4706,7 +4706,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const admission=historicalFeeView()?parseNonNegNum(student.historicalAdmission):isNewAdmission(student)?admissionDefault(normalizeAdmitClass(student.classSection)):0;
         const ledgerTotals = feeLedgerPaidTotals.get(String(student.id));
         const late=ledgerTotals?.lateFee||0;
-        const principal=ledgerTotals&&!ledgerTotals.openingAutomatic?ledgerTotals.openingBalance:base+admission;
+        const principal=ledgerTotals?ledgerTotals.openingBalance:base+admission;
         const carry=ledgerTotals?.carry||0;
         const fee=Math.round((principal+late+Math.max(0,carry))*100)/100;
         const discount=ledgerTotals?.hasLedger?ledgerTotals.discount:parseNonNegNum(student.feeDiscount);
@@ -4825,7 +4825,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     const next = getStudentFeeValues(st, cleanFee);
                     updateRemainingBadge(tr.querySelector('td[data-rem-cell]'), next.remaining,next.fee);
                     if(tr.querySelector('[data-total-fee]'))tr.querySelector('[data-total-fee]').textContent=formatRupee(next.fee);
-                    if(feeLedgerPaidTotals.get(String(st.id))?.openingAutomatic&&tr.querySelector('[data-opening-balance]'))tr.querySelector('[data-opening-balance]').textContent=formatRupee(next.base+next.admission);
+                    if(feeLedgerPaidTotals.get(String(st.id))?.openingAutomatic&&tr.querySelector('[data-opening-balance]'))tr.querySelector('[data-opening-balance]').textContent=formatRupee(feeLedgerPaidTotals.get(String(st.id))?.openingBalance||0);
                 }
             });
         }
@@ -4867,7 +4867,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const v = getStudentFeeValues(s, classFee);
                 clsUnknown ||= !!v.unknownFee;
                 clsNet += v.net;
-                const o=feeLedgerPaidTotals.get(String(s.id));clsOpening += o?.openingAutomatic?(v.base||0)+(v.admission||0):o?.openingBalance||0;
+                const o=feeLedgerPaidTotals.get(String(s.id));clsOpening += o?.openingBalance??((v.base||0)+(v.admission||0));
                 clsPaid += v.paid;
                 clsRem += v.remaining;
             });
@@ -5148,9 +5148,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                 (() => { const ledger = feeLedgerPaidTotals.get(String(student.id)); if (!ledger?.hasLedger) return Object.assign(document.createElement('td'),{textContent:formatRupee(vals.discount)}); const td = document.createElement('td'); const total = document.createElement('strong'); total.textContent = formatRupee(ledger.discount || 0); td.appendChild(total); if (ledger.discountMonths?.length) { const note = document.createElement('small'); note.style.cssText = 'display:block;margin-top:3px;font-size:10px;line-height:1.35;color:var(--text-muted);'; const labels = {'04':'April','05':'May','06':'June','07':'July','08':'August','09':'September','10':'October','11':'November','12':'December','01':'January','02':'February','03':'March'}; note.textContent = 'Discount months: ' + ledger.discountMonths.map(x => (labels[x.month]||x.month)+' '+formatRupee(x.amount)).join(', '); td.appendChild(note); } return td; })(),
                 makeNumInput(vals.paid, 'feePaid'),
                 remCell,
-                (()=>{const td=document.createElement('td'),amount=document.createElement('strong');if(ledgerNotice?.carry)td.append(Object.assign(document.createElement('small'),{textContent:(ledgerNotice.carry>0?'Previous dues ':'Prior credit ')+formatRupee(Math.abs(ledgerNotice.carry))+' · '}));amount.dataset.openingBalance='1';amount.textContent=formatRupee(ledgerNotice?.openingAutomatic?(vals.base||0)+(vals.admission||0):ledgerNotice?.openingBalance||0);td.append(amount);if(ledgerNotice?.openingAutomatic){const auto=document.createElement('small');auto.style.display='block';auto.textContent='Automatic · session fee';td.append(auto);}
+                (()=>{const td=document.createElement('td'),amount=document.createElement('strong');if(ledgerNotice?.carry)td.append(Object.assign(document.createElement('small'),{textContent:(ledgerNotice.carry>0?'Previous dues ':'Prior credit ')+formatRupee(Math.abs(ledgerNotice.carry))+' · '}));amount.dataset.openingBalance='1';amount.textContent=formatRupee(ledgerNotice?.openingBalance??((vals.base||0)+(vals.admission||0)));td.append(amount);if(ledgerNotice?.openingAutomatic){const auto=document.createElement('small');auto.style.display='block';auto.textContent=ledgerNotice.proration?.prorationReview?'Review: saved discount exceeds prorated fee':ledgerNotice.proration?.prorated?'Automatic · '+ledgerNotice.proration.eligibleMonths+' admission-eligible months':'Automatic · session fee';td.append(auto);}
                     const b=document.createElement('button');b.type='button';b.className='btn-secondary';b.dataset.editClassOpening=student.id;b.textContent='Edit';b.style.cssText='display:block;margin-top:6px;padding:5px 9px;font-size:12px';
-                    b.onclick=()=>window.rfEditOpeningBalance?.(student,'school',selectedFeeYear+'-'+(selectedFeeYear+1),feeLedgerPaidTotals.get(String(student.id))?.openingBalance||0,saved=>{amount.textContent=formatRupee(saved.opening_balance);const next=feeLedgerPaidTotals.get(String(student.id))||{};next.openingBalance=Number(saved.opening_balance);next.openingAutomatic=false;feeLedgerPaidTotals.set(String(student.id),next);setFeeSaveStatus('✓ Opening balance saved');renderFeeTable();});
+                    b.onclick=()=>window.rfEditOpeningBalance?.(student,'school',selectedFeeYear+'-'+(selectedFeeYear+1),feeLedgerPaidTotals.get(String(student.id))?.openingBalance||0,saved=>{amount.textContent=formatRupee(saved.opening_balance);const next=feeLedgerPaidTotals.get(String(student.id))||{};next.openingBalance=Number(saved.opening_balance);next.openingAutomatic=false;feeLedgerPaidTotals.set(String(student.id),next);setFeeSaveStatus('✓ Opening balance saved');renderFeeTable();},undefined,{admission_date:student.admissionDate,admission_proration:ledgerNotice?.proration});
                     td.append(b);return td;})()
             );
             tbody.appendChild(tr);

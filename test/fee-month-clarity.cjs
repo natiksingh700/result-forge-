@@ -13,7 +13,10 @@ async function call(path,method='GET',body,auth=token){const r=await fetch(base+
  await call('students','POST',{students:[{id:sid,studentName:'Month Clarity QA',fatherName:'Parent',classSection:'PG',newAdmission:true,admissionDate:nov+'-11',usesTransport:true,address:'North'}]});
  await call('transport-ledger/route-fee','PUT',{routeKey:'North',year,basis:'annual',rate:15000,months:12});
  const path='fee-ledger/'+sid;
- await call(path+'/discounts/'+ay+'/11','PUT',{amount:11600,category:'General',reason:'QA waiver'});
+ // Reproduce an already-recorded legacy waiver; the new prorated cap must
+ // not silently erase it. This SQL is only on the disposable test database.
+ const db=new (require('pg').Pool)({connectionString:process.env.DATABASE_URL,ssl:false});
+ try{await db.query('INSERT INTO fee_ledger_years(user_email,student_id,academic_year) VALUES($1,$2,$3)',[email,sid,ay]);await db.query('INSERT INTO fee_ledger_month_discounts(user_email,student_id,academic_year,month,amount) VALUES($1,$2,$3,$4,$5)',[email,sid,ay,'11',11600]);}finally{await db.end();}
  for(const [date,amount] of [[nov+'-25',1700],[dec+'-28',1000]])await call(path+'/payments','POST',{academicYear:ay,paymentDate:date,paymentTime:'00:00',paymentMode:'Cash',amount,requestId:randomUUID()});
  const ledger=await call(path+'?compact=1'),months=ledger.years[0].late_fee_months;assert.equal(ledger.payments.length,2);assert.equal(ledger.payments.reduce((n,p)=>n+Number(p.amount),0),2700);
  assert.deepEqual(months.filter(x=>x.month>=nov).map(x=>[x.discount,x.regular_paid,x.regular_due]),[[3000,0,0],[3000,0,0],[3000,0,0],[2600,400,0],[0,2300,700]]);
