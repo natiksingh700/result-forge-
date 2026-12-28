@@ -1,6 +1,7 @@
 const express = require('express');
 const { Pool } = require('pg');
 const cors = require('cors');
+const compression = require('compression');
 const bcrypt = require('bcrypt');
 const path = require('path');
 const crypto = require('crypto');
@@ -30,6 +31,10 @@ require('pg').types.setTypeParser(1082, value => value);
 const PORT = process.env.PORT || 8080;
 
 app.use(cors({exposedHeaders:['X-Roster-Version']}));
+ // Compress public front-end assets and large read-only school responses.
+ // Do not compress credential or recovery responses; never cache private data.
+ app.use(compression({threshold:1024,filter:(req,res)=>req.method==='GET'&&
+  (!req.path.startsWith('/api/')||/^\/api\/(?:students|settings|school-records|fee-ledger|transport-ledger|extra-fees|money-report|profit-loss|portal-admin|portal|staff-attendance|audit-events)(?:\/|$)/.test(req.path))&&compression.filter(req,res)}));
 app.use(express.json({ limit: '50mb' }));
 app.use(whiteLabel.middleware({query:(...args)=>pool.query(...args)},()=>dbReady));
 app.get('/brand-logo',whiteLabel.logo);
@@ -87,7 +92,10 @@ app.use(express.static(__dirname, {
 // Initialize Neon PostgreSQL Connection Pool
 const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
-    ssl: { rejectUnauthorized: false }
+    ssl: { rejectUnauthorized: false },
+    // Reuse established TLS connections across active mobile polling and saves.
+    idleTimeoutMillis: 60000,
+    keepAlive: true
 });
 
 // Initialize Database Tables
@@ -855,29 +863,32 @@ async function requireAuth(req, res, next) {
         req.user=payload;
         whiteLabel.assertSchool(req,req.user.email);
         await dbReady;
-        const result=await pool.query(`SELECT 1 FROM admin_device_sessions s JOIN users u ON LOWER(u.email)=s.user_email
-            WHERE s.token_hash=$1 AND s.user_email=$2 AND s.expires_at>now() AND s.password_hash=u.password_hash`,[payload.sid,payload.email]);
-        if(!result.rowCount)return res.status(401).json({error:'Session ended. Please sign in again.'});
         const feature=platform.adminFeature(decodeURIComponent(req.path),req.method);
+        const rolloverRead=req.method==='GET'&&(req.path==='/api/students'||req.path.startsWith('/api/fee-ledger/')||req.path==='/api/school-backup');
+        const session=await platformAccess.readAdminSession(pool,payload.email,payload.sid,feature,rolloverRead?academic.yearForDate():null);
+        if(!session)return res.status(401).json({error:'Session ended. Please sign in again.'});
         try{
-            await platformAccess.assertActive(pool,req.user.email);
-            if(feature){await dbReady;await platform.assertUnlocked(pool,req.user.email,feature);}
+            platformAccess.assertPolicy(session);
+            if(session.locked_feature)throw platform.lockedError(session.locked_feature);
             if(/^\/api\/(school-restore|migrate)\/?$/i.test(decodeURIComponent(req.path))&&req.method==='POST'){await dbReady;const l=await platform.locks(pool,req.user.email);if(l.size)throw platform.lockedError([...l][0]);}
         }catch(e){return res.status(e.status||503).json({error:e.status?e.message:'Feature access temporarily unavailable.',code:e.code==='SCHOOL_ACCESS_BLOCKED'?e.code:undefined});}
-        if(req.method==='GET'&&(req.path==='/api/students'||req.path.startsWith('/api/fee-ledger/')||req.path==='/api/school-backup')){
+        if(rolloverRead&&session.rollover_pending){
             // Render can sleep through April 1. The first relevant authenticated read
             // applies each missed session exactly once before returning the roster.
-            dbReady.then(()=>school.transaction(pool,async c=>{
+            school.transaction(pool,async c=>{
                 await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[req.user.email]);
                 await platformAccess.assertAdminSession(c,req.user.email,req.user.sid);
                 if(feature)await platform.assertUnlocked(c,req.user.email,feature);
                 await academic.ensure(c,req.user.email);
-            })).then(()=>next()).catch(err=>{if(err.status)return res.status(err.status).json({error:err.message,code:err.code==='SCHOOL_ACCESS_BLOCKED'?err.code:undefined});console.error('Academic rollover failed:',err.code||err.message);res.status(503).json({error:'Academic session could not be synchronized. Refresh and retry.'});});
+            }).then(()=>next()).catch(err=>{if(err.status)return res.status(err.status).json({error:err.message,code:err.code==='SCHOOL_ACCESS_BLOCKED'?err.code:undefined});console.error('Academic rollover failed:',err.code||err.message);res.status(503).json({error:'Academic session could not be synchronized. Refresh and retry.'});});
             return;
         }
         next();
-    } catch (_) {
-        return res.status(401).json({ error: 'Invalid session. Please log in again.' });
+    } catch (e) {
+        if(e.status)return res.status(e.status).json({error:e.message});
+        if(e instanceof URIError)return res.status(400).json({error:'Invalid request path.'});
+        console.error('Session verification temporarily unavailable:',e.code||e.message);
+        return res.status(503).json({ error: 'Session service temporarily unavailable. Please retry.' });
     }
 }
 

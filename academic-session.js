@@ -64,6 +64,15 @@ function rolloverResult(data,from,year){
  delete copy.feeAmount;delete copy.feePaid;delete copy.feeDiscount;
  return copy;
 }
+// Ordinary reads need no exclusive school lock or write transaction if every
+// live student already has a current-year profile. The rollover path still
+// acquires the original lock and rechecks the database before writing.
+async function needsSync(db,email,target=yearForDate()){
+ const r=await db.query(`SELECT EXISTS(SELECT 1 FROM students s
+   LEFT JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id
+   WHERE s.user_email=$1 AND (p.student_id IS NULL OR p.start_year<$2)) AS pending`,[email,target]);
+ return r.rows[0].pending;
+}
 async function ensure(c,email,target=yearForDate()){
  // Caller holds the same per-school advisory lock as student, fee and backup writes.
  // A profile inserted here is already in the target year, so it cannot
@@ -192,4 +201,4 @@ async function setAdmission(c,email,id,isNew,date){
  if(year!==profile.admission_year||value!==profile.admission_date)
   await c.query('UPDATE student_session_profiles SET admission_year=$3,admission_date=$4 WHERE user_email=$1 AND student_id=$2',[email,id,year,value]);
 }
-module.exports={schema,yearForDate,yearLabel,normalizeClass,nextClass,feeFor,rolloverResult,ensure,enroll,setAdmission,admissionDate};
+module.exports={needsSync,schema,yearForDate,yearLabel,normalizeClass,nextClass,feeFor,rolloverResult,ensure,enroll,setAdmission,admissionDate};

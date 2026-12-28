@@ -231,3 +231,6 @@ html.rf-android-app #rpAppNav[data-tab-count="7"] button,html.rf-android-app #rp
 .rf-ptm-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:10px;margin:12px 0}@media(max-width:650px){.rf-ptm-filters{grid-template-columns:1fr 1fr}.rf-ptm-filters input,.rf-ptm-filters select{font-size:13px}}
 
 @media(max-width:450px){.rp-result-table{font-size:11px;table-layout:fixed}.rp-result-table th,.rp-result-table td{padding:5px 2px;overflow-wrap:anywhere}.rp-result-table th:first-child{width:34%}.rp-result-sheet{padding:9px}.rf-android-app #rpDashboard[data-role=student] #rpAppNav[data-tab-count="7"] button{font-size:9px;padding-inline:1px;min-width:0}}
+
+/* Committed final results have an explicit per-student completion badge. */
+.rf-marks-done{display:inline-flex;justify-self:start;border-radius:9px;padding:5px 8px;background:#e3f6eb;color:#146841;font-size:11px;font-weight:800;line-height:1.25;overflow-wrap:anywhere}

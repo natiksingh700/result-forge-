@@ -35,23 +35,23 @@ function install({pool,admin,memberRoute,classes,rollSync}){
  const schedules=async(db,email)=>(await db.query('SELECT class_key,result_key,exam_name,term_name,session_year,ptm_date::text AS ptm_date FROM portal_result_ptm WHERE user_email=$1 ORDER BY session_year DESC,class_key,exam_name,term_name',[email])).rows;
  admin('get','/result-publication',async(email)=>{
   await platform.assertUnlocked(pool,email,'academics');
-  const [choices,saved,drafts,records,hist]=await Promise.all([classes(email),schedules(pool,email),pool.query('SELECT DISTINCT class_key,exam_name,term_name,session_year FROM portal_exam_marks WHERE user_email=$1',[email]),pool.query('SELECT s.id,s."classSection",s."resultData",p.start_year FROM students s LEFT JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1',[email]),pool.query('SELECT student_id,start_year,class_section FROM student_session_history WHERE user_email=$1',[email])]);
+  const [choices,saved,drafts,records,hist]=await Promise.all([classes(email),schedules(pool,email),pool.query("SELECT class_key,exam_name,term_name,session_year,count(DISTINCT student_id) FILTER(WHERE mark_value<>'')::integer AS draft_students FROM portal_exam_marks WHERE user_email=$1 GROUP BY class_key,exam_name,term_name,session_year",[email]),pool.query('SELECT s.id,s."classSection",s."resultData",p.start_year FROM students s LEFT JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1',[email]),pool.query('SELECT student_id,start_year,class_section FROM student_session_history WHERE user_email=$1',[email])]);
   const history=new Map();for(const r of hist.rows){if(!history.has(r.student_id))history.set(r.student_id,new Map());history.get(r.student_id).set(r.start_year,r.class_section);}
-  const options=new Map();const add=(x,date=null)=>options.set(x.classKey+'|'+x.resultKey,{...x,ptmDate:date});
-  for(const row of records.rows)for(const r of snapshots(row,history.get(row.id)||new Map())){const {classKey,examName,termName,sessionYear,resultKey}=r;add({classKey,examName,termName,sessionYear,resultKey});}
-  for(const row of drafts.rows){try{add(key({classKey:row.class_key,examName:row.exam_name,termName:row.term_name,sessionYear:academic.yearLabel(row.session_year)}));}catch{}}
-  for(const s of saved)add({classKey:s.class_key,examName:s.exam_name,termName:s.term_name,sessionYear:s.session_year,resultKey:s.result_key},s.ptm_date);
-  return {classes:[...new Set([...choices,...[...options.values()].map(x=>x.classKey)])],sessionYear:academic.yearLabel(academic.yearForDate()),options:[...options.values()],today:school.todayInIndia()};
+  const options=new Map();const add=(x,changes={})=>{const k=x.classKey+'|'+x.resultKey;const existing=options.get(k)||{savedCount:0,draftStudents:0,ptmDate:null};options.set(k,{...existing,...x,...changes});};
+  for(const row of records.rows)for(const r of snapshots(row,history.get(row.id)||new Map())){const {classKey,examName,termName,sessionYear,resultKey}=r;const x={classKey,examName,termName,sessionYear,resultKey};add(x,{savedCount:(options.get(classKey+'|'+resultKey)?.savedCount||0)+1});}
+  for(const row of drafts.rows){try{add(key({classKey:row.class_key,examName:row.exam_name,termName:row.term_name,sessionYear:academic.yearLabel(row.session_year)}),{draftStudents:row.draft_students});}catch{}}
+  for(const s of saved)add({classKey:s.class_key,examName:s.exam_name,termName:s.term_name,sessionYear:s.session_year,resultKey:s.result_key},{ptmDate:s.ptm_date});
+  return {classes:[...new Set([...choices,...[...options.values()].map(x=>x.classKey)])],sessionYear:academic.yearLabel(academic.yearForDate()),options:[...options.values()].sort((a,b)=>b.sessionYear.localeCompare(a.sessionYear)||a.classKey.localeCompare(b.classKey,undefined,{numeric:true})||a.examName.localeCompare(b.examName)||a.termName.localeCompare(b.termName,undefined,{numeric:true})),today:school.todayInIndia()};
  });
  admin('put','/result-publication',async(email,req)=>{
   await platform.assertUnlocked(pool,email,'academics');const x=key(req.body||{}),date=req.body?.ptmDate;
   if(date!==null&&(typeof date!=='string'||!school.dateOK(date)))throw fail('Choose a valid PTM date or clear the date.');
-  await school.transaction(pool,async c=>{await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);await access.assertActive(c,email);await access.assertAdminSession(c,email,req.user.sid);await platform.assertUnlocked(c,email,'academics');
+  await school.transaction(pool,async c=>{await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);await access.assertAdminSession(c,email,req.user.sid);await platform.assertUnlocked(c,email,'academics');
    // Current or archived classes only, scoped to the authenticated school.
    if(!(await classes(email,c)).includes(x.classKey)&&!(await c.query('SELECT 1 FROM student_session_history WHERE user_email=$1 AND upper(btrim(class_section))=$2 LIMIT 1',[email,x.classKey])).rowCount&&!(await c.query('SELECT 1 FROM portal_result_ptm WHERE user_email=$1 AND class_key=$2 LIMIT 1',[email,x.classKey])).rowCount)throw fail('Choose a school class.');
    await c.query(`INSERT INTO portal_result_ptm(user_email,class_key,result_key,exam_name,term_name,session_year,ptm_date) VALUES($1,$2,$3,$4,$5,$6,$7)
     ON CONFLICT(user_email,class_key,result_key) DO UPDATE SET exam_name=excluded.exam_name,term_name=excluded.term_name,session_year=excluded.session_year,ptm_date=excluded.ptm_date,updated_at=now()`,[email,x.classKey,x.resultKey,x.examName,x.termName,x.sessionYear,date]);
-  });return {saved:true,ptmDate:date};
+  });return {saved:true,ptmDate:date,option:{...x,ptmDate:date},today:school.todayInIndia()};
  });
  memberRoute('get','/results',async(i,req)=>{
   if(i.role!=='student')throw fail('Student account required.',403);

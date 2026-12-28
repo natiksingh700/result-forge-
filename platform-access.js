@@ -28,18 +28,31 @@ async function status(db,email){
  return r;
 }
 async function assertActive(db,email){
- const p=await status(db,email);
+ return assertPolicy(await status(db,email));
+}
+function assertPolicy(p){
  if(p.access_status==='suspended')throw fail('Your school account is suspended. Contact ResultForge Support to reactivate it.',423,'SCHOOL_ACCESS_BLOCKED');
  if(p.access_status==='expired')throw fail('Your school subscription has expired. Contact ResultForge Support to renew it.',423,'SCHOOL_ACCESS_BLOCKED');
  return p;
 }
 // Revalidate authenticated mutations that waited for the school lock: a
 // password reset, suspension or account deletion can commit while waiting.
+async function readAdminSession(db,email,sid,feature=null,sessionYear=null){
+ // One database round trip, fresh on every request; never cache access or
+ // session validity, so revocations and plan locks still take effect immediately.
+ return (await db.query(`SELECT ${schoolColumns}, (SELECT l.feature FROM rf_school_feature_locks l
+  WHERE l.user_email=s.user_email AND l.feature=$3 LIMIT 1) AS locked_feature,
+  CASE WHEN $4::integer IS NULL THEN false ELSE EXISTS(SELECT 1 FROM students st
+   LEFT JOIN student_session_profiles sp ON sp.user_email=st.user_email AND sp.student_id=st.id
+   WHERE st.user_email=s.user_email AND (sp.student_id IS NULL OR sp.start_year<$4)) END AS rollover_pending
+  FROM admin_device_sessions s JOIN users u ON LOWER(u.email)=s.user_email
+  LEFT JOIN rf_school_access_policy p ON p.user_email=s.user_email
+  WHERE s.token_hash=$1 AND s.user_email=$2 AND s.expires_at>now() AND s.password_hash=u.password_hash`,[sid,email,feature,sessionYear])).rows[0];
+}
 async function assertAdminSession(db,email,sid){
- const r=await db.query(`SELECT 1 FROM admin_device_sessions s JOIN users u ON LOWER(u.email)=s.user_email
-  WHERE s.token_hash=$1 AND s.user_email=$2 AND s.expires_at>now() AND s.password_hash=u.password_hash`,[sid,email]);
- if(!r.rowCount)throw fail('Session ended. Please sign in again.',401);
- return assertActive(db,email);
+ const r=await readAdminSession(db,email,sid);
+ if(!r)throw fail('Session ended. Please sign in again.',401);
+ return assertPolicy(r);
 }
 const validLimit=x=>x===null||Number.isSafeInteger(x)&&x>=0&&x<=1000000;
 const planKeys=['basic','standard','premium'];
@@ -95,4 +108,4 @@ async function applyPlan(pool,body,features){
   return {ok:true,planKey};
  });
 }
-module.exports={schema,status,schoolColumns,assertActive,assertAdminSession,plans,saveTemplate,updateAccess,applyPlan,setLimit,target,txn,validLimit};
+module.exports={schema,status,schoolColumns,assertActive,assertPolicy,readAdminSession,assertAdminSession,plans,saveTemplate,updateAccess,applyPlan,setLimit,target,txn,validLimit};
