@@ -83,6 +83,7 @@
     function forYear(y) {
         return data.payments.filter((p) => p.academic_year === y);
     }
+    function monthEntries(y){return Array.isArray(data.monthly_receipts)?data.monthly_receipts.filter(p=>p.academic_year===y):forYear(y);}
     function total(y) {
         return forYear(y).reduce((s, p) => s + Number(p.amount || 0), 0);
     }
@@ -98,7 +99,7 @@
     // card after a committed mutation even if the refresh itself fails.
     async function refreshDerivedBalances(){
         const version=openVersion;
-        if(ledgerType!=='transport'&&!data.years.some(y=>y.late_fee_months?.length))return;
+        delete data.monthly_receipts;
         try{if(await load())return;}catch(_){}
         if(version===openVersion)for(const y of data.years){delete y.monthly_balances;delete y.late_fee_months;delete y.late_fee;}
     }
@@ -128,7 +129,7 @@
         // Unknown balances stay unknown; only the month's actual receipts can
         // safely be displayed until an installment has been configured.
         const selectedMonth=monthCode||m?.month?.slice(5)||null;
-        const actual=selectedMonth===null?null:forYear(yearRecord.academic_year)
+        const actual=selectedMonth===null?null:monthEntries(yearRecord.academic_year)
             .filter(p=>(ledgerType==='transport'||p.payment_component!=='late_fee')&&
                 (p.billing_month?p.billing_month.slice(5):day(p.payment_date)>(Number(yearRecord.academic_year.slice(0,4))+1)+'-03-31'?'late':day(p.payment_date).slice(5,7))===selectedMonth)
             .reduce((sum,p)=>sum+Number(p.amount||0),0);
@@ -312,10 +313,10 @@
         } catch (_) {}
         const monthSignatures = {};
         const folders = [...months];
-        if(receiptToday()>=lateStart()||forYear(year).some(p=>receiptMonth(p)==='late'))folders.push(['Late Receipts','late']);
+        if(receiptToday()>=lateStart()||monthEntries(year).some(p=>receiptMonth(p)==='late'))folders.push(['Late Receipts','late']);
         const cards = folders
             .map((m) => {
-                const ps = forYear(year).filter((p) => receiptMonth(p) === m[1]);
+                const ps = monthEntries(year).filter((p) => receiptMonth(p) === m[1]);
                 const billed=ledgerType==='transport'?y.monthly_balances?.months?.find(x=>x.month.slice(5,7)===m[1]):null;
                 const lateCharge=ledgerType==='school'?y.late_fee_months?.find(x=>x.month.slice(5,7)===m[1]):null;
                 const chargeMarkup=billed&&billed.configured?'<span class="fee-folder-meta">Billed route: '+esc(billed.serviceDisabled?'Transport off':(billed.route||y.route_name||'Unassigned route'))+'</span>':lateCharge?.configured?'<span class="fee-folder-meta">Late fee: '+money(lateCharge.late_fee)+' · Late due: '+money(lateCharge.late_due)+'</span>':'';
@@ -390,7 +391,7 @@
         const paymentComponent=ledgerType==='school'&&ledgerYear?.late_fee_rules?.length?'<div class="form-group"><label>Payment type</label><select name="paymentComponent"><option value="regular"'+(lateDue?'':' selected')+'>Regular Fee</option><option value="late_fee"'+(lateDue?' selected':'')+'>Late Fee</option></select><small>'+(lateDue?'Late fee due '+money(lateDue)+' must be paid first.':'No pending late fee.')+'</small></div>':'';
         const balanceMarkup=billed?'<div class="stats-grid"><div class="stat-card"><div class="stat-details"><span class="stat-label">Monthly transport fee</span><strong class="stat-value">'+(billed.configured?money(billed.amount):'Not set')+'</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Paid toward month</span><strong class="stat-value">'+money(billed.paid)+'</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Monthly due</span><strong class="stat-value">'+(billed.due==null?'Not set':billed.month>receiptToday().slice(0,7)?money(billed.due)+' upcoming':billed.due>0?'<span class="rf-fee-due-pulse">DUE '+money(billed.due)+'</span>':money(0))+'</strong></div></div></div>':lateCharge?'<div class="stats-grid"><div class="stat-card"><div class="stat-details"><span class="stat-label">Monthly regular fee</span><strong class="stat-value">'+money(lateCharge.installment)+'</strong><small>Discount '+money(lateCharge.discount)+(lateCharge.recorded_discount!=null&&lateCharge.recorded_discount!==lateCharge.discount?' applied · '+money(lateCharge.recorded_discount)+' recorded':'')+'</small></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Regular paid toward month</span><strong class="stat-value">'+money(lateCharge.regular_paid)+'</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Monthly regular due</span><strong class="stat-value">'+(lateCharge.month>receiptToday().slice(0,7)?money(lateCharge.regular_due)+' upcoming':lateCharge.regular_due>0?'<span class="rf-fee-due-pulse">DUE '+money(lateCharge.regular_due)+'</span>':money(0))+'</strong></div></div>'+(lateCharge.configured?'<div class="stat-card"><div class="stat-details"><span class="stat-label">Late fee added</span><strong class="stat-value">'+money(lateCharge.late_fee)+'</strong><small>Paid '+money(lateCharge.late_paid)+' · Due '+money(lateCharge.late_due)+' · Deadline '+esc(lateCharge.due_date)+'</small></div></div>':'')+'</div>':'';
         const m = late?['Late Receipts','late']:months.find((x) => x[1] === month),
-            entries = forYear(year)
+            entries = monthEntries(year)
                 .filter((p) => receiptMonth(p) === month)
                 .sort((a, b) =>
                     (day(a.payment_date) + a.payment_time).localeCompare(day(b.payment_date) + b.payment_time),
@@ -404,7 +405,7 @@
                     esc(p.payment_time) +
                     '</div></td><td><strong>' +
                     money(p.amount) +
-                    '</strong>'+(p.payment_component==='late_fee'?'<small style="display:block;font-weight:800;color:var(--text-muted)">Late Fee</small>':'')+'</td><td><select class="fee-payment-mode-select" data-payment-mode-id="' +
+                    '</strong>'+(p.allocation_view?'<small style="display:block">Part of '+money(p.original_amount)+' receipt · '+esc(p.allocation_breakdown.map(a=>a.month+': '+money(a.amount)).join(' · '))+(p.unallocated_credit?' · Unallocated credit '+money(p.unallocated_credit):'')+'</small>':'')+(p.payment_component==='late_fee'?'<small style="display:block;font-weight:800;color:var(--text-muted)">Late Fee</small>':'')+'</td><td><select class="fee-payment-mode-select" data-payment-mode-id="' +
                     p.id +
                     '" aria-label="Payment mode for ' +
                     esc(student.studentName) +
@@ -432,7 +433,7 @@
                         : '—') +
                     '</td><td><button type="button" class="btn-secondary" data-delete-payment="' +
                     p.id +
-                    '" style="color:#dc2626;border-color:#fecaca;">Delete</button></td></tr>',
+                    '" style="color:#dc2626;border-color:#fecaca;">'+(p.allocation_view?'Delete original receipt':'Delete')+'</button></td></tr>',
             )
             .join('');
         root.innerHTML =
@@ -597,6 +598,7 @@
             );
             if(version===openVersion){
                 payment.payment_mode = result.payment.payment_mode;
+                for(const r of data.monthly_receipts||[])if(String(r.id)===String(paymentId))r.payment_mode=payment.payment_mode;
                 control.value=payment.payment_mode;
             }
             // A mode correction doesn't change amounts; keep the current draft.
@@ -611,7 +613,7 @@
         if(student.archived)return;
         const payment = data.payments.find((p) => String(p.id) === String(paymentId));
         if (!payment) return;
-        const label = money(payment.amount) + ' on ' + dateLabel(payment.payment_date);
+        const label = money(payment.original_amount??payment.amount) + ' on ' + dateLabel(payment.payment_date);
         if (
             !confirm(
                 'Delete this payment of ' +
@@ -732,6 +734,7 @@
                 for(const receipt of result.payments||[result.payment]){const {voucher_data,...record}=receipt;
                 record.hasVoucher=!!(record.hasVoucher||voucher_data);
                 data.payments=data.payments.filter(p=>String(p.id)!==String(record.id));data.payments.push(record);}
+                delete data.monthly_receipts;
                 // These balances are derived from all receipts; stale values
                 // must not be presented as fresh. Keep the confirmed cash row
                 // visible and reconcile without blocking new drafts or folders.
@@ -754,9 +757,9 @@
         if (!w||w.closed) return alert('Allow pop-ups to print receipt.');
         const {type,student:person,years}=context;
         const make = p =>
-            '<!doctype html><html><head><title>Fee Receipt</title><style>body{font-family:Arial;padding:28px;color:#111}.receipt{max-width:680px;margin:auto;border:2px solid #222;padding:24px}h1{text-align:center;margin:0 0 5px}.sub{text-align:center;color:#555;margin:0 0 22px}.row{display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding:11px 0;gap:18px}.amount{font-size:24px;font-weight:bold}.foot{display:flex;justify-content:space-between;margin-top:65px}@media print{body{padding:0}}</style></head><body><div class="receipt"><h1>'+(type==='transport'?'TRANSPORTATION FEE':p.payment_component==='late_fee'?'LATE FEE':'FEE')+' PAYMENT RECEIPT</h1><p class="sub">Result Forge · '+(type==='transport'?'Transportation Fee':'School Fee')+' Management</p><div class="row"><b>Receipt No.</b><span>' +
-            esc(p.receipt_no) +
-            '</span></div><div class="row"><b>Student</b><span>' +
+            '<!doctype html><html><head><title>Fee Receipt</title><style>body{font-family:Arial;padding:28px;color:#111}.receipt{max-width:680px;margin:auto;border:2px solid #222;padding:24px}h1{text-align:center;margin:0 0 5px}.sub{text-align:center;color:#555;margin:0 0 22px}.row{display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding:11px 0;gap:18px}.amount{font-size:24px;font-weight:bold}.foot{display:flex;justify-content:space-between;margin-top:65px}@media print{body{padding:0}}</style></head><body><div class="receipt"><h1>'+(type==='transport'?'TRANSPORTATION FEE':p.payment_component==='late_fee'?'LATE FEE':'FEE')+(p.allocation_view?' ALLOCATION RECEIPT':' PAYMENT RECEIPT')+'</h1><p class="sub">Result Forge · '+(type==='transport'?'Transportation Fee':'School Fee')+' Management</p><div class="row"><b>Receipt No.</b><span>' +
+            esc(p.allocation_reference||p.receipt_no) +
+            '</span></div>'+(p.allocation_view?'<div class="row"><b>Original cash receipt</b><span>'+esc(p.original_receipt_no)+' · '+money(p.original_amount)+'</span></div><div class="row"><b>Current allocation breakup</b><span>'+esc(p.allocation_breakdown.map(a=>a.month+': '+money(a.amount)).join(' · '))+'</span></div>':'')+'<div class="row"><b>Student</b><span>' +
             esc(p.student_snapshot?.name||person.studentName) +
             '</span></div><div class="row"><b>Class</b><span>' +
             esc(p.student_snapshot?.class||p.resolved_class||years.find(y=>y.academic_year===p.academic_year)?.class_section||'Not recorded') +
@@ -774,7 +777,7 @@
             esc(p.transaction_id || '—') +
             '</span></div><div class="row"><b>Remarks</b><span>' +
             esc(p.remarks || '—') +
-            '</span></div><div class="row"><b>Amount Received</b><span class="amount">' +
+            '</span></div><div class="row"><b>'+(p.allocation_view?'Amount allocated to this month':'Amount Received')+'</b><span class="amount">' +
             money(p.amount) +
             '</span></div><div class="foot"><span>Parent / Guardian</span><span>Authorized Signature</span></div><p style="text-align:center;margin-top:28px;font-size:12px;">Computer-generated receipt</p></div></body></html>';
         const receipts=Array.isArray(p)?p:[p];
@@ -786,6 +789,7 @@
         w.focus();
         setTimeout(() => {if(!w.closed)w.print();}, 300);
     }
+    window.rfPrintFeeReceipts=printReceipt;
     window.openStudentFeeLedger = async (record,type='school') => {
         const version=++openVersion;ledgerType=type==='transport'?'transport':'school';
         student = record && typeof record === 'object' ? record : null;

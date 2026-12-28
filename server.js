@@ -1848,7 +1848,7 @@ app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
             const calc=late.calculate({year:start,base:y.base_fee,admission:y.admission_fee,admissionDate,rules:opts,payments:pays.map(p=>({...p,date:new Date(p.payment_date).toISOString().slice(0,10)})),discounts:d,legacyDiscount:!d.length&&!pays.length&&!y.created_at?(h?.legacy_discount??JSON.parse(profile?.resultData||'{}').feeDiscount):0});
             y.late_fee=calc.total;y.late_fee_paid=calc.paid;y.late_fee_due=calc.due;y.late_fee_months=calc.months;y.late_fee_rules=calc.rules;
         }
-        res.json({ years: years.rows, payments: payments.rows, discounts: discounts.rows,archived });
+        res.json({ years: years.rows, payments: payments.rows, monthly_receipts:require("./receipt-allocations").byYears(years.rows,payments.rows,"school"), discounts: discounts.rows,archived });
     } catch (err) {
         console.error('Fee ledger fetch error:', err);
         res.status(500).json({ error: 'Unable to load fee history right now.' });

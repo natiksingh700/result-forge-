@@ -144,15 +144,42 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
         if(feeMonth!==undefined){
             if(typeof feeMonth!=='string'||!validDate(feeMonth+'-01'))return res.status(400).json({error:'Choose a valid fee month.'});
             try{
-                const records=await pool.query(`SELECT 'School fee' AS purpose, receipt_no, billing_month,
-                    to_char(payment_date,'YYYY-MM-DD') AS date,payment_mode,amount,
+                const year=Number(feeMonth.slice(0,4))-(feeMonth.slice(5)<'04'?1:0);
+                const records=await pool.query(`SELECT 'school' AS kind,id::text,student_id,academic_year,receipt_no,billing_month,
+                    to_char(payment_date,'YYYY-MM-DD') AS payment_date,payment_time,payment_mode,amount,
                     COALESCE(student_snapshot->>'name','Student '||student_id) AS name,rf_fee_class(user_email,student_id,academic_year,student_snapshot->>'class') AS class
-                    FROM fee_ledger_payments WHERE user_email=$1 AND payment_component='regular' AND COALESCE(billing_month,to_char(payment_date,'YYYY-MM'))=$2
-                    UNION ALL SELECT 'Transportation fee',receipt_no,billing_month,to_char(payment_date,'YYYY-MM-DD'),payment_mode,amount,
+                    FROM fee_ledger_payments WHERE user_email=$1 AND payment_component='regular' AND left(academic_year,4)=$2
+                    UNION ALL SELECT 'transport',id::text,student_id,academic_year,receipt_no,billing_month,to_char(payment_date,'YYYY-MM-DD'),payment_time,payment_mode,amount,
                     COALESCE(student_snapshot->>'name','Student '||student_id),rf_fee_class(user_email,student_id,academic_year,student_snapshot->>'class')
-                    FROM transport_ledger_payments WHERE user_email=$1 AND COALESCE(billing_month,to_char(payment_date,'YYYY-MM'))=$2
-                    ORDER BY class,name,date,receipt_no`,[req.user.email,feeMonth]);
-                return res.set('Cache-Control','no-store').json({feeMonth,entries:records.rows});
+                    FROM transport_ledger_payments WHERE user_email=$1 AND left(academic_year,4)=$2
+                    ORDER BY class,name,payment_date,receipt_no`,[req.user.email,String(year)]);
+                const grouped=new Map();for(const row of records.rows){const key=row.kind+'|'+row.student_id;if(!grouped.has(key))grouped.set(key,[]);grouped.get(key).push(row);}
+                const groups=[...grouped.values()],entries=[],allocation=require('./receipt-allocations'),regularCalc=require('./regular-late-fee'),academic=require('./academic-session');
+                const regularGroups=groups.filter(rows=>rows[0].kind==='school'),transportGroups=groups.filter(rows=>rows[0].kind==='transport');
+                const append=(rows,balances,purpose)=>entries.push(...allocation.views(year,balances,rows).filter(r=>r.allocated_month===feeMonth).map(r=>({...r,date:r.payment_date,purpose})));
+                if(regularGroups.length){
+                    const ids=regularGroups.map(rows=>rows[0].student_id),args=[req.user.email,ids,String(year)];
+                    const [profiles,history,settings,discounts]=await Promise.all([
+                        pool.query('SELECT p.student_id,p.start_year,p.admission_year,p.admission_date::text AS date,p.completed,s."classSection",s."resultData" FROM student_session_profiles p JOIN students s ON s.user_email=p.user_email AND s.id=p.student_id WHERE p.user_email=$1 AND p.student_id=ANY($2::text[])',args.slice(0,2)),
+                        pool.query('SELECT student_id,base_fee,admission_fee,legacy_discount FROM student_session_history WHERE user_email=$1 AND student_id=ANY($2::text[]) AND start_year=$3::int',args),
+                        pool.query("SELECT jsonb_build_object('fees',payload->'fees','admissionFees',payload->'admissionFees') AS payload FROM school_records WHERE user_email=$1",[req.user.email]),
+                        pool.query('SELECT student_id,month,amount FROM fee_ledger_month_discounts WHERE user_email=$1 AND student_id=ANY($2::text[]) AND left(academic_year,4)=$3',args)
+                    ]);
+                    const ps=new Map(profiles.rows.map(r=>[r.student_id,r])),hs=new Map(history.rows.map(r=>[r.student_id,r])),ds=new Map();
+                    for(const d of discounts.rows){if(!ds.has(d.student_id))ds.set(d.student_id,[]);ds.get(d.student_id).push(d);}
+                    for(const rows of regularGroups){
+                        const id=rows[0].student_id,p=ps.get(id),h=hs.get(id);
+                        const info=p&&p.start_year===year&&!p.completed?academic.feeFor(p.classSection,JSON.parse(p.resultData||'{}'),settings.rows[0]?.payload||{},p.admission_year===year):h?{base:h.base_fee,admission:h.admission_fee}:null;
+                        append(rows,regularCalc.calculate({year,base:info?.base,admission:info?.admission,admissionDate:p?.date,payments:rows,discounts:ds.get(id)||[]}).months,'School fee');
+                    }
+                }
+                // Bounded parallel reads for route-specific historical transport charges.
+                for(let i=0;i<transportGroups.length;i+=6)await Promise.all(transportGroups.slice(i,i+6).map(async rows=>{
+                    const p=rows[0],balances=(await require('./transport-data').studentMonthlyBalances(pool,req.user.email,p.student_id)).find(y=>Number(y.academic_year.slice(0,4))===year)?.months;
+                    append(rows,balances,'Transportation fee');
+                }));
+                entries.sort((a,b)=>String(a.class).localeCompare(String(b.class))||a.name.localeCompare(b.name)||a.date.localeCompare(b.date));
+                return res.set('Cache-Control','no-store').json({feeMonth,entries});
             }catch(err){console.error('Fee month report read failed',err.code);return res.status(500).json({error:'Could not load fee month report.'});}
         }
         if (!validDate(from) || !validDate(to) || from > to) {
