@@ -10,9 +10,15 @@
     const templateKey = () => 'resultForgeAdmitClassTemplates_' + userKey();
     const savedAdmitKey = () => 'resultForgeSavedAdmitCards_' + userKey();
     function mergeCards(imported) {
-        const byId = new Map(savedAdmit().map((card) => [card.id, card]));
-        for (const card of imported) if (card?.id && !byId.has(card.id)) byId.set(card.id, card);
-        schoolState.set('cards', [...byId.values()]);
+        const cards=savedAdmit(),ids=new Set(cards.map(card=>card.id));
+        let retained=0;
+        for(const card of imported) {
+            if(!card?.id)continue;
+            if(ids.has(card.id)||cards.some(current=>rfStudents.sameAdmitCardIdentity(current,card))){retained++;continue;}
+            cards.push(card);ids.add(card.id);
+        }
+        schoolState.set('cards',cards);
+        return retained;
     }
     const savedAdmit = () => {
         try {
@@ -279,14 +285,14 @@
                         ...(r.studentSnapshot?{studentSnapshot:JSON.parse(r.studentSnapshot)}:{})};
                     delete payment.recordType;payload.payments.push(payment);
                 }else if(r.recordType==='EXAM_FEE'||r.recordType==='MATERIAL_BALANCE')payload.amounts.push(r);
-                else if(r.recordType==='CATALOG')payload.catalog.push({name:r.materialCategory,item:r.materialItem});
+                else if(r.recordType==='CATALOG')payload.catalog.push({name:r.materialCategory,item:r.materialItem,studentId:r.studentId,student_id:r.student_id});
                 else throw Error('Unrecognized fee spreadsheet row: '+r.recordType);
             }
         }
         const payments=payload.payments||[],amounts=payload.amounts||[],catalog=payload.catalog||[];
         if(![payments,amounts,catalog].every(Array.isArray)||!(payments.length+amounts.length+catalog.length))throw Error('No records found to import.');
         if(!confirm('Import '+payments.length+' receipts, '+amounts.length+' fee settings and '+catalog.length+' catalog records? Matching receipts will be skipped. Existing changed values will not be overwritten.'))return;
-        const result=await extraRequest(selectedType+'/'+encodeURIComponent(id)+'/import','POST',{feeType:selectedType,student:{id},payments,amounts,catalog});
+        const result=await extraRequest(selectedType+'/'+encodeURIComponent(id)+'/import','POST',{feeType:selectedType,fee_type:payload.fee_type,student:{id},studentId:payload.studentId,student_id:payload.student_id,payments,amounts,catalog});
         await window.refreshExtraFeeRegister?.(selectedType);
         window.dispatchEvent(new Event('resultForge:activity-updated'));
         alert('Receipts added '+result.added+', skipped '+result.skipped+', rejected '+result.rejected+'. Fee settings added '+result.amounts+', catalog records processed '+result.catalog+'. '+result.errors.slice(0,10).join(' '));
@@ -701,7 +707,7 @@
                 if(parsed.data.classAdmissionFeeDefaults)schoolState.set('admissionFees',parsed.data.classAdmissionFeeDefaults);
                 if (parsed.data.admitTemplates)
                     schoolState.setItem(templateKey(), JSON.stringify(parsed.data.admitTemplates));
-                if (Array.isArray(parsed.data.savedAdmitCards)) mergeCards(parsed.data.savedAdmitCards);
+                const retainedCards=Array.isArray(parsed.data.savedAdmitCards)?mergeCards(parsed.data.savedAdmitCards):0;
                 if (parsed.data.institution && typeof parsed.data.institution === 'object')
                     Object.entries(parsed.data.institution).forEach(([k, v]) =>
                         localStorage.setItem(k + '_' + userKey(), String(v ?? '')),
@@ -713,7 +719,7 @@
                     localStorage.setItem('removeLogoBgBtn_' + userKey(), String(parsed.data.removeLogoBackground));
                 await schoolState.flush();
                 rfStudents.refreshSavedAdmitCards();
-                alert('Student import complete. Added: '+added+', updated: '+updated+'.'+(retainedResults?' Kept '+retainedResults+' existing exam result(s) unchanged; non-conflicting historical results were merged.':''));
+                alert('Student import complete. Added: '+added+', updated: '+updated+'.'+(retainedResults?' Kept '+retainedResults+' existing exam result(s) unchanged; non-conflicting historical results were merged.':'')+(retainedCards?' Kept '+retainedCards+' existing admit card(s) unchanged.':''));
                 close();
             } else if (scope === 'admit') {
                 let incoming = [];
@@ -735,8 +741,7 @@
                     }));
                 }
                 const all = templates();
-                if (parsed.format === 'json' && Array.isArray(parsed.data.savedAdmitCards))
-                    mergeCards(parsed.data.savedAdmitCards);
+                const retainedCards=parsed.format==='json'&&Array.isArray(parsed.data.savedAdmitCards)?mergeCards(parsed.data.savedAdmitCards):0;
                 let count = 0;
                 incoming.forEach((r) => {
                     const cls = String(r.className || r.class || '')
@@ -767,7 +772,7 @@
                 schoolState.setItem(templateKey(), JSON.stringify(all));
                 await schoolState.flush();
                 rfStudents.refreshSavedAdmitCards();
-                alert('Imported ' + count + ' admit-card class template(s).');
+                alert('Imported ' + count + ' admit-card class template(s).'+(retainedCards?' Kept '+retainedCards+' existing admit card(s) unchanged.':''));
                 close();
             } else {
                 const id = modal.querySelector('#rfTransferStudent').value;

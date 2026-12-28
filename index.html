@@ -55,9 +55,9 @@
                         </div>
                     </div>
                     <div class="recovery-link"><a href="#" id="showForgotBtn">Forgot password?</a></div>
-                    <button type="submit" class="btn-primary">Login <i class="ph ph-arrow-right"></i></button>
+                    <button type="submit" class="btn-primary" data-rf-auth-init disabled>Login <i class="ph ph-arrow-right"></i></button><small id="rfAuthConnecting" role="status">Connecting to your school workspace…</small>
                     <div class="login-divider">or</div>
-                    <button type="button" id="demoLoginBtn" class="btn-secondary"><i class="ph ph-sparkle"></i> Try Demo Account</button>
+                    <button type="button" id="demoLoginBtn" class="btn-secondary" data-rf-auth-init disabled><i class="ph ph-sparkle"></i> Try Demo Account</button>
                     <p>Don't have an account? <a href="#" id="showSignUpBtn">Sign up</a></p>
                 </form>
                 <a class="rf-apk-download rf-login-download" href="/download/resultforge.apk" download="ResultForge.apk"><i class="ph ph-android-logo"></i><span>Download Android App <small>APK · Android 6+</small></span><i class="ph ph-download-simple"></i></a>
@@ -96,7 +96,7 @@
                             <input type="text" id="signupInviteCode" placeholder="Enter your access code" autocomplete="off" required>
                         </div>
                     </div>
-                    <button type="submit" class="btn-primary">Sign Up <i class="ph ph-arrow-right"></i></button>
+                    <button type="submit" class="btn-primary" data-rf-auth-init disabled>Sign Up <i class="ph ph-arrow-right"></i></button>
                     <p>Already have an account? <a href="#" id="showLoginBtn">Login</a></p>
                 </form>
             </div>
@@ -111,7 +111,7 @@
                             <input type="email" id="forgotEmail" placeholder="Enter your email address" autocomplete="email" required>
                         </div>
                     </div>
-                    <button type="submit" class="btn-primary">Send Recovery Email</button>
+                    <button type="submit" class="btn-primary" data-rf-auth-init disabled>Send Recovery Email</button>
                     <p><a href="#" id="backToLoginBtn">Back to login</a></p>
                 </form>
             </div>
@@ -1522,7 +1522,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
     <script src="feature-access.js?v=5"></script><script src="school-state.js?v=2"></script><script src="results.js?v=3"></script>
-    <script src="document.js?v=2.66.9"></script>
+    <script src="document.js?v=2.66.10"></script>
     <script src="fee-request.js?v=2"></script>
     <script src="fee-ledger.js?v=1.20"></script>
     <script src="transport-register.js?v=11"></script>
@@ -1530,7 +1530,7 @@
     <script src="activity-history.js?v=1.2"></script>
     <script src="money-report.js?v=24"></script>
     <script src="profit-loss.js?v=4"></script>
-    <script src="transfer-tools.js?v=1.24"></script>
+    <script src="transfer-tools.js?v=1.25"></script>
     <script src="gate-pass.js?v=2"></script>
     <script src="staff-attendance.js?v=19"></script>
     <script src="transfer-certificate.js?v=5"></script>
