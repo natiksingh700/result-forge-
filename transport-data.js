@@ -525,9 +525,25 @@ function install(route,writeAuditEvent){
      const amount=money(kind==='years'?(row.openingBalance??row.opening_balance):row.amount);
      if(kind==='years'){
       if(!old)await school.validateFeeAllocation(c,email,s.id,label);
-      const y=await ensureYear(c,email,s,label);
+      const automatic=row.openingBalanceSource==='automatic'||row.opening_balance_source==='route'||row.automatic===true;
+      if(automatic&&(row.openingBalanceSource==='manual'||row.opening_balance_source==='manual'))throw bad('Opening balance source fields disagree. Review manually.');
       if(old&&Number(old.opening_balance)!==amount)throw bad('Existing opening balance differs. Review manually.');
-      if(!old){await c.query(`UPDATE transport_ledger_years SET opening_balance=$4,opening_balance_source='manual' WHERE user_email=$1 AND student_id=$2 AND academic_year=$3`,[email,s.id,y.academic_year,amount]);counts.years++;}
+      if(automatic&&ys===current()&&isTransport(s)){
+       // An automatic current opening is derived from the pupil's route, not
+       // an explicit manual amount. Importing a virtual-only exported folder
+       // must not freeze today's route fee. Valid subsequent receipt/discount
+       // rows still materialize the route-managed year normally.
+       if(!old){
+        const entries=(await c.query('SELECT month,amount FROM transport_ledger_month_charges WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=$3',[email,s.id,String(ys)])).rows;
+        const rate=await rateFor(c,email,routeKey(s.address),ys);
+        const charge=currentCharge(ys,await routeEvents(c,email,s.id,ys),s,rate,null,entries);
+        if(charge.openingBalance!==amount)throw bad('Automatic opening balance differs from the current route fee. Review manually.');
+       }
+      }else{
+       // Preserve the established historical and explicit manual import behavior.
+       const y=await ensureYear(c,email,s,label);
+       if(!old){await c.query(`UPDATE transport_ledger_years SET opening_balance=$4,opening_balance_source='manual' WHERE user_email=$1 AND student_id=$2 AND academic_year=$3`,[email,s.id,y.academic_year,amount]);counts.years++;}
+      }
      }else{
       const month=row.month;if(typeof month!=='string'||!/^(0[1-9]|1[012])$/.test(month))throw bad('Invalid billing month.');
       const table=kind==='charges'?'transport_ledger_month_charges':'transport_ledger_month_discounts';
