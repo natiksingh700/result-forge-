@@ -29,16 +29,18 @@ const base='http://127.0.0.1:'+(process.env.PORT||5145)+'/',photo='data:image/jp
    await ctx.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
    const page=await ctx.newPage();page.setDefaultTimeout(10000);page.on('dialog',d=>d.accept());
    await page.goto(base);await page.fill('#loginEmail',email);await page.fill('#loginPassword',pass);await page.click('#loginForm button[type=submit]');await page.waitForSelector('#newStudent');
-   await page.click('#userProfileWidget');await page.click('#rfPortalAdmin summary');await page.waitForFunction(()=>rfPortalAssignments.textContent.includes('FIRST'));
+   await page.click('#userProfileWidget');await page.click('#rfPortalAdmin summary');assert.equal(await page.locator('#rfPortalAdmin #rfPortalAssignmentForm').count(),0);await page.click('#navStaffSectionBtn');await page.click('#navStaffDatabaseBtn');await page.waitForFunction(()=>rfPortalAssignments.textContent.includes('FIRST'));assert(await page.locator('#staffDatabasePage #rfPortalAssignmentForm').isVisible());
    // Another admin session reassigns while this browser still shows FIRST.
    await set(b,a);
    await page.locator('#rfPortalAssignments button').click();
-   await page.waitForFunction(()=>rfPortalAdminStatus.textContent.includes('assignment changed')&&rfPortalAssignments.textContent.includes('SECOND'));
+   await page.waitForFunction(()=>rfClassTeacherStatus.textContent.includes('assignment changed')&&rfPortalAssignments.textContent.includes('SECOND'));
    assert.equal((await get()).staff_id,b);
    await page.selectOption('#rfPortalAssignmentForm [name=classKey]',classKey);
    await page.selectOption('#rfPortalAssignmentForm [name=staffId]',c);
-   await page.click('#rfPortalAssignmentForm button[type=submit]');await page.waitForFunction(()=>rfPortalAdminStatus.textContent.includes('Class teacher assigned')&&rfPortalAssignments.textContent.includes('THIRD'));
+   await page.click('#rfPortalAssignmentForm button[type=submit]');await page.waitForFunction(()=>rfClassTeacherStatus.textContent.includes('Class teacher assigned')&&rfPortalAssignments.textContent.includes('THIRD'));
    assert.equal((await get()).staff_id,c);
+   const mobile=await browser.newContext({viewport:{width:390,height:844},userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.0.2'});await mobile.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
+   const app=await mobile.newPage();await app.goto(base);await app.fill('#loginEmail',email);await app.fill('#loginPassword',pass);await app.click('#loginForm button[type=submit]');await app.waitForSelector('#rfAppBottom');await app.click('#rfAppBottom [data-group=staff]');await app.click('[data-rf-route=navStaffDatabaseBtn]');await app.waitForFunction(()=>rfPortalAssignments.textContent.includes('THIRD'));assert(await app.locator('#rfClassTeacherCard').isVisible());assert(await app.locator('#rfClassTeacherCard').evaluate(n=>n.scrollWidth<=n.clientWidth+1));await mobile.close();
    console.log('PASS actual browser stale removal refreshes assignment, shows conflict, preserves new teacher; explicit replacement works.');
   }finally{await browser.close();}
  }

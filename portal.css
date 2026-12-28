@@ -237,3 +237,11 @@ html.rf-android-app #rpAppNav[data-tab-count="7"] button,html.rf-android-app #rp
 
 /* Keep native Android selection and paste menus enabled in credential fields. */
 #rpLoginForm input,#rpCredentialText,#rfPortalDialogBody input,#rfPortalDialogBody textarea{-webkit-user-select:text!important;user-select:text!important;-webkit-touch-callout:default!important}.rf-credential-label{display:flex;align-items:center;justify-content:space-between;gap:10px}.rf-credential-paste{border:0;background:transparent;color:#235dc8;font-size:13px;font-weight:750;padding:5px 8px;cursor:pointer;text-decoration:underline;text-underline-offset:2px}.rf-credential-paste[hidden],#rpStaffClipboard[hidden],#rpClipboardFallback[hidden]{display:none!important}#rpStaffClipboard{margin:4px 0 10px}#rpClipboardStatus{margin:2px 0;font-size:12px;color:#456889}#rpClipboardStatus:empty{display:none}#rpClipboardFallback{border:1px solid #d7e3f5;background:#f8fbff;padding:10px;border-radius:10px;margin-top:7px}#rpCredentialText{box-sizing:border-box;width:100%;min-width:0;resize:vertical;border:1px solid #bfcfe7;background:white;color:#17395d;border-radius:8px;font:inherit;padding:10px}.rf-credential-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:7px}.rf-credential-copy-status{color:#295d85;font-size:13px;min-height:18px}.rf-credential-copy-fallback{width:100%;min-height:68px;box-sizing:border-box}
+
+/* Class teacher assignment lives with the staff directory. */
+.rf-class-teacher-card{min-width:0;margin:12px 0}
+.rf-class-teacher-card .rf-class-teacher-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;gap:10px;align-items:end;margin:10px 0}
+.rf-class-teacher-form label{display:grid;gap:4px;min-width:0;font-weight:650;font-size:13px}
+.rf-class-teacher-form select{width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+.rf-class-teacher-card .rf-portal-admin-row{padding:8px 0}
+@media(max-width:600px){.rf-class-teacher-card .rf-class-teacher-form{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.rf-class-teacher-form button{grid-column:1/-1;width:100%}.rf-class-teacher-card .rf-portal-admin-row{font-size:13px}}
