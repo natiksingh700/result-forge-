@@ -214,3 +214,6 @@ html.rf-android-app #rpAppNav[data-tab-count="6"] svg{width:20px;height:20px}
 .rp-past-toggle input:checked{background:#205cca}.rp-past-toggle input:checked:before{transform:translateX(18px)}
 .rp-past-toggle small{font-size:11px;color:#647b96;font-weight:500;flex-basis:100%}
 @media(max-width:420px){.rp-attendance-choice{padding:9px 5px;font-size:11px}}
+
+/* A known pre-enrollment date is neither an absence nor an unmarked school day. */
+.rp-at-pill.before-admission,.rp-calendar-day.before-admission{background:#fafbfc;color:#667687;border:1px dashed #c7d0db}

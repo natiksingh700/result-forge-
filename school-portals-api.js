@@ -465,9 +465,15 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   if(i.role!=='student')throw fail('Student access required.',403);
   const today=school.todayInIndia(),month=clean(req.query.month)||today.slice(0,7);
   if(!/^\d{4}-\d{2}$/.test(month)||!school.dateOK(month+'-01')||month>today.slice(0,7))throw fail('Choose a valid attendance month.');
-  const records=(await pool.query(`SELECT attendance_date::text AS attendance_date,class_key,status,teacher_name,updated_at FROM portal_student_attendance
-    WHERE user_email=$1 AND student_id=$2 AND attendance_date >= $3::date AND attendance_date < $3::date+interval '1 month' ORDER BY attendance_date DESC`,[i.user_email,i.member_id,month+'-01'])).rows;
-  return {month,today,records};
+  const [records,profile]=await Promise.all([
+   pool.query(`SELECT attendance_date::text AS attendance_date,class_key,status,teacher_name,updated_at FROM portal_student_attendance
+    WHERE user_email=$1 AND student_id=$2 AND attendance_date >= $3::date AND attendance_date < $3::date+interval '1 month' ORDER BY attendance_date DESC`,[i.user_email,i.member_id,month+'-01']),
+   pool.query('SELECT admission_date::text,admission_year FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[i.user_email,i.member_id])
+  ]);
+  const p=profile.rows[0],bounds=[p?.admission_date,p?.admission_year!=null?p.admission_year+'-04-01':null].filter(school.dateOK);
+  // Provide only the student's own known enrollment boundary. Never invent
+  // one for continuing legacy pupils; all previously recorded rows are retained.
+  return {month,today,enrollmentStart:bounds.sort().at(-1)||null,records:records.rows};
  });
  memberRoute('get','/dashboard',async i=>{
   await rollSync(i.user_email);const member=await getMember(pool,i.user_email,i.role,i.member_id);if(!member)throw fail('Account no longer active.',401);

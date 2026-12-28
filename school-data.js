@@ -279,7 +279,7 @@ async function importFees(c, email, sid, body) {
     )
         throw bad('Choose a valid fee file.');
     const counts = { added: 0, skipped: 0, rejected: 0, years: 0, discounts: 0, errors: [] };
-    const occurrences = new Map();
+    const occurrences = new Map(),automaticYears=new Set();
     const labels = new Map(
         (
             await c.query('SELECT academic_year FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2', [
@@ -305,11 +305,15 @@ async function importFees(c, email, sid, body) {
                 }
                 const y=label;
                 const opening = kind === 'years';
-                if(opening&&(row.opening_balance_automatic===true||row.openingBalanceSource==='automatic'))continue;
+                const automatic=opening&&(row.opening_balance_automatic===true||row.openingBalanceSource==='automatic');
                 const amount = opening ? (row.opening_balance ?? row.openingBalance) : row.amount;
                 if (!yearOK(y) || !money(amount) || (!opening && (typeof row.month!=='string'||!/^(0[1-9]|1[012])$/.test(row.month))))
                     throw bad('Invalid year, month or amount.');
-                if (!opening && !existing) throw bad('Create the academic year before importing discounts.');
+                // Automatic opening values are derived from configured fees, not a
+                // manual balance. A real exported automatic year may still contain
+                // discounts; retain the marker without writing the amount itself.
+                if(automatic){automaticYears.add(y);continue;}
+                if (!opening && !existing && !automaticYears.has(y)) throw bad('Create the academic year before importing discounts.');
                 const args = [email, sid, y, amount];
                 // An identical legacy configuration can be replayed without changing it.
                 const old = opening
@@ -320,6 +324,10 @@ async function importFees(c, email, sid, body) {
                     continue;
                 }
                 await validateFeeAllocation(c,email,sid,y,opening?null:row.month);
+                if(!opening&&!existing){
+                    await ensureAcademicYear(c,email,sid,y);
+                    labels.set(y.slice(0,4),y);
+                }
                 const saved = opening
                     ? await c.query(
                           `INSERT INTO fee_ledger_years(user_email,student_id,academic_year,opening_balance,opening_balance_source)
@@ -402,7 +410,8 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
         const knownBirth=normalizedDob(student.dob);
         if(dateOK(knownBirth)&&dobOK(knownBirth)){
             if(data.left&&data.left<=knownBirth)throw bad('The leaving date must be after the student’s recorded birth date.');
-            if(!data.dob)data.dob=knownBirth;
+            if(data.dob&&data.dob!==knownBirth)throw bad('The birth date differs from the student record. Correct Student Database before issuing this certificate.');
+            data.dob=knownBirth;
         }
         if (![data.left,data.issued].every(dateOK) || data.left > data.issued || data.issued > todayInIndia()
             || (data.joined && (!dateOK(data.joined) || data.joined > data.left))
