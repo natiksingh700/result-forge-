@@ -63,7 +63,7 @@ function renderMaterialFolders(){
 }
 function render(){
  const visible=rows(),head=create('tr');
- for(const name of type==='material'?['Admission no.','Student','Opening Balance','Paid (all materials)','Due']:type!=='exam'?['Admission no.','Student','Receipts','Quantity','Total collected','Issued amount / Due']:['Admission no.','Student','Half Yearly','Yearly','Total collected'])head.append(create('th',name));
+ for(const name of type==='material'?['Admission no.','Student','Opening Balance','Paid (all materials)','Due']:type!=='exam'?['Admission no.','Student','Receipts','Quantity','Total collected','Opening balance / Due']:['Admission no.','Student','Half Yearly','Yearly','Total collected'])head.append(create('th',name));
  $('extraFeeHead').replaceChildren(head);const body=$('extraFeeRows');body.replaceChildren();
  for(const s of visible){
   const tr=create('tr');tr.dataset.extraStudent=s.id;
@@ -105,7 +105,7 @@ function renderStudent(){
  $('extraFeeStudent').textContent=selected.name;$('extraFeeStudentMeta').textContent='Class: '+(selected.class||'Unknown historical class')+' · '+year+' · Collected '+money(type==='material'?selected.materialPaid:selected.paid)+(selected.archived?' · Archived receipts (mode correction only)':'');
  $('extraExamAmounts').classList.toggle('hidden',type!=='exam'||selected.archived||selected.former&&year===current());
  $('materialOpeningPanel').classList.toggle('hidden',type!=='material');$('materialIssueOpen').classList.toggle('hidden',type!=='material'||selected.archived||selected.former||year!==current());$('materialIssuedHistory').classList.toggle('hidden',type!=='material');
- $('uniformSupplyBalance').classList.toggle('hidden',type!=='uniform');$('uniformIssueOpen').classList.toggle('hidden',type!=='uniform'||selected.archived||selected.former);$('uniformIssuedHistory').classList.toggle('hidden',type!=='uniform');if(type==='uniform'){$('uniformSupplyBalance').replaceChildren(create('strong','Issued amount: '+(selected.uniformAmount==null?'Not set':money(selected.uniformAmount))),create('span','Paid: '+money(selected.paid)),uniformBadge(selected));}
+ $('uniformSupplyBalance').classList.toggle('hidden',type!=='uniform');$('uniformIssueOpen').classList.toggle('hidden',type!=='uniform'||selected.archived||selected.former);$('uniformIssuedHistory').classList.toggle('hidden',type!=='uniform');if(type==='uniform'){$('uniformSupplyBalance').replaceChildren(create('strong','Opening balance: '+(selected.uniformAmount==null?'Not set':money(selected.uniformAmount))),create('span','Paid: '+money(selected.paid)),uniformBadge(selected));}
  if(type==='material'){
   if(!materialDirty)$('materialOpeningAmount').value=selected.openingBalance??'';
   $('materialSaveOpening').disabled=!!selected.archived||selected.former&&year===current()||saving;

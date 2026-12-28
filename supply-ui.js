@@ -45,7 +45,7 @@ function create(root,api,onCommit=()=>{}){
  function setChargeMode(){forms.issue.elements.chargeMode.value=selected()?.amount!=null?'included':'add';}
  function calcAmount(){const p=stock(forms.issue.elements.stockId.value);forms.issue.elements.amount.value=p?Math.round(Number(p.unit_price)*Number(forms.issue.elements.quantity.value||0)*100)/100:0;}
  function cards(where,arr){where.replaceChildren(...arr.map(([name,value,accent])=>{const d=text('div',null,'supply-stat');d.append(text('small',name),text('strong',value,accent?'rf-fee-due-pulse':''));return d;}));}
- function renderBalances(){const st=selected();cards(part('balance'),st?[['Fee / issued balance',st.amount==null?'Not set':money(st.amount)],['Paid',money(st.paid)],['Due',st.due==null?'Not set':money(st.due),Number(st.due)>0]]:[['Student','Select a student']]);
+ function renderBalances(){const st=selected();cards(part('balance'),st?[[kind==='uniform'?'Opening balance':'Fee / issued balance',st.amount==null?'Not set':money(st.amount)],['Paid',money(st.paid)],['Due',st.due==null?'Not set':money(st.due),Number(st.due)>0]]:[['Student','Select a student']]);
  const box=part('issued');box.replaceChildren();if(!st)return;
  const rows=data.issues.filter(i=>i.student_id===st.id);box.append(text('h4',(kind==='uniform'?'Uniforms':'Materials')+' issued to '+st.name));for(const i of rows){const row=text('article',null,'supply-card');row.append(text('strong',itemLabel(i)+' × '+i.quantity+' · '+money(i.amount)),text('small',(i.issued_unit_price==null?'Recorded issue total':money(i.issued_unit_price)+' per piece at issue')+' · '+new Date(i.issued_at).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'})));box.append(row);}if(!rows.length)box.append(text('p','No '+kind+' stock issued in this session.'));}
  function openIssueFor(id){pendingStudent=String(id);if(data)render();}
@@ -75,7 +75,7 @@ function create(root,api,onCommit=()=>{}){
    for(const p of g.items){
     const row=text('article',null,'supply-card supply-stock-card');
     const info=text('div',null,'supply-stock-info');
-    info.append(text('strong',kind==='uniform'?'Size '+Number(p.size):p.item),text('small',p.rate_pending?'Fee rate not set':money(p.unit_price)+' / piece',p.rate_pending?'supply-stock-empty':''),text('small',p.note||'No reorder note'));
+    info.append(text('strong',kind==='uniform'?'Size '+Number(p.size):p.item),text('small',p.rate_pending?'Fee rate not set':money(p.unit_price)+' / piece',p.rate_pending?'supply-stock-empty':''),text('small',p.note||'No reorder note'));if(kind==='uniform'&&!p.rate_pending)info.append(text('small','Stock value: '+money(Math.round(Number(p.unit_price)*100)*p.remaining/100)));;
     const controls=text('div',null,'supply-stock-controls');controls.append(text('strong',p.remaining+' left',Number(p.remaining)===0?'supply-stock-empty':''));
     const b=text('button','Edit stock','btn-secondary');b.type='button';b.onclick=()=>editStock(p);controls.append(b);const addQty=text('button','+ Add stock','btn-secondary');addQty.type='button';addQty.dataset.addQuantity=p.id;addQty.onclick=()=>editStock(p,true);controls.append(addQty);row.append(info,controls);rows.append(row);
    }
