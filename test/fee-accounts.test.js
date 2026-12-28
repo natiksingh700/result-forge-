@@ -42,3 +42,16 @@ test('Saved annual route produces an automatic opening unless disabled',async()=
   }
  }finally{academic.ensure=ensure;}
 });
+test('Staff rights cannot exceed their school fee role',()=>{
+ const {validate}=require('../fee-staff');
+ validate('Accountant',['receive','history','reverse','edit','export']);
+ assert.throws(()=>validate('Read-only Staff',['receive']));
+ assert.throws(()=>validate('Fee Collector',['reverse']));
+ assert.throws(()=>validate('Accountant',['admin']));
+ assert.throws(()=>validate('Administrator',['receive']));
+});
+test('Staff endpoints deny student accounts and unassigned staff',async()=>{
+ const handlers={},db={query:async()=>({rows:[]}),release(){}};
+ require('../fee-staff').install({admin(){},memberRoute:(method,path,fn)=>handlers[method]=fn,pool:{connect:async()=>db},platform:{assertUnlocked:async()=>{}}});
+ for(const role of ['student','staff'])await assert.rejects(handlers.post({role,user_email:'qa@example.invalid'},{body:{action:'receive'}}),e=>e.status===403);
+});

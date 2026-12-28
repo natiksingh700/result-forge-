@@ -159,6 +159,15 @@
             else sync();
         };
         modal.querySelector('#rfTransferExport').onclick = exportData;
+        const sample=document.createElement('button');
+        sample.id='rfLedgerSample';sample.textContent='Download sample CSV';sample.type='button';
+        sample.onclick=()=>{
+            const link=document.createElement('a');
+            link.download=scope+'-template.csv';
+            link.href='data:text/csv;charset=utf-8,'+encodeURIComponent('recordType,feeType,studentId,academicYear,paymentDate,paymentTime,amount,paymentMode,receiptNo,transactionId,remarks,billingMonth,openingBalance,month\r\n');
+            link.click();
+        };
+        modal.querySelector('#rfTransferImport').after(sample);
         modal.querySelector('#rfTransferImport').onclick = importData;
         return modal;
     }
@@ -198,6 +207,7 @@
         });
         if (scope === 'all') fmt.value = 'json';
         else if (fmt.selectedOptions[0]?.disabled) fmt.value = 'xlsx';
+        $('rfLedgerSample').hidden=!['fees','transport'].includes(scope);
         modal.querySelector('#rfTransferFile').value = '';
         if(isExtra){
             sel.replaceChildren(new Option('Loading students…',''));
@@ -629,12 +639,81 @@
         }
         if(result)close();
     }
+    function reviewLedger(rows,title,fields){
+        return new Promise(resolve=>{
+            const dialog=document.createElement('dialog');
+            dialog.style.cssText='width:min(920px,95vw);border:0;border-radius:16px;padding:22px;max-height:85vh;overflow:auto';
+            const add=(parent,tag,label='')=>{const el=document.createElement(tag);el.textContent=label;parent.append(el);return el;};
+            add(dialog,'h3',title);
+            const cols=Object.keys(rows[0]||{}),mapping=new Map(),errors=[];
+            if(fields){
+                add(dialog,'p','Match payment columns. Leave optional columns blank to keep the original headers. Student IDs, fee types and receipt numbers are preserved.');
+                for(const field of fields){
+                    const label=add(dialog,'label',printLabel(field)+' ');
+                    label.style.cssText='display:inline-block;margin:5px';
+                    const sel=add(label,'select');sel.add(new Option('Original',''));
+                    const norm=x=>x.toLowerCase().replace(/[^a-z]/g,'');
+                    for(const key of cols)if(!['studentId','student_id','recordType','feeType','voucherData','studentSnapshot','receiptNo','receipt_no'].includes(key)){
+                        sel.add(new Option(key,key));if(norm(field)===norm(key))sel.value=key;
+                    }
+                    mapping.set(field,sel);
+                }
+            }else{
+                const seen=new Set();
+                rows.forEach((r,i)=>{
+                    const issue=msg=>errors.push('Row '+(i+1)+' · '+msg);
+                    if(!r.session)issue('Missing academic session');
+                    if(!/^\d+(\.\d{1,2})?$/.test(String(r.amount))||r.type==='Payment'&&Number(r.amount)<=0)issue('Invalid amount');
+                    if(r.type==='Payment'&&!/^\d{4}-\d\d-\d\d$/.test(r.date))issue('Check payment date');
+                    const ref=String(r.receipt||'').trim().toLowerCase();
+                    if(ref&&seen.has(ref))issue('Repeated receipt '+ref);
+                    if(ref)seen.add(ref);
+                });
+                if(errors.length){
+                    add(dialog,'p',errors.slice(0,10).join(' • ')).style.color='#a12525';
+                    add(dialog,'button','Download all errors').onclick=()=>{
+                        const a=document.createElement('a');a.download='fee-import-errors.txt';a.href=URL.createObjectURL(new Blob([errors.join('\n')]));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+                    };
+                }
+            }
+            const area=add(dialog,'div');area.style.cssText='overflow:auto;max-height:42vh;margin:12px 0';
+            const table=add(area,'table'),head=add(table,'tr');
+            const visible=cols.filter(k=>!['voucher_data','voucherData','studentSnapshot','student_snapshot'].includes(k));
+            for(const k of visible)add(head,'th',printLabel(k));
+            let offset=0;
+            const next=add(dialog,'button','Show more rows');
+            function page(){
+                for(const r of rows.slice(offset,offset+50)){
+                    const tr=add(table,'tr');for(const k of visible)add(tr,'td',String(r[k]??'').slice(0,160));
+                }
+                offset+=50;next.hidden=offset>=rows.length;
+            }
+            next.onclick=page;page();
+            add(dialog,'button','Cancel').onclick=()=>dialog.close();
+            const proceed=add(dialog,'button',fields?'Preview mapped records':'Continue to confirmation');
+            proceed.disabled=!!errors.length;
+            proceed.onclick=()=>{
+                const pairs=[...mapping].filter(([,el])=>el.value);
+                if(new Set(pairs.map(([,el])=>el.value)).size!==pairs.length)return alert('Choose a different column for each field.');
+                const result=fields?rows.map(r=>{
+                    const copy={...r};
+                    if(!r.recordType||r.recordType==='PAYMENT')for(const [k,el] of pairs)copy[k]=r[el.value];
+                    return copy;
+                }):true;
+                resolve(result);dialog.close();
+            };
+            dialog.onclose=()=>{dialog.remove();resolve(null);};
+            document.body.append(dialog);dialog.showModal();
+        });
+    }
     async function importData() {
         const file = modal.querySelector('#rfTransferFile').files[0];
         if (!file) return alert('Choose a file to import first.');
         try {
             if(scope==='all'){await importCompleteBackup(file);return;}
+            const originalScope=scope,originalStudent=$('rfTransferStudent').value;
             const parsed = await parseFile(file);
+            if(scope!==originalScope||originalStudent!==$('rfTransferStudent').value)throw Error('Selection changed. Choose the file again.');
             if(extraScope()){await importExtra(parsed);return;}
             if (scope === 'students') {
                 if (parsed.sheets) {
@@ -795,6 +874,10 @@
                         ))
                 )
                     throw Error('No fee transactions or opening balances found in the selected file.');
+                if(parsed.sheets&&rows.some(r=>!r.recordType||r.recordType==='PAYMENT')){
+                    rows=await reviewLedger(rows,'Map columns · '+rows.length+' rows',['academicYear','paymentDate','paymentTime','amount','paymentMode','transactionId','remarks']);
+                    if(!rows)return;
+                }
                 const normalizeDate = (value) => {
                     if (value instanceof Date) return value.toISOString().slice(0, 10);
                     const v = String(value ?? '').trim();
@@ -819,7 +902,10 @@
                         .trim()
                         .toLowerCase();
                     if (v.includes('cash')) return 'Cash';
-                    if (v === 'upi' || v.includes('gpay') || v.includes('phonepe') || v.includes('paytm'))
+                    if(v.includes('phonepe'))return 'PhonePe';
+                    if(v.includes('gpay')||v.includes('google pay'))return 'Google Pay';
+                    if(v.includes('paytm'))return 'Paytm';
+                    if (v === 'upi')
                         return 'UPI';
                     if (v.includes('bank') || v.includes('neft') || v.includes('rtgs') || v.includes('imps'))
                         return 'Bank Transfer';
@@ -887,6 +973,12 @@
                                       r.openingBalance ?? r.opening_balance ?? r['Opening Balance'] ?? 0,
                                   ),
                               }));
+                const preview=[
+                    ...mapped.map(r=>({type:'Payment',session:r.academicYear,date:r.paymentDate,amount:r.amount,mode:r.paymentMode,receipt:r.receiptNo,month:r.billingMonth})),
+                    ...[...years.map(r=>[r,'Opening']),...charges.map(r=>[r,'Charge']),...discounts.map(r=>[r,'Discount'])].map(([r,type])=>({type,session:r.academicYear||r.academic_year,amount:r.amount??r.openingBalance??r.opening_balance,month:r.month}))
+                ];
+                if(!preview.length)throw Error('No supported records found.');
+                if(!await reviewLedger(preview,'Review '+preview.length+' records · '+scope+' · '+id))return;
                 if (
                     !confirm(
                         'Import ' +
@@ -895,6 +987,7 @@
                     )
                 )
                     return;
+                if(scope!==originalScope||originalStudent!==$('rfTransferStudent').value)throw Error('Selection changed. Choose the file again.');
                 const token = sessionStorage.getItem('authToken'),
                     resp = await fetch(feePath() + encodeURIComponent(id) + '/import', {
                         method: 'POST',

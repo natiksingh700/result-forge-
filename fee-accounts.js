@@ -43,7 +43,7 @@ BEGIN
   NEW.student_snapshot:=coalesce(NEW.student_snapshot,'{}'::jsonb)||jsonb_build_object(
    'school',(SELECT jsonb_build_object('name',school_name,'address',school_address,'phone',school_phone) FROM user_settings WHERE email=NEW.user_email),
    'father',(SELECT "fatherName" FROM students WHERE user_email=NEW.user_email AND id=NEW.student_id),
-   'receiver',NEW.user_email);
+   'receiver',COALESCE(NULLIF(current_setting('app.fee_receiver',true),''),NEW.user_email));
  END IF;
  RETURN NEW;
 END $$;
@@ -61,7 +61,7 @@ async function reverse(c,email,sid,id,kind,body){
  const r=await c.query(`WITH moved AS (
  DELETE FROM ${table} WHERE user_email=$1 AND student_id=$2 AND id=$3 RETURNING *)
  INSERT INTO rf_receipt_archive(user_email,student_id,original_id,academic_year,receipt_no,request_key,kind,reason,state,actor,original)
- SELECT user_email,student_id,id,academic_year,COALESCE(NULLIF(receipt_no,''),'LEGACY-'||id),request_key,$4,$5,$6,user_email,to_jsonb(m) FROM moved m
+ SELECT user_email,student_id,id,academic_year,COALESCE(NULLIF(receipt_no,''),'LEGACY-'||id),request_key,$4,$5,$6,COALESCE(NULLIF(current_setting('app.fee_receiver',true),''),user_email),to_jsonb(m) FROM moved m
  RETURNING original-'voucher_data' AS record`,[email,sid,id,kind,reason,state]);
  if(!r.rowCount)throw bad('Receipt not found or already reversed.');
  return r.rows[0].record;

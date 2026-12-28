@@ -81,7 +81,7 @@ app.use((req,res,next)=>{
     if(['/platform-owner.html','/platform-owner.js'].includes(req.path))return res.sendStatus(404);
     if(req.path==='/platform-ui.js')return res.set('Cache-Control','no-cache, must-revalidate').sendFile(path.join(__dirname,'platform-owner.js'));
     if(req.path==='/feature-access.js')return res.sendFile(path.join(__dirname,'feature-access.js'));
-    if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:academic-calendar-ui|result-publication-ui|self-attendance-ui|fee-reminders|staff-marks-ui|supply-ui|portal-admin|role-portal|payment-settings|app-layout|app-update|android-app|session-startup|mobile-keyboard|activity-history|document|fee-dashboard|fee-ledger|transport-register|extra-fee-register|fee-request|money-report|profit-loss|results|school|school-state|transfer-tools|transfer-certificate|gate-pass|staff-attendance|script)\.js)$/.test(req.path))return next();
+    if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:academic-calendar-ui|result-publication-ui|self-attendance-ui|fee-reminders|staff-marks-ui|supply-ui|portal-admin|role-portal|payment-settings|app-layout|app-update|android-app|session-startup|mobile-keyboard|activity-history|document|fee-dashboard|fee-office-ui|fee-ledger|transport-register|extra-fee-register|fee-request|money-report|profit-loss|results|school|school-state|transfer-tools|transfer-certificate|gate-pass|staff-attendance|script)\.js)$/.test(req.path))return next();
     res.sendStatus(404);
 });
 app.use(express.static(__dirname, {
@@ -336,6 +336,7 @@ async function initDb() {
         await portals.setupTables(migration);
         await staffAttendance.setup(migration);
         await portals.setupTriggers(migration);
+        await migration.query(require('./fee-staff').schema);
         await paymentSettings.setup(migration);
         await feeReminders.setup(migration);
         await studentQuota.setup(migration);
