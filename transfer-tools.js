@@ -499,7 +499,7 @@
                             recordType: 'OPENING_BALANCE',
                             academicYear: y.academic_year,
                             openingBalance: Number(y.opening_balance || 0),
-                            ...(scope==='transport'?{}:{openingBalanceSource:y.opening_balance_automatic?'automatic':'manual'}),
+                            openingBalanceSource:scope==='transport'?(y.automatic?'automatic':'manual'):(y.opening_balance_automatic?'automatic':'manual'),
                             paymentDate: '',
                             paymentTime: '',
                             amount: '',
