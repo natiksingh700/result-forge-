@@ -116,7 +116,7 @@ function feeTime(t){const m=String(t||'').match(/^([01]\d|2[0-3]):([0-5]\d)(?::(
 function renderFees(){
  if(!feeData)return;
  const root=$('rpFeeCategories'),history=$('rpFeeHistory'),yearSelect=$('rpFeeYear'),oldYear=yearSelect.value;
- const all=feeData.payments||[],exams=feeData.examFees||[],regular=feeData.regularFees||[],transport=feeData.transportMonths||[],material=feeData.materialFees||[],uniform=feeData.uniformFees||[],years=[...new Set([...all,...exams,...regular,...transport,...material,...uniform].map(p=>p.academic_year).filter(Boolean).map(y=>y.slice(0,4)+'-'+(Number(y.slice(0,4))+1)))].sort().reverse();
+ const all=feeData.payments||[],exams=feeData.examFees||[],regular=feeData.regularFees||[],transport=feeData.transportMonths||[],material=feeData.materialFees||[],uniform=feeData.uniformFees||[],uniformIssues=feeData.uniformIssues||[],years=[...new Set([...all,...exams,...regular,...transport,...material,...uniform].map(p=>p.academic_year).filter(Boolean).map(y=>y.slice(0,4)+'-'+(Number(y.slice(0,4))+1)))].sort().reverse();
  if(JSON.stringify([...yearSelect.options].map(o=>o.value))!==JSON.stringify(['',...years]))yearSelect.replaceChildren(new Option('All academic years',''),...years.map(y=>new Option(y,y)));
  yearSelect.value=years.includes(oldYear)?oldYear:'';
  const activeRows=all.filter(p=>!yearSelect.value||p.academic_year?.slice(0,4)===yearSelect.value.slice(0,4));
@@ -204,6 +204,11 @@ function renderFees(){
   history.append(el('h3','Uniform purchase balance'));
   for(const e of uniformYears){const row=el('article',undefined,'rp-fee-payment'),details=el('div');details.append(el('strong',e.academic_year),el('small','Issued uniform amount: '+feeCurrency.format(Number(e.amount))+' · Paid: '+feeCurrency.format(Number(e.paid))));row.append(details,el('strong',Number(e.due)>0?'DUE '+feeCurrency.format(Number(e.due)):'Paid',Number(e.due)>0?'rf-fee-due-pulse':'rp-fee-amount'));history.append(row);}
  }
+ if(feeCategory==='uniform'){
+  const issues=uniformIssues.filter(i=>!yearSelect.value||i.academic_year===yearSelect.value);
+  if(issues.length)history.append(el('h3','Uniforms issued'));
+  for(const i of issues){const row=el('article',undefined,'rp-fee-payment'),details=el('div');row.dataset.uniformIssue=i.id;details.append(el('strong',i.item+' · Size '+Number(i.size)+' × '+i.quantity),el('small',(i.issued_unit_price==null?'Recorded issue total':feeCurrency.format(Number(i.issued_unit_price))+' per piece at issue')+' · '+new Date(i.issued_at).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'})));row.append(details,el('strong',feeCurrency.format(Number(i.amount)),'rp-fee-amount'));history.append(row);}
+ }
  if(feeCategory==='material'){
   history.append(el('h3','Material fee balance'));
   if(!materialYears.length)history.append(el('p','Opening balance has not been set by your school.','rp-fee-status'));
@@ -224,7 +229,7 @@ async function loadFeeHistory(){
  try{
   const r=await api('/fees');
   if(token!==active||version!==feeGeneration)return;
-  const dirty=!feeData||JSON.stringify([feeData.transportEnabled,feeData.payments,feeData.examFees,feeData.regularFees,feeData.transportMonths,feeData.materialFees,feeData.uniformFees,feeData.locked])!==JSON.stringify([r.transportEnabled,r.payments,r.examFees,r.regularFees,r.transportMonths,r.materialFees,r.uniformFees,r.locked]);feeData=r;
+  const dirty=!feeData||JSON.stringify([feeData.transportEnabled,feeData.payments,feeData.examFees,feeData.regularFees,feeData.transportMonths,feeData.materialFees,feeData.uniformFees,feeData.uniformIssues,feeData.locked])!==JSON.stringify([r.transportEnabled,r.payments,r.examFees,r.regularFees,r.transportMonths,r.materialFees,r.uniformFees,r.uniformIssues,r.locked]);feeData=r;
   if(dirty)renderFees();
   $('rpFeeStatus').textContent='Synced with school · '+new Date(r.asOf).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',minute:'2-digit'})+' IST';
  }catch(e){if(token===active&&version===feeGeneration)$('rpFeeStatus').textContent=(feeData?'Could not refresh. Showing last synced records. ': '')+e.message;}

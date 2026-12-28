@@ -259,7 +259,7 @@ function install(route,audit){
    const charges=type==='exam'?(await c.query('SELECT 1 FROM exam_fee_amounts WHERE user_email=$1 AND student_id=$2 LIMIT 1',[email,id])).rowCount:type==='material'?(await c.query('SELECT 1 FROM material_fee_balances WHERE user_email=$1 AND student_id=$2 LIMIT 1',[email,id])).rowCount:(await c.query("SELECT 1 FROM school_supply_issues WHERE user_email=$1 AND student_id=$2 AND fee_type='uniform' LIMIT 1",[email,id])).rowCount;
    if(!charges)throw bad('Student fee history not found in this school.',404);
   }
-  return {payments:rows,archived:!active};
+  return {payments:rows,archived:!active,uniformIssues:type==='uniform'?await require('./school-supply').uniformIssues(c,email,id):[]};
  });
  async function saveExaminationAmounts(c,email,b,req,items){
   await academic.ensure(c,email);const s=await owned(c,email,req.params.studentId),y=validateYear(b.academicYear);

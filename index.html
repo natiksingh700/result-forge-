@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="profit-loss.css?v=1">
     <link rel="stylesheet" href="app-layout.css?v=1">
     <link rel="stylesheet" href="payment-settings.css?v=3">
-    <link rel="stylesheet" href="portal.css?v=20"><link rel="stylesheet" href="/supply-ui.css?v=1">
+    <link rel="stylesheet" href="portal.css?v=20"><link rel="stylesheet" href="/supply-ui.css?v=2">
     <link rel="stylesheet" href="premium.css?v=1">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
@@ -1250,7 +1250,7 @@
                 <section id="extraFeeDetail" class="option-card hidden" style="padding:16px;margin:16px 0;">
                     <header class="extra-detail-head"><div><h3 id="extraFeeStudent"></h3><p id="extraFeeStudentMeta"></p></div><div><button type="button" class="btn-secondary" id="extraFeeStudentTransfer">Import / Export</button> <button type="button" class="btn-secondary" id="extraFeeClose">← All students</button></div></header>
                     <div id="extraExamAmounts" class="hidden"><h4>Examination fee for <span id="extraExamSessionLabel">this session</span></h4><div id="extraExamStudentDue" class="extra-exam-due-summary"></div><div class="extra-controls"><label>Half Yearly fee (₹)<input id="extraHalfAmount" type="text" inputmode="decimal" placeholder="Not set"></label><label>Yearly fee (₹)<input id="extraYearAmount" type="text" inputmode="decimal" placeholder="Not set"></label><button type="button" id="extraSaveAmounts" class="btn-secondary">Save Fees</button></div><p class="mr-hint">Set each term separately, if required. Payments and balances remain independent.</p></div>
-                    <div id="uniformSupplyBalance" class="extra-exam-due-summary hidden"></div><section id="materialOpeningPanel" class="option-card hidden" style="padding:14px;margin:14px 0"><h4>Material Opening Balance</h4><p class="mr-hint">Set the total material fee owed for this session. Payments reduce this balance; changing it does not create a receipt.</p><div class="extra-controls"><label>Opening Balance (₹)<input type="text" id="materialOpeningAmount" inputmode="decimal" placeholder="Not set"></label><button type="button" id="materialSaveOpening" class="btn-primary">Save Opening Balance</button></div><div id="materialOpeningSummary" class="extra-exam-due-summary"></div></section>
+                    <div id="uniformSupplyBalance" class="extra-exam-due-summary hidden"></div><button type="button" id="uniformIssueOpen" class="btn-primary hidden">Issue uniform at saved size rate</button><div id="uniformIssuedHistory" class="hidden"></div><section id="materialOpeningPanel" class="option-card hidden" style="padding:14px;margin:14px 0"><h4>Material Opening Balance</h4><p class="mr-hint">Set the total material fee owed for this session. Payments reduce this balance; changing it does not create a receipt.</p><div class="extra-controls"><label>Opening Balance (₹)<input type="text" id="materialOpeningAmount" inputmode="decimal" placeholder="Not set"></label><button type="button" id="materialSaveOpening" class="btn-primary">Save Opening Balance</button></div><div id="materialOpeningSummary" class="extra-exam-due-summary"></div></section>
                     <h4 id="extraFeeFormTitle">Record payment</h4>
                     <form id="extraFeeForm"><div class="extra-controls">
                         <label id="extraSizeLabel">Clothing size (numeric)<input name="uniformSize" type="number" min="0.01" max="9999.99" step=".01" placeholder="28, 30, 32…"></label>
@@ -1571,7 +1571,7 @@
     <script src="fee-request.js?v=2"></script>
     <script src="fee-ledger.js?v=1.20"></script>
     <script src="transport-register.js?v=11"></script>
-    <script src="supply-ui.js?v=1"></script><script src="extra-fee-register.js?v=12"></script>
+    <script src="supply-ui.js?v=2"></script><script src="extra-fee-register.js?v=13"></script>
     <script src="activity-history.js?v=1.2"></script>
     <script src="money-report.js?v=25"></script>
     <script src="profit-loss.js?v=4"></script>

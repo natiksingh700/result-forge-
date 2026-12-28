@@ -2,3 +2,5 @@
 html.rf-android-app #rpDashboard[data-role=staff][data-rp-view=records] #rpSupplyRecords:not([hidden]){display:block!important;margin-bottom:14px}
 html.rf-android-app #rpDashboard[data-role=staff] #rpAppNav[data-tab-count="9"]{display:flex!important;overflow-x:auto;max-width:100%;gap:2px;padding-inline:3px;justify-content:flex-start!important}
 html.rf-android-app #rpAppNav[data-tab-count="9"] button{flex:0 0 55px;min-width:55px;font-size:10px}
+
+.supply-form input[readonly]{background:#eaf1fc;color:#244c80;font-weight:750}.supply-list h4{margin:10px 0 4px}#uniformIssuedHistory{margin:14px 0}#uniformIssueOpen{margin:8px 0}

@@ -16,7 +16,8 @@ const api=async(path,method='GET',body)=>{
  return window.rfFeeRequest('/api/extra-fees/'+path,{method,headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken'),'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)},{idempotent,onRetry:()=>{if(path==='material/catalog'&&method==='POST')$('materialCatalogStatus').textContent='Connection interrupted. Reconnecting…';else status('Connection interrupted. Reconnecting…',method!=='GET');}});
 };
 const supplies=window.RFSupplyUI?.create($('extraSupplyPanel'),async(path,method='GET',body)=>window.rfFeeRequest('/api'+path,{method,headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken'),'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)},{idempotent:method==='PUT'||!!body?.requestId}),()=>{load(true);if(selected)loadHistory(true);});
-$('extraSupplyOpen').onclick=()=>{if(!supplies||type==='exam')return;if(!$('extraSupplyPanel').hidden){supplies.reset();return;}supplies.configure([type],true);$('extraSupplyPanel').scrollIntoView({block:'nearest'});};
+$('extraSupplyOpen').onclick=()=>{if(!supplies||type==='exam')return;if(!$('extraSupplyPanel').hidden){supplies.reset();return;}supplies.configure([type],true);$('extraSupplyPanel').scrollIntoView({block:'nearest'});if(type==='uniform')supplies.openStockSettings();};
+$('uniformIssueOpen').onclick=()=>{if(!supplies||type!=='uniform'||!selected||selected.archived||selected.former)return;supplies.configure(['uniform'],true);supplies.openIssueFor(selected.id);};
 const title=()=>({uniform:'Uniform Fee',exam:'Examination Fee',material:'Material Fee'})[type];
 let materialCatalog=[{name:'Books',items:[]}],catalogSeq=0;
 const labelFor=p=>type==='uniform'?'Size '+p.uniform_size+' × '+p.quantity:type==='material'?p.material_category+' · '+p.material_item+' × '+p.quantity:termName(p.exam_term);
@@ -103,7 +104,7 @@ function renderStudent(){
  $('extraFeeStudent').textContent=selected.name;$('extraFeeStudentMeta').textContent='Class: '+(selected.class||'Unknown historical class')+' · '+year+' · Collected '+money(type==='material'?selected.materialPaid:selected.paid)+(selected.archived?' · Archived receipts (mode correction only)':'');
  $('extraExamAmounts').classList.toggle('hidden',type!=='exam'||selected.archived||selected.former&&year===current());
  $('materialOpeningPanel').classList.toggle('hidden',type!=='material');
- $('uniformSupplyBalance').classList.toggle('hidden',type!=='uniform');if(type==='uniform'){$('uniformSupplyBalance').replaceChildren(create('strong','Issued amount: '+(selected.uniformAmount==null?'Not set':money(selected.uniformAmount))),create('span','Paid: '+money(selected.paid)),uniformBadge(selected));}
+ $('uniformSupplyBalance').classList.toggle('hidden',type!=='uniform');$('uniformIssueOpen').classList.toggle('hidden',type!=='uniform'||selected.archived||selected.former);$('uniformIssuedHistory').classList.toggle('hidden',type!=='uniform');if(type==='uniform'){$('uniformSupplyBalance').replaceChildren(create('strong','Issued amount: '+(selected.uniformAmount==null?'Not set':money(selected.uniformAmount))),create('span','Paid: '+money(selected.paid)),uniformBadge(selected));}
  if(type==='material'){
   if(!materialDirty)$('materialOpeningAmount').value=selected.openingBalance??'';
   $('materialSaveOpening').disabled=!!selected.archived||selected.former&&year===current()||saving;
@@ -117,7 +118,7 @@ function renderStudent(){
  $('extraExamSessionLabel').textContent=year;const dueBox=$('extraExamStudentDue');dueBox.replaceChildren();for(const term of ['half-yearly','yearly']){const item=create('div');item.append(create('strong',termName(term)),makeDueBadge(selected.terms[term]));dueBox.append(item);}
  form.classList.toggle('hidden',selected.archived||selected.former&&year===current());
  $('extraFeeFormTitle').classList.toggle('hidden',selected.archived||selected.former&&year===current());
- $('extraFeeFormTitle').textContent=type==='uniform'?'Record uniform purchase and payment':type==='material'?'Record material purchase and payment':'Record examination payment for '+year+' (actual receipt date)';
+ $('extraFeeFormTitle').textContent=type==='uniform'?'Record uniform payment only (stock unchanged)':type==='material'?'Record material purchase and payment':'Record examination payment for '+year+' (actual receipt date)';
 }
 function openStudent(s){
  selected=s;examDirty=false;materialDirty=false;renderMaterialFolders();$('extraFeeDetail').classList.remove('hidden');$('extraFeeTableBox').classList.add('hidden');renderStudent();resetForm();status('',true);loadHistory();
@@ -138,6 +139,7 @@ async function loadHistory(silent=false){
  if(!selected)return;const v=++histSeq,path=selectedPath(),box=$('extraFeeHistory');if(!silent)box.textContent='Loading payment history…';
  try{
   const result=await api(path);if(v!==histSeq)return;if(result.archived&&!selected.archived){selected.archived=true;renderStudent();}
+  if(type==='uniform'){const target=$('uniformIssuedHistory'),items=(result.uniformIssues||[]).filter(i=>i.academic_year===year);target.replaceChildren(create('h4','Issued uniforms · '+year));for(const i of items){const row=create('article','','supply-card');row.append(create('strong',i.item+' · Size '+Number(i.size)+' × '+i.quantity+' · '+money(i.amount)),create('small',(i.issued_unit_price==null?'Recorded issue total':money(i.issued_unit_price)+' per piece at issue')+' · '+new Date(i.issued_at).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'})));target.append(row);}if(!items.length)target.append(create('p','No uniform stock issues in this session.'));}
   const payments=result.payments.filter(p=>p.academic_year===year&&(type!=='material'||!$('materialCategory').value||p.material_category===$('materialCategory').value));box.replaceChildren();
   const groups=new Map();for(const p of payments){const m=type==='material'?'all':String(p.payment_date).slice(0,7);if(!groups.has(m))groups.set(m,[]);groups.get(m).push(p);}
   if(!groups.size)box.append(create('p','No payments in this session.'));
@@ -241,7 +243,7 @@ form.onsubmit=async e=>{
 };
 window.openExtraFeeRegister=t=>{
  const user=sessionStorage.getItem('currentUser');if(account!==user||type!==t){account=user;year=current();data={students:[]};materialCatalog=[{name:'Books',items:[]}];$('materialCategory').value='';}
- type=t;supplies?.reset();$('extraSupplyOpen').classList.toggle('hidden',type==='exam');materialClass=null;catalogSeq++;closeStudent();view.classList.remove('hidden');$('materialCatalogPanel').classList.toggle('hidden',type!=='material');if(type==='material'){renderCatalog();loadCatalog();}$('extraFeeTitle').textContent=title();$('extraFeeHint').textContent=type==='uniform'?'All students in one list. Enter the numerical size, quantity and actual amount for each purchase. No fixed fee.':type==='material'?'Open a class, select a student, set a material opening balance and record payments. No monthly folders.':'All students in one list. Half Yearly and Yearly examination fees are tracked separately for each academic session.';
+ type=t;supplies?.reset();$('extraSupplyOpen').classList.toggle('hidden',type==='exam');$('extraSupplyOpen').textContent=type==='uniform'?'Set uniform stock & size-wise fee':'Stock & Purchase Records';materialClass=null;catalogSeq++;closeStudent();view.classList.remove('hidden');$('materialCatalogPanel').classList.toggle('hidden',type!=='material');if(type==='material'){renderCatalog();loadCatalog();}$('extraFeeTitle').textContent=title();$('extraFeeHint').textContent=type==='uniform'?'Set size-wise stock and per-piece fee above. Open a student to issue uniforms at the saved rate, or record a payment against the existing due.':type==='material'?'Open a class, select a student, set a material opening balance and record payments. No monthly folders.':'All students in one list. Half Yearly and Yearly examination fees are tracked separately for each academic session.';
  $('extraFeeSearch').value='';$('extraFeeClass').value='';render();load();
 };
 window.addEventListener('focus',()=>{if(active()&&!saving){load();if(selected)loadHistory();}});
