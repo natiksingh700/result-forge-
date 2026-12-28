@@ -23,28 +23,29 @@ CREATE TABLE IF NOT EXISTS regular_class_late_fee_rules(
  amount NUMERIC(12,2) NOT NULL CHECK(amount>=0),due_day INTEGER NOT NULL DEFAULT 31 CHECK(due_day BETWEEN 1 AND 31),
  PRIMARY KEY(user_email,class_key,start_year,effective_month));
 `;
-function calculate({year,base,admission=0,admissionDate,rules=[],payments=[],discounts=[],legacyDiscount=0,today=indiaDay()}){
+function calculate({year,base,admission=0,admissionDate,admissionFirst=false,rules=[],payments=[],discounts=[],legacyDiscount=0,today=indiaDay()}){
  const latePaid=payments.filter(p=>(p.payment_component||p.paymentComponent)==='late_fee'&&String(p.date||p.payment_date).slice(0,10)<=today).reduce((n,p)=>n+cents(p.amount),0);
  if(cents(base)+cents(admission)<=0)return {total:0,paid:latePaid/100,due:0,months:[],rules};
  const eligible=sessionMonths(year).filter(m=>!admissionDate||m>=String(admissionDate).slice(0,7));
  if(!eligible.length)return {total:0,paid:latePaid/100,due:0,months:[],rules};
  const sorted=[...rules].sort((a,b)=>a.effective_month.localeCompare(b.effective_month));
- const total=cents(base)+cents(admission),each=Math.floor(total/eligible.length),legacy=cents(legacyDiscount),legacyEach=Math.floor(legacy/eligible.length);
+ const total=cents(base)+(admissionFirst?0:cents(admission)),each=Math.floor(total/eligible.length),legacy=cents(legacyDiscount),legacyEach=Math.floor(legacy/eligible.length);
  const dd=new Map();for(const d of discounts)dd.set(String(d.month).slice(-2),(dd.get(String(d.month).slice(-2))||0)+cents(d.amount));
  const receipts=payments.filter(p=>(p.payment_component||p.paymentComponent)!=='late_fee').map(p=>({date:String(p.date||p.payment_date||'').slice(0,10),amount:cents(p.amount),billing_month:p.billing_month,id:p.id,payment_time:p.payment_time})).sort((a,b)=>a.date.localeCompare(b.date));
  let penalty=0;
- const schedule=eligible.map((month,i)=>({month,installment:(each+(i===eligible.length-1?total-each*eligible.length:0))/100,discount:((dd.get(month.slice(5))||0)+(legacyEach+(i===eligible.length-1?legacy-legacyEach*eligible.length:0)))/100}));
+ const schedule=eligible.map((month,i)=>({month,installment:(each+(i===eligible.length-1?total-each*eligible.length:0)+(admissionFirst&&i===0?cents(admission):0))/100,discount:((dd.get(month.slice(5))||0)+(legacyEach+(i===eligible.length-1?legacy-legacyEach*eligible.length:0)))/100}));
  const plan=schedule.map(m=>({month:m.month,amount:m.installment,configured:true})),monthDiscounts=schedule.map(m=>({month:m.month.slice(5),amount:m.discount}));
  const balancesAt=(date,cutoffOnly=false)=>monthlyBalances(year,plan,receipts.filter(p=>p.date<=date).map(p=>({payment_date:p.date,billing_month:p.billing_month,id:p.id,payment_time:p.payment_time,amount:p.amount/100})),cutoffOnly?monthDiscounts.filter(d=>schedule.find(m=>m.month.slice(5)===d.month)?.month<=date.slice(0,7)):monthDiscounts);
- const months=schedule.map(({month,installment,discount})=>{
+ const months=schedule.map(({month,installment,discount},i)=>{
+  const charge=admissionFirst?(i===0?cents(admission)/100:0):null,parts=admissionFirst?{admission_charge:charge,regular_charge:(cents(installment)-cents(charge))/100}:{};
   const rule=[...sorted].reverse().find(r=>r.effective_month<=month);
   const [y,m]=month.split('-').map(Number),dueDay=new Date(Date.UTC(y,m,0)).getUTCDate();
   const cutoff=month+'-'+String(dueDay).padStart(2,'0');
-  if(!rule)return {month,installment,discount,due_date:cutoff,late_fee:0,configured:false};
+  if(!rule)return {month,installment,discount,...parts,due_date:cutoff,late_fee:0,configured:false};
   const unpaid=cents(balancesAt(cutoff,true).months.find(m=>m.month===month)?.due);
   // One charge after a month's deadline, not a daily or compound fine.
   const late=today>cutoff&&unpaid>0?cents(rule.amount):0;penalty+=late;
-  return {month,installment,discount,due_date:cutoff,late_fee:late/100,configured:true,unpaid_at_cutoff:unpaid/100,rate:Number(rule.amount)};
+  return {month,installment,discount,...parts,due_date:cutoff,late_fee:late/100,configured:true,unpaid_at_cutoff:unpaid/100,rate:Number(rule.amount)};
  });
  // Same month allocation used for transport: cash recorded in a month
  // covers that installment first; remaining advance/late tuition cash covers
@@ -84,21 +85,21 @@ async function rulesFor(c,email,sid=null,year=null){
 async function classData(c,email,year,students){
  if(year==null)return;
  const [rules,policies]=await Promise.all([rulesFor(c,email,null,year),classPolicies(c,email,year)]);
- const ids=[...new Set(rules.map(r=>r.student_id))];
+ const ids=[...new Set(rules.map(r=>r.student_id))],discountIds=[...new Set([...ids,...students.filter(s=>s.admission_date&&year===s.start_year).map(s=>s.student_id)])];
  const [receipts,discounts,settings]=await Promise.all([
   c.query("SELECT student_id,id,payment_time,to_char(payment_date,'YYYY-MM-DD') AS date,amount,payment_component,billing_month FROM fee_ledger_payments WHERE user_email=$1 AND left(academic_year,4)=$2 AND student_id=ANY($3::text[])",[email,String(year),ids]),
-  c.query("SELECT student_id,month,amount FROM fee_ledger_month_discounts WHERE user_email=$1 AND left(academic_year,4)=$2 AND student_id=ANY($3::text[])",[email,String(year),ids]),
+  c.query("SELECT student_id,month,amount FROM fee_ledger_month_discounts WHERE user_email=$1 AND left(academic_year,4)=$2 AND student_id=ANY($3::text[])",[email,String(year),discountIds]),
   c.query("SELECT jsonb_build_object('fees',payload->'fees','admissionFees',payload->'admissionFees') AS payload FROM school_records WHERE user_email=$1",[email])
  ]);
  const group=rows=>{const map=new Map();for(const r of rows){if(!map.has(r.student_id))map.set(r.student_id,[]);map.get(r.student_id).push(r);}return map;};
  const rm=group(rules),pm=group(receipts.rows),dm=group(discounts.rows);
  for(const s of students){
-  const h=s.historical_fee_known?{base:s.base_fee,admission:s.admission_fee,discount:s.legacy_discount}:null;
-  const info=year===s.start_year&&!s.completed?academic.feeFor(s.current_class,JSON.parse(s.fee_data||'{}'),settings.rows[0]?.payload||{},s.admission_year===s.start_year):h;
-  const opening=openingAmount(s.opening_balance_total,s.opening_balance_manual,info);s.opening_balance_total=opening.amount;s.opening_balance_automatic=opening.automatic;
+  const h=s.historical_fee_known?{base:s.base_fee,admission:s.admission_fee,discount:s.legacy_discount,prorated:!!s.admission_prorated}:null;
+  const info=year===s.start_year&&!s.completed?academic.feeForProfile(s.current_class,JSON.parse(s.fee_data||'{}'),settings.rows[0]?.payload||{},s.admission_year===s.start_year,{year,admissionDate:s.admission_date,recordedDiscount:(dm.get(s.student_id)||[]).reduce((n,d)=>n+cents(d.amount),0)/100,hasLedger:s.has_ledger}):h;
+  const opening=openingAmount(s.opening_balance_total,s.opening_balance_manual,info);s.opening_balance_total=opening.amount;s.opening_balance_automatic=opening.automatic;s.admission_proration=opening.automatic&&info?.eligibleMonths!=null?info:null;
   s.legacy_applied=!s.has_ledger?Number(info?.discount||0):0;
   if(!rm.has(s.student_id))continue;
-  const calc=calculate({year,base:opening.automatic?info?.base:opening.amount,admission:opening.automatic?info?.admission:0,admissionDate:s.admission_date,rules:rm.get(s.student_id),payments:pm.get(s.student_id),discounts:dm.get(s.student_id),legacyDiscount:s.has_ledger?0:info?.discount});
+  const calc=calculate({year,base:opening.automatic?info?.base:opening.amount,admission:opening.automatic?info?.admission:0,admissionFirst:opening.automatic&&!!info?.prorated,admissionDate:s.admission_date,rules:rm.get(s.student_id),payments:pm.get(s.student_id),discounts:dm.get(s.student_id),legacyDiscount:s.has_ledger?0:info?.discount});
   s.late_fee=calc.total;s.late_fee_paid=calc.paid;s.late_fee_due=calc.due;s.late_fee_months=calc.months;s.late_fee_rules=calc.rules;
  }
  return [...new Set(policies.map(p=>p.class_key))].flatMap(key=>policiesForYear(policies,key,year));
@@ -110,16 +111,16 @@ async function studentBalance(c,email,sid,year,today=indiaDay(),includeMonthly=f
  if(!rules.length&&!includeMonthly)return null;
  const [p,h,settings,payments,discounts,ledger]=await Promise.all([
   c.query('SELECT p.*,p.admission_date::text AS date,s."classSection",s."resultData" FROM student_session_profiles p JOIN students s ON s.user_email=p.user_email AND s.id=p.student_id WHERE p.user_email=$1 AND p.student_id=$2',[email,sid]),
-  c.query('SELECT base_fee,admission_fee,legacy_discount FROM student_session_history WHERE user_email=$1 AND student_id=$2 AND start_year=$3',[email,sid,year]),
+  c.query('SELECT base_fee,admission_fee,legacy_discount,admission_prorated FROM student_session_history WHERE user_email=$1 AND student_id=$2 AND start_year=$3',[email,sid,year]),
   c.query("SELECT jsonb_build_object('fees',payload->'fees','admissionFees',payload->'admissionFees') AS payload FROM school_records WHERE user_email=$1",[email]),
   c.query("SELECT id,payment_time,to_char(payment_date,'YYYY-MM-DD') AS date,amount,payment_component,billing_month FROM fee_ledger_payments WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=$3",[email,sid,String(year)]),
   c.query('SELECT month,amount FROM fee_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=$3',[email,sid,String(year)]),
   c.query('SELECT opening_balance,opening_balance_source FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=$3 LIMIT 1',[email,sid,String(year)])
  ]);
  const profile=p.rows[0],history=h.rows[0];
- const info=profile&&profile.start_year===year&&!profile.completed?academic.feeFor(profile.classSection,JSON.parse(profile.resultData||'{}'),settings.rows[0]?.payload||{},profile.admission_year===year):history?{base:history.base_fee,admission:history.admission_fee,discount:history.legacy_discount}:null;
+ const info=profile&&profile.start_year===year&&!profile.completed?academic.feeForProfile(profile.classSection,JSON.parse(profile.resultData||'{}'),settings.rows[0]?.payload||{},profile.admission_year===year,{year,admissionDate:profile.date,recordedDiscount:discounts.rows.reduce((n,d)=>n+cents(d.amount),0)/100,hasLedger:payments.rowCount||discounts.rowCount||ledger.rowCount}):history?{base:history.base_fee,admission:history.admission_fee,discount:history.legacy_discount,prorated:!!history.admission_prorated}:null;
  const y=ledger.rows[0],opening=openingAmount(y?.opening_balance,y?.opening_balance_source==='manual',info);
- const result=calculate({year,base:opening.automatic?info?.base:opening.amount,admission:opening.automatic?info?.admission:0,admissionDate:profile?.date,rules,payments:payments.rows,discounts:discounts.rows,legacyDiscount:payments.rowCount||discounts.rowCount||ledger.rowCount?0:info?.discount,today});
+ const result=calculate({year,base:opening.automatic?info?.base:opening.amount,admission:opening.automatic?info?.admission:0,admissionFirst:opening.automatic&&!!info?.prorated,admissionDate:profile?.date,rules,payments:payments.rows,discounts:discounts.rows,legacyDiscount:payments.rowCount||discounts.rowCount||ledger.rowCount?0:info?.discount,today});
  return {...result,eligibleCents:cents(opening.amount)};
 }
 async function enforcePayment(c,email,sid,year,date,amount,component){

@@ -135,7 +135,7 @@ async function load(force=false){
   const data=await window.rfFeeRequest('/api/fee-ledger/overview?year='+y,{headers:{Authorization:'Bearer '+token}});
   if(version!==seq||token!==sessionStorage.getItem('authToken'))return;
   const fresh=JSON.stringify(data);
-  el('msg').textContent=(data.schoolOnly?'School only':'School + transport')+' · '+data.year+'–'+(data.year+1)+' · Updated '+window.rfReceiptClock().time+' IST';
+  el('msg').textContent=(data.schoolOnly?'School only':'School + transport')+' · '+data.year+'–'+(data.year+1)+' · Updated '+window.rfReceiptClock().time+' IST'; const review=data.students.filter(s=>s.admissionProration?.prorationReview).length;if(review)el('msg').textContent+=' · '+review+' admission fee review(s): saved discount exceeds the prorated opening. Existing charge preserved.';
   if(key!==fresh){
    payload=data;key=fresh;
    const years=[...new Set([data.year,...(data.sessions||[]),window.rfCalendar.startYear()])];

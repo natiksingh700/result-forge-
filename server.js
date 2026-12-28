@@ -1798,7 +1798,7 @@ app.get('/api/fee-ledger/class-summary', requireAuth, async (req, res) => {
                   OR EXISTS(SELECT 1 FROM fee_ledger_payments y WHERE y.user_email=s.user_email AND y.student_id=s.id AND ($2::text IS NULL OR left(y.academic_year,4)=$2))
                   OR EXISTS(SELECT 1 FROM fee_ledger_month_discounts y WHERE y.user_email=s.user_email AND y.student_id=s.id AND ($2::text IS NULL OR left(y.academic_year,4)=$2))) AS has_ledger,
                 rf_fee_class(s.user_email,s.id,$3::text||'-'||($3::integer+1)::text,NULLIF(h.class_section,'')) AS historical_class,
-                h.start_year IS NOT NULL AS historical_fee_known,h.base_fee,h.admission_fee,h.new_admission,h.legacy_discount
+                h.start_year IS NOT NULL AS historical_fee_known,h.base_fee,h.admission_fee,h.new_admission,h.legacy_discount,h.admission_prorated
             FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id
             LEFT JOIN student_session_history h ON h.user_email=s.user_email AND h.student_id=s.id AND h.start_year=$3
             LEFT JOIN LATERAL (SELECT NULLIF(y.student_snapshot->>'class','') AS class FROM fee_ledger_payments y
@@ -1897,7 +1897,7 @@ app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
         for(const h of histories){
             let y=years.rows.find(r=>Number(r.academic_year.slice(0,4))===h.start_year);
             if(!y){y={academic_year:academic.yearLabel(h.start_year),opening_balance:0,automatic:true};years.rows.push(y);}
-            Object.assign(y,{class_section:h.class_section,base_fee:h.base_fee,admission_fee:h.admission_fee,new_admission:h.new_admission});
+            Object.assign(y,{class_section:h.class_section,base_fee:h.base_fee,admission_fee:h.admission_fee,new_admission:h.new_admission,admission_prorated:h.admission_prorated});
         }
         // Older records may have a receipt or discount without a persisted
         // year. Reconstruct its read-only calendar from existing records.
@@ -1912,8 +1912,9 @@ app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
             let y=years.rows.find(r=>r.academic_year.slice(0,4)===current.slice(0,4));
             if(!y){y={academic_year:current,opening_balance:0,created_at:null,automatic:true};years.rows.unshift(y);}
             const settings=settingsResult.rows[0]?.payload||{};
-            const isNew=profile.admission_year===profile.start_year,f=academic.feeFor(profile.classSection,JSON.parse(profile.resultData||'{}'),settings,isNew);
-            Object.assign(y,{class_section:profile.classSection,base_fee:f.base,admission_fee:f.admission,new_admission:isNew});
+            const isNew=profile.admission_year===profile.start_year,sy=Number(current.slice(0,4)),ds=discounts.rows.filter(d=>Number(d.academic_year.slice(0,4))===sy),ps=payments.rows.filter(p=>Number(p.academic_year.slice(0,4))===sy);
+            const f=academic.feeForProfile(profile.classSection,JSON.parse(profile.resultData||'{}'),settings,isNew,{year:sy,admissionDate:profile.admission_date,recordedDiscount:ds.reduce((n,d)=>n+Math.round(Number(d.amount)*100),0)/100,hasLedger:ds.length||ps.length||!!y.created_at});
+            Object.assign(y,{class_section:profile.classSection,base_fee:f.base,admission_fee:f.admission,new_admission:isNew,admission_prorated:!!f.prorated,admission_proration:f.eligibleMonths!=null?f:null});
         }
         const late=require('./regular-late-fee'),rules=await late.rulesFor(pool,email,studentId);
         for(const y of years.rows){
@@ -1922,8 +1923,8 @@ app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
             const admissionDate=profile?.admission_date?new Date(profile.admission_date).toISOString().slice(0,10):null;
             y.admission_date=admissionDate;
             const opening=late.openingAmount(y.opening_balance,y.opening_balance_source==='manual',y.base_fee==null?null:{base:y.base_fee,admission:y.admission_fee});
-            y.opening_balance=opening.amount;y.opening_balance_automatic=opening.automatic;
-            const calc=late.calculate({year:start,base:opening.automatic?y.base_fee:opening.amount,admission:opening.automatic?y.admission_fee:0,admissionDate,rules:opts,payments:pays.map(p=>({...p,date:new Date(p.payment_date).toISOString().slice(0,10)})),discounts:d,legacyDiscount:!d.length&&!pays.length&&!y.created_at?(h?.legacy_discount??JSON.parse(profile?.resultData||'{}').feeDiscount):0});
+            y.opening_balance=opening.amount;y.opening_balance_automatic=opening.automatic;if(!opening.automatic)y.admission_proration=null;
+            const calc=late.calculate({year:start,base:opening.automatic?y.base_fee:opening.amount,admission:opening.automatic?y.admission_fee:0,admissionFirst:opening.automatic&&!!y.admission_prorated,admissionDate,rules:opts,payments:pays.map(p=>({...p,date:new Date(p.payment_date).toISOString().slice(0,10)})),discounts:d,legacyDiscount:!d.length&&!pays.length&&!y.created_at?(h?.legacy_discount??JSON.parse(profile?.resultData||'{}').feeDiscount):0});
             y.late_fee=calc.total;y.late_fee_paid=calc.paid;y.late_fee_due=calc.due;y.late_fee_months=calc.months;y.late_fee_rules=calc.rules;
         }
         res.json({ notices:await require('./fee-notices').list(pool,email,'school',studentId),years: years.rows, payments: payments.rows, monthly_receipts:require("./receipt-allocations").byYears(years.rows,payments.rows,"school"), discounts: discounts.rows,archived });

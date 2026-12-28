@@ -74,7 +74,7 @@ async function overview(c,email,body,req,register){
  const transport=locked?[]:(await register(c,email,body,req)).students;
  const people=(await c.query(`SELECT s.id AS student_id,s."studentName" AS name,s."fatherName" AS father,s."classSection" AS current_class,
  s."resultData"::jsonb->>'admitCardNo' AS admission,jsonb_build_object('feeAmount',s."resultData"::jsonb->'feeAmount','feeDiscount',s."resultData"::jsonb->'feeDiscount')::text AS fee_data,
- p.start_year,p.completed,p.admission_year,p.admission_date::text AS admission_date,h.class_section,h.base_fee,h.admission_fee,h.legacy_discount,h.start_year IS NOT NULL AS historical_fee_known,
+ p.start_year,p.completed,p.admission_year,p.admission_date::text AS admission_date,h.class_section,h.base_fee,h.admission_fee,h.legacy_discount,h.admission_prorated,h.start_year IS NOT NULL AS historical_fee_known,
  y.opening_balance AS opening_balance_total,y.opening_balance_source='manual' OR y.opening_balance>0 AS opening_balance_manual,
  y.student_id IS NOT NULL AS has_ledger
  FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id
@@ -106,7 +106,7 @@ function combine(people,transport,entries,discounts,carry=new Map()){
  }
  for(const s of people){
   const r=row(s.student_id,s.name,s.class_section||s.current_class);
-  Object.assign(r,{father:s.father,admission:s.admission,opening:Number(s.opening_balance_total||0),extra:Number(s.late_fee||0),archived:false,discount:Number(s.legacy_applied||0)});
+  Object.assign(r,{father:s.father,admission:s.admission,opening:Number(s.opening_balance_total||0),extra:Number(s.late_fee||0),archived:false,discount:Number(s.legacy_applied||0),admissionProration:s.admission_proration||null});
  }
  for(const s of transport){
   const r=row(s.id,s.studentName,s.classSection);
