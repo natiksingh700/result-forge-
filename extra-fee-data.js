@@ -119,9 +119,7 @@ function install(route,audit){
  const validSize=x=>['string','number'].includes(typeof x)&&/^\d{1,4}(\.\d{1,2})?$/.test(String(x))&&Number(x)>0;
  const validQuantity=x=>['string','number'].includes(typeof x)&&/^\d{1,3}$/.test(String(x))&&Number(x)>=1&&Number(x)<=999;
  function verifyIdentity(row,type,sid){
-  if(!row||typeof row!=='object'||Array.isArray(row))throw bad('Invalid row.');
-  const sourceId=row.studentId??row.student_id;
-  if(sourceId!=null&&String(sourceId)!==String(sid))throw bad('Select the matching student for this fee ledger.');
+  school.assertImportStudent(row,sid);
   receiptIdentity.assertFeeType(row,type);
  }
  function importedSnapshot(row,s,cls){
@@ -136,7 +134,7 @@ function install(route,audit){
   const type=validType(req.params.type);await academic.ensure(c,email);
   const s=await owned(c,email,req.params.studentId),sid=s.id;
   receiptIdentity.assertFeeType(b,type);
-  if(b.student?.id!=null&&String(b.student.id)!==String(sid))throw bad('Choose the matching fee type and student.');
+  school.assertImportStudent(b,sid);
   const {payments=[],amounts=[],catalog:catalogRows=[]}=b;
   if(![payments,amounts,catalogRows].every(Array.isArray)||payments.length>5000||amounts.length>200||catalogRows.length>3000||!(payments.length+amounts.length+catalogRows.length)||!['exam','material'].includes(type)&&amounts.length||type!=='material'&&catalogRows.length)
    throw bad('Choose a valid extra-fee export.');

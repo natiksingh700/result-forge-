@@ -439,6 +439,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
+    // On a new browser the device-session check may take a moment. Do not
+    // enable native form submission or Demo until all handlers are attached.
+    document.querySelectorAll('[data-rf-auth-init]').forEach(button=>{button.disabled=false;});
+    const authConnecting=document.getElementById('rfAuthConnecting');if(authConnecting)authConnecting.hidden=true;
+
     // Logout Logic
     if(logoutBtn) {
         logoutBtn.addEventListener('click', async () => {
@@ -628,6 +633,21 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (typeof normalizeAdmitClass === 'function') return normalizeAdmitClass(record.className || '');
         return normalizeFolderPart(record.className || '');
     };
+    // Document IDs change on regeneration. Match the same logical admit
+    // card by pupil, class, exam and session, not by file/record ID alone.
+    function sameAdmitCardIdentity(a,b) {
+        if(!a||!b||savedAdmitFolderKey(a)!==savedAdmitFolderKey(b)||savedAdmitClassKey(a)!==savedAdmitClassKey(b))return false;
+        if(a.studentId&&b.studentId)return String(a.studentId)===String(b.studentId);
+        const number=value=>String(value||'').trim().replace(/\s+/g,'').toUpperCase();
+        if(!number(a.admitCardNo)||number(a.admitCardNo)!==number(b.admitCardNo))return false;
+        // Legacy cards without a pupil ID can only match by admission number
+        // when their recorded names do not contradict each other.
+        for(const key of ['name','fatherName']){
+            const left=String(a[key]||'').trim().replace(/\s+/g,' ').toUpperCase(),right=String(b[key]||'').trim().replace(/\s+/g,' ').toUpperCase();
+            if(left&&right&&left!==right)return false;
+        }
+        return true;
+    }
     const resolveAdmitFatherName = record => {
         if (record && String(record.fatherName || '').trim()) return String(record.fatherName).trim();
         const match = String(record?.html || '').match(/Father's Name<\/td><td>([^<]*)<\/td>/i);
@@ -4426,12 +4446,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         savedAt: new Date().toISOString(),
                         html: admitDocumentHtml
                     };
-                    saved = saved.filter(r => !(
-                        (r.studentId ? r.studentId===s.id : !!r.admitCardNo && r.admitCardNo===info.admitCardNo) &&
-                        normalizeAdmitClass(r.className) === normalizeAdmitClass(newRecord.className) &&
-                        normalizeFolderPart(r.examName) === normalizeFolderPart(newRecord.examName) &&
-                        normalizeFolderPart(r.session) === normalizeFolderPart(newRecord.session)
-                    ));
+                    saved = saved.filter(r => !sameAdmitCardIdentity(r,newRecord));
                     saved.push(newRecord);
                     createdRecords.push(newRecord);
                 });
@@ -5262,7 +5277,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         renderDbTable();
         renderFeeClassFolders();
     };
-    window.rfStudents={getDb,saveDb,renderDbTable,refreshSavedAdmitCards,fetchRoster,mergeImportedStudentResults,
+    window.rfStudents={getDb,saveDb,renderDbTable,refreshSavedAdmitCards,fetchRoster,mergeImportedStudentResults,sameAdmitCardIdentity,
         async flush(){
             if(resultSaveTimer){clearTimeout(resultSaveTimer);resultSaveTimer=null;if(!await persistScheduledResults())throw Error('Result could not be saved.');}
             if(feeSaveTimer)await flushFeeSave();
