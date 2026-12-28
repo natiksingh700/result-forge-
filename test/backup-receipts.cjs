@@ -16,13 +16,24 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
  }
  const backup=await a.api('school-backup');
  for(const [type,path,p] of receipts){
-  await a.api(path+'/payments/'+p.id,'DELETE');
+  await require('./simulate-missing-receipt.cjs')(a.email,type==='school'?'fee_ledger_payments':type==='transport'?'transport_ledger_payments':'extra_fee_payments',p.id);
   const restored=await a.api(path+'/import','POST',{payments:[{...p,receiptNo:p.receipt_no.toLowerCase(),...(path.startsWith('extra-fees')?{voucher_data:null}:{})}]});
   assert.equal(restored.added,1,JSON.stringify(restored));
  }
  const entries=async()=> (await a.api('money-report')).entries,assertTotal=async()=>{const report=await entries();assert.equal(report.length,5);assert.equal(report.reduce((sum,x)=>sum+Number(x.amount),0),500);};
  await assertTotal();
  const result=await a.api('school-restore','POST',backup);assert.deepEqual(result.conflicts,[],JSON.stringify(result));await assertTotal();
+ // Recover original signed receipt versions, not a second cash entry.
+ for(const [type,path,p] of receipts){
+  const versions=await a.api('receipt-document?type='+type+'&receipt='+encodeURIComponent((await a.api(path)).payments[0].receipt_no));
+  const table=type==='school'?'fee_ledger_payments':type==='transport'?'transport_ledger_payments':'extra_fee_payments';
+  const original=backup.archive.data[table].find(r=>r.receipt_no===p.receipt_no);
+  assert.equal(versions.versions.length,original.receipt_versions.length);
+  assert.equal(versions.versions[0].fields.receipt_no,original.receipt_versions[0].fields.receipt_no);
+  assert.equal(versions.versions[0].fields.amount,original.receipt_versions[0].fields.amount);
+  const verified=(await a.api('school-backup')).archive.data[table].find(r=>r.receipt_no.toLowerCase()===p.receipt_no.toLowerCase());assert.equal(verified.request_key,original.request_key);
+ }
+
  const repeat=await a.api('school-restore','POST',backup);assert.equal(repeat.added,0);assert.deepEqual(repeat.conflicts,[]);await assertTotal();
  const tampered=structuredClone(backup);tampered.archive.data.fee_ledger_payments[0].amount=1;
  await a.api('school-restore','POST',tampered,400);await assertTotal();
@@ -47,13 +58,13 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
   const archivedAmbiguous=await a.api('school-restore','POST',legacy);
   assert(archivedAmbiguous.conflicts.some(c=>c.includes('multiple rows share receipt number in backup')));
   assert.equal((await entries()).length,6);
-  await a.api('fee-ledger/'+id+'/payments/'+extra.id,'DELETE');
+  await require('./simulate-missing-receipt.cjs')(a.email,'fee_ledger_payments',extra.id);
   const incomplete=await a.api('school-restore','POST',legacy);
   assert(incomplete.conflicts.some(c=>c.includes('multiple rows share receipt number in backup')));await assertTotal();
   // Unknown IDs in signed backups cannot be restored into a different fee type.
   const original=(await a.api('fee-ledger/'+id)).payments[0],legacyNo='Unknown-Backup-Id';
   await db.query('UPDATE fee_ledger_payments SET receipt_no=$3 WHERE user_email=$1 AND id=$2',[a.email,original.id,legacyNo]);
-  const old=await a.api('school-backup');await a.api('fee-ledger/'+id+'/payments/'+original.id,'DELETE');
+  const old=await a.api('school-backup');await require('./simulate-missing-receipt.cjs')(a.email,'fee_ledger_payments',original.id);
   const uniform=(await a.api('extra-fees/uniform/'+id+'/export')).payments[0];
   await db.query('UPDATE extra_fee_payments SET receipt_no=$3 WHERE user_email=$1 AND id=$2',[a.email,uniform.id,legacyNo.toLowerCase()]);
   const crossing=await a.api('school-restore','POST',old);

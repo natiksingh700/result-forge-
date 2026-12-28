@@ -52,7 +52,7 @@ async function makeSchool(label){
   const browser=await chromium.launch({executablePath:process.env.CHROME,args:[...(await import('@sparticuz/chromium')).default.args,'--no-sandbox']});
   async function open(options){const ctx=await browser.newContext(options);await ctx.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());return ctx.newPage();}
   try{
-   const p=await open({viewport:{width:390,height:844},userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.0'});
+   const p=await open({viewport:{width:390,height:844},userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.0.2'});
    await p.goto(base);await p.fill('#loginEmail',owner);await p.fill('#loginPassword',password);await p.click('#loginForm button[type=submit]');await p.waitForURL('**/platform-control');await p.waitForSelector('#overviewStats .owner-stat');assert.equal(await p.locator('.owner-stat').count(),6);assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
    await p.click('[data-section=schools]');await p.fill('#search',a.email);await p.locator('#schools button').click();await p.fill('#schoolExpiry',today);p.once('dialog',d=>d.accept());await p.click('#saveExpiry');await p.waitForFunction(date=>schoolAccessState.textContent.includes(date),today);
    p.once('dialog',d=>d.accept());await p.click('#toggleSuspend');await p.waitForFunction(()=>schoolAccessState.textContent.includes('Suspended'));await a.req('students','GET',undefined,423);

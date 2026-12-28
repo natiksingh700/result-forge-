@@ -50,7 +50,7 @@ const stageBase='school-restore/uploads',digest=x=>createHash('sha256').update(x
     offset=r.offset;
    }
   }finally{await handle.close();}
-  await a.api(fee+'/payments/'+receipts[0].id,'DELETE');
+  await require('./simulate-missing-receipt.cjs')(a.email,'extra_fee_payments',receipts[0].id);
   const restored=await a.api(stage+'/finish','POST',{});assert(restored.added>=1,JSON.stringify(restored));
   const list=(await a.api(fee)).payments;assert.equal(list.length,5);
   const receipt=list.find(p=>p.receipt_no===receipts[0].receipt_no);assert(receipt);
@@ -69,7 +69,7 @@ const stageBase='school-restore/uploads',digest=x=>createHash('sha256').update(x
    const p=await ctx.newPage();p.setDefaultTimeout(15000);const dialogs=[],errors=[],uploads=[];p.on('dialog',d=>{dialogs.push(d.message());return d.accept();});p.on('pageerror',e=>errors.push(e.message));p.on('response',r=>{if(r.url().includes('/school-restore/uploads'))uploads.push({url:r.url(),status:r.status()});});
    await p.goto(base);await p.fill('#loginEmail',a.email);await p.fill('#loginPassword',a.pass);await p.click('#loginForm [type=submit]');await p.waitForSelector('#newStudent');
    await p.evaluate(()=>window.openResultForgeTransfer('all'));const dl=p.waitForEvent('download',{timeout:120000});await p.click('#rfTransferExport');const browserBackup=await (await dl).path();assert((await fsp.stat(browserBackup)).size>50*1024*1024);
-   const before=(await a.api(fee)).payments;await a.api(fee+'/payments/'+before[0].id,'DELETE');
+   const before=(await a.api(fee)).payments;await require('./simulate-missing-receipt.cjs')(a.email,'extra_fee_payments',before[0].id);
    // Use an actual named file to preserve the normal JSON file input behavior.
    const named=path.join(dir,'browser-backup.json');await fsp.copyFile(browserBackup,named);await p.setInputFiles('#rfTransferFile',named);
    await p.click('#rfTransferImport');await p.waitForSelector('#rfTransferModal',{state:'hidden',timeout:240000});

@@ -29,7 +29,7 @@ async function counts(db,email){const sql='SELECT '+del.order.map((t,i)=>'(SELEC
 (async()=>{
  const a=await makeSchool(),b=await makeSchool();const db=new Client({connectionString:process.env.DATABASE_URL});await db.connect();
  try{
-  await del.inventory(db);assert.equal(del.order.length,71);
+  await del.inventory(db);assert.equal(del.order.length,72);
   if((await control('status')).setupRequired)await control('setup','POST',{email:owner,password,code:setup});else await control('login','POST',{email:owner,password});
   const list=await control('schools'),selected=list.schools.find(s=>s.email===a.email),second=list.schools.find(s=>s.email===b.email);
   assert.equal(selected.name,second.name);assert.notEqual(selected.id,second.id);
