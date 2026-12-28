@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS rf_platform_lock_history(
 const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
 const normalize=s=>String(s||'').trim().toLowerCase();
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
-const lockedError=key=>fail((features[key]||'This feature')+' is locked by ResultForge Support. Contact the platform owner.',423);
+const lockedError=key=>fail((features[key]||'This feature')+' is locked by VidyaAxis Support. Contact the platform owner.',423);
 async function locks(db,email){return new Set((await db.query('SELECT feature FROM rf_school_feature_locks WHERE user_email=$1',[email])).rows.map(r=>r.feature));}
 async function assertUnlocked(db,email,...keys){if(!keys.length)return;const r=await db.query('SELECT feature FROM rf_school_feature_locks WHERE user_email=$1 AND feature=ANY($2::text[]) LIMIT 1',[email,keys]);if(r.rowCount)throw lockedError(r.rows[0].feature);}
 function adminFeature(url,method){

@@ -33,7 +33,7 @@ BEGIN
  IF cap IS NULL THEN RETURN NEW; END IF;
  SELECT rf_active_staff_count(NEW.user_email) INTO used;
  IF used>=cap THEN
-  RAISE EXCEPTION USING ERRCODE='RF002', MESSAGE='Staff limit reached ('||used||' / '||cap||'). Contact ResultForge Support to increase your staff limit.';
+  RAISE EXCEPTION USING ERRCODE='RF002', MESSAGE='Staff limit reached ('||used||' / '||cap||'). Contact VidyaAxis Support to increase your staff limit.';
  END IF;
  RETURN NEW;
 END $$;

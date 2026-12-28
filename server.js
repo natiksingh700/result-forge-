@@ -920,7 +920,7 @@ app.post('/api/auth/signup', async (req, res) => {
     }
     
     try {
-        if(await schoolDeletion.isDeleted(pool,email))return res.status(403).json({error:'This school account was permanently deleted. Contact ResultForge Support.'});
+        if(await schoolDeletion.isDeleted(pool,email))return res.status(403).json({error:'This school account was permanently deleted. Contact VidyaAxis Support.'});
         const hash = await bcrypt.hash(pass, 10);
         await pool.query(
             `INSERT INTO users (email, password_hash) VALUES ($1, $2)`,
@@ -928,7 +928,7 @@ app.post('/api/auth/signup', async (req, res) => {
         );
         res.json({ message: "Signup successful" });
     } catch(err) {
-        if(err.code==='55000')return res.status(403).json({error:'School account is not available. Contact ResultForge Support.'});
+        if(err.code==='55000')return res.status(403).json({error:'School account is not available. Contact VidyaAxis Support.'});
         if (err.code === '23505') { // PostgreSQL unique violation
             return res.status(400).json({ error: "Email already exists" });
         }
@@ -1122,8 +1122,8 @@ app.post('/api/auth/forgot-password', async (req, res) => {
             await sendPasswordResetEmail({
                 from: fromAddress,
                 to: accountEmail,
-                subject: 'Result Forge - Password Reset',
-                text: `You requested a Result Forge password reset. Open this link within 1 hour to set a new password: ${resetLink}\n\nIf you did not request this, ignore this email.`,
+                subject: 'VidyaAxis - Password Reset',
+                text: `You requested a VidyaAxis password reset. Open this link within 1 hour to set a new password: ${resetLink}\n\nIf you did not request this, ignore this email.`,
                 html: `
                     <div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;background:#1e293b;color:#e2e8f0;padding:30px;border-radius:12px">
                         <h1 style="color:#f97316;text-align:center">Result<span style="color:#38bdf8">Forge</span></h1>

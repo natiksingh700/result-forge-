@@ -1323,7 +1323,7 @@
 
     // Both exports use every matching entry, including rows after "Show more".
     function exportData() {
-        const school = localStorage.getItem('instName_' + sessionStorage.getItem('currentUser')) || 'Result Forge';
+        const school = localStorage.getItem('instName_' + sessionStorage.getItem('currentUser')) || 'VidyaAxis';
         const range = $('reportFrom').value ? $('reportFrom').value + ' to ' + $('reportTo').value : 'All dates';
         const subtitle = join([
             range,

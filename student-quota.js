@@ -29,7 +29,7 @@ BEGIN
  IF cap IS NULL THEN RETURN NEW; END IF;
  SELECT rf_active_student_count(NEW.user_email) INTO used;
  IF used>=cap THEN
-  RAISE EXCEPTION USING ERRCODE='RF001',MESSAGE='Student limit reached ('||used||' / '||cap||'). Contact ResultForge Support to increase your student limit.';
+  RAISE EXCEPTION USING ERRCODE='RF001',MESSAGE='Student limit reached ('||used||' / '||cap||'). Contact VidyaAxis Support to increase your student limit.';
  END IF;
  RETURN NEW;
 END $$;

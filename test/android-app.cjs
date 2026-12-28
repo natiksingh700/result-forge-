@@ -21,7 +21,7 @@ const base='http://127.0.0.1:'+ (process.env.PORT||5091)+'/',apk=fs.readFileSync
   await p.evaluate(()=>window.print());await p.waitForFunction(()=>nativeMessages.some(m=>m.type==='print'&&!m.popup));
   console.log('PASS app export bridge preserves bytes even after immediate URL revocation; native print message');
   await p.click('#demoLoginBtn');await p.waitForSelector('#rfAppHub');
-  assert(await p.locator('#rfAppBottom').isVisible());assert(!await p.locator('#portalNav').isVisible());assert(!await p.locator('#manageView').isVisible());
+  assert(await p.locator('#rfAppBottom').isVisible());assert((await p.locator('.rf-app-header-copy').innerText()).includes('VidyaAxis'));assert(!await p.locator('#portalNav').isVisible());assert(!await p.locator('#manageView').isVisible());
   await p.screenshot({path:'/tmp/rf-app-home.png',fullPage:false});
   const targets=[
    ['tabManageBtn','students','manageView'],['navStudentAttendanceBtn','students','studentAttendanceView'],['tabGenerateBtn','students','generateView'],['navShowAdmitCardBtn','students','admitCardView'],
@@ -77,7 +77,7 @@ const base='http://127.0.0.1:'+ (process.env.PORT||5091)+'/',apk=fs.readFileSync
   // Update version and release popup, using simulated new deployment metadata only.
   const current=await (await fetch(base+'api/app-version')).json();
   await ctx.route('**/api/app-version',r=>r.fulfill({json:{...current,revision:'test-deployment'}}));
-  await p.evaluate(()=>window.RFCheckAppUpdate());await p.getByText('ResultForge update available',{exact:true}).waitFor();assert(await p.getByText('Update now',{exact:true}).isVisible());await p.getByText('Later',{exact:true}).click();
+  await p.evaluate(()=>window.RFCheckAppUpdate());await p.getByText('VidyaAxis update available',{exact:true}).waitFor();assert(await p.getByText('Update now',{exact:true}).isVisible());await p.getByText('Later',{exact:true}).click();
   await ctx.route('**/api/app-version',r=>r.fulfill({json:{...current,apkVersion:'2.0.0'}}));
   await p.evaluate(()=>window.RFCheckAppUpdate());await p.getByText('New Android app available',{exact:true}).waitFor();assert.equal(await p.getByText('Update app',{exact:true}).getAttribute('href'),'/download/resultforge.apk');await p.getByText('Later',{exact:true}).click();
   console.log('PASS update popup for both web and downloadable APK versions');

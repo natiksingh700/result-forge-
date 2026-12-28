@@ -57,7 +57,7 @@ function apkURL(raw){
  if(raw===null||raw==='')return null;
  if(typeof raw!=='string'||raw.length>2048||/[\x00-\x20\x7f]/.test(raw))throw fail('Enter a public HTTPS download URL for the signed school APK.');
  let u;try{u=new URL(raw);}catch{throw fail('Enter a valid HTTPS APK download URL.');}
- if(u.protocol!=='https:'||u.username||u.password||!u.hostname.includes('.')||u.hash||u.hostname==='result-forge.onrender.com'||/\/download\/(?:android|resultforge)\.apk\/?$/i.test(u.pathname))throw fail('Use the hosted school APK URL, not the share link or the generic ResultForge installer.');
+ if(u.protocol!=='https:'||u.username||u.password||!u.hostname.includes('.')||u.hash||u.hostname==='result-forge.onrender.com'||/\/download\/(?:android|resultforge)\.apk\/?$/i.test(u.pathname))throw fail('Use the hosted school APK URL, not the share link or the generic VidyaAxis installer.');
  return u.href;
 }
 function apkVersion(raw){if(raw===null||raw==='')return null;if(typeof raw!=='string'||!/^\d{1,5}(?:\.\d{1,5}){1,3}$/.test(raw))throw fail('Enter a version such as 1.0.0 or leave it blank.');return raw;}
@@ -102,9 +102,9 @@ function render(html,req){
  const apk=!!release(r),download=prefix+'/download/android.apk';
  const apkCard=apk?'<div class="rf-brand-app-card no-print"><strong>School Android app</strong><a class="rf-brand-apk-link" href="'+download+'" target="_blank" rel="noopener noreferrer">Download Android App (APK)</a><button type="button" class="rf-brand-share" data-apk-link="'+download+'">Share app link</button><small class="rf-brand-share-status" role="status"></small></div>':'';
  return html.replace('<head>',()=>'<head><base href="/"><meta name="rf-brand-prefix" content="'+escape(prefix)+'"><meta name="rf-brand-slug" content="'+escape(r.slug)+'"><meta name="rf-brand-name" content="'+name+'"><meta name="rf-brand-logo" content="'+logo+'"><link rel="manifest" href="'+prefix+'/brand-manifest.json"><meta name="theme-color" content="'+r.primary_color+'"><script src="/school-brand-ui.js?v=3"></script>')
- .replace(/<title>ResultForge/g,()=>'<title>'+name)
- .replace(/Result<span>Forge<\/span>/g,()=>name)
- .replace(/<strong>ResultForge<\/strong>/g,()=>'<strong>'+name+'</strong>')
+ .replace(/<title>(?:ResultForge|VidyaAxis)/g,()=>'<title>'+name)
+ .replace(/(?:Result<span>Forge|Vidya<span>Axis)<\/span>/g,()=>name)
+ .replace(/<strong>(?:ResultForge|VidyaAxis)<\/strong>/g,()=>'<strong>'+name+'</strong>')
  .replace(/(?:src|href)="\/?school-mark\.svg"/g,m=>m.split('=')[0]+'="'+logo+'"')
  .replace(/href="\/(\?portal=admin|role-portal\.html\?role=(?:staff|student))"/g,(_,p)=>'href="'+prefix+'/'+p+'"')
  .replace('<body','<body data-white-label="true"')
