@@ -119,30 +119,46 @@
             else renderYears();
         }).catch(()=>{});
     }
-    // Opening balance belongs to the session, not to the cash received.
+    // Cash month is always the actual receipt date, never the billing month
+    // or derived allocation row. Both views refer to the same canonical receipt.
+    const sumMoney=rows=>rows.reduce((n,p)=>n+Math.round(Number(p.amount||0)*100),0)/100;
+    function cashEntries(y,code){
+        const end=window.rfCalendar.endDate(y),ym=window.rfCalendar.months(y).find(x=>x.slice(5)===code);
+        return forYear(y).filter(p=>code==='late'?day(p.payment_date)>end:ym&&day(p.payment_date).slice(0,7)===ym);
+    }
+    function cashAllocationLabel(p){
+        const view=monthEntries(p.academic_year).find(x=>String(x.id)===String(p.id));
+        if(view?.allocation_breakdown?.length)return view.allocation_breakdown.map(x=>fullMonthLabel(x.month)+': '+money(x.amount)+(Number(x.unallocated)>0?' (credit '+money(x.unallocated)+')':'')).join(' · ');
+        return p.billing_month?fullMonthLabel(p.billing_month):'Allocation not available; actual receipt is unchanged.';
+    }
+    // The session opening balance is shown once above the month folders.
     function monthSummary(yearRecord,monthCode=null){
         const entries=ledgerType==='transport'?(yearRecord.monthly_balances?.months||[]):(yearRecord.late_fee_months||[]);
         const m=monthCode?entries.find(x=>x.month.slice(5)===monthCode):entries.find(x=>x.month===receiptToday().slice(0,7))||entries.find(x=>(ledgerType==='transport'?x.configured:x.installment!=null));
         const configured=ledgerType==='transport'?!!m?.configured:m?.installment!=null;
         const amount=configured?(ledgerType==='transport'?m.amount:m.installment):null;
-        // A missing configured fee must not hide real cash already received.
-        // Unknown balances stay unknown; only the month's actual receipts can
-        // safely be displayed until an installment has been configured.
         const selectedMonth=monthCode||m?.month?.slice(5)||null;
-        const actual=selectedMonth===null?null:monthEntries(yearRecord.academic_year)
-            .filter(p=>(ledgerType==='transport'||p.payment_component!=='late_fee')&&
-                (p.billing_month?p.billing_month.slice(5):day(p.payment_date)>window.rfCalendar.endDate(yearRecord.academic_year)?'late':day(p.payment_date).slice(5,7))===selectedMonth)
-            .reduce((sum,p)=>sum+Number(p.amount||0),0);
-        const paid=configured?(ledgerType==='transport'?m.paid:m.regular_paid):actual;
+        const actual=selectedMonth===null?null:sumMoney(cashEntries(yearRecord.academic_year,selectedMonth));
+        const discount=configured?Number(m.discount||0):null;
+        const net=configured?Math.max(0,Math.round(Number(amount)*100)-Math.round(discount*100))/100:null;
+        const paid=configured?(ledgerType==='transport'?m.paid:m.regular_paid):null;
         const due=configured?(ledgerType==='transport'?m.due:m.regular_due):null;
         const monthName=m?.month?new Date(m.month+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'short',year:'numeric',timeZone:'UTC'}):'';
-        const cell=(label,value,kind='')=>'<span class="ledger-balance-cell '+kind+'"><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></span>';
+        const cell=(label,value,kind='',metric='')=>'<span class="ledger-balance-cell '+kind+'" data-ledger-metric="'+metric+'"><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></span>';
         return '<div class="ledger-balance-grid" data-ledger-balance-summary="1">'+
-            cell('Session opening balance',money(yearRecord.opening_balance),'opening')+
-            cell((monthCode?'Monthly fee':'Monthly fee'+(monthName?' · '+monthName:''))+(ledgerType==='school'&&Number(yearRecord.admission_fee)>0?' (incl. admission)':''),amount==null?'Not set':money(amount))+
-            cell('Paid toward month',paid==null?'—':money(paid),'paid')+
-            cell('Monthly balance / due',due==null?'Not set':due>0?(m.month>receiptToday().slice(0,7)?'Upcoming ':'DUE ')+money(due):money(0),due>0?'due':'')+
+            (!monthCode?cell('Session opening balance',money(yearRecord.opening_balance),'opening','opening'):'')+
+            cell((monthCode?'Monthly fee':'Monthly fee'+(monthName?' · '+monthName:''))+(ledgerType==='school'&&Number(yearRecord.admission_fee)>0?' (incl. admission)':''),amount==null?'Not set':money(amount),'','fee')+
+            cell('Discount applied',discount==null?'—':money(discount),'discount','discount')+
+            cell('Fee after discount',net==null?'Not set':money(net),'','net')+
+            cell('Received in month',actual==null?'—':money(actual),'cash','received')+
+            cell('Adjusted to fee month',paid==null?'—':money(paid),'paid','adjusted')+
+            cell('Monthly balance / due',due==null?'Not set':due>0?(m.month>receiptToday().slice(0,7)?'Upcoming ':'DUE ')+money(due):money(0),due>0?'due':'','due')+
             '</div>';
+    }
+    function cashHistory(y,code){
+      const rows=cashEntries(y,code);
+      return '<div class="option-card ledger-cash-history" style="padding:16px;margin-bottom:16px;"><h3>Actual payments received · '+money(sumMoney(rows))+'</h3><p>These are original receipts dated in this month. Their fee adjustments may appear in other months. Do not add both totals.</p>'+
+        (rows.length?'<div class="ledger-cash-list">'+rows.map(p=>'<div class="ledger-cash-line"><div><strong>'+money(p.amount)+' · '+esc(dateLabel(p.payment_date))+'</strong><small>'+esc(p.payment_mode)+' · '+esc(p.receipt_no||'Receipt')+'</small><small>Adjusted: '+esc(cashAllocationLabel(p))+'</small></div><button type="button" class="btn-secondary" data-original-cash-receipt="'+esc(p.id)+'">Original receipt</button></div>').join('')+'</div>':'<p>No actual payments received in this month.</p>')+'</div>';
     }
     const fullMonthLabel=m=>m?new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}):'Not set';
     function startMonths(info){
@@ -353,7 +369,7 @@
         } catch (_) {}
         const monthSignatures = {};
         const folders = window.rfCalendar.months(year).map(m=>months.find(x=>x[1]===m.slice(5)));
-        if(receiptToday()>=lateStart()||monthEntries(year).some(p=>receiptMonth(p)==='late'))folders.push(['Late Receipts','late']);
+        if(receiptToday()>=lateStart()||monthEntries(year).some(p=>receiptMonth(p)==='late')||cashEntries(year,'late').length)folders.push(['Late Receipts','late']);
         const cards = folders
             .map((m) => {
                 const ps = monthEntries(year).filter((p) => receiptMonth(p) === m[1]);
@@ -377,8 +393,8 @@
                     '</strong></div>' +
                     (unread ? '<span class="fee-payment-new-badge">'+unread+' NEW</span>' : '') +
                     '<span class="fee-folder-meta">' +
-                    ps.length +
-                    ' payment(s)</span>'+(m[1]==='late'?'<span class="fee-folder-meta">Session opening balance: '+money(y.opening_balance)+'</span>':monthSummary(y,m[1])+chargeMarkup)+'</button>'
+                    cashEntries(year,m[1]).length +
+                    ' actual receipt(s) · '+ps.length+' fee allocation(s)</span>'+(m[1]==='late'?'<span class="fee-folder-meta">Actual payments received: '+money(sumMoney(cashEntries(year,'late')))+'</span>':monthSummary(y,m[1])+chargeMarkup)+'</button>'
                 );
             })
             .join('');
@@ -389,9 +405,9 @@
             esc(year) +
             '</h2><p style="margin:0;color:var(--text-muted);">'+(ledgerType==='transport'?'Route: '+esc(y.route_name||'Not recorded')+' · Class: '+esc(y.class_section||'—')+' · '+(y.billing_months?'Monthly transport plan':y.fee_configured?'Annual contract '+money(y.annual_fee):'Fee not set')+' · ':'Class: '+esc(y.class_section||'Not recorded')+' · Regular fee: '+(y.base_fee==null?'Not recorded':money(y.base_fee))+' · Admission fee: '+(y.admission_fee==null?'Not recorded':money(y.admission_fee))+' · ')+'Opening balance: ' +
             money(y.opening_balance) +(ledgerType==='school'&&y.late_fee_rules?.length?' · Late fee: '+money(y.late_fee)+' · Total yearly charge: '+money(Number(y.base_fee||0)+Number(y.admission_fee||0)+Number(y.late_fee||0)):'')+
-            ' · Payments: ' +
+            ' · Actual receipts total: ' +
             money(total(year)) +
-            '</p></div>'+transportBillingHistory(y)+'<div class="ledger-month-grid">' +
+            '</p><p class="ledger-month-explain">Received in month = actual payment date. Adjusted to fee month = amount used for that month after discount. They are two views of the same receipts, not extra money.</p></div>'+transportBillingHistory(y)+'<div class="ledger-month-grid">' +
             cards +
             '</div>';
         root.querySelector('#ledgerBackYears').onclick = renderYears;
@@ -435,7 +451,7 @@
         const ledgerYear=data.years.find(y=>y.academic_year===year),lateDue=Number(ledgerYear?.late_fee_due||0);
         const paymentComponent=ledgerType==='school'&&ledgerYear?.late_fee_rules?.length?'<div class="form-group"><label>Payment type</label><select name="paymentComponent"><option value="regular"'+(lateDue?'':' selected')+'>Regular Fee</option><option value="late_fee"'+(lateDue?' selected':'')+'>Late Fee</option></select><small>'+(lateDue?'Late fee due '+money(lateDue)+' must be paid first.':'No pending late fee.')+'</small></div>':'';
         const approved=data.discounts.find(x=>x.academic_year===year&&x.month===month);
-        const balanceMarkup=billed?'<div class="stats-grid"><div class="stat-card"><div class="stat-details"><span class="stat-label">Monthly transport fee</span><strong class="stat-value">'+(billed.configured?money(billed.amount):'Not set')+'</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Paid toward month</span><strong class="stat-value">'+money(billed.paid)+'</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Monthly due</span><strong class="stat-value">'+(billed.due==null?'Not set':billed.month>receiptToday().slice(0,7)?money(billed.due)+' upcoming':billed.due>0?'<span class="rf-fee-due-pulse">DUE '+money(billed.due)+'</span>':money(0))+'</strong></div></div></div>':lateCharge?'<div class="stats-grid"><div class="stat-card"><div class="stat-details"><span class="stat-label">Monthly regular fee</span><strong class="stat-value">'+money(lateCharge.installment)+'</strong><small>Discount '+money(lateCharge.discount)+(lateCharge.recorded_discount!=null&&lateCharge.recorded_discount!==lateCharge.discount?' applied · '+money(lateCharge.recorded_discount)+' recorded':'')+'</small></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Regular paid toward month</span><strong class="stat-value">'+money(lateCharge.regular_paid)+'</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Monthly regular due</span><strong class="stat-value">'+(lateCharge.month>receiptToday().slice(0,7)?money(lateCharge.regular_due)+' upcoming':lateCharge.regular_due>0?'<span class="rf-fee-due-pulse">DUE '+money(lateCharge.regular_due)+'</span>':money(0))+'</strong></div></div>'+(lateCharge.configured?'<div class="stat-card"><div class="stat-details"><span class="stat-label">Late fee added</span><strong class="stat-value">'+money(lateCharge.late_fee)+'</strong><small>Paid '+money(lateCharge.late_paid)+' · Due '+money(lateCharge.late_due)+' · Deadline '+esc(lateCharge.due_date)+'</small></div></div>':'')+'</div>':'';
+        const balanceMarkup=!late&&ledgerYear?monthSummary(ledgerYear,month)+(lateCharge?.configured?'<p class="fee-folder-meta">Late fee: '+money(lateCharge.late_fee)+' · Paid: '+money(lateCharge.late_paid)+' · Due: '+money(lateCharge.late_due)+'</p>':''):'';
         const m = late?['Late Receipts','late']:months.find((x) => x[1] === month),
             entries = monthEntries(year)
                 .filter((p) => receiptMonth(p) === month)
@@ -494,11 +510,11 @@
             esc(year) +
             '</h2><p style="margin:0;color:var(--text-muted);">' +
             entries.length +
-            ' payment(s) · Total ' +
+            ' fee allocation(s) · Total adjusted ' +
             money(entries.reduce((s, p) => s + Number(p.amount || 0), 0)) +(ledgerType==='school'&&ledgerYear?.late_fee_rules?.length?' · Regular receipts '+money(entries.filter(p=>p.payment_component!=='late_fee').reduce((s,p)=>s+Number(p.amount),0))+' · Late fee receipts '+money(entries.filter(p=>p.payment_component==='late_fee').reduce((s,p)=>s+Number(p.amount),0)):'')+
-            '</p></div><div class="ledger-opening-banner">Session opening balance: <strong>'+money(ledgerYear?.opening_balance)+'</strong> · Separate from monthly fee and receipts</div>'+balanceMarkup+(late?'<p>Record money received after '+esc(sessionEnd())+' for this older academic session. The actual receipt date is used in View Report and Loss &amp; Profit.</p>':'<div class="option-card" style="padding:16px;margin-bottom:16px;"><h3>Monthly Discount</h3><form id="ledgerDiscountForm" style="display:flex;align-items:end;gap:12px;flex-wrap:wrap;"><div class="form-group" style="flex:1;min-width:180px;margin:0;"><label>Discount for ' +
+            '</p></div><div class="ledger-opening-banner">Session opening balance: <strong>'+money(ledgerYear?.opening_balance)+'</strong> · Separate from monthly fee and receipts</div>'+balanceMarkup+cashHistory(year,month)+(late?'<p>Record money received after '+esc(sessionEnd())+' for this older academic session. The actual receipt date is used in View Report and Loss &amp; Profit.</p>':'<div class="option-card" style="padding:16px;margin-bottom:16px;"><h3>Monthly Discount</h3><form id="ledgerDiscountForm" style="display:flex;align-items:end;gap:12px;flex-wrap:wrap;"><div class="form-group" style="flex:1;min-width:180px;margin:0;"><label>Discount recorded in ' +
             m[0] +
-            ' (₹)</label><input type="number" name="discount" min="0" max="100000000" step="0.01" value="' +
+            ' (₹)</label><small>Recorded discount can be applied to other eligible months; the breakdown above shows the applied amount.</small><input type="number" name="discount" min="0" max="100000000" step="0.01" value="' +
             esc((data.discounts.find((x) => x.academic_year === year && x.month === month) || {}).amount || 0) +
             '" style="width:100%;"></div><div class="form-group"><label>Category</label><input required maxlength="80" name="category" value="'+esc(approved?.approval?.category||'General')+'"></div><div class="form-group"><label>Reason for discount or removal</label><input required name="reason" maxlength="300" placeholder="Enter reason"><small>'+esc(approved?.approval?approved.approval.reason+' · '+approved.approval.approvedBy+' · '+new Date(approved.updated_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST':'')+'</small></div><button class="btn-primary" type="submit">Save Monthly Discount</button></form></div>')+'<div class="option-card" style="padding:16px;margin-bottom:16px;"><h3>Add '+feeLabel()+' Payment</h3><form id="ledgerPaymentForm"><div class="form-row"><div class="form-group"><label>Payment Date</label><input required type="date" name="paymentDate" value="' +
             (late||receiptToday().slice(0,7)===monthStart().slice(0,7)||!late&&monthStart()>receiptToday()
@@ -506,16 +522,17 @@
                 : monthStart()) +
             '"></div><div class="form-group"><label>Payment Time</label><input required type="time" name="paymentTime" value="' +
             window.rfReceiptClock().time +
-            '"></div>'+paymentComponent+'<div class="form-group"><label>Amount (₹)</label><input required min="0.01" step="0.01" type="number" name="amount" placeholder="Enter amount"></div>'+(ledgerType==='school'&&!late&&student.usesTransport?'<div class="form-group"><label>Transport included in amount (₹)</label><input type="number" name="transportAmount" min="0" step="0.01" value="0"><small>Leave zero for school only. A split issues two linked receipts.</small></div>':'')+'<div class="form-group"><label>Payment Mode</label><select name="paymentMode" required><option>Cash</option><option>UPI</option><option>PhonePe</option><option>Google Pay</option><option>Paytm</option><option>Bank Transfer</option><option>Cheque</option><option>Card</option><option>Other</option></select></div><div class="form-group"><label>Transaction ID / UTR</label><input name="transactionId" maxlength="120"></div><div class="form-group"><label>Remarks</label><input name="remarks" maxlength="500"></div><div class="form-group" style="flex:1 1 100%;"><label>Screenshot / Voucher (PNG, JPG, WEBP or PDF; max 9 MB)</label><input type="file" name="voucher" accept="image/png,image/jpeg,image/webp,application/pdf"></div></div><button class="btn-primary" type="submit">Save Payment & Generate Receipt</button></form></div><div class="option-card" style="padding:16px;"><h3>Payment History — ' +
+            '"></div>'+paymentComponent+'<div class="form-group"><label>Amount (₹)</label><input required min="0.01" step="0.01" type="number" name="amount" placeholder="Enter amount"></div>'+(ledgerType==='school'&&!late&&student.usesTransport?'<div class="form-group"><label>Transport included in amount (₹)</label><input type="number" name="transportAmount" min="0" step="0.01" value="0"><small>Leave zero for school only. A split issues two linked receipts.</small></div>':'')+'<div class="form-group"><label>Payment Mode</label><select name="paymentMode" required><option>Cash</option><option>UPI</option><option>PhonePe</option><option>Google Pay</option><option>Paytm</option><option>Bank Transfer</option><option>Cheque</option><option>Card</option><option>Other</option></select></div><div class="form-group"><label>Transaction ID / UTR</label><input name="transactionId" maxlength="120"></div><div class="form-group"><label>Remarks</label><input name="remarks" maxlength="500"></div><div class="form-group" style="flex:1 1 100%;"><label>Screenshot / Voucher (PNG, JPG, WEBP or PDF; max 9 MB)</label><input type="file" name="voucher" accept="image/png,image/jpeg,image/webp,application/pdf"></div></div><button class="btn-primary" type="submit">Save Payment & Generate Receipt</button></form></div><div class="option-card" style="padding:16px;"><h3>Fee allocation history — ' +
             m[0] +
             '</h3>' +
             (entries.length
                 ? '<div style="overflow-x:auto;"><table class="fee-table"><thead><tr><th>Date & Time</th><th>Amount</th><th>Mode</th><th>Transaction / Remarks</th><th>Receipt</th><th>Voucher</th><th>Action</th></tr></thead><tbody>' +
                   rows +
                   '</tbody></table></div>'
-                : '<p style="color:var(--text-muted);">No payments recorded in this folder.</p>') +
+                : '<p style="color:var(--text-muted);">No receipts allocated to this fee month.</p>') +
             '</div>';
         root.querySelector('#ledgerBackMonths').onclick = renderMonths;
+        root.querySelectorAll('[data-original-cash-receipt]').forEach(b=>b.onclick=()=>{const p=cashEntries(year,month).find(x=>String(x.id)===b.dataset.originalCashReceipt);if(p)printReceipt(p);});
 
         if(student.archived){
             root.querySelector('#ledgerPaymentForm').closest('.option-card').classList.add('hidden');
