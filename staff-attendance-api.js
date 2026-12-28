@@ -5,6 +5,10 @@ const cutoff=require('./staff-attendance-cutoff');
 const shifts=require('./staff-attendance-shifts');
 const location=require('./staff-attendance-location');
 const MODEL='human-3.3.6-faceres';
+const directoryBuiltins=new Set(['teacher','driver','peon','receptionist','other']);
+function directoryLabel(value){if(typeof value!=='string')throw fail('Enter a valid category name.');const label=value.normalize('NFC').trim().replace(/\s+/g,' ');if(!label||label.length>40||/[\x00-\x1f\x7f]/.test(label))throw fail('Enter a category name of 1 to 40 characters.');return {label,key:label.toLowerCase()};}
+function secondRole(value){if(value==null)return '';if(typeof value!=='string'||value.trim().length>100||/[\x00-\x1f\x7f]/.test(value))throw fail('Second designation must be 100 characters or fewer.');return value.trim();}
+async function directoryCategory(db,email,value){if(value==null||value==='')return '';const {key}=directoryLabel(value);if(directoryBuiltins.has(key))return key;if(!(await db.query('SELECT 1 FROM staff_directory_categories WHERE user_email=$1 AND category_key=$2',[email,key])).rowCount)throw fail('Choose a category created for this school.');return key;}
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
 const today=()=>cutoff.today();
 const validDate=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
@@ -51,6 +55,11 @@ async function setup(c){await c.query(`
  CREATE TABLE IF NOT EXISTS staff_attendance_people (
  user_email text NOT NULL, id text NOT NULL, name text NOT NULL, staff_code text NOT NULL, role text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now(), archived boolean NOT NULL DEFAULT false,
  PRIMARY KEY(user_email,id), UNIQUE(user_email,staff_code));
+ ALTER TABLE staff_attendance_people ADD COLUMN IF NOT EXISTS secondary_role text NOT NULL DEFAULT '';
+ ALTER TABLE staff_attendance_people ADD COLUMN IF NOT EXISTS directory_category text NOT NULL DEFAULT '';
+ CREATE TABLE IF NOT EXISTS staff_directory_categories (
+   user_email text NOT NULL, category_key text NOT NULL, label text NOT NULL,
+   PRIMARY KEY(user_email,category_key));
  CREATE TABLE IF NOT EXISTS staff_attendance_faces (
  user_email text NOT NULL, staff_id text NOT NULL, encrypted_data text NOT NULL, enrolled_at timestamptz NOT NULL DEFAULT now(),
  PRIMARY KEY(user_email,staff_id), FOREIGN KEY(user_email,staff_id) REFERENCES staff_attendance_people(user_email,id) ON DELETE CASCADE);
@@ -71,7 +80,7 @@ async function setup(c){await c.query(`
   IF p_action='manual' AND NOT rf_staff_enabled(p_email) THEN RETURN jsonb_build_object('error','Staff attendance is switched OFF for this school.','status',423); END IF;
   PERFORM rf_staff_finalize(p_email,v_now);
   IF p_action='create' THEN
-   INSERT INTO staff_attendance_people(user_email,id,name,staff_code,role,created_at) VALUES(p_email,p_id,p_payload->>'name',p_payload->>'code',p_payload->>'role',v_now) RETURNING * INTO v_staff;
+   INSERT INTO staff_attendance_people(user_email,id,name,staff_code,role,secondary_role,directory_category,created_at) VALUES(p_email,p_id,p_payload->>'name',p_payload->>'code',p_payload->>'role',coalesce(p_payload->>'secondaryRole',''),coalesce(p_payload->>'directoryCategory',''),v_now) RETURNING * INTO v_staff;
    INSERT INTO staff_attendance_rules(user_email,effective_from,finalized_through) VALUES(p_email,v_today,v_today-1) ON CONFLICT(user_email) DO NOTHING;
    INSERT INTO staff_attendance_faces(user_email,staff_id,encrypted_data) VALUES(p_email,p_id,p_payload->>'encrypted');
    v_result:=jsonb_build_object('id',p_id,'enrolled',true); v_action:='added'; v_summary:='Staff added with consented face enrollment: '||v_staff.name;
@@ -175,7 +184,24 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
   return {schedule:{...rule,effectiveFrom:effective},effectiveFrom:effective};
  });
  fast('put','/calendar',async(email,req)=>{const {date,working}=req.body||{};if(!validDate(date)||typeof working!=='boolean')throw fail('Choose a valid date and school day setting.');const result=(await pool.query('SELECT rf_staff_set_workday($1,$2::date,$3,$4::timestamptz) AS result',[email,date,working,cutoff.clock().toISOString()])).rows[0].result;if(result.error)throw fail(result.error,result.status);return result;});
- fast('post','/staff',async(email,req)=>{const name=String(req.body?.name||'').trim(),role=String(req.body?.role||'').trim(),code=String(req.body?.code||'').trim().toUpperCase();if(!name||name.length>100||role.length>100||!/^[A-Z0-9_-]{1,30}$/.test(code))throw fail('Enter a staff name and unique staff ID (letters, numbers, hyphens or underscores).');const value=enrollment(req.body),id=crypto.randomUUID();const result=await mutate(email,'create',id,{name,role,code,encrypted:crypt.seal(value,email+':'+id)});await app.locals.portalEnsureStaff?.(email,id);const roll=(await pool.query("SELECT roll_number FROM portal_roll_numbers WHERE user_email=$1 AND role='staff' AND member_id=$2",[email,id])).rows[0];return {...result,roll_number:roll?.roll_number,portal_enabled:true,initial_available:true};});
+ // Directory metadata deliberately never modifies punches, attendance rules, salary or login identity.
+ route('post','/directory-categories',async(c,email,req)=>{
+  const {key,label}=directoryLabel(req.body?.label);
+  if(key==='all'||key==='auto'||directoryBuiltins.has(key))throw fail('That category already exists or is reserved.',409);
+  if((await c.query('SELECT 1 FROM staff_directory_categories WHERE user_email=$1 AND category_key=$2',[email,key])).rowCount)throw fail('That category already exists.',409);
+  if(Number((await c.query('SELECT count(*) FROM staff_directory_categories WHERE user_email=$1',[email])).rows[0].count)>=50)throw fail('You can create up to 50 custom categories.');
+  await c.query('INSERT INTO staff_directory_categories(user_email,category_key,label) VALUES($1,$2,$3)',[email,key,label]);
+  await audit(c,req,'added',key,'Staff directory category added: '+label);
+  return {category_key:key,label};
+ });
+ route('put','/staff/:id/directory-profile',async(c,email,req)=>{
+  const role=secondRole(req.body?.secondaryRole),category=await directoryCategory(c,email,req.body?.directoryCategory);
+  const row=(await c.query('UPDATE staff_attendance_people SET secondary_role=$3,directory_category=$4 WHERE user_email=$1 AND id=$2 AND NOT archived RETURNING id,name,role,secondary_role,directory_category',[email,req.params.id,role,category])).rows[0];
+  if(!row)throw fail('Active staff member not found.',404);
+  await audit(c,req,'edited',row.id,'Staff directory details updated: '+row.name);
+  return row;
+ });
+ fast('post','/staff',async(email,req)=>{const name=String(req.body?.name||'').trim(),code=String(req.body?.code||'').trim().toUpperCase();let role=String(req.body?.role||'').trim(),secondaryRoleValue=secondRole(req.body?.secondaryRole);if(!role&&secondaryRoleValue){role=secondaryRoleValue;secondaryRoleValue='';}const directoryCategoryValue=await directoryCategory(pool,email,req.body?.directoryCategory);if(!name||name.length>100||role.length>100||!/^[A-Z0-9_-]{1,30}$/.test(code))throw fail('Enter a staff name and unique staff ID (letters, numbers, hyphens or underscores).');const value=enrollment(req.body),id=crypto.randomUUID();const result=await mutate(email,'create',id,{name,role,code,secondaryRole:secondaryRoleValue,directoryCategory:directoryCategoryValue,encrypted:crypt.seal(value,email+':'+id)});await app.locals.portalEnsureStaff?.(email,id);const roll=(await pool.query("SELECT roll_number FROM portal_roll_numbers WHERE user_email=$1 AND role='staff' AND member_id=$2",[email,id])).rows[0];return {...result,role,secondary_role:secondaryRoleValue,directory_category:directoryCategoryValue,roll_number:roll?.roll_number,portal_enabled:true,initial_available:true};});
  fast('put','/staff/:id/face',async(email,req)=>{const id=req.params.id;return mutate(email,'replace',id,{encrypted:crypt.seal(enrollment(req.body),email+':'+id)});});
  fast('delete','/staff/:id/face',async(email,req)=>mutate(email,'revoke',req.params.id,{}));
  fast('delete','/staff/:id',async(email,req)=>{if(typeof req.body?.confirmCode!=='string')throw fail('Type the exact staff ID to confirm permanent deletion.');const count=req.body.expectedRecordCount;if(!Number.isInteger(count)||count<0||count>2147483647)throw fail('Attendance has changed. Refresh the register and confirm again.',409);return mutate(email,'delete',req.params.id,{code:req.body.confirmCode.trim().toUpperCase(),count});});
