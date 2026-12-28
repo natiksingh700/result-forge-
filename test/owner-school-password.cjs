@@ -43,6 +43,17 @@ async function school(){
  await call('students','GET',undefined,200,{Authorization:'Bearer '+newLogin.j.token});
  await call('students','GET',undefined,200,b.auth);await login(b.email,b.pass);
  const hist=await control('history');assert(hist.accessHistory.some(x=>x.user_email===a.email&&x.action==='password_reset'));assert(!JSON.stringify(hist).includes(next));
+ const device2=await login(a.email,personal),logoutPayload={email:a.email,schoolId:id,confirmEmail:a.email,ownerPassword};
+ await call('platform-control/school-logout','POST',logoutPayload,401,b.auth);
+ await control('school-logout','POST',{...logoutPayload,confirmEmail:b.email},400);
+ await control('school-logout','POST',{...logoutPayload,schoolId:id+99999},409);
+ await control('school-logout','POST',{...logoutPayload,ownerPassword:'wrong'},403);
+ await control('school-logout','POST',{...logoutPayload,email:'demo@school.com',confirmEmail:'demo@school.com'},400);
+ const revoked=await control('school-logout','POST',logoutPayload);assert(revoked.revoked>=2);
+ for(const dev of [newLogin,device2]){await call('students','GET',undefined,401,{Authorization:'Bearer '+dev.j.token});await call('auth/resume','POST',{},401,{Cookie:dev.cookie});}
+ await call('students','GET',undefined,200,b.auth);await login(a.email,personal);
+ assert((await control('history')).accessHistory.some(x=>x.user_email===a.email&&x.action==='admin_logout_all'));
+ console.log('PASS remote logout of multiple Admin devices, password unchanged, other school unaffected, owner-only guard and audit');
  console.log('PASS owner-only reauthenticated reset, exact school ID/email, demo protected, no secret returned, old auth/device and recovery link revoked, second school unchanged, audit recorded');
  if(process.env.CHROME){
   const browser=await chromium.launch({executablePath:process.env.CHROME,args:[...(await import('@sparticuz/chromium')).default.args,'--no-sandbox']});
@@ -58,6 +69,12 @@ async function school(){
    const schoolPage=await schoolCtx.newPage();await schoolPage.goto(base+'?portal=admin');await schoolPage.fill('#loginEmail',a.email);await schoolPage.fill('#loginPassword',newer);await schoolPage.click('#loginForm button[type=submit]');await schoolPage.waitForSelector('#adminTemporaryPasswordFields:not(.hidden)');
    assert.equal(await schoolPage.evaluate(()=>sessionStorage.getItem('authToken')),null);
    const fresh='SchoolPersonal-'+randomUUID();await schoolPage.fill('#adminNewPassword',fresh);await schoolPage.fill('#adminConfirmPassword',fresh);await schoolPage.click('#loginForm button[type=submit]');await schoolPage.waitForSelector('#newStudent',{state:'attached',timeout:30000});await schoolPage.waitForFunction(()=>!!sessionStorage.getItem('authToken'));await login(a.email,newer,401);await login(a.email,fresh);
+   await p.bringToFront();await p.click('#logoutSchoolDevices');await p.waitForSelector('#schoolLogoutDialog[open]');const logout=p.locator('#schoolLogoutForm');
+   await logout.locator('[name=confirmEmail]').fill(b.email);await logout.locator('[name=ownerPassword]').fill(ownerPassword);assert(await p.locator('#confirmSchoolLogout').isDisabled());
+   await logout.locator('[name=confirmEmail]').fill(a.email);await p.click('#confirmSchoolLogout');await p.waitForFunction(()=>!document.querySelector('#schoolLogoutDialog').open);assert.match(await p.locator('#status').textContent(),/devices logged out/i);
+   await schoolPage.bringToFront();await schoolPage.waitForSelector('#loginForm',{state:'visible',timeout:30000});assert.equal(await schoolPage.evaluate(()=>sessionStorage.getItem('authToken')),null);
+   await login(a.email,fresh);await login(b.email,b.pass);
+   console.log('PASS mobile owner logout button and active school browser automatic sign-out, existing password still works');
    console.log('PASS mobile owner recovery form, mismatch guard, no overflow, successful reset, password fields cleared and login verified');
   }finally{await browser.close();}
  }
