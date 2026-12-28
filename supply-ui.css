@@ -45,3 +45,18 @@ html.rf-android-app #rpAppNav[data-tab-count="9"] button{flex:0 0 55px;min-width
 .rf-supply-root .supply-stock-rows>[data-add-uniform-size]{justify-self:start;font-size:12px;padding:7px 10px}
 
 .rp-uniform-balance>div{min-width:0;flex:1}.rp-uniform-price-line{border-top:1px solid #dce6f4;margin-top:6px;padding-top:4px;min-width:0;overflow-wrap:anywhere}.rp-uniform-price-line small{display:block;font-size:12px;line-height:1.45}.rp-uniform-balance>strong{align-self:start}
+
+.supply-section-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;position:relative}
+.rf-supply-root .supply-section-tabs button{font-weight:750;min-height:40px}
+.supply-purchase-list{display:grid;gap:8px;margin:10px 0}
+.supply-purchase-card{padding:10px}
+.supply-purchase-card>p{margin:4px 0}
+.supply-purchase-totals{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:8px 0}
+.supply-purchase-totals .supply-stat{padding:6px;gap:2px}
+.supply-purchase-totals .supply-stat strong{font-size:13px}
+.supply-purchase-totals .supply-stat small{font-size:11px;line-height:1.2}
+.supply-purchase-receipt{border-top:1px solid #d6e2f1;margin-top:6px;padding-top:6px;font-size:13px}
+.supply-paid{color:#157047;font-size:13px;margin-top:6px}
+.rf-supply-root .supply-purchase-card button{margin-top:8px}
+
+.supply-link-receipt{display:grid;gap:6px;margin-top:8px}.supply-link-receipt select{width:100%;min-width:0;padding:8px;font-size:12px;border:1px solid #c9d8ec;border-radius:8px;background:#fff;color:#183b67}
