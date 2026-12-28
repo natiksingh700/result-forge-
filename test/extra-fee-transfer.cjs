@@ -12,7 +12,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
  const student={id:sid,studentName:'Transfer Student',classSection:'5TH',admitCardNo:'X25'};
  await a.api('students','POST',{students:[student,{id:other,studentName:'Other Student',classSection:'5TH'},{id:arch,studentName:'Archived Student',classSection:'4TH'}]});
  const pay={paymentDate:date,paymentTime:'00:00',paymentMode:'UPI',amount:650.25,transactionId:'ABC-001',remarks:'Transfer notes',voucherData:voucher};
- const kinds={uniform:{uniformSize:28,quantity:2},exam:{examTerm:'half-yearly'},material:{materialCategory:'Stationery',materialItem:'Pen',quantity:3}};
+ const kinds={uniform:{uniformItem:'Shirt',uniformSize:28,quantity:2},exam:{examTerm:'half-yearly'},material:{materialCategory:'Stationery',materialItem:'Pen',quantity:3}};
  for(const [type,details] of Object.entries(kinds)){
   const path='extra-fees/'+type+'/'+sid;
   if(type==='exam')await a.api(path+'/amount','PUT',{academicYear:ay,examTerm:'half-yearly',amount:1500});
@@ -26,7 +26,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
   const imported=await a.api(path+'/import','POST',exported);
   assert.equal(imported.added,1,JSON.stringify(imported));assert.equal(imported.rejected,0,JSON.stringify(imported));assert(imported.skipped>=1);
   const replay=await a.api(path+'/import','POST',exported);assert.equal(replay.added,0);assert(replay.skipped>=2,JSON.stringify(replay));
-  const restored=(await a.api(path+'/export')).payments.find(p=>p.receipt_no===original.receipt_no);for(const k of ['student_snapshot','voucher_data','amount','uniform_size','quantity','exam_term','material_category','material_item','payment_mode','payment_date','payment_time','transaction_id','remarks'])assert.deepEqual(restored[k],original[k]);
+  const restored=(await a.api(path+'/export')).payments.find(p=>p.receipt_no===original.receipt_no);for(const k of ['student_snapshot','voucher_data','amount','uniform_item','uniform_size','quantity','exam_term','material_category','material_item','payment_mode','payment_date','payment_time','transaction_id','remarks'])assert.deepEqual(restored[k],original[k]);
   const conflicts=await a.api(path+'/import','POST',{feeType:type,payments:[{...restored,amount:9999},{...pay,...details,academicYear:ay,receiptNo:'RF-wrong-type'}]});assert.equal(conflicts.rejected,2);
   if(type==='exam'){const c=await a.api(path+'/import','POST',{amounts:[{academicYear:ay,examTerm:'half-yearly',amount:9999}]});assert.equal(c.rejected,1);assert.equal((await a.api(path+'/export')).amounts[0].amount,'1500.00');}
   if(type==='material'){assert((await a.api(path+'/export')).catalog.some(c=>c.name==='Empty Category'));}
@@ -59,7 +59,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
    assert(messages.at(-1).includes('Receipts added 1, skipped ')&&messages.at(-1).includes('rejected 0.'),messages.at(-1));
    const restored=(await a.api(path+'/export')).payments;assert.equal(restored.length,4);
    const record=restored.find(p=>p.receipt_no===original.receipt_no);
-   for(const k of ['student_snapshot','voucher_data','amount','uniform_size','quantity','exam_term','material_category','material_item','payment_mode','payment_date','payment_time','transaction_id','remarks'])assert.deepEqual(record[k],original[k]);
+   for(const k of ['student_snapshot','voucher_data','amount','uniform_item','uniform_size','quantity','exam_term','material_category','material_item','payment_mode','payment_date','payment_time','transaction_id','remarks'])assert.deepEqual(record[k],original[k]);
    await p.click('#extraFeeStudentTransfer');await p.waitForFunction(id=>rfTransferStudent.value===id&&!rfTransferExport.disabled,sid);
   }
   await p.click('#rfTransferClose');console.log('PASS '+type+' browser JSON/CSV/XLSX roundtrip');

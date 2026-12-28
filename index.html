@@ -1253,7 +1253,7 @@
                     <div id="uniformSupplyBalance" class="extra-exam-due-summary hidden"></div><button type="button" id="uniformIssueOpen" class="btn-primary hidden">Issue uniform at saved size rate</button><div id="uniformIssuedHistory" class="hidden"></div><button type="button" id="materialIssueOpen" class="btn-primary hidden">Issue material at saved item rate</button><div id="materialIssuedHistory" class="hidden"></div><section id="materialOpeningPanel" class="option-card hidden" style="padding:14px;margin:14px 0"><h4>Material Opening Balance</h4><p class="mr-hint">Set the total material fee owed for this session. Payments reduce this balance; changing it does not create a receipt.</p><div class="extra-controls"><label>Opening Balance (₹)<input type="text" id="materialOpeningAmount" inputmode="decimal" placeholder="Not set"></label><button type="button" id="materialSaveOpening" class="btn-primary">Save Opening Balance</button></div><div id="materialOpeningSummary" class="extra-exam-due-summary"></div></section>
                     <h4 id="extraFeeFormTitle">Record payment</h4>
                     <form id="extraFeeForm"><div class="extra-controls">
-                        <label id="extraSizeLabel">Clothing size (numeric)<input name="uniformSize" type="number" min="0.01" max="9999.99" step=".01" placeholder="28, 30, 32…"></label>
+                        <label id="extraUniformItemLabel">Uniform item (optional)<input name="uniformItem" maxlength="120" placeholder="Shirt, Pant, Lower…"></label><label id="extraSizeLabel">Clothing size (numeric)<input name="uniformSize" type="number" min="0.01" max="9999.99" step=".01" placeholder="28, 30, 32…"></label>
                         <label id="extraMaterialCategoryLabel" class="hidden">Material category<select name="materialCategory" id="extraMaterialCategory"><option>Books</option></select></label>
                         <label id="extraMaterialItemLabel" class="hidden">Book / material name<input name="materialItem" id="extraMaterialItem" maxlength="120" list="extraMaterialItems" placeholder="Type or choose saved item"><datalist id="extraMaterialItems"></datalist></label>
                         <label id="extraQtyLabel">Quantity<input name="quantity" type="number" min="1" max="999" value="1"></label>
@@ -1571,11 +1571,11 @@
     <script src="fee-request.js?v=2"></script>
     <script src="fee-ledger.js?v=1.20"></script>
     <script src="transport-register.js?v=11"></script>
-    <script src="supply-ui.js?v=9"></script><script src="extra-fee-register.js?v=17"></script>
+    <script src="supply-ui.js?v=9"></script><script src="extra-fee-register.js?v=18"></script>
     <script src="activity-history.js?v=1.2"></script>
     <script src="money-report.js?v=25"></script>
     <script src="profit-loss.js?v=4"></script>
-    <script src="transfer-tools.js?v=1.26"></script>
+    <script src="transfer-tools.js?v=1.27"></script>
     <script src="gate-pass.js?v=2"></script>
     <script src="staff-attendance.js?v=25"></script>
     <script src="transfer-certificate.js?v=5"></script>

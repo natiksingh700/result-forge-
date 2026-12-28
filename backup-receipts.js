@@ -75,7 +75,7 @@ async function reconcileBackupReceipt(c,email,table,row,archiveConflicts){
   importedReceiptNumber({receipt_no:receipt},type);
   const old=await findImportedReceipt(c,email,type,receipt);
   if(!old)return null;
-  if(isDeepStrictEqual(canonicalReceipt(type,old),canonicalReceipt(type,row)))return {skipped:true};
+  if(isDeepStrictEqual(canonicalReceipt(type,old),canonicalReceipt(type,row))&&!(type==='uniform'&&old.uniform_item&&row.uniform_item&&String(old.uniform_item).toLowerCase()!==String(row.uniform_item).toLowerCase()))return {skipped:true};
   return {conflict:label+' (existing receipt has different details; review manually)'};
  }catch(e){
   if(e.status!==400)throw e;

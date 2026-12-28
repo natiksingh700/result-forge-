@@ -122,7 +122,7 @@ function service(recordPayment,audit){
   if(!s||s.completed)throw fail('Choose an active student from this school.',404);return s;
  }
  function paymentInput(b,stock,quantity,requestId,paid,remarks){
-  return {requestId,amount:paid,paymentDate:b.paymentDate,paymentTime:b.paymentTime,paymentMode:b.paymentMode,transactionId:b.transactionId||'',remarks:remarks||'',quantity,uniformSize:stock.size==null?undefined:Number(stock.size),materialCategory:stock.category,materialItem:stock.item};
+  return {requestId,amount:paid,paymentDate:b.paymentDate,paymentTime:b.paymentTime,paymentMode:b.paymentMode,transactionId:b.transactionId||'',remarks:remarks||'',quantity,uniformSize:stock.size==null?undefined:Number(stock.size),materialCategory:stock.category,materialItem:stock.item,uniformItem:stock.size!=null&&stock.item!=='Uniform'?stock.item:undefined};
  }
  async function issue(c,email,type,b,actor){
   type=typeOK(type);const id=uuid(b.requestId),stockId=uuid(b.stockId),sid=String(b.studentId||''),quantity=integer(b.quantity,1,999),paid=amount(b.paidAmount??0);let total=b.amount==null?null:amount(b.amount);
@@ -180,7 +180,7 @@ function service(recordPayment,audit){
    }
    return result;
   }
-  const stock=stockId?(await c.query('SELECT * FROM school_supply_stock WHERE user_email=$1 AND fee_type=$2 AND id=$3',[email,type,stockId])).rows[0]:{category:type==='material'?label(b.materialCategory||'Books'):'',item:type==='material'?label(b.materialItem):'Uniform',size:type==='uniform'?amount(b.uniformSize):null};if(!stock)throw fail('Choose the item being paid for.',404);
+  const stock=stockId?(await c.query('SELECT * FROM school_supply_stock WHERE user_email=$1 AND fee_type=$2 AND id=$3',[email,type,stockId])).rows[0]:{category:type==='material'?label(b.materialCategory||'Books'):'',item:type==='material'?label(b.materialItem):b.uniformItem?label(b.uniformItem):'Uniform',size:type==='uniform'?amount(b.uniformSize):null};if(!stock)throw fail('Choose the item being paid for.',404);
   // A general payment remains unassigned to a specific purchase; it still
   // reduces the shared student balance without another charge or stock issue.
   return recordPayment(c,email,paymentInput(b,stock,integer(b.quantity??1,1,999),'supply-payment:'+requestId,paid,'Payment recorded for '+stockName(stock)),roleReq(email,actor,type,s.id));
@@ -193,7 +193,8 @@ function service(recordPayment,audit){
   if(!i)throw fail('Purchase not found for this student.',404);
   if(p.supply_issue_id===issueId||p.request_key==='supply-issue:'+issueId)return {skipped:true};
   if(p.supply_issue_id||String(p.request_key||'').startsWith('supply-issue:'))throw fail('This receipt is already linked to another purchase.',409);
-  if(type==='uniform'&&Number(p.uniform_size)!==Number(i.size)||type==='material'&&(String(p.material_category).toLowerCase()!==String(i.category).toLowerCase()||String(p.material_item).toLowerCase()!==String(i.item).toLowerCase()))throw fail('Receipt item or size does not match this purchase.',409);
+  const noted=type==='uniform'?require('./extra-fee-data').uniformItemFor(p):null;
+  if(type==='uniform'&&(Number(p.uniform_size)!==Number(i.size)||(noted&&noted.toLowerCase()!==i.item.toLowerCase()))||type==='material'&&(String(p.material_category).toLowerCase()!==String(i.category).toLowerCase()||String(p.material_item).toLowerCase()!==String(i.item).toLowerCase()))throw fail('Receipt item or size does not match this purchase.',409);
   const used=(await c.query("SELECT COALESCE(SUM(amount),0) AS paid FROM extra_fee_payments WHERE user_email=$1 AND fee_type=$2 AND student_id=$3 AND academic_year=$4 AND (supply_issue_id=$5 OR (supply_issue_id IS NULL AND request_key='supply-issue:'||$5::text))",[email,type,p.student_id,p.academic_year,issueId])).rows[0];
   if(Math.round(Number(used.paid)*100)+Math.round(Number(p.amount)*100)>Math.round(Number(i.amount)*100))throw fail('Receipt amount exceeds the remaining purchase due. Keep it as a general payment.',409);
   await c.query('UPDATE extra_fee_payments SET supply_issue_id=$1 WHERE user_email=$2 AND id=$3',[issueId,email,receiptId]);

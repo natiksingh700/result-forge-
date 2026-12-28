@@ -22,7 +22,7 @@ $('materialIssueOpen').onclick=()=>{if(!supplies||type!=='material'||!selected||
 $('uniformIssueOpen').onclick=()=>{if(!supplies||type!=='uniform'||!selected||selected.archived||selected.former)return;supplies.configure(['uniform'],true);supplies.openIssueFor(selected.id);};
 const title=()=>({uniform:'Uniform Fee',exam:'Examination Fee',material:'Material Fee'})[type];
 let materialCatalog=[{name:'Books',items:[]}],catalogSeq=0;
-const labelFor=p=>type==='uniform'?'Size '+p.uniform_size+' × '+p.quantity:type==='material'?p.material_category+' · '+p.material_item+' × '+p.quantity:termName(p.exam_term);
+const labelFor=p=>type==='uniform'?'Item: '+(p.uniform_item||'Not recorded')+' · Size '+p.uniform_size+' × '+p.quantity:type==='material'?p.material_category+' · '+p.material_item+' × '+p.quantity:termName(p.exam_term);
 const selectedPath=()=>type+'/'+encodeURIComponent(selected.id);
 const materialKey=s=>s.class||'__unknown__',materialLabel=k=>k==='__unknown__'?'Class not recorded':k;
 const rows=()=>data.students.filter(s=>(type==='material'?(materialClass===null||materialKey(s)===materialClass):(!$('extraFeeClass').value||s.class===$('extraFeeClass').value))&&[s.name,s.class,s.admission,s.father].join(' ').toLowerCase().includes($('extraFeeSearch').value.trim().toLowerCase()));
@@ -100,6 +100,7 @@ function resetForm(){
  for(const [id,field,show] of [['extraSizeLabel','uniformSize',type==='uniform'],['extraQtyLabel','quantity',type!=='exam'],['extraMaterialCategoryLabel','materialCategory',type==='material'],['extraMaterialItemLabel','materialItem',type==='material'],['extraTermLabel','examTerm',type==='exam']]){
   $(id).classList.toggle('hidden',!show);form.elements[field].disabled=!show;form.elements[field].required=show;
  }
+ $('extraUniformItemLabel').classList.toggle('hidden',type!=='uniform');form.elements.uniformItem.disabled=type!=='uniform';
  if(type==='material'){renderCatalog();$('extraMaterialCategory').value=$('materialCategory').value||'Books';$('extraMaterialCategory').disabled=!!$('materialCategory').value;syncMaterialItems();}
 }
 function renderStudent(){
