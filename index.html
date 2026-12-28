@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="profit-loss.css?v=1">
     <link rel="stylesheet" href="app-layout.css?v=1">
     <link rel="stylesheet" href="payment-settings.css?v=3">
-    <link rel="stylesheet" href="portal.css?v=21"><link rel="stylesheet" href="/supply-ui.css?v=9">
+    <link rel="stylesheet" href="portal.css?v=21"><link rel="stylesheet" href="/supply-ui.css?v=10">
     <link rel="stylesheet" href="premium.css?v=1">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
@@ -1245,7 +1245,7 @@
         <!-- Fee Management View -->
         <div id="feeManagerView" class="hidden no-print" style="width:100%;margin:0;padding:0;">
             <section id="extraFeeView" class="hidden">
-                <header class="page-title"><h2 id="extraFeeTitle">Uniform Fee</h2><p id="extraFeeHint"></p><button type="button" class="btn-secondary" id="extraFeeTransfer"><i class="ph ph-arrows-left-right"></i> Import / Export Fee Data</button></header>
+                <header class="page-title"><h2 id="extraFeeTitle">Uniform Fee</h2><p id="extraFeeHint"></p><div class="extra-fee-header-actions"><button type="button" class="btn-secondary" id="extraAllStudentsOpen">All Students</button><button type="button" class="btn-secondary" id="extraSupplyOpen">Records &amp; Stock</button><button type="button" class="btn-secondary" id="extraFeeTransfer"><i class="ph ph-arrows-left-right"></i> Import / Export Fee Data</button></div></header>
                 <section id="materialCatalogPanel" class="option-card hidden" style="padding:16px;margin:12px 0;border-left:4px solid #3973be;">
                     <h3>Materials &amp; Books</h3><p class="mr-hint">Choose Books or create your own reusable categories. Save multiple book titles or material names within each category.</p>
                     <div class="extra-controls">
@@ -1260,7 +1260,7 @@
                         <button type="button" id="materialSaveItem" class="btn-secondary">Save Item</button>
                     </div><p id="materialCatalogStatus" role="status"></p>
                 </section>
-                <button type="button" class="btn-secondary" id="extraSupplyOpen">Records &amp; Stock</button> <button type="button" id="extraSupplyPurchasesOpen" class="btn-secondary">Sell History</button><section id="extraSupplyPanel" class="rf-supply-root" hidden></section><div class="extra-controls"><label>Academic session<select id="extraFeeYear"></select></label><label id="extraExamEarlierSession" class="hidden">Other session (starting year)<div style="display:flex;gap:6px;"><input id="extraExamSessionInput" type="number" min="1000" step="1" placeholder="e.g. 2025"><button type="button" id="extraExamSessionGo" class="btn-secondary">Open</button></div></label><label>Class filter<select id="extraFeeClass"><option value="">All classes</option></select></label><label>Search student<input id="extraFeeSearch" type="search" placeholder="Name, class or ID"></label></div>
+                <button type="button" id="extraSupplyPurchasesOpen" class="btn-secondary" hidden>Sell History</button><section id="extraSupplyPanel" class="rf-supply-root" hidden></section><div class="extra-controls"><label>Academic session<select id="extraFeeYear"></select></label><label id="extraExamEarlierSession" class="hidden">Other session (starting year)<div style="display:flex;gap:6px;"><input id="extraExamSessionInput" type="number" min="1000" step="1" placeholder="e.g. 2025"><button type="button" id="extraExamSessionGo" class="btn-secondary">Open</button></div></label><label>Class filter<select id="extraFeeClass"><option value="">All classes</option></select></label><label>Search student<input id="extraFeeSearch" type="search" placeholder="Name, class or ID"></label></div>
                 <div class="stats-grid" style="margin:12px 0;"><div class="stat-card"><div class="stat-details"><span class="stat-label">Students shown</span><strong class="stat-value" id="extraStudentCount">0</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Collected</span><strong class="stat-value" id="extraFeeCollected">₹0</strong></div></div><div id="extraExamDueCard" class="stat-card hidden"><div class="stat-details"><span class="stat-label">Examination Fee Due</span><strong class="stat-value" id="extraExamDueTotal">₹0</strong></div></div></div>
                 <p id="extraFeeStatus" role="status"></p>
                 <section id="materialClassFolders" class="hidden"><h3>Choose class</h3><div id="materialClassGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:14px;margin:12px 0;"></div></section>
@@ -1593,7 +1593,7 @@
     <script src="fee-request.js?v=2"></script>
     <script src="professional-receipt.js?v=2"></script><script src="fee-ledger.js?v=1.35"></script><script defer src="fee-office-ui.js?v=4"></script><script defer src="fee-dashboard.js?v=2.2"></script>
     <script src="transport-register.js?v=16"></script>
-    <script src="supply-ui.js?v=12"></script><script src="extra-fee-register.js?v=22.1"></script>
+    <script src="supply-ui.js?v=13"></script><script src="extra-fee-register.js?v=22.2"></script>
     <script src="activity-history.js?v=1.3"></script>
     <script src="money-report.js?v=32"></script>
     <script src="profit-loss.js?v=5"></script>

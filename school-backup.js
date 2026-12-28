@@ -43,6 +43,7 @@ const tables = {
     portal_student_attendance: ['student_id','attendance_date'],
     portal_homework_batches: ['staff_id','request_id'],
     staff_directory_categories: ['category_key'],
+    school_supply_stock_removals: ['id'],
     school_supply_stock: ['id'],
     school_supply_issues: ['id'],
     staff_attendance_people: ['id'],
@@ -206,7 +207,7 @@ module.exports = (route, secret, audit) => {
                 'transport_ledger_payments',
                 'audit_events',
             ].includes(t);
-            const rows = ['rf_student_merges','rf_session_closures','rf_receipt_assets','rf_receipt_archive','regular_class_late_fee_rules','regular_late_fee_rules','portal_roll_numbers','portal_school_config','portal_assignments','portal_homework','portal_exam_marks','portal_result_ptm','portal_daily_reports','portal_class_teachers','portal_student_attendance','portal_homework_batches','school_payment_preferences','transfer_certificates','report_folder_archives','report_cashbook_names','student_session_profiles','student_session_history','transport_route_rates','transport_route_changes','transport_ledger_years','transport_ledger_month_discounts','transport_ledger_month_charges','transport_ledger_payments','extra_fee_payments','exam_fee_amounts','material_fee_catalog','material_fee_balances','school_supply_stock','school_supply_issues','staff_directory_categories','staff_attendance_people','staff_attendance_days','staff_attendance_rules','staff_attendance_schedules','staff_attendance_workdays'].includes(t) && !Object.hasOwn(archive.data,t) ? [] : archive.data[t];
+            const rows = ['rf_student_merges','rf_session_closures','rf_receipt_assets','rf_receipt_archive','regular_class_late_fee_rules','regular_late_fee_rules','portal_roll_numbers','portal_school_config','portal_assignments','portal_homework','portal_exam_marks','portal_result_ptm','portal_daily_reports','portal_class_teachers','portal_student_attendance','portal_homework_batches','school_payment_preferences','transfer_certificates','report_folder_archives','report_cashbook_names','student_session_profiles','student_session_history','transport_route_rates','transport_route_changes','transport_ledger_years','transport_ledger_month_discounts','transport_ledger_month_charges','transport_ledger_payments','extra_fee_payments','exam_fee_amounts','material_fee_catalog','material_fee_balances','school_supply_stock_removals','school_supply_stock','school_supply_issues','staff_directory_categories','staff_attendance_people','staff_attendance_days','staff_attendance_rules','staff_attendance_schedules','staff_attendance_workdays'].includes(t) && !Object.hasOwn(archive.data,t) ? [] : archive.data[t];
             if (!Array.isArray(rows)) throw invalid('Incomplete backup.');
             const cols = (await c.query('SELECT * FROM ' + t + ' LIMIT 0')).fields
                 .map((x) => x.name)
@@ -221,6 +222,8 @@ module.exports = (route, secret, audit) => {
                         skipped++;conflicts.push('Reversal status differs for '+row.receipt_no);continue;
                     }
                 }
+                if(t==='school_supply_stock'&&(await c.query('SELECT 1 FROM school_supply_stock_removals WHERE user_email=$1 AND id=$2',[email,row.id])).rowCount){conflicts.push('Stock '+row.item+' was permanently deleted; not restored.');skipped++;continue;}
+                if(t==='school_supply_stock_removals'&&(await c.query('SELECT 1 FROM school_supply_stock WHERE user_email=$1 AND id=$2',[email,row.id])).rowCount){conflicts.push('Stock '+row.item+' is currently active; removal history not restored.');skipped++;continue;}
                 const converted = await conversionConflict(c,email,t,row);
                 if(converted){conflicts.push(converted);skipped++;continue;}
                 if(t==='extra_fee_payments'&&row.fee_type==='uniform'&&await require('./school-supply').isVoidedUniformReceipt(c,email,row)){conflicts.push('Uniform receipt '+row.receipt_no+' (sale was deleted; not restored)');skipped++;continue;}
