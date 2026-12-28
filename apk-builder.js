@@ -32,7 +32,10 @@ const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
 // website deployment. Paths and bytes are hashed in a deterministic order.
 function nativeRevision(root=path.join(__dirname,'android')){
  const digest=crypto.createHash('sha256');
- function add(rel){const full=path.join(root,rel),stat=fs.statSync(full);if(stat.isDirectory()){for(const n of fs.readdirSync(full).sort())add(path.join(rel,n));}else{digest.update(rel);digest.update('\0');digest.update(fs.readFileSync(full));digest.update('\0');}}
+ function add(rel){const full=path.join(root,rel),stat=fs.statSync(full);if(stat.isDirectory()){for(const n of fs.readdirSync(full).sort())add(path.join(rel,n));}else{digest.update(rel);digest.update('\0');// Branded builds overwrite these three generic manifest values. Normalize
+ // them to the historical template so a generic-only rebrand does not
+ // force a new APK for every school. All native behavior remains hashed.
+ const bytes=fs.readFileSync(full);digest.update(rel==='AndroidManifest.xml'?bytes.toString().replace(/android:versionCode="\d+"/,'android:versionCode="1"').replace(/android:versionName="[\d.]+"/,'android:versionName="1.0.0"').replace(/android:label="[^"]+"/,'android:label="ResultForge"'):bytes);digest.update('\0');}}
  for(const rel of ['AndroidManifest.xml','build-apk.sh','build-branded-apk.sh','res','src'])add(rel);
  return digest.digest('hex');
 }

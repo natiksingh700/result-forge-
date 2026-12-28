@@ -12,7 +12,7 @@ async function call(path,method='GET',body,token,expected=200){const r=await fet
  const studentCred=await api('portal-admin/credential','POST',{role:'student',memberId:pupil,action:'issue'});
  const staffCred=await api('portal-admin/credential','POST',{role:'staff',memberId:staff.id,action:'reveal'});
  const browser=await chromium.launch({executablePath:process.env.CHROME,args:[...(await import('@sparticuz/chromium')).default.args,'--no-sandbox']});
- const opts={viewport:{width:390,height:844},userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.0'};
+ const opts={viewport:{width:390,height:844},userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.0.1'};
  async function context(state){const ctx=await browser.newContext({...opts,storageState:state});await ctx.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());return ctx;}
  async function restoredContext(state,delay=1200){
   const ctx=await context(state);
@@ -41,6 +41,14 @@ async function call(path,method='GET',body,token,expected=200){const r=await fet
   let state=await ctx.storageState();assert(state.cookies.find(c=>c.name==='rf_device_admin'&&c.httpOnly&&c.sameSite==='Strict'&&c.expires>Date.now()/1000+300*86400));await ctx.close();
   ctx=await restoredContext(state);p=await ctx.newPage();let flashes=monitor(p);await openRoot(p);await verifyNoFlash(p,flashes,'#rfAppHub');assert.equal(await p.evaluate(()=>sessionStorage.currentUser),email);
   console.log('PASS Android Admin login survives browser/application restart');
+  // Cookies can outlive localStorage or a remembered-role hint. No login flash
+  // even when a regular browser has only the persistent session cookie.
+  const cookieOnly=await browser.newContext({storageState:{cookies:state.cookies,origins:[]}});
+  await cookieOnly.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
+  await cookieOnly.route('**/api/auth/resume',async r=>{await new Promise(done=>setTimeout(done,1200));await r.continue();});
+  await cookieOnly.addInitScript(()=>{function frame(){const a=document.getElementById('authWrapper');if(a&&!a.hidden&&getComputedStyle(a).display!=='none'&&a.getClientRects().length)console.log('RF_AUTH_FLASH');requestAnimationFrame(frame);}requestAnimationFrame(frame);});
+  const cp=await cookieOnly.newPage(),cf=monitor(cp);await cp.goto(base);await verifyNoFlash(cp,cf,'#mainAppWrapper:not(.hidden)');await cookieOnly.close();
+  console.log('PASS Cookie-only browser restores without login flash');
   await p.goto(base+'role-portal.html?role=staff');await p.fill('[name=rollNumber]',staff.roll_number);await p.fill('#rpPassword',staffCred.password);await p.click('#rpLoginForm button[type=submit]');await p.waitForSelector('#rpChange');await p.fill('#rpNewPassword','SessionPrivate123!');await p.fill('#rpConfirmPassword','SessionPrivate123!');await p.click('#rpChangeForm button[type=submit]');await p.waitForSelector('#rpDashboard');
   state=await ctx.storageState();assert(state.cookies.some(c=>c.name==='rf_device_staff'&&c.httpOnly));await ctx.close();ctx=await restoredContext(state);p=await ctx.newPage();flashes=monitor(p);await openRoot(p);await p.waitForURL(/role=staff/);await verifyNoFlash(p,flashes,'#rpDashboard');assert(p.url().includes('role=staff'));assert((await p.locator('#rpName').innerText()).includes('Session Staff'));
   await p.locator('#rpAppNav [data-view=account]').click();const staffDetails=await p.locator('#rpStaffProfile').innerText();assert(staffDetails.includes('Session Staff')&&staffDetails.includes(staff.roll_number)&&staffDetails.includes('Teacher')&&staffDetails.includes('Staff ID'));
@@ -48,7 +56,7 @@ async function call(path,method='GET',body,token,expected=200){const r=await fet
   await p.goto(base+'role-portal.html?role=student');await p.fill('[name=studentName]','Session Student');await p.fill('[name=fatherName]','Session Father');await p.fill('#rpPassword',studentCred.password);await p.click('#rpLoginForm button[type=submit]');await p.waitForSelector('#rpDashboard');
   state=await ctx.storageState();assert.equal(state.cookies.filter(c=>c.name.startsWith('rf_device_')).length,3);await ctx.close();ctx=await restoredContext(state);p=await ctx.newPage();flashes=monitor(p);await openRoot(p);await p.waitForURL(/role=student/);await verifyNoFlash(p,flashes,'#rpDashboard');assert(p.url().includes('role=student'));assert((await p.locator('#rpName').innerText()).includes('Session Student'));
   // The actual in-app "Update now" action reloads the current portal.
- await p.route('**/api/app-version',r=>r.fulfill({status:200,contentType:'application/json',body:JSON.stringify({revision:'different-release-for-test',apkVersion:'1.0'})}));
+ await p.route('**/api/app-version',r=>r.fulfill({status:200,contentType:'application/json',body:JSON.stringify({revision:'different-release-for-test',apkVersion:'1.0.1'})}));
  await p.evaluate(()=>window.RFCheckAppUpdate());await p.getByRole('button',{name:'Update now'}).waitFor();await p.unroute('**/api/app-version');
  p.once('dialog',d=>d.accept());const nav=p.waitForEvent('framenavigated',{predicate:f=>f===p.mainFrame()});await p.getByRole('button',{name:'Update now'}).click();await nav;
  await verifyNoFlash(p,flashes,'#rpDashboard');
