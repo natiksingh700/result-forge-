@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS regular_late_fee_rules(
  effective_month TEXT NOT NULL CHECK(effective_month~'^\\d{4}-(0[1-9]|1[012])$'),
  amount NUMERIC(12,2) NOT NULL CHECK(amount>=0),due_day INTEGER NOT NULL CHECK(due_day BETWEEN 1 AND 31),
  PRIMARY KEY(user_email,student_id,start_year,effective_month));
+ALTER TABLE regular_late_fee_rules ADD COLUMN IF NOT EXISTS forward_rule BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE regular_late_fee_rules ADD COLUMN IF NOT EXISTS month_override NUMERIC(12,2) CHECK(month_override>=0);
 CREATE TABLE IF NOT EXISTS regular_class_late_fee_rules(
  user_email TEXT NOT NULL,class_key TEXT NOT NULL,start_year INTEGER NOT NULL,
  effective_month TEXT NOT NULL CHECK(effective_month~'^[0-9]{4}-(0[1-9]|1[012])$'),
@@ -38,14 +40,14 @@ function calculate({year,base,admission=0,admissionDate,admissionFirst=false,rul
  const balancesAt=(date,cutoffOnly=false)=>monthlyBalances(year,plan,receipts.filter(p=>p.date<=date).map(p=>({payment_date:p.date,billing_month:p.billing_month,id:p.id,payment_time:p.payment_time,amount:p.amount/100})),cutoffOnly?monthDiscounts.filter(d=>schedule.find(m=>m.month.slice(5)===d.month)?.month<=date.slice(0,7)):monthDiscounts);
  const months=schedule.map(({month,installment,discount},i)=>{
   const charge=admissionFirst?(i===0?cents(admission)/100:0):null,parts=admissionFirst?{admission_charge:charge,regular_charge:(cents(installment)-cents(charge))/100}:{};
-  const rule=[...sorted].reverse().find(r=>r.effective_month<=month);
+  const rule=sorted.find(r=>r.scope==='month'&&r.effective_month===month)||[...sorted].reverse().find(r=>r.scope!=='month'&&r.effective_month<=month);
   const [y,m]=month.split('-').map(Number),dueDay=new Date(Date.UTC(y,m,0)).getUTCDate();
   const cutoff=month+'-'+String(dueDay).padStart(2,'0');
   if(!rule)return {month,installment,discount,...parts,due_date:cutoff,late_fee:0,configured:false};
   const unpaid=cents(balancesAt(cutoff,true).months.find(m=>m.month===month)?.due);
   // One charge after a month's deadline, not a daily or compound fine.
   const late=today>cutoff&&unpaid>0?cents(rule.amount):0;penalty+=late;
-  return {month,installment,discount,...parts,due_date:cutoff,late_fee:late/100,configured:true,unpaid_at_cutoff:unpaid/100,rate:Number(rule.amount)};
+  return {month,installment,discount,...parts,due_date:cutoff,late_fee:late/100,configured:true,unpaid_at_cutoff:unpaid/100,rate:Number(rule.amount),rule_scope:rule.scope||'student'};
  });
  // Same month allocation used for transport: cash recorded in a month
  // covers that installment first; remaining advance/late tuition cash covers
@@ -65,10 +67,11 @@ function policiesForYear(policies,key,year){
 }
 async function rulesFor(c,email,sid=null,year=null){
  const [r,policies]=await Promise.all([
- c.query('SELECT student_id,start_year,effective_month,amount,due_day FROM regular_late_fee_rules WHERE user_email=$1 AND ($2::text IS NULL OR student_id=$2) AND ($3::int IS NULL OR start_year=$3) ORDER BY effective_month',[email,sid,year]),
+ c.query('SELECT student_id,start_year,effective_month,amount,due_day,forward_rule,month_override FROM regular_late_fee_rules WHERE user_email=$1 AND ($2::text IS NULL OR student_id=$2) AND ($3::int IS NULL OR start_year=$3) ORDER BY effective_month',[email,sid,year]),
  classPolicies(c,email,year)
  ]);
- if(!policies.length)return r.rows;
+ const recurring=r.rows.filter(x=>x.forward_rule!==false).map(x=>({...x,scope:'student'})),overrides=r.rows.filter(x=>x.month_override!=null).map(x=>({student_id:x.student_id,start_year:x.start_year,effective_month:x.effective_month,amount:x.month_override,due_day:31,scope:'month'}));
+ if(!policies.length)return [...recurring,...overrides];
  // Active class and previous session class snapshots: no other school and no
  // invented class for historical receipts without a saved enrollment.
  const roster=(await c.query(`SELECT s.id AS student_id,p.start_year,s."classSection" AS class_section
@@ -79,8 +82,8 @@ async function rulesFor(c,email,sid=null,year=null){
  for(const s of roster)for(const p of policiesForYear(policies,academic.normalizeClass(s.class_section),s.start_year)){
   const x={...p,student_id:s.student_id,scope:'class'};map.set(key(x),x);
  }
- for(const x of r.rows)map.set(key(x),{...x,scope:'student'});
- return [...map.values()].sort((a,b)=>a.effective_month.localeCompare(b.effective_month));
+ for(const x of recurring)map.set(key(x),x);
+ return [...map.values(),...overrides].sort((a,b)=>a.effective_month.localeCompare(b.effective_month));
 }
 async function classData(c,email,year,students){
  if(year==null)return;
@@ -128,12 +131,15 @@ async function enforcePayment(c,email,sid,year,date,amount,component){
  const bad=message=>Object.assign(new Error(message),{status:400});
  if(component==='late_fee'&&(!due||cents(amount)>due))throw bad(due?'Late fee payment cannot exceed the unpaid late fee of ₹'+(due/100)+'.':'No late fee is due on this payment date.');
  if(component==='regular'&&due>0)throw bad('Pay the pending Late Fee of ₹'+(due/100)+' first. Then submit regular fee.');
+ return bal;
 }
 function install(route,audit){
  route('put','fee-ledger/late-fee-rules',async(c,email,body,req)=>{
   const school=require('./school-data'),bad=(message,status=400)=>Object.assign(new Error(message),{status});
   const year=Number(body.year),month=String(body.effectiveMonth||''),due=31,amount=Number(body.amount),classKey=body.classKey==null?null:academic.normalizeClass(body.classKey);
+  const monthOnly=body.monthOnly===true;
   let ids=body.studentIds;
+  if(monthOnly&&(classKey!==null||!Array.isArray(ids)||ids.length!==1))throw bad('Choose one student and one fee month.');
   if(year!==academic.yearForDate()||!sessionMonths(year).includes(month)||!school.money(body.amount)||amount<0||amount>1000000||classKey!==null&&(!classKey||classKey.length>80)||!Array.isArray(ids)||(!ids.length&&!classKey)||ids.length>5000||ids.some(id=>typeof id!=='string'||!id)||new Set(ids).size!==ids.length)throw bad('Choose valid current-session students, start month and late fee.');
   let owned;
   if(classKey){
@@ -146,13 +152,15 @@ function install(route,audit){
    owned=(await c.query('SELECT s.id,s."studentName",s."classSection" FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND s.id=ANY($2::text[]) AND NOT p.completed AND p.start_year=$3',[email,ids,year])).rows;
    if(owned.length!==ids.length)throw bad('One or more students are not active in this school.',404);
   }
+  if(monthOnly)await school.validateFeeAllocation(c,email,ids[0],academic.yearLabel(year),month.slice(5));
   const old=(await c.query('SELECT * FROM regular_late_fee_rules WHERE user_email=$1 AND start_year=$2 AND effective_month=$3 AND student_id=ANY($4::text[])',[email,year,month,ids])).rows;
   // A deliberate class-wide Save replaces that month's rule for existing
   // students, while the stored class default is inherited by new arrivals.
-  if(ids.length)await c.query(`INSERT INTO regular_late_fee_rules(user_email,student_id,start_year,effective_month,amount,due_day)
+  if(monthOnly)await c.query(`INSERT INTO regular_late_fee_rules(user_email,student_id,start_year,effective_month,amount,due_day,forward_rule,month_override) VALUES($1,$2,$3,$4,0,31,false,$5) ON CONFLICT(user_email,student_id,start_year,effective_month) DO UPDATE SET month_override=excluded.month_override`,[email,ids[0],year,month,amount]);
+  else if(ids.length)await c.query(`INSERT INTO regular_late_fee_rules(user_email,student_id,start_year,effective_month,amount,due_day)
    SELECT $1,x,$2,$3,$4,$5 FROM unnest($6::text[]) AS x
-   ON CONFLICT(user_email,student_id,start_year,effective_month) DO UPDATE SET amount=excluded.amount,due_day=excluded.due_day`,[email,year,month,amount,due,ids]);
-  await audit(req,{category:'fee',action:'edited',entityType:'regular_late_fee_rule',entityId:classKey|| (ids.length===1?ids[0]:month),studentId:!classKey&&ids.length===1?ids[0]:null,studentName:!classKey&&ids.length===1?owned[0].studentName:null,classSection:classKey||(ids.length===1?owned[0].classSection:null),summary:'Regular fee late charge: ₹'+amount+' per overdue month after month end · effective '+month+' · '+(classKey?'Class '+classKey+' · ':'')+ids.length+' student(s)',beforeData:old,afterData:{classKey,studentIds:ids,year,month,amount,due}},c);
+   ON CONFLICT(user_email,student_id,start_year,effective_month) DO UPDATE SET amount=excluded.amount,due_day=excluded.due_day,forward_rule=true,month_override=NULL`,[email,year,month,amount,due,ids]);
+  await audit(req,{category:'fee',action:'edited',entityType:'regular_late_fee_rule',entityId:classKey|| (ids.length===1?ids[0]:month),studentId:!classKey&&ids.length===1?ids[0]:null,studentName:!classKey&&ids.length===1?owned[0].studentName:null,classSection:classKey||(ids.length===1?owned[0].classSection:null),summary:'Regular fee late charge: ₹'+amount+(monthOnly?' for this overdue month only · ':' per overdue month after month end · effective ')+month+' · '+(classKey?'Class '+classKey+' · ':'')+ids.length+' student(s)',beforeData:old,afterData:{classKey,studentIds:ids,year,month,amount,due,monthOnly}},c);
   return {success:true,count:ids.length,classKey};
  });
 }
