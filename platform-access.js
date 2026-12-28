@@ -33,6 +33,14 @@ async function assertActive(db,email){
  if(p.access_status==='expired')throw fail('Your school subscription has expired. Contact ResultForge Support to renew it.',423,'SCHOOL_ACCESS_BLOCKED');
  return p;
 }
+// Revalidate authenticated mutations that waited for the school lock: a
+// password reset, suspension or account deletion can commit while waiting.
+async function assertAdminSession(db,email,sid){
+ const r=await db.query(`SELECT 1 FROM admin_device_sessions s JOIN users u ON LOWER(u.email)=s.user_email
+  WHERE s.token_hash=$1 AND s.user_email=$2 AND s.expires_at>now() AND s.password_hash=u.password_hash`,[sid,email]);
+ if(!r.rowCount)throw fail('Session ended. Please sign in again.',401);
+ return assertActive(db,email);
+}
 const validLimit=x=>x===null||Number.isSafeInteger(x)&&x>=0&&x<=1000000;
 const planKeys=['basic','standard','premium'];
 const validDate=x=>x===null||typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&!isNaN(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x&&x>='2000-01-01';
@@ -87,4 +95,4 @@ async function applyPlan(pool,body,features){
   return {ok:true,planKey};
  });
 }
-module.exports={schema,status,schoolColumns,assertActive,plans,saveTemplate,updateAccess,applyPlan,setLimit,target,txn,validLimit};
+module.exports={schema,status,schoolColumns,assertActive,assertAdminSession,plans,saveTemplate,updateAccess,applyPlan,setLimit,target,txn,validLimit};

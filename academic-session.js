@@ -121,13 +121,9 @@ async function enroll(c,email,id,newAdmission,target=yearForDate(),date=undefine
  if(knownYear!==null&&(!Number.isInteger(knownYear)||knownYear<1000||knownYear>target||newAdmission&&knownYear!==target))
   throw schoolError('Choose a valid admission academic session.');
  if(newAdmission&&date!==undefined&&(date===null||date===''))throw schoolError('Actual admission date is required for a new admission.');
- const rawDate=date;
  date=admissionDate(date,knownYear);
  const previous=(await c.query('SELECT admission_year,admission_date::text FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[email,id])).rows[0];
- if(previous){
-  if(rawDate!==undefined&&previous.admission_date!==date)await setAdmission(c,email,id,undefined,rawDate);
-  return;
- }
+ if(previous)throw Object.assign(schoolError('This student ID belongs to a previously deleted pupil. Restore their signed school backup, or add the new pupil with a new ID.'),{status:409});
  await validateAdmissionChange(c,email,id,null,{admission_year:knownYear,admission_date:date});
  await c.query(`INSERT INTO student_session_profiles(user_email,student_id,start_year,admission_year,admission_date) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,[email,id,target,knownYear,date]);
 }

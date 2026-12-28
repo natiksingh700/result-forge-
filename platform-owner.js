@@ -59,19 +59,22 @@ function renderTemplates(){const sel=$('templatePlan'),previous=sel.value;sel.re
 $('templatePlan').onchange=renderTemplates;
 $('planTemplateForm').onsubmit=async e=>{e.preventDefault();if(busy)return;const v=id=>$(id).value===''?null:Number($(id).value),planKey=$('templatePlan').value,lockedFeatures=[...$('templateFeatures').querySelectorAll('input:checked')].map(x=>x.value);if(!confirm('Save '+planName(planKey)+' template? Existing schools will not change until you explicitly apply this plan again.'))return;busy=true;$('saveTemplate').disabled=true;try{await api('/plan-template','PUT',{planKey,studentLimit:v('templateStudentLimit'),staffLimit:v('templateStaffLimit'),lockedFeatures});$('status').textContent='Plan template saved.';await refresh();}catch(e){$('status').textContent=e.message;}finally{busy=false;$('saveTemplate').disabled=false;renderFeatures();}};
 function brandPreview(){const root=$('brandPreview');root.style.background='linear-gradient(125deg,'+$('brandPrimary').value+','+$('brandAccent').value+')';$('brandPreviewName').textContent=$('brandName').value||'School name';}
-let brandPendingLogo,brandSchool='',brandSlugAuto=false;
+let brandPendingLogo,brandSchool='',brandSlugAuto=false,brandDirty=false;
 const makeBrandSlug=(name,id)=>((name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,34).replace(/-$/,'')||'school')+'-'+id);
-function renderBranding(s){
+function renderBranding(s,preserveDraft=false){
  if(!s)return;
- const b=s.branding;brandSchool=s.email;brandPendingLogo=undefined;$('brandLogo').value='';$('brandRemoveLogo').checked=false;
+ const b=s.branding,keepDraft=preserveDraft&&brandSchool===s.email&&brandDirty;
+ if(!keepDraft){brandDirty=false;brandSchool=s.email;brandPendingLogo=undefined;$('brandLogo').value='';$('brandRemoveLogo').checked=false;
  $('brandEnabled').checked=!!b?.enabled;$('brandName').value=b?.display_name||s.name;
  $('brandSlug').value=b?.slug||makeBrandSlug(s.name,s.id);$('brandSlug').readOnly=!!b;brandSlugAuto=!b;
  $('brandPrimary').value=b?.primary_color||'#15365f';$('brandAccent').value=b?.accent_color||'#235fe2';$('brandDomain').value=b?.custom_domain||'';$('brandAPKUrl').value=b?.apk_download_url&&!b.apk_download_url.startsWith('https://result-forge.onrender.com/')?b.apk_download_url:'';$('brandAPKVersion').value=b?.apk_version||'';
- const link=location.origin+'/school/'+(b?.slug||'')+'/';$('brandPreviewLogo').src=b?.enabled&&b?.has_logo?link+'brand-logo':'/school-mark.svg';
+ }
+ const link=location.origin+'/school/'+(b?.slug||'')+'/';if(!keepDraft)$('brandPreviewLogo').src=b?.enabled&&b?.has_logo?link+'brand-logo':'/school-mark.svg';
  $('brandLinks').hidden=!b?.enabled;$('brandAPKLinks').hidden=!b?.enabled;$('brandAPKStatus').textContent=b?.apk_ready?(b.apk_hosted?'Published · Hosted by ResultForge · Version ':'Published · External download · Version ')+b.published_apk_version:'Not published yet · The link will activate when the signed school APK is ready.';$('brandAPKLink').href=b?.apk_ready?link+'download/android.apk':'#';$('brandAPKLink').textContent=link+'download/android.apk';$('brandAPKLink').setAttribute('aria-disabled',String(!b?.apk_ready));$('copyBrandAPK').disabled=!b?.apk_ready;$('brandPortalLink').href=link;$('brandPortalLink').textContent=link;
  $('brandDomainHint').textContent=b?.custom_domain?'Configured hostname: '+b.custom_domain+' (DNS/TLS must be set up separately).':'No custom domain required for this link.';
  $('saveBranding').disabled=busy;const build=b?.generated_apk;$('saveAndBuildAPK').disabled=busy||build?.status==='building';$('brandBuildAPK').disabled=busy||!b?.enabled||!b?.apk_builder_ready||build?.status==='building';$('brandBuildAPK').textContent=build?.status==='building'?'Building APK…':b?.apk_ready?'Generate updated APK':'Generate APK';$('brandBuildStatus').textContent=build?.status==='building'?'Building and signing the school app…':build?.status==='failed'?(build.error||'Build failed. Try again.'):b?.apk_builder_ready?(b?.apk_ready?'APK published and ready to share.':'Ready to generate a signed APK.'):'Build tools are not ready. Try again later.';brandPreview();if(build?.status==='building')pollAPK();
 }
+$('brandingForm').addEventListener('input',()=>{brandDirty=true;});$('brandingForm').addEventListener('change',()=>{brandDirty=true;});
 for(const id of ['brandPrimary','brandAccent'])$(id).addEventListener('input',brandPreview);$('brandName').addEventListener('input',()=>{const s=currentSchool();if(s&&brandSlugAuto&&!s.branding)$('brandSlug').value=makeBrandSlug($('brandName').value,s.id);brandPreview();});$('brandSlug').addEventListener('input',()=>{brandSlugAuto=false;});
 $('brandLogo').onchange=async()=>{const f=$('brandLogo').files[0],target=brandSchool;if(!f)return;if(f.size>250*1024||!['image/png','image/jpeg'].includes(f.type)){$('status').textContent='Choose a PNG/JPEG logo no larger than 250 KB.';$('brandLogo').value='';return;}const reader=new FileReader();reader.onload=()=>{if(target!==brandSchool)return;brandPendingLogo=reader.result;$('brandPreviewLogo').src=reader.result;$('brandRemoveLogo').checked=false;};reader.readAsDataURL(f);};
 $('brandRemoveLogo').onchange=()=>{if($('brandRemoveLogo').checked){brandPendingLogo=null;$('brandLogo').value='';$('brandPreviewLogo').src='/school-mark.svg';}else brandPendingLogo=undefined;};
@@ -90,7 +93,7 @@ let apkPolling=false;
 async function pollAPK(){
  if(apkPolling)return;apkPolling=true;
  try{
-  for(let i=0;i<150;i++){await new Promise(r=>setTimeout(r,4000));const next=await api('/schools');model.schools=next.schools;const building=model.schools.some(s=>s.branding?.generated_apk?.status==='building');renderSchools();if(currentSection==='schools'&&currentDetail==='branding')renderBranding(currentSchool());if(!building){$('status').textContent='School APK build finished. Check the school’s download status.';return;}}
+  for(let i=0;i<150;i++){await new Promise(r=>setTimeout(r,4000));const next=await api('/schools');model.schools=next.schools;const building=model.schools.some(s=>s.branding?.generated_apk?.status==='building');renderSchools();if(currentSection==='schools'&&currentDetail==='branding')renderBranding(currentSchool(),true);if(!building){$('status').textContent='School APK build finished. Check the school’s download status.';return;}}
  }catch(e){$('status').textContent=e.message;}finally{apkPolling=false;}
 }
 $('brandBuildAPK').onclick=async()=>{const s=currentSchool();if(!s?.branding?.enabled||busy||!confirm('Generate and publish a signed Android APK for '+s.name+' using saved branding?'))return;busy=true;$('brandBuildAPK').disabled=true;try{await api('/build-apk','POST',{email:s.email,schoolId:s.id});$('status').textContent='Android build started. The link will activate automatically when it is ready.';await refresh();pollAPK();}catch(e){$('status').textContent=e.message;}finally{busy=false;renderBranding(currentSchool());}};

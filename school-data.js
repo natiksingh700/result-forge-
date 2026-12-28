@@ -7,16 +7,13 @@ const dateOK = (s) =>
     /^[1-9]\d{3}-\d\d-\d\d$/.test(s) &&
     Number.isFinite(Date.parse(s)) &&
     new Date(s).toISOString().slice(0, 10) === s;
-const dobOK = (s) =>
-    !s ||
-    dateOK(
-        String(s)
-            .trim()
-            .replace(/^(\d\d)[/. -](\d\d)[/. -](\d{4})$/, '$3-$2-$1'),
-    );
+const normalizedDob = value=>String(value??'').trim().replace(/^(\d\d)[/. -](\d\d)[/. -](\d{4})$/,'$3-$2-$1');
+const dobOK = value=>!value||(dateOK(normalizedDob(value))&&normalizedDob(value)<=todayInIndia());
+const birthBeforeAdmission=(dob,admission)=>!dob||!admission||!dateOK(normalizedDob(dob))||!dateOK(admission)||normalizedDob(dob)<admission;
 const yearOK = (y) => {
+    if(typeof y!=='string')return false;
     const parts = /^(\d{4})\s*[-–/]\s*(\d{2}|\d{4})$/.exec(y);
-    return !!parts && String(Number(parts[1]) + 1).endsWith(parts[2]);
+    return !!parts && Number(parts[1])>=1000 && Number(parts[1])<9999 && String(Number(parts[1]) + 1).endsWith(parts[2]);
 };
 const academicYearForDate = (date) => {
     if (!dateOK(date)) throw bad('Choose a valid payment date.');
@@ -43,7 +40,7 @@ const onOrAfterSessionStart = (date, year) =>
     dateOK(date) &&
     yearOK(year) &&
     date >= year.slice(0, 4) + '-04-01'; // Late receipts may settle an earlier session.
-const money = (x) => /^\d{1,10}(\.\d{1,2})?$/.test(String(x));
+const money = (x) => ['string','number'].includes(typeof x) && /^\d{1,10}(\.\d{1,2})?$/.test(String(x));
 const tidy = (s) =>
     String(s || '')
         .normalize('NFC')
@@ -90,6 +87,7 @@ async function validateStudentReceipt(c, email, sid, date, year) {
 async function validateFeeAllocation(c,email,sid,year,month=null) {
     if(!yearOK(year)||month!==null&&!/^(0[1-9]|1[012])$/.test(month))throw bad('Choose a valid academic year and month.');
     const start=Number(year.slice(0,4));
+    if(start>Number(currentAcademicYear().slice(0,4)))throw bad('Choose the current or a previous academic year.');
     const profile=await feeAdmissionProfile(c,email,sid);
     assertEnrolledSession(profile,year);
     if(profile?.admission_year!=null&&start<Number(profile.admission_year)||
@@ -114,6 +112,10 @@ CREATE TABLE IF NOT EXISTS school_records (
 CREATE TABLE IF NOT EXISTS school_salaries (
  user_email TEXT NOT NULL, party TEXT NOT NULL, name TEXT NOT NULL, staff_ref TEXT NOT NULL,
  period TEXT NOT NULL, amount NUMERIC(12,2) NOT NULL CHECK(amount>=0), PRIMARY KEY(user_email,party,period));
+-- Preserve historical person identities on salary configuration rows, so a
+-- signed backup made before a rename or staff link cannot recreate the old
+-- obligation. These aliases survive ordinary activity-history clearing.
+ALTER TABLE school_salaries ADD COLUMN IF NOT EXISTS former_parties TEXT[] NOT NULL DEFAULT '{}';
 ALTER TABLE report_entries ADD COLUMN IF NOT EXISTS staff_ref TEXT NOT NULL DEFAULT '',
  ADD COLUMN IF NOT EXISTS pay_kind TEXT NOT NULL DEFAULT '', ADD COLUMN IF NOT EXISTS period TEXT NOT NULL DEFAULT '',
  ADD COLUMN IF NOT EXISTS party_type TEXT, ADD COLUMN IF NOT EXISTS expense_category TEXT, ADD COLUMN IF NOT EXISTS salary_excluded BOOLEAN NOT NULL DEFAULT FALSE;
@@ -161,22 +163,26 @@ async function transaction(pool, fn) {
 const hash = (obj) => crypto.createHash('sha256').update(JSON.stringify(obj)).digest('hex');
 
 function normalize(row) {
-    const year = tidy(row.academicYear ?? row.academic_year);
-    const date = String(row.paymentDate ?? row.payment_date ?? '');
+    const rawYear = row.academicYear ?? row.academic_year;
+    const year = typeof rawYear==='string'?tidy(rawYear):'';
+    const date = row.paymentDate ?? row.payment_date ?? '';
     const time = row.paymentTime ?? row.payment_time ?? '12:00';
     const amount = row.amount;
     const mode = row.paymentMode ?? row.payment_mode;
     const voucher = row.voucherData || row.voucher_data || null;
-    const ref = row.transactionId || row.transaction_id || null;
-    const remarks = row.remarks || null;
+    const rawRef = row.transactionId ?? row.transaction_id ?? null, rawRemarks=row.remarks??null;
+    const scalarText=x=>x===null||['string','number'].includes(typeof x);
+    const ref = rawRef===null||rawRef===''?null:String(rawRef);
+    const remarks = rawRemarks===null||rawRemarks===''?null:String(rawRemarks);
     if (
         !onOrAfterSessionStart(date, year) ||
-        !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) ||
+        typeof time!=='string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) ||
+        !scalarText(rawRef)||!scalarText(rawRemarks)||
         !money(amount) ||
         Number(amount) <= 0 ||
         !['Cash', 'UPI', 'Bank Transfer', 'Cheque', 'Card', 'Other'].includes(mode) ||
         (voucher &&
-            (!/^data:(image\/(png|jpeg|jpg|webp)|application\/pdf);base64,[A-Za-z0-9+/]+=*$/.test(voucher) ||
+            (typeof voucher!=='string'||!/^data:(image\/(png|jpeg|jpg|webp)|application\/pdf);base64,[A-Za-z0-9+/]+=*$/.test(voucher) ||
                 voucher.length > 12 * 1024 * 1024)) ||
         [ref, remarks, mode, year].some((value) => String(value).includes('\0')) ||
         String(ref).length > 120 ||
@@ -340,6 +346,9 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
                 const email = req.user.email;
                 const out = await transaction(pool, async (c) => {
                     await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [email]);
+                    await require('./platform-access').assertAdminSession(c,email,req.user.sid);
+                    const platform=require('./platform-control'),feature=platform.adminFeature(decodeURIComponent(req.path),req.method);
+                    if(feature)await platform.assertUnlocked(c,email,feature);
                     if(method!=='get'&&(path.startsWith('fee-ledger/')||path.startsWith('transport-ledger/')))
                         await require('./academic-session').ensure(c,email);
                     return fn(c, email, req.body || {}, req);
@@ -352,6 +361,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
                 if (!e.status) console.error('School operation failed', e.code || e.message);
                 res.status(e.status || 500).json({
                     error: e.status ? e.message : 'Operation failed. No changes committed.',
+                    ...(e.code==='SCHOOL_ACCESS_BLOCKED'?{code:e.code}:{}),
                     ...e.counts,
                 });
             }
@@ -605,7 +615,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
                 await c.query('UPDATE report_entries SET name=$4,version=version+1 WHERE user_email=$1 AND name=$2 AND staff_ref=$3 AND name<>$4',[email,row.name,row.staff_ref,newName]);
             }
             // Salary primary keys use normalized names; preserve every period and amount.
-            await c.query('UPDATE school_salaries SET party=$3,name=$4 WHERE user_email=$1 AND party=$2',[email,JSON.stringify([name.toLowerCase(),ref.toLowerCase()]),updatedParty,newName]);
+            await c.query('UPDATE school_salaries SET party=$3,name=$4,former_parties=CASE WHEN party=$3 OR party=ANY(former_parties) THEN former_parties ELSE array_append(former_parties,party) END WHERE user_email=$1 AND party=$2',[email,JSON.stringify([name.toLowerCase(),ref.toLowerCase()]),updatedParty,newName]);
         }else{
             for(const row of matching)await c.query('UPDATE report_entries SET expense_category=$3,version=version+1 WHERE user_email=$1 AND expense_category=$2 AND expense_category<>$3',[email,row.name,newName]);
         }
@@ -629,7 +639,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
         const salaryCount=(await c.query('SELECT count(*)::int AS n FROM school_salaries WHERE user_email=$1 AND party=$2',[email,oldParty])).rows[0].n;
         if(!rows.length&&!salaryCount)throw staffFinance.error('The existing folder was not found.',404);
         let changed=0;for(const row of rows)changed+=(await c.query("UPDATE report_entries SET name=$4,staff_ref=$5,party_type='staff',version=version+1 WHERE user_email=$1 AND name=$2 AND staff_ref=$3",[email,row.name,row.staffRef,target.name,target.staffRef])).rowCount;
-        await c.query('UPDATE school_salaries SET party=$3,name=$4,staff_ref=$5 WHERE user_email=$1 AND party=$2',[email,oldParty,newParty,target.name,target.staffRef]);
+        await c.query('UPDATE school_salaries SET party=$3,name=$4,staff_ref=$5,former_parties=CASE WHEN party=$3 OR party=ANY(former_parties) THEN former_parties ELSE array_append(former_parties,party) END WHERE user_email=$1 AND party=$2',[email,oldParty,newParty,target.name,target.staffRef]);
         await c.query('UPDATE report_folder_archives SET folder_key=$3,name=$4,staff_ref=$5 WHERE user_email=$1 AND folder_key=$2',[email,oldKey,newKey,target.name,target.staffRef]);
         await writeAuditEvent(req,{category:'report',action:'edited',entityType:'report_folder',entityId:newKey,summary:'Staff folder linked to registered ID '+target.staffRef,beforeData:source,afterData:{name:target.name,staffRef:target.staffRef,entries:changed,salaries:salaryCount}},c);
         return {success:true,name:target.name,staffRef:target.staffRef,entries:changed,salaries:salaryCount};
@@ -685,4 +695,4 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
     require('./extra-fee-data').install(route,writeAuditEvent);
     require('./school-backup')(route, secret, writeAuditEvent);
 }
-module.exports = { importedStudentSnapshot,migration, install, normalizeFeePayment:normalize, money, dateOK, dobOK, yearOK, tidy, transaction, ensureAcademicYear, currentAcademicYear, academicYearForDate, todayInIndia, validateStudentReceipt, validateFeeAllocation, reportFolderKey, folderArchiveSchema, cashbookNameSchema };
+module.exports = { importedStudentSnapshot,migration, install, normalizeFeePayment:normalize, money, dateOK, dobOK, birthBeforeAdmission, yearOK, tidy, transaction, ensureAcademicYear, currentAcademicYear, academicYearForDate, todayInIndia, validateStudentReceipt, validateFeeAllocation, reportFolderKey, folderArchiveSchema, cashbookNameSchema };

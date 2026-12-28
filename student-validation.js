@@ -5,6 +5,15 @@
 const tidy = value => String(value ?? '').normalize('NFKC').trim().replace(/\s+/gu,' ');
 const normalized = value => tidy(value).toLowerCase();
 const admissionKey = value => normalized(value).replace(/\s+/gu,'');
+const recognizedClasses=new Set(['PG','LKG','UKG','1ST','2ND','3RD','4TH','5TH','6TH','7TH','8TH','9TH','10TH','11TH','12TH']);
+const classIdentity=value=>{
+    const raw=tidy(value).toUpperCase(),section=raw.match(/(?:\s+|[-/]\s*)([A-Z])$/);
+    const stem=section?raw.slice(0,section.index).trim():raw;
+    const canonical=require('./academic-session').normalizeClass(stem);
+    // Match the same academic class aliases used by fee and promotion logic,
+    // but keep genuine distinct sections and custom class labels separate.
+    return recognizedClasses.has(canonical)&&!/[/-]/.test(stem)?canonical+(section?' '+section[1]:''):normalized(raw);
+};
 const meta = row => {
     if (!row) return {};
     if (row.resultData && typeof row.resultData === 'object') return row.resultData;
@@ -26,7 +35,7 @@ function admissionNumber(value) {
     return String(value).trim();
 }
 function keys(row) {
-    const name=normalized(row.studentName), cls=normalized(row.classSection);
+    const name=normalized(row.studentName), cls=classIdentity(row.classSection);
     return {
         identity: name && cls ? JSON.stringify([name,cls,normalized(row.fatherName),normalized(row.motherName)]) : '',
         admission:admissionKey(admissionOf(row))

@@ -864,8 +864,10 @@ async function requireAuth(req, res, next) {
             // applies each missed session exactly once before returning the roster.
             dbReady.then(()=>school.transaction(pool,async c=>{
                 await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[req.user.email]);
+                await platformAccess.assertAdminSession(c,req.user.email,req.user.sid);
+                if(feature)await platform.assertUnlocked(c,req.user.email,feature);
                 await academic.ensure(c,req.user.email);
-            })).then(()=>next()).catch(err=>{console.error('Academic rollover failed:',err.code||err.message);res.status(503).json({error:'Academic session could not be synchronized. Refresh and retry.'});});
+            })).then(()=>next()).catch(err=>{if(err.status)return res.status(err.status).json({error:err.message,code:err.code==='SCHOOL_ACCESS_BLOCKED'?err.code:undefined});console.error('Academic rollover failed:',err.code||err.message);res.status(503).json({error:'Academic session could not be synchronized. Refresh and retry.'});});
             return;
         }
         next();
@@ -1290,7 +1292,6 @@ app.patch('/api/students/:id', requireAuth, async (req, res) => {
         try{contactMeta.admitCardNo=studentValidation.admissionNumber(req.body.admitCardNo);}catch(err){return res.status(400).json({error:err.message});}
     }
 
-    if(!school.dobOK(dob)) return res.status(400).json({error:'Enter a valid date of birth.'});
     if (typeof studentName!=='string'||!studentName.trim()||typeof classSection!=='string'||!classSection.trim()) {
         return res.status(400).json({ error: "Student name and class are required." });
     }
@@ -1306,9 +1307,11 @@ app.patch('/api/students/:id', requireAuth, async (req, res) => {
             const profile=(await c.query('SELECT start_year,admission_year,admission_date::text,completed FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[user_email,studentId])).rows[0];
             if(!profile)return {rowCount:0,rows:[]};
             if(req.body.academicYearStart!=null&&Number(req.body.academicYearStart)!==profile.start_year)return {stale:true};
-            const previous=new Map((await c.query('SELECT id,"studentName","classSection","fatherName","motherName",address,"resultData" FROM students WHERE user_email=$1',[user_email])).rows.map(row=>[String(row.id),row]));
+            const previous=new Map((await c.query('SELECT id,"studentName","classSection","fatherName","motherName",address,dob,"resultData" FROM students WHERE user_email=$1',[user_email])).rows.map(row=>[String(row.id),row]));
             const old=previous.get(String(studentId));
             if(!old)return {rowCount:0,rows:[]};
+            const nextDob=dob===undefined?old.dob:dob||'',dobChanged=nextDob!==old.dob;
+            if(dobChanged&&!school.dobOK(nextDob))throw Object.assign(Error('Enter a valid date of birth, not a future date.'),{studentValidation:true});
             const proposed={...old,studentName,classSection,fatherName:fatherName||'',motherName:motherName||'',
                 resultData:JSON.stringify({...JSON.parse(old.resultData||'{}'),...contactMeta})};
             try{studentValidation.validateRoster([...previous.values()].map(row=>row.id===studentId?proposed:row),previous,{strictId:String(studentId)});}
@@ -1324,13 +1327,14 @@ app.patch('/api/students/:id', requireAuth, async (req, res) => {
                  "resultData" = COALESCE("resultData"::jsonb, '{}'::jsonb) || jsonb_build_object('panId', $6::text, 'studentPen', $6::text) || CASE WHEN $9::boolean IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('usesTransport',$9::boolean) END || $11::jsonb
              WHERE id = $7 AND user_email = $8
              RETURNING id,address,"classSection","resultData"`,
-            [studentName.trim(), classSection, (fatherName || '').trim(), (motherName || '').trim(), dob || '', (panId || '').trim().toUpperCase(), studentId, user_email, usesTransport??null,contactAddress??null,JSON.stringify(contactMeta)]
+            [studentName.trim(), classSection, (fatherName || '').trim(), (motherName || '').trim(), nextDob, (panId || '').trim().toUpperCase(), studentId, user_email, usesTransport??null,contactAddress??null,JSON.stringify(contactMeta)]
             );
             if(updated.rowCount){
                 await require('./transport-data').recordRouteChange(c,user_email,{...old,completed:profile.completed},{...updated.rows[0],completed:profile.completed},profile.start_year);
                 await academic.setAdmission(c,user_email,studentId,req.body.newAdmission,req.body.admissionDate);
             }
             updated.profile=(await c.query('SELECT start_year AS "academicYearStart",admission_year AS "admissionYearStart",admission_date::text AS "admissionDate",completed AS "academicCompleted" FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[user_email,studentId])).rows[0];
+            if((dobChanged||updated.profile?.admissionDate!==profile.admission_date)&&!school.birthBeforeAdmission(nextDob,updated.profile?.admissionDate))throw Object.assign(Error('Date of birth must be before the actual admission date.'),{studentValidation:true});
             if(updated.profile?.admissionYearStart!==profile.admission_year||updated.profile?.admissionDate!==profile.admission_date)await writeAuditEvent(req,{category:'fee',action:'edited',entityType:'admission_status',entityId:studentId,studentId,studentName,classSection,summary:'Admission status changed · '+studentName,beforeData:{admissionYear:profile.admission_year,admissionDate:profile.admission_date},afterData:{admissionYear:updated.profile.admissionYearStart,admissionDate:updated.profile.admissionDate}},c);
             updated.snapshot=await rosterSnapshot(c,user_email);
             return updated;
@@ -1441,7 +1445,11 @@ app.post('/api/students', requireAuth, async (req, res) => {
         try{
             for(const student of students){
                 const priorStudent=oldStudents.get(String(student.id));
-                if(student.dob!==priorStudent?.dob&&!school.dobOK(student.dob))throw Error('Enter a valid date of birth.');
+                if(student.dob===undefined&&priorStudent)student.dob=priorStudent.dob;
+                if(student.dob!==priorStudent?.dob&&!school.dobOK(student.dob))throw Error('Enter a valid date of birth, not a future date.');
+                const proposedAdmission=student.admissionDate===undefined?priorStudent?.admissionDate:student.admissionDate;
+                if((!priorStudent||student.dob!==priorStudent.dob||proposedAdmission!==priorStudent.admissionDate)&&!school.birthBeforeAdmission(student.dob,proposedAdmission))
+                    throw Error('Date of birth must be before the actual admission date.');
                 const old=JSON.parse(priorStudent?.resultData||'{}');
                 const changedContact={};
                 for(const field of ['address','mobileNumber','category'])if(student[field]!==undefined&&student[field]!== (field==='address'?priorStudent?.address:old[field]))changedContact[field]=student[field];
@@ -1588,7 +1596,8 @@ app.post('/api/migrate', requireAuth, async (req, res) => {
     try{
         for(const student of students){
             if(!student||typeof student!=='object'||Array.isArray(student))throw Error('Every student must be a valid record.');
-            if(!school.dobOK(student.dob))throw Error('Enter a valid date of birth.');
+            if(!school.dobOK(student.dob))throw Error('Enter a valid date of birth, not a future date.');
+            if(!school.birthBeforeAdmission(student.dob,student.admissionDate))throw Error('Date of birth must be before the actual admission date.');
             for(const record of [student,...Object.values(student.savedResults||{})])if(record.subjectsData){
                 const {rows,...grades}=require('./results')(record.subjectsData,record.passingPolicy||{min:record.minMarksVal??33});
                 Object.assign(record,grades);
@@ -1603,6 +1612,8 @@ app.post('/api/migrate', requireAuth, async (req, res) => {
     try {
         const migrated=await school.transaction(pool,async client=>{
             await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);
+            await platformAccess.assertAdminSession(client,email,req.user.sid);
+            const locked=await platform.locks(client,email);if(locked.size)throw platform.lockedError([...locked][0]);
             const previous=new Map((await client.query('SELECT id,"studentName","classSection","fatherName","motherName","resultData" FROM students WHERE user_email=$1',[email])).rows.map(row=>[String(row.id),row]));
             const seen=new Set(), incoming=[];
             for(const s of students){
@@ -1636,8 +1647,9 @@ app.post('/api/migrate', requireAuth, async (req, res) => {
         });
         res.json({message:'Migration completed',migrated});
     } catch(err) {
+        if(err.status)return res.status(err.status).json({error:err.message,code:err.code==='SCHOOL_ACCESS_BLOCKED'?err.code:undefined});
         if(studentQuota.isQuotaError(err))return res.status(409).json({error:err.message});
-        if(err.studentValidation)return res.status(400).json({error:err.message});
+        if(err.studentValidation)return res.status(err.status||400).json({error:err.message});
         res.status(500).json({error:err.message});
     }
 });
