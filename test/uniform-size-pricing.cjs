@@ -154,7 +154,7 @@ async function call(p,m='GET',b,t='',status=200){const r=await fetch(base+'api/'
   assert((await req('supply/uniform/void-sale','PUT',{issueId:returning.issue.id,expectedReceiptIds:receiptIds})).skipped);assert.equal((await req('supply/uniform')).stock.find(x=>x.id===newBatch.stockId).remaining,2);
   await member('supply/uniform/issue','POST',returnRequest,409);
   await member('supply/uniform/payment','POST',{requestId:randomUUID(),studentId:pupil,issueId:returning.issue.id,amount:1,...pay},404);
-  const imported=await req('extra-fees/uniform/'+pupil+'/import','POST',{...exportedBefore,payments:exportedBefore.payments.filter(x=>receiptIds.includes(x.id))});assert.equal(imported.rejected,2);assert.equal(imported.added,0);
+  const imported=await req('extra-fees/uniform/'+pupil+'/import','POST',{...exportedBefore,payments:exportedBefore.payments.filter(x=>receiptIds.includes(x.id))},201);assert.equal(imported.rejected,2);assert.equal(imported.added,0);
   const oldRestored=await req('school-restore','POST',beforeVoid,201);assert(oldRestored.conflicts.some(x=>x.includes('sale was deleted')));assert(!(await req('supply/uniform')).payments.some(p=>receiptIds.includes(p.id)));
   // An unpaid sale can also be removed from Issued Uniforms.
   const issuedButton=a.locator('#uniformIssuedHistory [data-void-uniform-sale="'+otherSale.id+'"]');await issuedButton.waitFor();await issuedButton.click();await a.waitForFunction(id=>!document.querySelector('#uniformIssuedHistory [data-void-uniform-sale="'+id+'"]'),otherSale.id);
