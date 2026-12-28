@@ -193,7 +193,14 @@ function normalize(row) {
 }
 
 // Import an original receipt snapshot only from the matching student ledger.
+function assertImportStudent(row,sid){
+    if(!row||typeof row!=='object'||Array.isArray(row))throw bad('Invalid fee ledger row.');
+    for(const source of [row.student_id,row.studentId,row.student?.id])
+        if(source!=null&&source!==''&&(!['string','number'].includes(typeof source)||String(source)!==String(sid)))
+            throw bad('Choose the matching student ledger.');
+}
 function importedStudentSnapshot(row,sid){
+    assertImportStudent(row,sid);
     const snap=row.student_snapshot??row.studentSnapshot;
     const source=row.student_id??row.studentId;
     if(source!=null&&String(source)!==String(sid))throw bad('Choose the matching student ledger.');
@@ -261,6 +268,7 @@ async function addPayment(c, email, sid, row, importing, occurrences) {
 
 async function importFees(c, email, sid, body) {
     receiptIdentity.assertFeeType(body,'school');
+    assertImportStudent(body,sid);
     const { payments = [], years = [], discounts = [] } = body;
     if (
         ![payments, years, discounts].every(Array.isArray) ||
@@ -283,9 +291,10 @@ async function importFees(c, email, sid, body) {
     for (const [kind, list] of Object.entries({ years, discounts, payments })) {
         for (const [i, row] of list.entries()) {
             try {
-                if (!row || typeof row !== 'object') throw bad('Invalid row.');
+                assertImportStudent(row,sid);
                 receiptIdentity.assertFeeType(row,'school');
-                const label = tidy(row.academicYear || row.academic_year);
+                const rawLabel=row.academicYear??row.academic_year;
+                const label=typeof rawLabel==='string'?tidy(rawLabel):'';
                 const existing = labels.get(label.slice(0, 4));
                 if (existing && label !== existing) throw bad('Match the existing year label ' + existing + '.');
                 if (kind === 'payments') {
@@ -294,11 +303,11 @@ async function importFees(c, email, sid, body) {
                     labels.set(label.slice(0, 4), label);
                     continue;
                 }
-                const y = tidy(row.academicYear || row.academic_year);
+                const y=label;
                 const opening = kind === 'years';
                 if(opening&&(row.opening_balance_automatic===true||row.openingBalanceSource==='automatic'))continue;
                 const amount = opening ? (row.opening_balance ?? row.openingBalance) : row.amount;
-                if (!yearOK(y) || !money(amount) || (!opening && !/^(0[1-9]|1[012])$/.test(row.month)))
+                if (!yearOK(y) || !money(amount) || (!opening && (typeof row.month!=='string'||!/^(0[1-9]|1[012])$/.test(row.month))))
                     throw bad('Invalid year, month or amount.');
                 if (!opening && !existing) throw bad('Create the academic year before importing discounts.');
                 const args = [email, sid, y, amount];
@@ -374,7 +383,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
         const id = body.studentId;
         if (typeof id !== 'string' || !id || id.includes('\0')) throw bad('Choose a student.');
         const student = (await c.query(
-            `SELECT "studentName","classSection" FROM students WHERE user_email=$1 AND id=$2 FOR SHARE`,[email,id]
+            `SELECT s."studentName",s."classSection",s.dob,p.admission_date::text AS actual_admission FROM students s LEFT JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND s.id=$2 FOR SHARE OF s`,[email,id]
         )).rows[0];
         if (!student) throw bad('Student not found in this school.');
         const data = {layout:2};
@@ -386,6 +395,15 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
         if (!data.school || !data.name || !data.lastClass || !data.reason) throw bad('Enter the school, student, class and reason for leaving.');
         if (data.name !== tidy(student.studentName) || data.lastClass !== tidy(student.classSection))
             throw bad('Student details changed. Reopen Transfer Certificate.');
+        if(student.actual_admission){
+            if(data.joined&&data.joined!==student.actual_admission)throw bad('The admission date differs from the student record. Correct Student Database before issuing this certificate.');
+            data.joined=student.actual_admission;
+        }
+        const knownBirth=normalizedDob(student.dob);
+        if(dateOK(knownBirth)&&dobOK(knownBirth)){
+            if(data.left&&data.left<=knownBirth)throw bad('The leaving date must be after the student’s recorded birth date.');
+            if(!data.dob)data.dob=knownBirth;
+        }
         if (![data.left,data.issued].every(dateOK) || data.left > data.issued || data.issued > todayInIndia()
             || (data.joined && (!dateOK(data.joined) || data.joined > data.left))
             || (data.dob && (!dateOK(data.dob) || data.dob >= (data.joined || data.left))))
@@ -695,4 +713,4 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
     require('./extra-fee-data').install(route,writeAuditEvent);
     require('./school-backup')(route, secret, writeAuditEvent);
 }
-module.exports = { importedStudentSnapshot,migration, install, normalizeFeePayment:normalize, money, dateOK, dobOK, birthBeforeAdmission, yearOK, tidy, transaction, ensureAcademicYear, currentAcademicYear, academicYearForDate, todayInIndia, validateStudentReceipt, validateFeeAllocation, reportFolderKey, folderArchiveSchema, cashbookNameSchema };
+module.exports = { assertImportStudent, importedStudentSnapshot,migration, install, normalizeFeePayment:normalize, money, dateOK, dobOK, birthBeforeAdmission, yearOK, tidy, transaction, ensureAcademicYear, currentAcademicYear, academicYearForDate, todayInIndia, validateStudentReceipt, validateFeeAllocation, reportFolderKey, folderArchiveSchema, cashbookNameSchema };

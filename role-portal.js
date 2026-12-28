@@ -381,8 +381,16 @@ function resetDailyReport(){dailyRequest++;dailySubjectsRequest++;dailyMember=nu
 function initDailyReport(r){
  if(dailyMember!==r.member.id){resetDailyReport();dailyMember=r.member.id;}
  dailyFields.date.max=r.today;if(!dailyFields.date.value)dailyFields.date.value=r.today;
- const cls=dailyFields.classKey,prior=cls.value;cls.replaceChildren(new Option('Choose class',''),...(r.classes||[]).map(c=>new Option(c,c)));if((r.classes||[]).includes(prior))cls.value=prior;
+ syncDailyClasses(r.classes||[]);
  if(dailyLoadedDate!==dailyFields.date.value&&!inApp)loadMyDailyReports();
+}
+function syncDailyClasses(current=dash?.classes||[]){
+ // Keep only actual report classes for the selected date in addition to
+ // current school options. A retired class is editable through saved reports.
+ const historical=dailyLoadedDate===dailyFields.date.value?dailyReports.map(x=>x.class_key):[];
+ const options=[...new Set([...current,...historical])],cls=dailyFields.classKey,prior=cls.value;
+ if(JSON.stringify([...cls.options].map(o=>o.value))!==JSON.stringify(['',...options]))cls.replaceChildren(new Option('Choose class',''),...options.map(c=>new Option(c,c)));
+ if(options.includes(prior))cls.value=prior;
 }
 function renderMyReports(){
  const root=$('rpDailyReportList');root.replaceChildren();
@@ -413,15 +421,27 @@ function selectDailyReport(){const existing=dailyReports.find(x=>x.class_key===d
 async function loadMyDailyReports(){
  if(role!=='staff'||!token||!dailyFields.date.value)return;
  const version=++dailyRequest,date=dailyFields.date.value,active=token;dailyLoadedDate='';dailyReports=[];$('rpDailyReportList').replaceChildren(el('p','Loading reports…'));
- try{const r=await api('/daily-reports?date='+encodeURIComponent(date));if(version!==dailyRequest||active!==token)return;dailyLoadedDate=date;dailyReports=r.reports;renderMyReports();if(dailyFields.subject.value&&!dailyFields.details.value)selectDailyReport();}
+ try{const r=await api('/daily-reports?date='+encodeURIComponent(date));if(version!==dailyRequest||active!==token)return;dailyLoadedDate=date;dailyReports=r.reports;syncDailyClasses();renderMyReports();if(dailyFields.subject.value&&!dailyFields.details.value)selectDailyReport();}
  catch(e){if(version===dailyRequest&&active===token)$('rpDailyReportList').textContent=e.message;}
 }
 async function dailyLoadSubjects(selected=''){
  const version=++dailySubjectsRequest,cls=dailyFields.classKey.value,select=dailyFields.subject;select.replaceChildren(new Option(cls?'Loading subjects…':'Choose class first',''));select.disabled=true;dailyButton.disabled=true;dailyFields.details.value='';if(!cls)return;
- try{const r=await api('/subjects?classKey='+encodeURIComponent(cls));if(version!==dailySubjectsRequest)return;select.replaceChildren(new Option(r.subjects.length?'Choose subject':'No subjects available',''),...r.subjects.map(x=>new Option(x,x)));select.disabled=!r.subjects.length;if(r.subjects.includes(selected)){select.value=selected;selectDailyReport();}}
- catch(e){if(version===dailySubjectsRequest)dailyMessage.textContent=e.message;}
+ const saved=dailyLoadedDate===dailyFields.date.value?dailyReports.filter(x=>x.class_key===cls).map(x=>x.subject_name):[];
+ try{
+  const current=(dash?.classes||[]).includes(cls)?(await api('/subjects?classKey='+encodeURIComponent(cls))).subjects:[];
+  if(version!==dailySubjectsRequest)return;
+  const subjects=[...new Set([...current,...saved])];
+  select.replaceChildren(new Option(subjects.length?'Choose subject':'No subjects available',''),...subjects.map(x=>new Option(x,x)));select.disabled=!subjects.length;
+  if(subjects.includes(selected)){select.value=selected;selectDailyReport();}
+ }catch(e){
+  if(version!==dailySubjectsRequest)return;
+  // If the school configuration changed since the dashboard loaded, a saved
+  // historical report is still editable without inventing new subject options.
+  if(saved.length){select.replaceChildren(new Option('Choose saved subject',''),...saved.map(x=>new Option(x,x)));select.disabled=false;if(saved.includes(selected)){select.value=selected;selectDailyReport();}}
+  else dailyMessage.textContent=e.message;
+ }
 }
-dailyFields.date.addEventListener('change',()=>{dailyFields.details.value='';dailyFields.classKey.value='';dailyLoadSubjects();loadMyDailyReports();});
+dailyFields.date.addEventListener('change',()=>{dailyFields.details.value='';dailyFields.classKey.value='';syncDailyClasses();dailyLoadSubjects();loadMyDailyReports();});
 dailyFields.classKey.addEventListener('change',()=>dailyLoadSubjects());
 dailyFields.subject.addEventListener('change',selectDailyReport);
 dailyForm.onsubmit=async e=>{

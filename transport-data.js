@@ -511,12 +511,13 @@ function install(route,writeAuditEvent){
  route('post','transport-ledger/:studentId/import',async(c,email,body,req)=>{
   receiptIdentity.assertFeeType(body,'transport');
   const s=await owned(c,email,req.params.studentId),{years=[],discounts=[],charges=[],payments=[]}=body;
+  school.assertImportStudent(body,s.id);
   if(![years,discounts,charges,payments].every(Array.isArray)||years.length>100||discounts.length>1200||charges.length>1200||payments.length>5000||!years.length&&!discounts.length&&!charges.length&&!payments.length)throw bad('Choose a valid transport fee export.');
   const counts={added:0,skipped:0,rejected:0,years:0,discounts:0,charges:0,errors:[]};
   for(const [kind,list] of Object.entries({years,discounts,charges,payments}))for(const [index,row] of list.entries()){
    await c.query('SAVEPOINT transport_import_row');
    try{
-    if(!row||typeof row!=='object')throw bad('Invalid row.');
+    school.assertImportStudent(row,s.id);
     receiptIdentity.assertFeeType(row,'transport');
     if(kind==='payments'){const added=await add(c,email,s,row,req,true);counts[added.skipped?'skipped':'added']++;}
     else {
@@ -528,7 +529,7 @@ function install(route,writeAuditEvent){
       if(old&&Number(old.opening_balance)!==amount)throw bad('Existing opening balance differs. Review manually.');
       if(!old){await c.query(`UPDATE transport_ledger_years SET opening_balance=$4,opening_balance_source='manual' WHERE user_email=$1 AND student_id=$2 AND academic_year=$3`,[email,s.id,y.academic_year,amount]);counts.years++;}
      }else{
-      const month=String(row.month||'');if(!/^(0[1-9]|1[012])$/.test(month))throw bad('Invalid billing month.');
+      const month=row.month;if(typeof month!=='string'||!/^(0[1-9]|1[012])$/.test(month))throw bad('Invalid billing month.');
       const table=kind==='charges'?'transport_ledger_month_charges':'transport_ledger_month_discounts';
       const prior=old?(await c.query('SELECT amount FROM '+table+' WHERE user_email=$1 AND student_id=$2 AND academic_year=$3 AND month=$4',[email,s.id,old.academic_year,month])).rows[0]:null;
       if(prior&&Number(prior.amount)!==amount)throw bad('Existing monthly fee or discount differs. Review manually.');

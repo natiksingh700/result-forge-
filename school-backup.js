@@ -145,15 +145,39 @@ module.exports = (route, secret, audit) => {
             }
             return historicalSalaryAliases=graph;
         }
-        async function movedSalary(row){
-            const samePeriod=(await c.query('SELECT party,name,former_parties FROM school_salaries WHERE user_email=$1 AND period=$2 AND party<>$3',[email,row.period,row.party])).rows;
-            if(!samePeriod.length)return false;
+        async function matchingSalaryAliases(row){
+            const samePeriod=(await c.query('SELECT party,name,staff_ref,former_parties FROM school_salaries WHERE user_email=$1 AND period=$2',[email,row.period])).rows;
+            // An exact current identity takes precedence. A name may have been
+            // reused for a new person after an earlier rename.
+            const exact=samePeriod.find(current=>current.party===row.party);
+            if(exact)return [exact];
+            if(!samePeriod.length)return [];
             const known=new Set([row.party,...(row.former_parties||[])]);
             const graph=await salaryAliases(),pending=[...known];
             while(pending.length){
                 for(const sibling of graph.get(pending.pop())||[])if(!known.has(sibling)){known.add(sibling);pending.push(sibling);}
             }
-            return samePeriod.some(current=>known.has(current.party)||(current.former_parties||[]).some(alias=>known.has(alias)));
+            return samePeriod.filter(current=>known.has(current.party)||(current.former_parties||[]).some(alias=>known.has(alias)));
+        }
+        async function movedSalary(row){
+            return (await matchingSalaryAliases(row)).some(current=>current.party!==row.party);
+        }
+        async function restorePayrollIdentity(row){
+            const explicit=['salary','advance','refund','advance-refund'].includes(row.pay_kind);
+            const automatic=!row.pay_kind&&row.direction==='out'&&!row.salary_excluded;
+            if(!explicit&&!automatic)return row;
+            const period=explicit?row.period:row.entry_date;
+            const norm=require('./staff-finance').norm;
+            const party=JSON.stringify([norm(row.name),norm(row.staff_ref)]);
+            // The signed archive itself must identify this payout's original
+            // obligation; do not guess a person's identity from similar names.
+            const original=(archive.data.school_salaries||[]).find(s=>s.party===party&&s.period===period);
+            if(!original)return row;
+            const matches=await matchingSalaryAliases(original);
+            if(matches.length>1)throw invalid('A historical payroll payment matches multiple renamed salary folders. Review those folders before restoring this backup.');
+            const current=matches[0];
+            if(!current||current.party===party)return row;
+            return {...row,name:current.name,staff_ref:current.staff_ref,party_type:explicit?'staff':row.party_type,version:Number(row.version||1)+1};
         }
         let added = 0,
             skipped = 0;
@@ -258,7 +282,7 @@ module.exports = (route, secret, audit) => {
                 }
                 const inserted = await c.query(
                     `INSERT INTO ${t} (${names}) SELECT ${names} FROM jsonb_populate_record(NULL::${t},$1::jsonb) ON CONFLICT DO NOTHING`,
-                    [row],
+                    [t==='report_entries'?await restorePayrollIdentity(row):row],
                 );
                 if (!inserted.rowCount) {
                     if(isReceiptTable(t)){

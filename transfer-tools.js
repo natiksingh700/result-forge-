@@ -669,10 +669,11 @@
                 }
                 const source = Array.isArray(parsed.data) ? parsed.data : parsed.data.students || parsed.data.data;
                 if (!Array.isArray(source)) throw Error('JSON must contain a students array.');
+                await rfStudents.flush();
                 const existing = db(),
                     map = new Map(existing.map((s) => [String(s.id), s]));
                 let added = 0,
-                    updated = 0;
+                    updated = 0,retainedResults=0;
                 const importedIds=new Set();
                 source.forEach((item) => {
                     if (!item||typeof item!=='object'||Array.isArray(item)||typeof item.studentName!=='string'||!item.studentName.trim()||typeof item.classSection!=='string'||!item.classSection.trim()) throw Error('Student name and class are required for every student record. Review the import file.');
@@ -687,7 +688,8 @@
                     const imported={...item};
                     // Old exports can contain unknown exact dates for current-session admissions; absence is not an invented date.
                     if(!prior&&!imported.admissionDate)delete imported.admissionDate;
-                    map.set(key, prior ? { ...prior, ...imported, id: prior.id } : { ...imported, id: key,newAdmission:item.admissionYearStart===current });
+                    if(prior){const merged=rfStudents.mergeImportedStudentResults(prior,imported);retainedResults+=merged.retained;map.set(key,merged.student);}
+                    else map.set(key,{...imported,id:key,newAdmission:item.admissionYearStart===current});
                     prior ? updated++ : added++;
                 });
                 await saveDb([...map.values()]);
@@ -711,7 +713,7 @@
                     localStorage.setItem('removeLogoBgBtn_' + userKey(), String(parsed.data.removeLogoBackground));
                 await schoolState.flush();
                 rfStudents.refreshSavedAdmitCards();
-                alert('Student import complete. Added: ' + added + ', updated: ' + updated + '.');
+                alert('Student import complete. Added: '+added+', updated: '+updated+'.'+(retainedResults?' Kept '+retainedResults+' existing exam result(s) unchanged; non-conflicting historical results were merged.':''));
                 close();
             } else if (scope === 'admit') {
                 let incoming = [];
@@ -837,7 +839,7 @@
                 const mapped = paymentRows.map((r) => ({
                     receiptNo: r.receiptNo || r.receipt_no || r['Receipt No'],
                     receipt_no: r.receipt_no,
-                    studentId: r.studentId??r.student_id??(parsed.format==='json'?parsed.data.student?.id:undefined),
+                    studentId: r.studentId??r.student_id??(parsed.format==='json'?parsed.data.student?.id:undefined),student_id:r.student_id,
                     studentSnapshot: r.student_snapshot??(typeof r.studentSnapshot==='string'&&r.studentSnapshot?JSON.parse(r.studentSnapshot):r.studentSnapshot),
                     feeType: r.feeType, fee_type: r.fee_type,
                     academicYear:
@@ -871,7 +873,7 @@
                                       'OPENING_BALANCE',
                               )
                               .map((r) => ({
-                                  feeType: r.feeType, fee_type: r.fee_type,
+                                  feeType: r.feeType, fee_type: r.fee_type, studentId:r.studentId??r.student_id,student_id:r.student_id,
                                   academicYear: r.academicYear || r.academic_year || r['Academic Year'],
                                   openingBalanceSource:r.openingBalanceSource,
                                   openingBalance: Number(
@@ -893,7 +895,7 @@
                             'Content-Type': 'application/json',
                             ...(token ? { Authorization: 'Bearer ' + token } : {}),
                         },
-                        body: JSON.stringify({ payments: mapped, years, discounts, ...(scope==='transport'?{charges}:{}), feeType: parsed.format==='json'?parsed.data.feeType:undefined,fee_type:parsed.format==='json'?parsed.data.fee_type:undefined }),
+                        body: JSON.stringify({ payments: mapped, years, discounts, ...(scope==='transport'?{charges}:{}),student:parsed.format==='json'?parsed.data.student:undefined, feeType: parsed.format==='json'?parsed.data.feeType:undefined,fee_type:parsed.format==='json'?parsed.data.fee_type:undefined }),
                     }),
                     result = await resp.json();
                 if (!resp.ok && !result.errors) throw Error(result.error || 'Fee import failed.');
