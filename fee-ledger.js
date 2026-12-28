@@ -143,16 +143,24 @@
         const net=configured?Math.max(0,Math.round(Number(amount)*100)-Math.round(discount*100))/100:null;
         const paid=configured?(ledgerType==='transport'?m.paid:m.regular_paid):null;
         const due=configured?(ledgerType==='transport'?m.due:m.regular_due):null;
+        const school=ledgerType==='school',late=configured&&school?Number(m.late_fee||0):null;
+        const latePaid=configured&&school?Number(m.late_paid||0):null,lateDue=configured&&school?Number(m.late_due||0):null;
+        const totalDue=due==null||lateDue==null?null:(Math.round(Number(due)*100)+Math.round(lateDue*100))/100;
+        const dueLabel=value=>value==null?'Not set':value>0?(m.month>receiptToday().slice(0,7)?'Upcoming ':'DUE ')+money(value):money(0);
         const monthName=m?.month?new Date(m.month+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'short',year:'numeric',timeZone:'UTC'}):'';
         const cell=(label,value,kind='',metric='')=>'<span class="ledger-balance-cell '+kind+'" data-ledger-metric="'+metric+'"><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></span>';
         return '<div class="ledger-balance-grid" data-ledger-balance-summary="1">'+
             (!monthCode?cell('Calculated session fee',money(yearRecord.opening_balance),'opening','opening'):'')+
             cell((monthCode?'Monthly fee':'Monthly fee'+(monthName?' · '+monthName:''))+(ledgerType==='school'&&Number(yearRecord.admission_fee)>0&&(!yearRecord.admission_prorated||Number(m?.admission_charge)>0)?' (incl. admission)':''),amount==null?'Not set':money(amount),'','fee')+
             cell('Discount applied',discount==null?'—':money(discount),'discount','discount')+
-            cell('Fee after discount',net==null?'Not set':money(net),'','net')+
+            cell(school?'Regular fee after discount':'Fee after discount',net==null?'Not set':money(net),'','net')+
             cell('Received in month',actual==null?'—':money(actual),'cash','received')+
-            cell('Adjusted to fee month',paid==null?'—':money(paid),'paid','adjusted')+
-            cell('Monthly balance / due',due==null?'Not set':due>0?(m.month>receiptToday().slice(0,7)?'Upcoming ':'DUE ')+money(due):money(0),due>0?'due':'','due')+
+            cell(school?'Regular fee adjusted':'Adjusted to fee month',paid==null?'—':money(paid),'paid','adjusted')+
+            cell(school?'Regular fee due':'Monthly balance / due',dueLabel(due),due>0?'due':'','due')+
+            (school?cell('Late fee charged',late==null?'—':money(late),'','late-fee')+
+            cell('Late fee paid',latePaid==null?'—':money(latePaid),'paid','late-paid')+
+            cell('Late fee due',lateDue==null?'—':money(lateDue),lateDue>0?'due':'','late-due')+
+            cell('Total monthly due',dueLabel(totalDue),totalDue>0?'due':'paid','total-due'):'')+
             '</div>';
     }
     function monthlyLateCard(ledgerYear,charge){
@@ -329,8 +337,7 @@
             .map((m) => {
                 const ps = monthEntries(year).filter((p) => receiptMonth(p) === m[1]);
                 const billed=ledgerType==='transport'?y.monthly_balances?.months?.find(x=>x.month.slice(5,7)===m[1]):null;
-                const lateCharge=ledgerType==='school'?y.late_fee_months?.find(x=>x.month.slice(5,7)===m[1]):null;
-                const chargeMarkup=billed&&billed.configured?'<span class="fee-folder-meta">Billed route: '+esc(billed.serviceDisabled?'Transport off':(billed.route||y.route_name||'Unassigned route'))+'</span>':lateCharge?.configured?'<span class="fee-folder-meta">Late fee: '+money(lateCharge.late_fee)+' · Late due: '+money(lateCharge.late_due)+'</span>':'';
+                const chargeMarkup=billed&&billed.configured?'<span class="fee-folder-meta">Billed route: '+esc(billed.serviceDisabled?'Transport off':(billed.route||y.route_name||'Unassigned route'))+'</span>':'';
 
                 const signature = ps
                     .map((p) => String(p.id))

@@ -23,12 +23,25 @@ async function call(path,method='GET',body,auth=token,status){const r=await fetc
   await p.fill('#ledgerLateRate','150');assert.equal(await p.inputValue('#ledgerLateScope'),'month');
   const saved=p.waitForResponse(r=>r.request().method()==='PUT'&&r.url().endsWith('/late-fee-rules'));await p.click('#ledgerLateFeeForm button[type=submit]');assert((await saved).ok());
   await p.waitForFunction(()=>document.querySelector('[data-month-late-card]').textContent.includes('Late fee ₹150'));
+  const metric=(scope,key)=>p.locator(scope+' [data-ledger-metric="'+key+'"] strong').innerText();
+  const assertNov=async scope=>{assert.equal(await metric(scope,'fee'),'₹1,000');assert.equal(await metric(scope,'due'),'DUE ₹1,000');assert.equal(await metric(scope,'late-fee'),'₹150');assert.equal(await metric(scope,'late-paid'),'₹0');assert.equal(await metric(scope,'late-due'),'₹150');assert.equal(await metric(scope,'total-due'),'DUE ₹1,150');};
+  await assertNov('#feeLedgerView [data-ledger-balance-summary]');
+  await p.click('#ledgerBackMonths');await assertNov('[data-month="11"]');
+  assert.equal(await metric('[data-month="12"]','late-fee'),'₹0');assert.equal(await metric('[data-month="12"]','total-due'),'DUE ₹1,000');
+  await p.click('[data-month="11"]');
+
   const y=await get();assert.equal(y.late_fee,250);assert.equal(y.late_fee_months.find(x=>x.month===dec).rate,100);assert.equal((await get(other)).late_fee,200);assert.equal((await get(newId)).late_fee,0);
   await p.click('#ledgerBackMonths');await p.click('[data-month="12"]');const text=await p.locator('[data-month-late-card]').innerText();assert(text.includes('Pending late fee from earlier months: ₹250'));assert(text.includes('October')&&text.includes('November'));
   const pay={academicYear:ay,paymentDate:today,paymentTime:'00:00',paymentMode:'Cash',amount:150,paymentComponent:'late_fee',requestId:randomUUID()};
   const standalone=await call(path+'/payments','POST',pay);const doc=await call('receipt-document?type=school&id='+standalone.payment.id);assert.deepEqual(doc.versions[0].batch.lateMonths,[{month:oct,amount:100},{month:nov,amount:50}]);
   const bulk=await call(path+'/payments','POST',{...pay,amount:1200,paymentComponent:'regular',billingMonth:'auto',requestId:randomUUID()});assert.equal(bulk.batch.lateFee,100);assert.deepEqual(bulk.batch.lateMonths,[{month:nov,amount:100}]);
   assert.equal((await get()).late_fee_due,0);
+  await p.evaluate(id=>window.refreshOpenLedger(id),sid);await p.click('#ledgerBackMonths');
+  assert.equal(await metric('[data-month="11"]','late-paid'),'₹150');assert.equal(await metric('[data-month="11"]','late-due'),'₹0');assert.equal(await metric('[data-month="11"]','total-due'),'DUE ₹1,000');
+  await p.click('#ledgerBackYears');await p.click('#ledgerBackClass');
+  await p.locator('#feeTableBody tr[data-student-id="'+newId+'"]').getByRole('button',{name:'Payment History'}).click();await p.click('[data-year="'+ay+'"]');
+  assert.equal(await metric('[data-month="11"]','late-fee'),'—');assert.equal(await metric('[data-month="11"]','total-due'),'Not set');assert.equal(await metric('[data-month="12"]','late-fee'),'₹0');
+
   const backup=await call('school-backup');assert(backup.archive.data.regular_late_fee_rules.some(r=>r.student_id===sid&&r.effective_month===nov&&Number(r.month_override)===150));assert.deepEqual((await call('school-restore','POST',backup)).conflicts,[]);
   assert.deepEqual(errors,[]);console.log('PASS monthly late fee control, one-month override, future rate unchanged, no prior admission penalty, prior dues listed, direct and bulk receipt exact month breakdown, backup, student isolation.');
  }finally{await browser.close();}
