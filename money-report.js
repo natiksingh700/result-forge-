@@ -248,7 +248,7 @@
     const isModeFolder = () => folder?.kind==='mode';
     const isFeeFolder = () => folder?.kind==='fee';
     const isPersonFolder = () => !!folder && folder.kind!=='expense' && !isModeFolder()&&!isFeeFolder();
-    const paymentModes = ['Cash','UPI','Bank Transfer','Cheque','Card','Other'];
+    const paymentModes = ['Cash','UPI','PhonePe','Google Pay','Paytm','Bank Transfer','Cheque','Card','Other'];
     const modeOf = row => paymentModes.find(mode=>mode.toLowerCase()===clean(row.mode).toLowerCase()) || 'Other';
     const modeFolder = mode => ({kind:'mode',name:mode,mode});
     const viewDirection = (direction,personView=isPersonFolder()) => personView ? (direction==='out'?'in':'out') : direction;
@@ -710,7 +710,7 @@
                 const btn=element('button','');
                 btn.type='button';
                 const header=element('span','','mr-mode-card-head');
-                const icon=element('span',{'Cash':'₹','UPI':'UPI','Bank Transfer':'BANK','Cheque':'CHQ','Card':'CARD','Other':'•••'}[mode],'mr-mode-icon');
+                const icon=element('span',{'Cash':'₹','UPI':'UPI','PhonePe':'PP','Google Pay':'GP','Paytm':'PT','Bank Transfer':'BANK','Cheque':'CHQ','Card':'CARD','Other':'•••'}[mode],'mr-mode-icon');
                 icon.setAttribute('aria-hidden','true');
                 header.append(icon,element('strong',mode),element('span','›','mr-mode-chevron'));
                 const amounts=element('span','','mr-mode-amounts');

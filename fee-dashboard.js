@@ -1,0 +1,167 @@
+(()=>{
+'use strict';
+const $=id=>document.getElementById(id),home=$('rfAccounts'),year=$('feeRegisterYear');
+if(!home||!year)return;
+const panel=document.createElement('section'),dialog=document.createElement('dialog');
+dialog.className='rf-books-dialog';document.body.append(dialog);
+panel.className='rf-books';home.append(panel);
+panel.innerHTML=`<style>
+.rf-books-dialog{width:min(96vw,1350px);max-height:94vh;padding:0;border:none;border-radius:16px;color:inherit;background:var(--card,#fff)}
+.rf-books-dialog::backdrop{background:#12253a99}
+.rf-books{padding:18px;border:1px solid #879caf50;border-radius:16px;margin-bottom:20px;background:var(--card,#fff);color:var(--text,#16334b);min-width:0}
+.rf-books header,.rf-books .bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.rf-books header{justify-content:space-between}.rf-books h3,.rf-books p{margin:0 0 8px}
+.rf-books label{display:grid;font-size:12px;gap:4px;min-width:112px;flex:1}
+.rf-books :is(select,input,button){font:inherit;min-width:0;width:100%;padding:9px;border:1px solid #7893ae61;border-radius:8px;color:inherit;background:transparent}
+.rf-books button{cursor:pointer;font-size:13px;font-weight:600;width:auto}.rf-books button:hover{background:#16877c22}
+.rf-books .cards{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));margin:12px 0}
+.rf-books .cards div{background:#5587a511;padding:10px;border-radius:10px;font-size:12px}
+.rf-books .cards strong{display:block;font-size:18px;margin-top:5px;overflow-wrap:anywhere}
+.rf-books .cards div:first-child{color:white;background:#116960}
+.rf-books .scroll{max-height:48vh;overflow:auto;margin:12px 0}
+.rf-books table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
+.rf-books :is(th,td){padding:10px;text-align:left;white-space:nowrap;border-bottom:1px solid #90a8bc44}
+.rf-books th,.rf-books tfoot td{position:sticky;background:#183d56;color:white;top:0;z-index:1}
+.rf-books tfoot td{top:auto;bottom:0}.rf-books tbody tr:hover{background:#37988915}
+.rf-books small{display:block;line-height:1.6}.rf-books [hidden]{display:none!important}
+.rf-books .msg{font-size:13px;padding-top:6px}
+@media(max-width:540px){.rf-books{padding:10px}.rf-books .cards{grid-template-columns:1fr 1fr}.rf-books .cards strong{font-size:16px}}
+</style>
+<header><h3>Fee overview</h3><div class="bar"><button data-refresh>Refresh</button><button data-close hidden>Close</button></div></header>
+<div class="bar"><label>Session<select data-session></select></label><label>Class<select data-class></select></label><label style="flex:2">Student or parent<input data-search type="search" placeholder="Name, admission no. or ID"></label></div>
+<p class="msg" data-msg role="status"></p><div data-main hidden>
+<div class="cards" data-summary></div>
+<details><summary>Fee breakdown &amp; payment status</summary><div class="cards" data-details></div></details>
+<hr style="opacity:.2"><h3>Collections</h3><small>Date and mode filter cash received. Student balances always cover the full session.</small>
+<div class="bar"><label>From<input data-from type="date"></label><label>To<input data-to type="date"></label><label>Mode<select data-mode></select></label><label>Fee type<select data-kind><option value="">All fees</option><option>School</option><option>Transport</option></select></label><button data-clear>Clear filters</button></div>
+<div class="cards" data-cash></div>
+<details data-report><summary>Open register &amp; reports</summary><div class="bar" style="margin-top:10px"><label>Report<select data-view></select></label><label>Download<select data-format><option>CSV</option><option>XLSX</option><option>JSON</option></select></label><button data-export>Export</button><button data-print>Print / PDF</button></div><div class="scroll"></div><div class="bar"><button data-prev>Previous</button><span data-page></span><button data-next>Next</button></div></details></div>`;
+const el=k=>panel.querySelector('[data-'+k+']'),v=k=>el(k).value;
+const fmt=n=>Number(n).toLocaleString('en-IN',{style:'currency',currency:'INR',minimumFractionDigits:0,maximumFractionDigits:2});
+const sum=(rows,k)=>rows.reduce((n,r)=>n+Math.round(Number(r[k]||0)*100),0)/100;
+const node=(tag,t)=>Object.assign(document.createElement(tag),{textContent:t});
+function options(key,values,label){
+ const s=el(key),old=s.value;
+ s.replaceChildren(...(label?[new Option(label,'')]:[]),...values.map(x=>new Option(x,x)));
+ if([...s.options].some(o=>o.value===old))s.value=old;
+}
+options('view',['Student register','Outstanding','Advances','Discounts','Transactions','Daily','Monthly','Yearly','By mode','By class','By student','By fee type','Cancelled receipts','Refunds']);
+const cards=(key,pairs)=>el(key).replaceChildren(...pairs.map(([a,b])=>{const d=node('div',a);d.append(node('strong',b));return d;}));
+let payload,seq=0,page=0,rows=[],columns=[],amounts=[],owner='',request='',key='';
+function render(){
+ if(!payload)return;
+ const query=v('search').trim().toLowerCase(),today=window.rfReceiptClock().date;
+ const people=payload.students.filter(r=>(!v('class')||v('class')===r.class)&&[r.id,r.name,r.father,r.admission,r.class].join(' ').toLowerCase().includes(query));
+ const byId=new Map(people.map(r=>[r.id,r])),live=people.filter(r=>!r.archived);
+ const matches=r=>byId.has(r.student_id)&&(!v('mode')||v('mode')===r.mode)&&(!v('kind')||v('kind')===r.kind)&&(!v('from')||r.date>=v('from'))&&(!v('to')||r.date<=v('to'));
+ const items=payload.entries.filter(matches);
+ cards('summary',[['Collected',fmt(sum(people,'paid'))],['Outstanding',fmt(sum(people,'remaining'))],['Net fee',fmt(sum(people,'net'))],['Advance',fmt(sum(people,'advance'))],['Students',live.length],['Classes',new Set(live.map(r=>r.class)).size]]);
+ cards('details',[['School opening',fmt(sum(people,'opening'))],['Transport opening',fmt(sum(people,'transport'))],['Total opening',fmt(sum(people,'opening')+sum(people,'transport'))],['Late fee',fmt(sum(people,'extra'))],['Discount',fmt(sum(people,'discount'))],['Gross fee',fmt(sum(people,'gross'))],...['Fully Paid','Partially Paid','Unpaid','Advance Paid','No Fee Assigned'].map(s=>[s,live.filter(r=>r.status===s).length])]);
+ cards('cash',[['Selected receipts',fmt(sum(items,'amount'))],...[[10,'Today'],[7,'This month'],[4,'Calendar year']].map(([len,name])=>[name,fmt(sum(items.filter(r=>r.date.startsWith(today.slice(0,len))),'amount'))])]);
+ const view=v('view');
+ if(['Student register','Outstanding','Advances','Discounts'].includes(view)){
+  columns=['Student','Class','ID','Admission','Father','School','Transport','Late fee','Gross','Discount','Net','Paid','Due','Advance','Status','Receipts','Last payment'];
+  amounts=[5,6,7,8,9,10,11,12,13];
+  rows=people.filter(r=>view==='Student register'||r[{'Outstanding':'remaining','Advances':'advance','Discounts':'discount'}[view]]>0).map(r=>[r.name,r.class,r.id,r.admission,r.father,r.opening,r.transport,r.extra,r.gross,r.discount,r.net,r.paid,r.remaining,r.advance,r.review||r.unresolved||r.archived?'Review':r.status,r.count,r.last]);
+ }else if(['Transactions','Cancelled receipts','Refunds'].includes(view)){
+  columns=['Date','Receipt','Student','Class','Fee type','Mode','Amount','State','Reason'];amounts=[6];
+  const list=view==='Transactions'?items:payload.reversals.filter(r=>matches(r)&&r.state===(view==='Refunds'?'REFUNDED':'CANCELLED'));
+  rows=list.map(r=>[r.date,r.receipt,r.name||byId.get(r.student_id).name,r.class||byId.get(r.student_id).class,r.kind,r.mode,Number(r.amount),r.state||'Received',r.reason]);
+ }else{
+  columns=[view,'Receipts','Collected'];amounts=[2];
+  const grouped=new Map();
+  for(const r of items){
+   const s=byId.get(r.student_id),label=({'By class':s.class,'By student':s.name+' · '+s.id,'By mode':r.mode,'By fee type':r.kind})[view]||r.date.slice(0,({Daily:10,Monthly:7,Yearly:4})[view]);
+   const group=grouped.get(label)||[label,0,0];group[1]++;group[2]=(Math.round(group[2]*100)+Math.round(r.amount*100))/100;grouped.set(label,group);
+  }
+  rows=[...grouped.values()];
+ }
+ page=Math.min(page,Math.max(0,Math.ceil(rows.length/50)-1));
+ const footer=columns.map((_,i)=>!i?'Total':amounts.includes(i)?sum(rows,i):'');
+ function table(print=false){
+  const t=node('table',''),head=t.createTHead().insertRow(),body=t.createTBody();
+  columns.forEach(c=>head.append(node('th',c)));
+  for(const row of print?rows:rows.slice(page*50,page*50+50)){
+   const tr=body.insertRow();
+   row.forEach((value,i)=>{
+    const td=tr.insertCell();td.textContent=amounts.includes(i)?fmt(value):value??'—';
+    if(columns[0]!=='Student')return;
+    const s=byId.get(row[2]);
+    if(i===14)td.style.color=({'Fully Paid':'#15803d','Unpaid':'#dc2626','Partially Paid':'#b45309','Advance Paid':'#2563eb'})[value]||'#64748b';
+    if(i===9)for(const m of s.months)td.append(node('small',m.kind+' · '+window.rfCalendar.monthLabel(Number(m.month))+' '+fmt(m.amount)));
+    if(amounts.includes(i)&&!print){
+     const btn=node('button',td.firstChild.textContent);td.firstChild.replaceWith(btn);
+     btn.onclick=()=>alert([s.name+' · '+s.class,'School '+fmt(s.opening),'Transport '+fmt(s.transport),'Late fee '+fmt(s.extra),'Discount '+fmt(s.discount),'Net '+fmt(s.net),'Paid '+fmt(s.paid),'Due '+fmt(s.remaining),'Advance '+fmt(s.advance),...payload.entries.filter(r=>r.student_id===s.id).map(r=>r.date+' · '+r.receipt+' · '+r.mode+' · '+fmt(r.amount))].join('\n'));
+    }
+   });
+  }
+  const foot=t.createTFoot().insertRow();footer.forEach((x,i)=>foot.insertCell().textContent=amounts.includes(i)?fmt(x):x);
+  return t;
+ }
+ panel.querySelector('.scroll').replaceChildren(table());
+ el('page').textContent=rows.length? (page*50+1)+'–'+Math.min(rows.length,page*50+50)+' of '+rows.length:'No matching records';
+ el('prev').disabled=!page;el('next').disabled=(page+1)*50>=rows.length;
+ el('print').onclick=()=>{
+  const w=window.open('','_blank');if(!w)return alert('Allow pop-ups to print.');
+  w.document.head.append(node('style','@page{size:landscape}table{border-collapse:collapse;font:10px Arial;width:100%}td,th{border:1px solid #aaa;padding:4px}small{display:block}'));
+  w.document.body.append(node('h3',view+' · '+v('session')+' · '+v('class')),table(true));w.print();
+ };
+ el('export').onclick=()=>{
+  const name='Fees-'+payload.year+'-'+view,format=v('format'),data=[columns,...rows,footer];
+  if(format==='XLSX'){
+   if(!window.XLSX)return alert('Spreadsheet export unavailable. Choose CSV or JSON.');
+   const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(data),'Fees');return XLSX.writeFile(wb,name+'.xlsx');
+  }
+  const content=format==='JSON'?JSON.stringify(rows.map(row=>Object.fromEntries(columns.map((c,i)=>[c,row[i]])))):'\ufeff'+data.map(row=>row.map(x=>'"'+String(x??'').replace(/^([\s]*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(',')).join('\r\n');
+  const a=node('a','');a.href=URL.createObjectURL(new Blob([content]));a.download=name+'.'+format.toLowerCase();a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+ };
+}
+async function load(force=false){
+ const token=sessionStorage.getItem('authToken');
+ if(owner!==token){owner=token;payload=null;key='';seq++;el('main').hidden=true;el('search').value='';el('class').replaceChildren();el('mode').replaceChildren();}
+ if(!token||!panel.getClientRects().length)return;
+ const y=Number(v('session').slice(0,4))||window.rfCalendar.startYear();
+ if(!force&&request===token+y)return;
+ request=token+y;
+ const version=++seq;
+ if(payload?.year!==y){el('main').hidden=true;el('msg').textContent='Loading session…';}
+ try{
+  const data=await window.rfFeeRequest('/api/fee-ledger/overview?year='+y,{headers:{Authorization:'Bearer '+token}});
+  if(version!==seq||token!==sessionStorage.getItem('authToken'))return;
+  const fresh=JSON.stringify(data);
+  el('msg').textContent=(data.schoolOnly?'School only':'School + transport')+' · '+data.year+'–'+(data.year+1)+' · Updated '+window.rfReceiptClock().time+' IST';
+  if(key!==fresh){
+   payload=data;key=fresh;
+   const years=[...new Set([data.year,...(data.sessions||[]),window.rfCalendar.startYear()])];
+   el('session').replaceChildren(...years.map(i=>new Option(i+'–'+(i+1))));
+   options('class',[...new Set(data.students.map(s=>s.class))].sort((a,b)=>a.localeCompare(b,'en',{numeric:true})),'All classes');
+   options('mode',[...new Set([...data.entries,...data.reversals].map(r=>r.mode))].sort(),'All modes');
+   render();
+  }
+  el('main').hidden=false;
+ }catch(e){if(version===seq){el('msg').textContent=e.message;el('main').hidden=true;}}
+ finally{if(version===seq)request='';}
+}
+function sync(){
+ const y=Number(year.value)||window.rfCalendar.startYear();
+ const years=[...new Set([y,...Array.from(year.options,x=>Number(x.value)),...(payload?.sessions||[]),window.rfCalendar.startYear()])].filter(Boolean);
+ el('session').replaceChildren(...years.map(i=>new Option(i+'–'+(i+1))));
+ load();
+}
+panel.oninput=e=>{page=0;if(e.target===el('session')){
+ const y=v('session').slice(0,4);
+ if(!dialog.open&&year.value!==y){year.value=y;year.dispatchEvent(new Event('change'));}
+ load(true);
+}else render();};
+el('clear').onclick=()=>{for(const k of ['search','class','from','to','mode','kind'])el(k).value='';page=0;render();};
+el('refresh').onclick=()=>load(true);el('next').onclick=()=>{page++;render();};el('prev').onclick=()=>{page--;render();};
+$('rfReportFees').onclick=()=>{dialog.append(panel);el('close').hidden=false;el('report').open=true;dialog.showModal();sync();};
+el('close').onclick=()=>dialog.close();dialog.onclose=()=>{home.append(panel);el('close').hidden=true;sync();};
+year.addEventListener('change',sync);
+new MutationObserver(()=>{if(!dialog.open&&home.getClientRects().length)sync();}).observe($('feeManagerView'),{attributes:true,attributeFilter:['class']});
+new MutationObserver(()=>{if(!dialog.open&&home.getClientRects().length)sync();}).observe($('feeFoldersView'),{attributes:true,attributeFilter:['class']});
+window.addEventListener('resultForge:activity-updated',()=>load(true));
+window.addEventListener('focus',()=>load());
+setInterval(()=>{if(!document.hidden)load();},30000);
+sync();
+})();

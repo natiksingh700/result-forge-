@@ -267,7 +267,7 @@
             for(let i=1;i<=maximum;i++)count.append(new Option(i+' month'+(i===1?'':'s'),String(i)));
             count.value=maximum?String(Math.max(1,Math.min(maximum,Number(defaultMonths)||maximum))):'';
             if(!maximum)count.disabled=true;
-            const allowed=document.createElement('small');allowed.textContent='Maximum '+maximum+' chargeable month(s) · Transport start: '+fullMonthLabel(yearRecord?.transport_start?.month);monthsLabel.append(allowed);
+            const allowed=document.createElement('small');allowed.textContent=maximum+' eligible month(s) left in this session · Transport start: '+fullMonthLabel(yearRecord?.transport_start?.month);monthsLabel.append(allowed);
             if(yearRecord?.transport_start?.canEdit){const change=document.createElement('button');change.type='button';change.className='btn-secondary';change.textContent='Change Transport Start Month';change.onclick=()=>{dialog.close();openTransportStart(yearRecord);};form.append(change);}
             monthsLabel.append(count);form.append(monthsLabel);
         }
@@ -306,7 +306,7 @@
         let opening = 0;
         if (!data.years.length) {
             const v = prompt(
-                'Opening balance / previous carry-forward amount (₹). New receipts will be recorded separately. Enter 0 if there is no verified opening balance:',
+                'Initial session fee before discounts and payments (₹). New receipts will be recorded separately. Enter 0 if there is no verified opening balance:',
                 '0',
             );
             if (v === null) return;
@@ -451,7 +451,7 @@
                     (p.payment_mode === 'Cash' ? ' selected' : '') +
                     '>Cash</option><option value="UPI"' +
                     (p.payment_mode === 'UPI' ? ' selected' : '') +
-                    '>UPI</option><option value="Bank Transfer"' +
+                    '>UPI</option>'+['PhonePe','Google Pay','Paytm'].map(mode=>'<option'+(p.payment_mode===mode?' selected':'')+'>'+mode+'</option>').join('')+'<option value="Bank Transfer"' +
                     (p.payment_mode === 'Bank Transfer' ? ' selected' : '') +
                     '>Bank Transfer</option><option value="Cheque"' +
                     (p.payment_mode === 'Cheque' ? ' selected' : '') +
@@ -469,9 +469,10 @@
                     ((p.hasVoucher||p.voucher_data)
                         ? '<button class="btn-secondary" data-voucher="' + p.id + '">View</button>'
                         : '—') +
-                    '</td><td><button type="button" class="btn-secondary" data-delete-payment="' +
+                    (student.archived?'':'<button type="button" class="btn-secondary" data-attach="'+p.id+'">'+(p.hasVoucher||p.voucher_data?'Replace':'Attach')+'</button>'+(p.hasVoucher||p.voucher_data?'<button class="btn-secondary" data-remove-file="'+p.id+'">Remove</button>':''))+
+                    '</td><td>'+(student.archived?'':'<button type="button" class="btn-secondary" data-correct="'+p.id+'">Edit amount</button>')+'<button type="button" class="btn-secondary" data-delete-payment="' +
                     p.id +
-                    '" style="color:#dc2626;border-color:#fecaca;">'+(p.allocation_view?'Delete original receipt':'Delete')+'</button></td></tr>',
+                    '" style="color:#dc2626;border-color:#fecaca;">'+(p.allocation_view?'Cancel original':'Cancel')+'</button><button type="button" class="btn-secondary" data-refund="'+p.id+'">Refund</button></td></tr>',
             )
             .join('');
         root.innerHTML =
@@ -497,7 +498,7 @@
                 : monthStart()) +
             '"></div><div class="form-group"><label>Payment Time</label><input required type="time" name="paymentTime" value="' +
             window.rfReceiptClock().time +
-            '"></div>'+paymentComponent+'<div class="form-group"><label>Amount (₹)</label><input required min="0.01" step="0.01" type="number" name="amount" placeholder="Enter amount"></div><div class="form-group"><label>Payment Mode</label><select name="paymentMode" required><option>Cash</option><option>UPI</option><option>Bank Transfer</option><option>Cheque</option><option>Card</option><option>Other</option></select></div><div class="form-group"><label>Transaction ID / UTR</label><input name="transactionId" maxlength="120"></div><div class="form-group"><label>Remarks</label><input name="remarks" maxlength="500"></div><div class="form-group" style="flex:1 1 100%;"><label>Screenshot / Voucher (PNG, JPG, WEBP or PDF; max 9 MB)</label><input type="file" name="voucher" accept="image/png,image/jpeg,image/webp,application/pdf"></div></div><button class="btn-primary" type="submit">Save Payment & Generate Receipt</button></form></div><div class="option-card" style="padding:16px;"><h3>Payment History — ' +
+            '"></div>'+paymentComponent+'<div class="form-group"><label>Amount (₹)</label><input required min="0.01" step="0.01" type="number" name="amount" placeholder="Enter amount"></div>'+(ledgerType==='school'&&!late&&student.usesTransport?'<div class="form-group"><label>Transport included in amount (₹)</label><input type="number" name="transportAmount" min="0" step="0.01" value="0"><small>Leave zero for school only. A split issues two linked receipts.</small></div>':'')+'<div class="form-group"><label>Payment Mode</label><select name="paymentMode" required><option>Cash</option><option>UPI</option><option>PhonePe</option><option>Google Pay</option><option>Paytm</option><option>Bank Transfer</option><option>Cheque</option><option>Card</option><option>Other</option></select></div><div class="form-group"><label>Transaction ID / UTR</label><input name="transactionId" maxlength="120"></div><div class="form-group"><label>Remarks</label><input name="remarks" maxlength="500"></div><div class="form-group" style="flex:1 1 100%;"><label>Screenshot / Voucher (PNG, JPG, WEBP or PDF; max 9 MB)</label><input type="file" name="voucher" accept="image/png,image/jpeg,image/webp,application/pdf"></div></div><button class="btn-primary" type="submit">Save Payment & Generate Receipt</button></form></div><div class="option-card" style="padding:16px;"><h3>Payment History — ' +
             m[0] +
             '</h3>' +
             (entries.length
@@ -585,9 +586,32 @@
                 if(w.closed)return;
                 const f=w.document.createElement('iframe');
                 f.src=voucher;f.style.cssText='border:0;width:100%;height:100vh';
-                w.document.body.replaceChildren(f);
+                const link=w.document.createElement('a');link.textContent='Download voucher';link.download='Voucher-'+p.id+'.'+voucher.split(';')[0].split('/')[1];link.href=voucher;
+                w.document.body.replaceChildren(link,f);
             }catch(e){if(!w.closed)w.document.body.textContent=e.message;}
         });
+        const updateDetails=async(id,body)=>{
+            const version=openVersion,type=ledgerType,unlock=lockLedgerWrite();if(!unlock)return;
+            try{
+                await api(ledgerPath()+encodeURIComponent(student.id)+'/payments/'+id+'/details',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+                notifyActivity();void refreshRegister(type);
+                if(version===openVersion&&await load())renderMonth({keepPayment:true,keepDiscount:true});
+            }catch(e){alert(e.message);}finally{unlock();}
+        };
+        root.querySelectorAll('[data-attach]').forEach(b=>b.onclick=()=>{
+            const input=document.createElement('input'),version=openVersion;input.type='file';input.accept='image/jpeg,image/png,image/webp,application/pdf';
+            input.onchange=()=>{
+                const file=input.files[0];if(!file)return;if(file.size>9*1024*1024)return alert('Choose a file up to 9 MB.');
+                const reader=new FileReader();reader.onload=()=>{if(version===openVersion)updateDetails(b.dataset.attach,{voucher:reader.result});};reader.readAsDataURL(file);
+            };input.click();
+        });
+        root.querySelectorAll('[data-remove-file]').forEach(b=>b.onclick=()=>{if(confirm('Remove the voucher from this payment?'))updateDetails(b.dataset.removeFile,{voucher:null});});
+        root.querySelectorAll('[data-correct]').forEach(b=>b.onclick=()=>{
+            const p=data.payments.find(r=>String(r.id)===b.dataset.correct);if(!p)return;
+            const amount=prompt('Correct the full original receipt amount (₹)',p.amount);if(!amount)return;
+            const reason=prompt('Why is this amount changing?')?.trim();if(reason)updateDetails(p.id,{amount,previous:p.amount,reason});
+        });
+        root.querySelectorAll('[data-refund]').forEach(b=>{b.disabled=!!student.archived;b.onclick=()=>deletePayment(b.dataset.refund,'REFUNDED');});
         root.querySelectorAll('[data-delete-payment]').forEach(
             (b) => (b.onclick = () => deletePayment(b.dataset.deletePayment)),
         );
@@ -615,7 +639,7 @@
     }
     async function updatePaymentMode(paymentId, mode, control) {
         const payment = data.payments.find((p) => String(p.id) === String(paymentId));
-        if (!payment || !['Cash', 'UPI', 'Bank Transfer', 'Cheque', 'Card', 'Other'].includes(mode)) return;
+        if (!payment || !['Cash','UPI','PhonePe','Google Pay','Paytm', 'Bank Transfer', 'Cheque', 'Card', 'Other'].includes(mode)) return;
         const previous = payment.payment_mode;
         if (previous === mode) return;
         const version=openVersion,unlock=lockLedgerWrite();
@@ -647,26 +671,21 @@
             alert(err.message || 'Unable to update payment mode.');
         } finally {unlock();}
     }
-    async function deletePayment(paymentId) {
+    async function deletePayment(paymentId,state='CANCELLED') {
         if(student.archived)return;
         const payment = data.payments.find((p) => String(p.id) === String(paymentId));
         if (!payment) return;
         const label = money(payment.original_amount??payment.amount) + ' on ' + dateLabel(payment.payment_date);
-        if (
-            !confirm(
-                'Delete this payment of ' +
-                    label +
-                    '? This will permanently remove its fee-history entry and voucher.',
-            )
-        )
-            return;
+        const action=state==='REFUNDED'?'Record a full refund for':'Cancel';
+        const reason=prompt(action+' '+label+'? Enter a reason. The original receipt and voucher will be archived.')?.trim();
+        if(!reason||!confirm(action+' the entire receipt of '+label+'? This will reduce collections.'))return;
         const version=openVersion,type=ledgerType,unlock=lockLedgerWrite();
         if(!unlock)return;
         ++loadVersion;
         try {
             await api(
                 ledgerPath() + encodeURIComponent(student.id) + '/payments/' + encodeURIComponent(paymentId),
-                { method: 'DELETE' },
+                { method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({reason,state}) },
             );
             if(version===openVersion){
                 data.payments = data.payments.filter((p) => String(p.id) !== String(paymentId));
@@ -675,7 +694,7 @@
             }
             notifyActivity();
             refreshRegister(type);
-            alert('Payment deleted successfully.');
+            alert(state==='REFUNDED'?'Refund recorded.':'Receipt cancelled.');
         } catch (err) {
             alert(err.message || 'Unable to delete payment.');
         } finally {unlock();}
@@ -703,7 +722,9 @@
             d = new FormData(f),
             amount = Number(d.get('amount')),
             file = f.elements.voucher.files[0];
-        const date = d.get('paymentDate');
+        const date = d.get('paymentDate'),transportAmount=Number(d.get('transportAmount')||0);
+        if(transportAmount>0&&(transportAmount>=amount||d.get('paymentComponent')==='late_fee'))return alert('Transport must be less than the total regular payment.');
+        if(transportAmount>0&&!confirm('School '+money(Math.round((amount-transportAmount)*100)/100)+' · Transport '+money(transportAmount)+' · Total '+money(amount)+' — record payment?'))return;
         if (
             !date ||
             (month==='late'?date<lateStart():date<window.rfCalendar.startDate(year)) || date>receiptToday() ||
@@ -746,14 +767,14 @@
                 paymentDate: d.get('paymentDate'),
                 ...(activeMonth!=='late'&&d.get('paymentComponent')!=='late_fee'?{billingMonth:monthStart().slice(0,7)}:{}),
                 paymentTime: d.get('paymentTime'),
-                amount,
+                amount,transportAmount,
                 paymentMode: d.get('paymentMode'),
                 ...(type==='school'?{paymentComponent:d.get('paymentComponent')||'regular'}:{}),
                 transactionId: d.get('transactionId'),
                 remarks: d.get('remarks'),
                 voucherData,
             };
-            const result = await api(path + encodeURIComponent(id) + '/payments?compact=1', {
+            const result = await api(path + encodeURIComponent(id) + (transportAmount?'/combined':'')+'/payments?compact=1', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload),
@@ -763,7 +784,7 @@
             // receipt immediately; an optional history read cannot delay it.
             // Use the original student's details even if the sidebar changed.
             if(receiptWindow&&!receiptWindow.closed){
-                try{printReceipt(result.payments||result.payment,receiptWindow,context);}catch(_){}
+                try{printReceipt(result.transport?[result.payment,{...result.transport,transportPart:true}]:result.payments||result.payment,receiptWindow,context);}catch(_){}
             }
             if(version===openVersion && root.contains(f) && month===activeMonth){
                 year=result.payment.academic_year;
@@ -782,7 +803,7 @@
             }
             notifyActivity();
             refreshRegister(type);
-            alert('Payment saved successfully. '+(result.payments?.length||1)+' receipt(s) generated: '+(result.payments||[result.payment]).map(p=>p.billing_month? p.billing_month+' '+money(p.amount):p.receipt_no).join(', ')+'.'+(!receiptWindow||receiptWindow.closed?' Open Receipt in Payment History to print it.':''));
+            alert(result.transport?'Saved both allocations. Receipts '+result.payment.receipt_no+' and '+result.transport.receipt_no:'Payment saved successfully. '+(result.payments?.length||1)+' receipt(s) generated: '+(result.payments||[result.payment]).map(p=>p.billing_month? p.billing_month+' '+money(p.amount):p.receipt_no).join(', ')+'.'+(!receiptWindow||receiptWindow.closed?' Open Receipt in Payment History to print it.':''));
         } catch (err) {
             if(receiptWindow&&!receiptWindow.closed&&!committed)receiptWindow.close();
             alert(committed?'Payment was saved. Open Payment History to view or print the receipt.':err.message);
@@ -794,15 +815,26 @@
     function printReceipt(p, w=window.open('', '_blank', 'width=760,height=800'), context={type:ledgerType,student,years:data.years}) {
         if (!w||w.closed) return alert('Allow pop-ups to print receipt.');
         const {type,student:person,years}=context;
+        const words=value=>{
+            const units='Zero One Two Three Four Five Six Seven Eight Nine Ten Eleven Twelve Thirteen Fourteen Fifteen Sixteen Seventeen Eighteen Nineteen'.split(' ');
+            const tens='- - Twenty Thirty Forty Fifty Sixty Seventy Eighty Ninety'.split(' ');
+            function say(n){
+                if(n<20)return units[n];
+                for(const [size,label] of [[10000000,'Crore'],[100000,'Lakh'],[1000,'Thousand'],[100,'Hundred'],[10,'']]){
+                    if(n>=size)return (label?say(Math.floor(n/size))+' '+label:tens[Math.floor(n/10)])+(n%size?' '+say(n%size):'');
+                }
+            }
+            const p=Math.round(Number(value)*100);return say(Math.floor(p/100))+' Rupees'+(p%100?' and '+say(p%100)+' Paise':'')+' Only';
+        };
         const make = p =>
-            '<!doctype html><html><head><title>Fee Receipt</title><style>body{font-family:Arial;padding:28px;color:#111}.receipt{max-width:680px;margin:auto;border:2px solid #222;padding:24px}h1{text-align:center;margin:0 0 5px}.sub{text-align:center;color:#555;margin:0 0 22px}.row{display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding:11px 0;gap:18px}.amount{font-size:24px;font-weight:bold}.foot{display:flex;justify-content:space-between;margin-top:65px}@media print{body{padding:0}}</style></head><body><div class="receipt"><h1>'+(type==='transport'?'TRANSPORTATION FEE':p.payment_component==='late_fee'?'LATE FEE':'FEE')+(p.allocation_view?' ALLOCATION RECEIPT':' PAYMENT RECEIPT')+'</h1><p class="sub">Result Forge · '+(type==='transport'?'Transportation Fee':'School Fee')+' Management</p><div class="row"><b>Receipt No.</b><span>' +
+            '<!doctype html><html><head><title>Fee Receipt</title><style>body{font-family:Arial;padding:28px;color:#111}.receipt{max-width:680px;margin:auto;border:2px solid #222;padding:24px}h1{text-align:center;margin:0 0 5px}.sub{text-align:center;color:#555;margin:0 0 22px}.row{display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding:11px 0;gap:18px}.amount{font-size:24px;font-weight:bold}.foot{display:flex;justify-content:space-between;margin-top:65px}@media print{body{padding:0}}@media(max-width:440px){body,.receipt{padding:8px;font-size:11px}.row{padding:4px}h1{font-size:16px}}</style></head><body><div class="receipt"><center><strong>'+esc(p.student_snapshot?.school?.name||document.getElementById('instName')?.value||'')+'</strong><p>'+esc([p.student_snapshot?.school?.address,p.student_snapshot?.school?.phone].filter(Boolean).join(' · '))+'</p></center><h1>'+((type==='transport'||p.transportPart)?'TRANSPORTATION FEE':p.payment_component==='late_fee'?'LATE FEE':'FEE')+(p.allocation_view?' ALLOCATION RECEIPT':' PAYMENT RECEIPT')+'</h1><p class="sub">Result Forge · '+((type==='transport'||p.transportPart)?'Transportation Fee':'School Fee')+' Management</p><div class="row"><b>Receipt No.</b><span>' +
             esc(p.allocation_reference||p.receipt_no) +
             '</span></div>'+(p.allocation_view?'<div class="row"><b>Original cash receipt</b><span>'+esc(p.original_receipt_no)+' · '+money(p.original_amount)+'</span></div><div class="row"><b>Current allocation breakup</b><span>'+esc(p.allocation_breakdown.map(a=>a.month+': '+money(a.amount)).join(' · '))+'</span></div>':'')+'<div class="row"><b>Student</b><span>' +
             esc(p.student_snapshot?.name||person.studentName) +
             '</span></div><div class="row"><b>Class</b><span>' +
             esc(p.student_snapshot?.class||p.resolved_class||years.find(y=>y.academic_year===p.academic_year)?.class_section||'Not recorded') +
-            '</span></div>'+ (type==='transport'?'<div class="row"><b>Route</b><span>'+esc(p.student_snapshot?.route||'Not recorded')+'</span></div>':'')+'<div class="row"><b>Father</b><span>' +
-            esc(person.fatherName || '—') +
+            '</span></div>'+ ((type==='transport'||p.transportPart)?'<div class="row"><b>Route</b><span>'+esc(p.student_snapshot?.route||'Not recorded')+'</span></div>':'')+'<div class="row"><b>Father</b><span>' +
+            esc(p.student_snapshot?.father||person.fatherName||'—')+'</span></div><div class="row"><b>Admission number</b><span>'+esc(p.student_snapshot?.admission||person.admitCardNo||'—') +
             '</span></div><div class="row"><b>Academic Year</b><span>' +
             esc(p.academic_year) +
             '</span></div><div class="row"><b>Date & Time</b><span>' +
@@ -817,7 +849,7 @@
             esc(p.remarks || '—') +
             '</span></div><div class="row"><b>'+(p.allocation_view?'Amount allocated to this month':'Amount Received')+'</b><span class="amount">' +
             money(p.amount) +
-            '</span></div><div class="foot"><span>Parent / Guardian</span><span>Authorized Signature</span></div><p style="text-align:center;margin-top:28px;font-size:12px;">Computer-generated receipt</p></div></body></html>';
+            '</span></div><p>'+words(p.amount)+'</p><p>Received by '+esc(p.student_snapshot?.receiver||'School office')+'</p><div class="foot"><span>Parent / Guardian</span><span>Authorized Signature</span></div><p style="text-align:center;margin-top:28px;font-size:12px;">Computer-generated receipt</p></div></body></html>';
         const receipts=Array.isArray(p)?p:[p];
         const first=new DOMParser().parseFromString(make(receipts[0]),'text/html');
         for(const receipt of receipts.slice(1)){const parsed=new DOMParser().parseFromString(make(receipt),'text/html');const page=parsed.querySelector('.receipt');page.style.breakBefore='page';page.style.marginTop='24px';first.body.append(page);}

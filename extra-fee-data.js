@@ -337,7 +337,7 @@ function install(route,audit){
   // still requires a live student, and no new charges can be posted.
   const s=method==='delete'?await owned(c,email,sid):{id:sid,studentName:old.student_snapshot?.name,classSection:old.student_snapshot?.class};
   if(method==='delete'){await c.query('DELETE FROM extra_fee_payments WHERE user_email=$1 AND student_id=$2 AND fee_type=$3 AND id=$4',args);await log(req,c,s,type,'deleted',id,'Receipt deleted · '+old.receipt_no,safe(old),null);return {success:true};}
-  if(!['Cash','UPI','Bank Transfer','Cheque','Card','Other'].includes(b.paymentMode))throw bad('Choose a payment mode.');
+  if(!['Cash','UPI','PhonePe','Google Pay','Paytm','Bank Transfer','Cheque','Card','Other'].includes(b.paymentMode))throw bad('Choose a payment mode.');
   const p=(await c.query('UPDATE extra_fee_payments SET payment_mode=$5 WHERE user_email=$1 AND student_id=$2 AND fee_type=$3 AND id=$4 RETURNING *',[...args,b.paymentMode])).rows[0];
   if(p.payment_mode!==old.payment_mode)await log(req,c,s,type,'edited',id,'Payment mode updated · '+p.receipt_no,safe(old),safe(p));return {payment:safe(p)};
  });

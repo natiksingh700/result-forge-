@@ -46,7 +46,7 @@ const isTransport=s=>!s.completed&&JSON.parse(s.resultData||'{}').usesTransport=
 const rateTotal=r=>r?Math.round(Number(r.rate)*100)*(r.basis==='monthly'?r.months:1)/100:0;
 async function rateFor(c,email,key,year){
  if(!key)return null;
- return (await c.query('SELECT route_key,route_name,start_year,basis,rate,months,annual_split_months FROM transport_route_rates WHERE user_email=$1 AND route_key=$2 AND start_year<=$3 ORDER BY start_year DESC LIMIT 1',[email,key,year])).rows[0]||null;
+ return (await c.query('SELECT route_key,route_name,start_year,basis,rate,months,annual_split_months,auto_opening FROM transport_route_rates WHERE user_email=$1 AND route_key=$2 AND start_year<=$3 ORDER BY start_year DESC LIMIT 1',[email,key,year])).rows[0]||null;
 }
 async function routeEvents(c,email,id,start){
  return (await c.query('SELECT id,start_year,changed_at,effective_month,from_state,to_state FROM transport_route_changes WHERE user_email=$1 AND student_id=$2 AND start_year=$3 ORDER BY changed_at,id',[email,id,start])).rows;
@@ -116,11 +116,11 @@ function effectiveFee(start,events,s,rate,autoSplit=false){
 // Do not write a history row from a read, or invent partial/legacy annual
 // contracts; materialise the route-managed opening when a write is needed.
 function currentCharge(start,events,s,rate,h,overrides=[]){
- const candidate=!h&&!overrides.length;
+ const candidate=rate?.auto_opening!==false&&!h&&!overrides.length;
  let charge=effectiveFee(start,events,s,rate,!!h?.route_auto_split||candidate);
  const total=billing.completePlanTotal(charge.months),virtual=candidate&&total!==null;
  if(candidate&&!virtual)charge=effectiveFee(start,events,s,rate,false);
- return {...charge,openingBalance:virtual||h?.opening_balance_source==='route'&&!overrides.length&&total!==null?total:Number(h?.opening_balance||0),routeAutoSplit:!!h?.route_auto_split||virtual};
+ return {...charge,openingBalance:virtual||rate?.auto_opening!==false&&h?.opening_balance_source==='route'&&!overrides.length&&total!==null?total:Number(h?.opening_balance||0),routeAutoSplit:!!h?.route_auto_split||virtual};
 }
 // Older saved monthly contracts may not yet have a breakdown. Recreate it
 // only when the recorded route rate agrees with the saved session total.
@@ -211,7 +211,7 @@ async function snapshotYear(c,email,s,start,{autoFill=false}={}){
  const key=routeKey(s.address),name=tidy(s.address),rate=await rateFor(c,email,key,start);
  const prior=await findYear(c,email,s.id,start),label=prior?.academic_year||yearLabel(start);
  // First actual write or rollover should initialise a known route for a new ledger.
- autoFill=autoFill||!prior;
+ autoFill=rate?.auto_opening!==false&&(autoFill||!prior);
  if(s.admission_date===undefined){
   const p=(await c.query('SELECT admission_date::text FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[email,s.id])).rows[0];
   s={...s,admission_date:p?.admission_date||null};
@@ -232,7 +232,7 @@ async function snapshotYear(c,email,s,start,{autoFill=false}={}){
   // Never fill a partial/unknown historical contract by guessing its months.
   charge=effectiveFee(start,events,s,rate,false);
  }
- if(source==='route'&&!custom&&!candidate){
+ if(rate?.auto_opening!==false&&source==='route'&&!custom&&!candidate){
   // Existing route-managed balances follow known defaults, including monthly
   // route transfers; manual overrides and opening amounts are not rewritten.
   const total=billing.completePlanTotal(charge.months);
@@ -248,7 +248,7 @@ async function snapshotYear(c,email,s,start,{autoFill=false}={}){
 }
 function install(route,writeAuditEvent){
  const school=require('./school-data'),academic=require('./academic-session');
- const modes=['Cash','UPI','Bank Transfer','Cheque','Card','Other'];
+ const modes=['Cash','UPI','PhonePe','Google Pay','Paytm','Bank Transfer','Cheque','Card','Other'];
  const yearStart=label=>{if(!school.yearOK(label))throw bad('Use consecutive academic years.');return Number(label.slice(0,4));};
  const current=()=>academic.yearForDate();
  const money=x=>{if(!['number','string'].includes(typeof x)||!school.money(x)||Number(x)<0||Number(x)>9999999999.99)throw bad('Enter a valid non-negative amount.');return Number(x);};
@@ -281,7 +281,7 @@ function install(route,writeAuditEvent){
   const row=afterData?.academic_year?afterData:beforeData?.academic_year?beforeData:null;
   const cls=row?(await c.query('SELECT rf_fee_class($1,$2,$3,$4) AS class',[req.user.email,s.id,row.academic_year,row.student_snapshot?.class||null])).rows[0].class:s.classSection;
   return writeAuditEvent(req,{category:'fee',action,entityType:entity,entityId:id,studentId:s.id,studentName:s.studentName,classSection:cls,summary:'Transport · '+summary,beforeData,afterData},c);};
- route('get','transport-ledger/register',async(c,email,body,req)=>{
+ const register=async(c,email,body,req)=>{
   await academic.ensure(c,email);
   const now=current(),year=req.query.year==null?now:Number(req.query.year);
   if(!Number.isInteger(year)||year<1000||year>now)throw bad('Choose a valid academic year.');
@@ -328,7 +328,7 @@ function install(route,writeAuditEvent){
   const overrideRows=(await c.query('SELECT student_id,month,amount FROM transport_ledger_month_charges WHERE user_email=$1 AND left(academic_year,4)=$2',[email,String(year)])).rows,overrideMap=new Map();
   for(const row of overrideRows){if(!overrideMap.has(row.student_id))overrideMap.set(row.student_id,[]);overrideMap.get(row.student_id).push(row);}
   const paid=new Map(payments.map(p=>[p.student_id,p])),disc=new Map(discounts.map(d=>[d.student_id,d]));
-  const rates=(await c.query('SELECT DISTINCT ON(route_key) route_key,route_name,start_year,basis,rate,months,annual_split_months FROM transport_route_rates WHERE user_email=$1 AND start_year<=$2 ORDER BY route_key,start_year DESC',[email,year])).rows;
+  const rates=(await c.query('SELECT DISTINCT ON(route_key) route_key,route_name,start_year,basis,rate,months,annual_split_months,auto_opening FROM transport_route_rates WHERE user_email=$1 AND start_year<=$2 ORDER BY route_key,start_year DESC',[email,year])).rows;
   const rateMap=new Map(rates.map(r=>[r.route_key,r])),rows=[];
   const eventRows=(await c.query('SELECT id,student_id,start_year,changed_at,effective_month,from_state,to_state FROM transport_route_changes WHERE user_email=$1 AND start_year=$2 ORDER BY changed_at,id',[email,year])).rows;
   const changes=new Map();for(const e of eventRows){if(!changes.has(e.student_id))changes.set(e.student_id,[]);changes.get(e.student_id).push(e);}
@@ -368,6 +368,15 @@ function install(route,writeAuditEvent){
    UNION SELECT left(academic_year,4)::integer FROM transport_ledger_payments WHERE user_email=$1
    UNION SELECT left(academic_year,4)::integer FROM transport_ledger_month_discounts WHERE user_email=$1 ORDER BY y DESC`,[email])).rows.map(x=>x.y);
   return {currentYear:now,year,years:[...new Set([now,...prior])].filter(y=>y<=now),students:rows,rates,routeCollections,monthlyCollections};
+ };
+ route('get','transport-ledger/register',register);
+ route('get','fee-ledger/overview',(c,email,body,req)=>require('./fee-accounts').overview(c,email,body,req,register));
+ route('delete','fee-ledger/:studentId/payments/:paymentId',async(c,email,body,req)=>{
+  const s=await owned(c,email,req.params.studentId),id=req.params.paymentId;
+  if(!/^\d+$/.test(id))throw bad('Invalid payment.');
+  const r=await require('./fee-accounts').reverse(c,email,s.id,id,'school',body);
+  await writeAuditEvent(req,{category:'fee',action:'edited',entityType:'receipt_reversal',entityId:id,studentId:s.id,studentName:s.studentName,classSection:s.classSection,summary:(body.state||'CANCELLED')+' · '+r.receipt_no+' · ₹'+r.amount+' · '+body.reason,beforeData:r,afterData:{reason:body.reason,state:body.state||'CANCELLED'}},c);
+  return {success:true,deletedPaymentId:id};
  });
  route('put','transport-ledger/route-fee',async(c,email,body,req)=>{
   await academic.ensure(c,email);
@@ -394,8 +403,10 @@ function install(route,writeAuditEvent){
     if(!equivalent||known)throw bad('Cannot change the billing basis with recorded historical rates. Use Edit Monthly Fee for the exact month instead, or configure the new basis next session.',409);
    }
   }
-  const after=(await c.query(`INSERT INTO transport_route_rates(user_email,route_key,start_year,route_name,basis,rate,months,annual_split_months) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
-   ON CONFLICT(user_email,route_key,start_year) DO UPDATE SET route_name=excluded.route_name,basis=excluded.basis,rate=excluded.rate,months=excluded.months,annual_split_months=excluded.annual_split_months RETURNING *`,[email,key,year,name,basis,rate,months,basis==='annual'?months:null])).rows[0];
+  if(body.autoOpening!==undefined&&typeof body.autoOpening!=='boolean')throw bad('Choose automatic or manual opening.');
+  const autoOpening=body.autoOpening??before?.auto_opening??true;
+  const after=(await c.query(`INSERT INTO transport_route_rates(user_email,route_key,start_year,route_name,basis,rate,months,annual_split_months,auto_opening) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+   ON CONFLICT(user_email,route_key,start_year) DO UPDATE SET route_name=excluded.route_name,basis=excluded.basis,rate=excluded.rate,months=excluded.months,annual_split_months=excluded.annual_split_months,auto_opening=excluded.auto_opening RETURNING *`,[email,key,year,name,basis,rate,months,basis==='annual'?months:null,autoOpening])).rows[0];
   // Initialize only pupils without both an opening amount and custom split;
   // snapshots preserve existing manual values and every actual receipt.
   let initialized=0,unchanged=0;
@@ -404,7 +415,7 @@ function install(route,writeAuditEvent){
    if(saved.opening_balance_source==='route'&&previous?.opening_balance_source!=='route')initialized++;
    else unchanged++;
   }
-  if(!before||Number(before.rate)!==rate||before.basis!==basis||before.months!==months||before.annual_split_months!==after.annual_split_months||initialized)
+  if(!before||before.auto_opening!==autoOpening||Number(before.rate)!==rate||before.basis!==basis||before.months!==months||before.annual_split_months!==after.annual_split_months||initialized)
    await writeAuditEvent(req,{category:'fee',action:'edited',entityType:'transport_route_fee',entityId:key,summary:'Transport route fee set · '+name+' · ₹'+rate+' '+basis,beforeData:before,afterData:after},c);
   return {success:true,rate:after,annualFee:rateTotal(after),initialized,unchanged};
  });
@@ -522,6 +533,10 @@ function install(route,writeAuditEvent){
   const before=old?(await c.query('SELECT * FROM transport_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 AND academic_year=$3 AND month=$4',[email,s.id,old.academic_year,month])).rows[0]:null;
   if(!before||(amount!==0&&Number(before.amount)!==amount))await school.validateFeeAllocation(c,email,s.id,label,month);
   const y=await ensureYear(c,email,s,label),args=[email,s.id,y.academic_year,month];
+  if(amount>Number(before?.amount||0)){
+   const other=(await c.query('SELECT COALESCE(sum(amount),0) AS total FROM transport_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 AND academic_year=$3 AND month<>$4',args)).rows[0];
+   if(Math.round(amount*100)+Math.round(Number(other.total)*100)>Math.round(Number(y.opening_balance||0)*100))throw bad('Discounts cannot exceed the transport opening balance.');
+  }
   const saved=(await c.query(`INSERT INTO transport_ledger_month_discounts(user_email,student_id,academic_year,month,amount) VALUES($1,$2,$3,$4,$5)
    ON CONFLICT(user_email,student_id,academic_year,month) DO UPDATE SET amount=excluded.amount,updated_at=NOW() RETURNING *`,[...args,amount])).rows[0];
   if(!before||Number(before.amount)!==amount)await audit(req,c,s,before?'edited':'added','transport_month_discount',y.academic_year+'-'+month,'Monthly discount ₹'+amount,before,saved);
@@ -570,6 +585,18 @@ function install(route,writeAuditEvent){
   const {voucher_data,...safe}=payment;await audit(req,c,s,'added','transport_payment',payment.id,'Receipt '+no+' · ₹'+payment.amount,null,safe);
   return {payment};
  }
+ route('post','fee-ledger/:studentId/combined/payments',async(c,email,body,req)=>{
+  await require('./platform-control').assertUnlocked(c,email,'transport_fee','regular_fee');
+  const s=await owned(c,email,req.params.studentId),{cents}=require('./fee-accounts');
+  const all=cents(body.amount),bus=cents(body.transportAmount),tuition=all-bus;
+  if(bus<=0||tuition<=0||typeof body.requestId!=='string'||!body.requestId||body.requestId.length>90||body.paymentComponent==='late_fee')throw bad('Split a regular payment between two positive amounts.');
+  const common={...body,paymentComponent:'regular',requestId:'combined:'+body.requestId};
+  const a=await school.addPayment(c,email,s.id,{...common,amount:tuition/100},false);
+  const b=await add(c,email,s,{...common,amount:bus/100},req);
+  if(!!a.skipped!==!!b.skipped)throw bad('Part of this transaction already exists. Check both ledgers.');
+  const compact=require('./monthly-receipts').compact;
+  return {...compact(a),transport:compact(b).payment};
+ });
  route('post','transport-ledger/:studentId/payments',async(c,email,body,req)=>{
   const s=await owned(c,email,req.params.studentId),monthly=require('./monthly-receipts');
   const result=await monthly.save(c,email,s.id,body,'transport',b=>add(c,email,s,b,req),async y=>(await studentMonthlyBalances(c,email,s.id)).find(r=>Number(r.academic_year.slice(0,4))===y)?.months);
@@ -643,9 +670,8 @@ function install(route,writeAuditEvent){
  });
  route('delete','transport-ledger/:studentId/payments/:paymentId',async(c,email,body,req)=>{
   const s=await owned(c,email,req.params.studentId),id=req.params.paymentId;if(!/^\d+$/.test(id))throw bad('Invalid payment.');
-  const removed=(await c.query('DELETE FROM transport_ledger_payments WHERE user_email=$1 AND student_id=$2 AND id=$3 RETURNING *',[email,s.id,id])).rows[0];
-  if(!removed)throw bad('Transport payment not found.',404);
-  const {voucher_data,...safe}=removed;await audit(req,c,s,'deleted','transport_payment',id,'Receipt deleted · '+removed.receipt_no+' · ₹'+removed.amount,safe,null);
+  const removed=await require('./fee-accounts').reverse(c,email,s.id,id,'transport',body);
+  await audit(req,c,s,'deleted','transport_payment',id,(body.state||'CANCELLED')+' · '+removed.receipt_no+' · ₹'+removed.amount+' · '+body.reason,removed,{reason:body.reason,state:body.state||'CANCELLED'});
   return {success:true,deletedPaymentId:removed.id};
  });
 }

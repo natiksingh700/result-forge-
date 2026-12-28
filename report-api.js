@@ -30,7 +30,7 @@ const columns = `id, direction, name, purpose, amount,
     mode, class_name AS "className", reference, notes, staff_ref AS "staffRef", pay_kind AS "payKind", period, version, party_type AS "partyType", expense_category AS "expenseCategory", salary_excluded AS "salaryExcluded"`;
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const modes = ['Cash', 'UPI', 'Bank Transfer', 'Cheque', 'Card', 'Other'];
+const modes = ['Cash','UPI','PhonePe','Google Pay','Paytm', 'Bank Transfer', 'Cheque', 'Card', 'Other'];
 const validDate = (value) =>
     typeof value === 'string' &&
     /^[1-9]\d{3}-\d{2}-\d{2}$/.test(value) &&
@@ -161,7 +161,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                     const ids=regularGroups.map(rows=>rows[0].student_id),args=[req.user.email,ids,String(year)];
                     const [profiles,history,settings,discounts]=await Promise.all([
                         pool.query('SELECT p.student_id,p.start_year,p.admission_year,p.admission_date::text AS date,p.completed,s."classSection",s."resultData" FROM student_session_profiles p JOIN students s ON s.user_email=p.user_email AND s.id=p.student_id WHERE p.user_email=$1 AND p.student_id=ANY($2::text[])',args.slice(0,2)),
-                        pool.query('SELECT student_id,base_fee,admission_fee,legacy_discount FROM student_session_history WHERE user_email=$1 AND student_id=ANY($2::text[]) AND start_year=$3::int',args),
+                        pool.query('SELECT coalesce(h.student_id,y.student_id) AS student_id,h.base_fee,h.admission_fee,h.legacy_discount,y.opening_balance,y.opening_balance_source FROM (SELECT * FROM student_session_history WHERE user_email=$1 AND student_id=ANY($2::text[]) AND start_year=$3::int) h FULL JOIN (SELECT * FROM fee_ledger_years WHERE user_email=$1 AND student_id=ANY($2::text[]) AND left(academic_year,4)=$3::int::text) y USING(student_id)',args),
                         pool.query("SELECT jsonb_build_object('fees',payload->'fees','admissionFees',payload->'admissionFees') AS payload FROM school_records WHERE user_email=$1",[req.user.email]),
                         pool.query('SELECT student_id,month,amount FROM fee_ledger_month_discounts WHERE user_email=$1 AND student_id=ANY($2::text[]) AND left(academic_year,4)=$3',args)
                     ]);
@@ -170,7 +170,8 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                     for(const rows of regularGroups){
                         const id=rows[0].student_id,p=ps.get(id),h=hs.get(id);
                         const info=p&&p.start_year===year&&!p.completed?academic.feeFor(p.classSection,JSON.parse(p.resultData||'{}'),settings.rows[0]?.payload||{},p.admission_year===year):h?{base:h.base_fee,admission:h.admission_fee}:null;
-                        append(rows,regularCalc.calculate({year,base:info?.base,admission:info?.admission,admissionDate:p?.date,payments:rows,discounts:ds.get(id)||[]}).months,'School fee');
+                        const opening=regularCalc.openingAmount(h?.opening_balance,h?.opening_balance_source==='manual',info);
+                        append(rows,regularCalc.calculate({year,base:opening.automatic?info?.base:opening.amount,admission:opening.automatic?info?.admission:0,admissionDate:p?.date,payments:rows,discounts:ds.get(id)||[]}).months,'School fee');
                     }
                 }
                 // Bounded parallel reads for route-specific historical transport charges.

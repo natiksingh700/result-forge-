@@ -81,7 +81,7 @@ app.use((req,res,next)=>{
     if(['/platform-owner.html','/platform-owner.js'].includes(req.path))return res.sendStatus(404);
     if(req.path==='/platform-ui.js')return res.set('Cache-Control','no-cache, must-revalidate').sendFile(path.join(__dirname,'platform-owner.js'));
     if(req.path==='/feature-access.js')return res.sendFile(path.join(__dirname,'feature-access.js'));
-    if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:academic-calendar-ui|result-publication-ui|self-attendance-ui|fee-reminders|staff-marks-ui|supply-ui|portal-admin|role-portal|payment-settings|app-layout|app-update|android-app|session-startup|mobile-keyboard|activity-history|document|fee-ledger|transport-register|extra-fee-register|fee-request|money-report|profit-loss|results|school|school-state|transfer-tools|transfer-certificate|gate-pass|staff-attendance|script)\.js)$/.test(req.path))return next();
+    if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:academic-calendar-ui|result-publication-ui|self-attendance-ui|fee-reminders|staff-marks-ui|supply-ui|portal-admin|role-portal|payment-settings|app-layout|app-update|android-app|session-startup|mobile-keyboard|activity-history|document|fee-dashboard|fee-ledger|transport-register|extra-fee-register|fee-request|money-report|profit-loss|results|school|school-state|transfer-tools|transfer-certificate|gate-pass|staff-attendance|script)\.js)$/.test(req.path))return next();
     res.sendStatus(404);
 });
 app.use(express.static(__dirname, {
@@ -233,6 +233,7 @@ async function initDb() {
         await migration.query(platform.schema);
         await migration.query(school.migration);
         await migration.query(require('./transport-data').schema);
+        await migration.query(require('./fee-accounts').schema);
         await migration.query(require('./regular-late-fee').schema);
         await migration.query(require('./extra-fee-data').schema);
         await migration.query(require('./school-supply').schema);
@@ -793,23 +794,6 @@ app.post('/api/client-audit', requireAuth, async (req, res) => {
       );
       res.status(201).json({success:true});
     } catch(err) { console.error('Client audit write error:',err); res.status(500).json({error:'Unable to record browser-side activity.'}); }
-});
-
-app.delete('/api/audit-events', requireAuth, async (req, res) => {
-    const client = await pool.connect();
-    try {
-        await client.query('BEGIN');
-        await client.query("SELECT set_config('app.audit_clear', 'on', true)");
-        const result = await client.query('DELETE FROM audit_events WHERE user_email = $1', [req.user.email]);
-        await client.query('COMMIT');
-        res.json({ success: true, deleted: result.rowCount || 0 });
-    } catch (err) {
-        await client.query('ROLLBACK').catch(() => {});
-        console.error('Audit history clear error:', err);
-        res.status(500).json({ error: 'Unable to clear activity history.' });
-    } finally {
-        client.release();
-    }
 });
 
 app.get('/api/audit-events', requireAuth, async (req, res) => {
@@ -1875,7 +1859,7 @@ app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
             const admissionDate=profile?.admission_date?new Date(profile.admission_date).toISOString().slice(0,10):null;
             const opening=late.openingAmount(y.opening_balance,y.opening_balance_source==='manual',y.base_fee==null?null:{base:y.base_fee,admission:y.admission_fee});
             y.opening_balance=opening.amount;y.opening_balance_automatic=opening.automatic;
-            const calc=late.calculate({year:start,base:y.base_fee,admission:y.admission_fee,admissionDate,rules:opts,payments:pays.map(p=>({...p,date:new Date(p.payment_date).toISOString().slice(0,10)})),discounts:d,legacyDiscount:!d.length&&!pays.length&&!y.created_at?(h?.legacy_discount??JSON.parse(profile?.resultData||'{}').feeDiscount):0});
+            const calc=late.calculate({year:start,base:opening.automatic?y.base_fee:opening.amount,admission:opening.automatic?y.admission_fee:0,admissionDate,rules:opts,payments:pays.map(p=>({...p,date:new Date(p.payment_date).toISOString().slice(0,10)})),discounts:d,legacyDiscount:!d.length&&!pays.length&&!y.created_at?(h?.legacy_discount??JSON.parse(profile?.resultData||'{}').feeDiscount):0});
             y.late_fee=calc.total;y.late_fee_paid=calc.paid;y.late_fee_due=calc.due;y.late_fee_months=calc.months;y.late_fee_rules=calc.rules;
         }
         res.json({ years: years.rows, payments: payments.rows, monthly_receipts:require("./receipt-allocations").byYears(years.rows,payments.rows,"school"), discounts: discounts.rows,archived });
@@ -1979,6 +1963,12 @@ app.put('/api/fee-ledger/:studentId/discounts/:academicYear/:month', requireAuth
             if(!prior||(amount!==0&&Number(prior.amount)!==amount))await school.validateFeeAllocation(c,email,studentId,academicYear,month);
             const year=existing.rows[0]?.academic_year || (academicYear===school.currentAcademicYear() ? await school.ensureAcademicYear(c,email,studentId,academicYear):null);
             if(!year) return {rows:[]};
+            if(amount>Number(prior?.amount||0)){
+                const balance=await require('./regular-late-fee').studentBalance(c,email,studentId,Number(year.slice(0,4)),undefined,true);
+                const other=await c.query('SELECT COALESCE(sum(amount),0) AS total FROM fee_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 AND academic_year=$3 AND month<>$4',[email,studentId,year,month]);
+                if(Math.round(amount*100)+Math.round(Number(other.rows[0].total)*100)>balance.eligibleCents)
+                    throw Object.assign(Error('Discounts cannot exceed the school opening balance.'),{status:400});
+            }
             return c.query(`INSERT INTO fee_ledger_month_discounts (user_email,student_id,academic_year,month,amount,updated_at)
                  VALUES ($1,$2,$3,$4,$5,NOW()) ON CONFLICT (user_email,student_id,academic_year,month)
                  DO UPDATE SET amount=EXCLUDED.amount,updated_at=NOW() RETURNING academic_year,month,amount,updated_at`,[email,studentId,year,month,amount]);
@@ -1994,7 +1984,7 @@ app.put('/api/fee-ledger/:studentId/payments/:paymentId/mode', requireAuth, asyn
     const paymentId = String(req.params.paymentId || '');
     const paymentMode = String(req.body.paymentMode || '').trim();
     if (/^\d+$/.test(paymentId) === false) return res.status(400).json({ error: 'Invalid payment ID.' });
-    if (!['Cash','UPI','Bank Transfer','Cheque','Card','Other'].includes(paymentMode)) {
+    if (!['Cash','UPI','PhonePe','Google Pay','Paytm','Bank Transfer','Cheque','Card','Other'].includes(paymentMode)) {
         return res.status(400).json({ error: 'Select a valid payment mode.' });
     }
     try {
@@ -2009,26 +1999,6 @@ app.put('/api/fee-ledger/:studentId/payments/:paymentId/mode', requireAuth, asyn
     } catch (err) {
         console.error('Fee payment mode update error:', err);
         res.status(500).json({ error: 'Unable to update payment mode.' });
-    }
-});
-
-app.delete('/api/fee-ledger/:studentId/payments/:paymentId', requireAuth, async (req, res) => {
-    const email = req.user.email;
-    const studentId = String(req.params.studentId || '');
-    const paymentId = String(req.params.paymentId || '');
-    if (!/^\d+$/.test(paymentId)) return res.status(400).json({ error: 'Invalid payment ID.' });
-    try {
-        const owned = await pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]);
-        if (!owned.rows.length) return res.status(404).json({ error: 'Student not found in this account.' });
-        const deleted = await pool.query(
-            'DELETE FROM fee_ledger_payments WHERE id = $1 AND student_id = $2 AND user_email = $3 RETURNING id',
-            [paymentId, studentId, email]
-        );
-        if (!deleted.rows.length) return res.status(404).json({ error: 'Payment not found in this student account.' });
-        res.json({ success: true, deletedPaymentId: deleted.rows[0].id });
-    } catch (err) {
-        console.error('Fee ledger payment delete error:', err);
-        res.status(500).json({ error: 'Unable to delete this payment.' });
     }
 });
 

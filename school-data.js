@@ -169,7 +169,7 @@ function normalize(row) {
     const year = typeof rawYear==='string'?tidy(rawYear):'';
     const date = row.paymentDate ?? row.payment_date ?? '';
     const time = row.paymentTime ?? row.payment_time ?? '12:00';
-    const amount = row.amount;
+    const amount = typeof row.amount==='string'&&row.amount.includes(',')?require('./fee-accounts').cents(row.amount)/100:row.amount;
     const mode = row.paymentMode ?? row.payment_mode;
     const voucher = row.voucherData || row.voucher_data || null;
     const rawRef = row.transactionId ?? row.transaction_id ?? null, rawRemarks=row.remarks??null;
@@ -182,7 +182,7 @@ function normalize(row) {
         !scalarText(rawRef)||!scalarText(rawRemarks)||
         !money(amount) ||
         Number(amount) <= 0 ||
-        !['Cash', 'UPI', 'Bank Transfer', 'Cheque', 'Card', 'Other'].includes(mode) ||
+        !['Cash','UPI','PhonePe','Google Pay','Paytm', 'Bank Transfer', 'Cheque', 'Card', 'Other'].includes(mode) ||
         (voucher &&
             (typeof voucher!=='string'||!/^data:(image\/(png|jpeg|jpg|webp)|application\/pdf);base64,[A-Za-z0-9+/]+=*$/.test(voucher) ||
                 voucher.length > 12 * 1024 * 1024)) ||
@@ -723,6 +723,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
         );
         return after;
     });
+    require('./fee-accounts').install(route,writeAuditEvent);
     require('./transport-data').install(route,writeAuditEvent);
     require('./regular-late-fee').install(route,writeAuditEvent);
     const extraFees=require('./extra-fee-data').install(route,writeAuditEvent);
@@ -730,4 +731,4 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
     require('./school-supply').installAdmin(route,app.locals.supplyRecords);
     require('./school-backup')(route, secret, writeAuditEvent);
 }
-module.exports = { assertImportStudent, importedStudentSnapshot,migration, install, normalizeFeePayment:normalize, money, dateOK, dobOK, birthBeforeAdmission, yearOK, tidy, transaction, ensureAcademicYear, currentAcademicYear, academicYearForDate, todayInIndia, validateStudentReceipt, validateFeeAllocation, reportFolderKey, folderArchiveSchema, cashbookNameSchema };
+module.exports = { addPayment,assertImportStudent, importedStudentSnapshot,migration, install, normalizeFeePayment:normalize, money, dateOK, dobOK, birthBeforeAdmission, yearOK, tidy, transaction, ensureAcademicYear, currentAcademicYear, academicYearForDate, todayInIndia, validateStudentReceipt, validateFeeAllocation, reportFolderKey, folderArchiveSchema, cashbookNameSchema };

@@ -999,7 +999,7 @@
                     <button type="button" id="reportBack" aria-label="Back to previous workspace" title="Back">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg><span id="reportBackLabel" hidden>Folders</span>
                     </button>
-                    <h2 id="reportTitle">View Report</h2>
+                    <h2 id="reportTitle">View Report</h2><button type="button" class="btn-secondary" id="rfReportFees">Fee register &amp; collections</button>
                     <button type="button" id="reportRefresh" aria-label="Refresh report" title="Refresh report">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v6h-6M4 19v-6h6M5 8a8 8 0 0 1 15 3M4 13a8 8 0 0 0 15 3"/></svg>
                     </button>
@@ -1210,7 +1210,7 @@
                     <div class="mr-pair">
                         <label>Amount (₹)<input name="amount" inputmode="decimal" required maxlength="13" pattern="[0-9]{1,10}([.][0-9]{1,2})?" placeholder="0.00"></label>
                         <label>Payment mode<select name="mode">
-                            <option>Cash</option><option>UPI</option><option>Bank Transfer</option>
+                            <option>Cash</option><option>UPI</option><option>PhonePe</option><option>Google Pay</option><option>Paytm</option><option>Bank Transfer</option>
                             <option>Cheque</option><option>Card</option><option>Other</option>
                         </select></label>
                         <label>Date<input type="date" name="date" required min="1000-01-01" max="9999-12-31"></label>
@@ -1275,7 +1275,7 @@
                         <label id="extraTermLabel" class="hidden">Exam term<select name="examTerm"><option value="half-yearly">Half Yearly</option><option value="yearly">Yearly</option></select></label>
                         <label>Total received (₹)<input name="amount" inputmode="decimal" required pattern="[0-9]{1,10}([.][0-9]{1,2})?" placeholder="0.00"></label>
                         <label>Payment date<input name="paymentDate" type="date" required></label><label>Time<input name="paymentTime" type="time" required></label>
-                        <label>Payment mode<select name="paymentMode"><option>Cash</option><option>UPI</option><option>Bank Transfer</option><option>Cheque</option><option>Card</option><option>Other</option></select></label>
+                        <label>Payment mode<select name="paymentMode"><option>Cash</option><option>UPI</option><option>PhonePe</option><option>Google Pay</option><option>Paytm</option><option>Bank Transfer</option><option>Cheque</option><option>Card</option><option>Other</option></select></label>
                         <label>Reference (optional)<input name="transactionId" maxlength="120"></label>
                         <label>Voucher (optional)<input id="extraVoucher" type="file" accept="image/png,image/jpeg,image/webp,application/pdf"></label>
                         <label>Notes (optional)<input name="remarks" maxlength="500"></label>
@@ -1306,7 +1306,7 @@
                             <div class="form-group"><label for="transportFeeAmount">Fee amount (₹)</label><input id="transportFeeAmount" type="text" inputmode="decimal" pattern="[0-9]+([.][0-9]{1,2})?" placeholder="0"></div>
                             <div class="form-group" id="transportFeeMonthsLabel"><label for="transportFeeMonths">Chargeable months from session start</label><select id="transportFeeMonths"></select></div>
                             <button type="button" class="btn-primary" id="saveTransportRate">Save Route Fee</button>
-                        </div><p id="transportRateHint" style="font-size:12px;color:var(--muted);"></p>
+                        </div><label style="display:flex;align-items:center;gap:9px;margin:12px 0"><input style="width:auto" type="checkbox" checked id="rfAutoOpening"> Automatically apply route fee as opening balance</label><p id="transportRateHint" style="font-size:12px;color:var(--muted);"></p>
                     </div>
                     <p id="transportRouteStatus" role="status"></p>
                     <div class="stats-grid"><div class="stat-card"><div class="stat-details"><span class="stat-label">Students</span><strong class="stat-value" id="transportStudentCount">0</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label" id="transportRouteNetLabel">Monthly net fee</span><strong class="stat-value" id="transportRouteNet">₹0</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label" id="transportRoutePaidLabel">Route receipts (month)</span><strong class="stat-value" id="transportRoutePaid">₹0</strong></div></div><div id="transportRouteMonthlyPaidCard" class="stat-card"><div class="stat-details"><span class="stat-label">Paid toward month</span><strong class="stat-value" id="transportRouteMonthlyPaid">₹0</strong></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label" id="transportRouteDueLabel">Monthly due</span><strong class="stat-value" id="transportRouteDue">₹0</strong></div></div></div>
@@ -1326,7 +1326,7 @@
                     <label>Academic session <select id="feeRegisterYear" aria-label="Academic session"></select></label>
                     <p id="feeSessionHint" role="status" style="font-size:12px;color:var(--muted);">Current academic year</p>
                 </header>
-                <div class="stats-grid" id="feeOverviewStats">
+                <div id="rfAccounts"></div><h3>School fee only</h3><div class="stats-grid" id="feeOverviewStats">
                     <div class="stat-card">
                         <div class="stat-icon"><i class="ph ph-currency-inr" style="font-size:26px;"></i></div>
                         <div class="stat-details">
@@ -1373,9 +1373,9 @@
                             <small>Only new admissions in this session pay this fee.</small>
                         </div>
                         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                            <button type="button" class="btn-primary" id="saveFeeClassDefaultBtn"><i class="ph ph-floppy-disk"></i> Save Class Fee</button>
+                            <button type="button" class="btn-primary" id="saveFeeClassDefaultBtn"><i class="ph ph-floppy-disk"></i> Apply to students without overrides</button>
                             <button type="button" class="btn-secondary" id="feeClassLateRuleBtn">Set Late Fee for Class</button>
-                            <button type="button" class="btn-secondary" id="applyFeeToClassBtn"><i class="ph ph-arrows-clockwise"></i> Apply Fee to All</button>
+                            <button type="button" class="btn-secondary" id="applyFeeToClassBtn"><i class="ph ph-arrows-clockwise"></i> Apply to all students</button>
                         </div>
                     </div>
                 </div>
@@ -1583,13 +1583,13 @@
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
     <script src="result-publication-ui.js?v=2"></script><script src="staff-marks-ui.js?v=4"></script><script src="feature-access.js?v=7"></script><script src="school-state.js?v=2"></script><script src="results.js?v=4"></script>
     <script src="academic-calendar-ui.js?v=1"></script>
-    <script src="document.js?v=2.66.14"></script>
+    <script src="document.js?v=2.66.15"></script>
     <script src="fee-request.js?v=2"></script>
-    <script src="fee-ledger.js?v=1.24"></script>
-    <script src="transport-register.js?v=13"></script>
-    <script src="supply-ui.js?v=12"></script><script src="extra-fee-register.js?v=21"></script>
-    <script src="activity-history.js?v=1.2"></script>
-    <script src="money-report.js?v=31"></script>
+    <script src="fee-ledger.js?v=1.25"></script><script defer src="fee-dashboard.js?v=1"></script>
+    <script src="transport-register.js?v=14"></script>
+    <script src="supply-ui.js?v=12"></script><script src="extra-fee-register.js?v=22"></script>
+    <script src="activity-history.js?v=1.3"></script>
+    <script src="money-report.js?v=32"></script>
     <script src="profit-loss.js?v=5"></script>
     <script src="transfer-tools.js?v=1.29"></script>
     <script src="gate-pass.js?v=2"></script>
