@@ -68,6 +68,7 @@ async function setup(c){await c.query(`
   PERFORM pg_advisory_xact_lock(hashtext('attendance:'||p_email));
   v_now:=coalesce((p_payload->>'_now')::timestamptz,clock_timestamp());v_today:=(v_now AT TIME ZONE 'Asia/Kolkata')::date;
   IF p_email='demo@school.com' THEN RETURN jsonb_build_object('error','Shared demo is read-only for staff attendance.','status',403); END IF;
+  IF p_action='manual' AND NOT rf_staff_enabled(p_email) THEN RETURN jsonb_build_object('error','Staff attendance is switched OFF for this school.','status',423); END IF;
   PERFORM rf_staff_finalize(p_email,v_now);
   IF p_action='create' THEN
    INSERT INTO staff_attendance_people(user_email,id,name,staff_code,role,created_at) VALUES(p_email,p_id,p_payload->>'name',p_payload->>'code',p_payload->>'role',v_now) RETURNING * INTO v_staff;
@@ -127,7 +128,7 @@ async function setup(c){await c.query(`
 function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
  const crypt=cipherFor(secret);
  cutoff.start(pool,dbReady);
- const route=(method,path,handler)=>app[method]('/api/staff-attendance'+path,requireAuth,async(req,res)=>{res.set('Cache-Control','no-store');let c;try{await dbReady;const email=req.user.email;if(method==='post'&&path==='/scan'&&email!=='demo@school.com'&&(req.body?.phase===undefined||req.body?.phase==='entry')){const now=cutoff.clock(),rules=(await pool.query('SELECT rf_staff_schedule_for($1,$2) AS rules',[email,cutoff.today(now)])).rows[0].rules;if(cutoff.closed(now,rules)){await pool.query('SELECT rf_staff_finalize($1,$2)',[email,now.toISOString()]);throw fail('Entry attendance closed at '+shifts.label(rules.entryCutoff)+' IST. Departure remains available for staff who entered. Ask the admin for a manual correction.',409);}}c=await pool.connect();await c.query('BEGIN');if(method!=='get'){
+ const route=(method,path,handler)=>app[method]('/api/staff-attendance'+path,requireAuth,async(req,res)=>{res.set('Cache-Control','no-store');let c;try{await dbReady;const email=req.user.email;if(method==='post'&&path==='/scan'&&email!=='demo@school.com'&&(req.body?.phase===undefined||req.body?.phase==='entry')){const now=cutoff.clock(),rules=(await pool.query('SELECT rf_staff_schedule_for($1,$2) AS rules,rf_staff_enabled($1) AS enabled',[email,cutoff.today(now)])).rows[0];if(!rules.enabled)throw fail('Staff attendance is switched OFF for this school.',423);if(cutoff.closed(now,rules.rules)){await pool.query('SELECT rf_staff_finalize($1,$2)',[email,now.toISOString()]);throw fail('Entry attendance closed at '+shifts.label(rules.rules.entryCutoff)+' IST. Departure remains available for staff who entered. Ask the admin for a manual correction.',409);}}c=await pool.connect();await c.query('BEGIN');if(method!=='get'){
  if(email==='demo@school.com')throw fail('Shared demo is read-only for staff attendance. Use your private school account to enroll a consenting staff member.',403);
  await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',['attendance:'+email]);}
  const result=await handler(c,email,req);await c.query('COMMIT');res.json(result);
@@ -137,6 +138,28 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
  const mutate=async(email,action,id,payload)=>{const result=(await pool.query('SELECT rf_staff_mutation($1,$2,$3,$4::jsonb) AS result',[email,action,id||'',JSON.stringify({...payload,_now:cutoff.clock().toISOString()})])).rows[0].result;if(result.error)throw fail(result.error,result.status);return result;};
  // A single, consistent snapshot rather than two reads inside a client-side transaction.
  fast('get','',async(email,req)=>{const now=cutoff.clock(),day=cutoff.today(now),date=req.query.date||day;await app.locals.portalEnsureExistingStaff?.(email);if(!validDate(date))throw fail('Choose a valid attendance date.');const month=date.slice(0,7)+'-01';const row=(await pool.query('SELECT rf_staff_snapshot($1,$2::date,$3::timestamptz) AS result',[email,month,now.toISOString()])).rows[0].result;return {today:day,date,schoolLocation:await campus(pool,email),...row,records:row.records.map(r=>shifts.decorate(r,now)),todayRecords:row.todayRecords.map(r=>shifts.decorate(r,now)),cutoffClosed:cutoff.closed(now,row.schedule),cutoffAt:cutoff.cutoffAt(now,row.schedule).toISOString(),closingAt:shifts.at(day,row.schedule.closing).toISOString(),serverNow:now.toISOString(),demo:email==='demo@school.com'};});
+ // Per-school switch, persisted and serialized with the same attendance lock.
+ // A fresh challenge is required even after OFF/ON on the same date.
+ const attendanceMode=async(c,email)=>(await c.query('SELECT attendance_enabled,attendance_generation FROM staff_attendance_rules WHERE user_email=$1',[email])).rows[0]||{attendance_enabled:true,attendance_generation:0};
+ const requireEnabled=async(c,email)=>{const mode=await attendanceMode(c,email);if(!mode.attendance_enabled)throw fail('Staff attendance is switched OFF for this school. Ask your administrator.',423);return mode;};
+ route('put','/enabled',async(c,email,req)=>{
+  if(typeof req.body?.enabled!=='boolean')throw fail('Choose ON or OFF.');
+  await require('./platform-access').assertAdminSession(c,email,req.user.sid);
+  await require('./platform-control').assertUnlocked(c,email,'staff_management');
+  const enabled=req.body.enabled,old=await attendanceMode(c,email),now=cutoff.clock(),day=cutoff.today(now);
+  if(old.attendance_enabled===enabled)return {attendanceEnabled:enabled};
+  const rule=(await c.query('SELECT rf_staff_schedule_for($1,$2) AS rules',[email,day])).rows[0].rules;
+  // Resume at today's cutoff only if it has not passed. A paused interval
+  // is never automatically backfilled with holiday or absence records.
+  const resume=enabled?(cutoff.closed(now,rule)?shifts.nextDay(day):day):null;
+  await c.query(`INSERT INTO staff_attendance_rules(user_email,effective_from,finalized_through,attendance_enabled,attendance_generation,auto_resume_from)
+   VALUES($1,$2,$2::date-1,$3,1,$4)
+   ON CONFLICT(user_email) DO UPDATE SET attendance_enabled=excluded.attendance_enabled,attendance_generation=staff_attendance_rules.attendance_generation+1,
+    auto_resume_from=CASE WHEN excluded.attendance_enabled THEN excluded.auto_resume_from ELSE staff_attendance_rules.auto_resume_from END,
+    finalized_through=CASE WHEN excluded.attendance_enabled THEN greatest(staff_attendance_rules.finalized_through,excluded.auto_resume_from-1) ELSE staff_attendance_rules.finalized_through END`,[email,day,enabled,resume]);
+  await audit(c,req,'edited',email,'Staff attendance switched '+(enabled?'ON':'OFF')+' · '+day);
+  return {attendanceEnabled:enabled};
+ });
  route('put','/schedule',async(c,email,req)=>{
   const rule=shifts.validate(req.body),now=cutoff.clock(),day=cutoff.today(now);
   // Existing punches and finalized days keep their original rules. New settings
@@ -160,6 +183,7 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
  async function recordScan(c,email,staffId,body,onAudit){
   const scanTime=cutoff.clock(),date=cutoff.today(scanTime),phase=body?.phase??'entry';
   if(!['entry','departure'].includes(phase))throw fail('Select Entry or Departure.');
+  await requireEnabled(c,email);
   const rules=(await c.query('SELECT rf_staff_schedule_for($1,$2) AS rules',[email,date])).rows[0].rules;
   if(phase==='entry'&&cutoff.closed(scanTime,rules))throw fail('Entry attendance closed at '+shifts.label(rules.entryCutoff)+' IST. Ask the admin for a manual correction.',409);
   await c.query('SELECT rf_staff_finalize($1,$2)',[email,scanTime.toISOString()]);
@@ -208,8 +232,8 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
     LEFT JOIN staff_attendance_days d ON d.user_email=p.user_email AND d.staff_id=p.id AND d.attendance_date=$3
     WHERE p.user_email=$1 AND p.id=$2 AND NOT p.archived`,[email,id,date])).rows[0];
   if(!row)throw fail('Staff member is no longer active.',401);
-  const record=row.record?shifts.decorate(row.record,now):null,config=await campus(c,email);
-  return {today:date,name:row.name,staffCode:row.staff_code,enrolled:row.enrolled,configured:!!config,record,cutoffClosed:cutoff.closed(now,row.rules),entryAllowed:!!config&&row.enrolled&&!record?.status&&!cutoff.closed(now,row.rules),departureAllowed:!!config&&row.enrolled&&record?.status==='Present'&&!!record.entry_at&&!record.departure_at&&!record.day_override};
+  const record=row.record?shifts.decorate(row.record,now):null,config=await campus(c,email),mode=await attendanceMode(c,email);
+  return {today:date,name:row.name,staffCode:row.staff_code,attendanceEnabled:mode.attendance_enabled,enrolled:row.enrolled,configured:!!config,record,cutoffClosed:cutoff.closed(now,row.rules),entryAllowed:mode.attendance_enabled&&!!config&&row.enrolled&&!record?.status&&!cutoff.closed(now,row.rules),departureAllowed:mode.attendance_enabled&&!!config&&row.enrolled&&record?.status==='Present'&&!!record.entry_at&&!record.departure_at&&!record.day_override};
  };
  app.locals.staffSelfAttendance=async(i,operation,body={})=>{
   if(i.role!=='staff')throw fail('Staff access required.',403);
@@ -226,8 +250,8 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
    if(operation==='status')return getSelfStatus(c,email,id);
    if(body.staffId!==undefined||body.memberId!==undefined||body.date!==undefined)throw fail('Self attendance is available only for your own account and today.',400);
    const phase=body.phase;if(!['entry','departure'].includes(phase))throw fail('Select Entry or Departure.');
-   const config=await campus(c,email);location.checkLocation(config,body.location);
-   const context=[email,id,i.tokenHash,phase,config];
+   const mode=await requireEnabled(c,email),config=await campus(c,email);location.checkLocation(config,body.location);
+   const context=[email,id,i.tokenHash,phase,config,mode.attendance_generation];
    if(operation==='challenge'){
     const current=await getSelfStatus(c,email,id);
     if(!current[phase+'Allowed'])throw fail('This attendance action is not available. Check your enrollment, school timings and today’s attendance.',409);

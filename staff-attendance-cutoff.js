@@ -17,6 +17,10 @@ async function setup(c){await shifts.setup(c);await c.query(`
   END IF;
  END $$;
  CREATE TABLE IF NOT EXISTS staff_attendance_rules(user_email text PRIMARY KEY,effective_from date NOT NULL,finalized_through date NOT NULL);
+ ALTER TABLE staff_attendance_rules ADD COLUMN IF NOT EXISTS attendance_enabled boolean NOT NULL DEFAULT true;
+ ALTER TABLE staff_attendance_rules ADD COLUMN IF NOT EXISTS attendance_generation integer NOT NULL DEFAULT 0;
+ ALTER TABLE staff_attendance_rules ADD COLUMN IF NOT EXISTS auto_resume_from date;
+ CREATE OR REPLACE FUNCTION rf_staff_enabled(p_email text) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT coalesce((SELECT attendance_enabled FROM staff_attendance_rules WHERE user_email=p_email),true) $$;
  CREATE TABLE IF NOT EXISTS staff_attendance_workdays(user_email text NOT NULL,work_date date NOT NULL,is_working boolean NOT NULL,automatic boolean NOT NULL DEFAULT false,PRIMARY KEY(user_email,work_date));
  ALTER TABLE staff_attendance_workdays ADD COLUMN IF NOT EXISTS automatic boolean NOT NULL DEFAULT false;
  CREATE INDEX IF NOT EXISTS staff_attendance_present_by_date ON staff_attendance_days(user_email,attendance_date) WHERE status='Present';
@@ -25,7 +29,7 @@ async function setup(c){await shifts.setup(c);await c.query(`
  CREATE OR REPLACE FUNCTION rf_staff_auto_range(p_email text,p_from date,p_to date) RETURNS integer LANGUAGE plpgsql AS $$
  DECLARE v_total integer;
  BEGIN
-  IF p_from IS NULL OR p_to<p_from OR p_email='demo@school.com' THEN RETURN 0; END IF;
+  IF p_from IS NULL OR p_to<p_from OR p_email='demo@school.com' OR NOT rf_staff_enabled(p_email) THEN RETURN 0; END IF;
   WITH dates AS (SELECT g::date AS day FROM generate_series(p_from::timestamp,p_to::timestamp,interval '1 day') g),
    added AS (INSERT INTO staff_attendance_days(user_email,staff_id,attendance_date,status,method,note,recorded_at)
     SELECT p_email,p.id,d.day,'Absent','automatic','No entry before cutoff ('||left(rf_staff_entry_cutoff(p_email,d.day)::text,5)||' IST)',(d.day+rf_staff_entry_cutoff(p_email,d.day)) AT TIME ZONE 'Asia/Kolkata'
@@ -43,7 +47,7 @@ async function setup(c){await shifts.setup(c);await c.query(`
  -- calendar choices. Sunday is a pre-cutoff default, not evidence of closure.
  CREATE OR REPLACE FUNCTION rf_staff_infer_range(p_email text,p_from date,p_to date) RETURNS void LANGUAGE plpgsql AS $$
  BEGIN
-  IF p_from IS NULL OR p_to<p_from OR p_email='demo@school.com' THEN RETURN; END IF;
+  IF p_from IS NULL OR p_to<p_from OR p_email='demo@school.com' OR NOT rf_staff_enabled(p_email) THEN RETURN; END IF;
   WITH inferred AS (
    INSERT INTO staff_attendance_workdays(user_email,work_date,is_working,automatic)
    SELECT p_email,d.day::date,EXISTS(SELECT 1 FROM staff_attendance_days a
@@ -62,6 +66,7 @@ async function setup(c){await shifts.setup(c);await c.query(`
  BEGIN
   IF p_email='demo@school.com' THEN RETURN; END IF;
   PERFORM pg_advisory_xact_lock(hashtext('attendance:'||p_email));
+  IF NOT rf_staff_enabled(p_email) THEN RETURN; END IF;
   v_now:=p_now AT TIME ZONE 'Asia/Kolkata';v_due:=rf_staff_due_day(p_email,p_now);
   SELECT effective_from INTO v_start FROM staff_attendance_rules WHERE user_email=p_email;
   IF v_start IS NULL OR p_day<v_start OR p_day>v_due THEN RETURN; END IF;
@@ -82,26 +87,26 @@ async function setup(c){await shifts.setup(c);await c.query(`
  CREATE OR REPLACE FUNCTION rf_staff_finalize(p_email text,p_now timestamptz) RETURNS integer LANGUAGE plpgsql AS $$
  DECLARE local_time timestamp; v_today date; v_due date; v_rule staff_attendance_rules%ROWTYPE; v_total integer;
  BEGIN
-  IF p_email='demo@school.com' THEN RETURN 0; END IF;
+  IF p_email='demo@school.com' OR NOT rf_staff_enabled(p_email) THEN RETURN 0; END IF;
   local_time:=p_now AT TIME ZONE 'Asia/Kolkata';v_today:=local_time::date;v_due:=rf_staff_due_day(p_email,p_now);
   IF EXISTS(SELECT 1 FROM staff_attendance_rules WHERE user_email=p_email AND finalized_through>=v_due) AND (v_due<>v_today OR EXISTS(SELECT 1 FROM staff_attendance_workdays WHERE user_email=p_email AND work_date=v_due)) THEN RETURN 0; END IF;
   PERFORM pg_advisory_xact_lock(hashtext('attendance:'||p_email));
   INSERT INTO staff_attendance_rules(user_email,effective_from,finalized_through) SELECT p_email,v_today,v_today-1 WHERE EXISTS(SELECT 1 FROM staff_attendance_people WHERE user_email=p_email AND NOT archived) ON CONFLICT(user_email) DO NOTHING;
   SELECT * INTO v_rule FROM staff_attendance_rules WHERE user_email=p_email;
-  IF NOT FOUND THEN RETURN 0; END IF;
+  IF NOT FOUND OR NOT v_rule.attendance_enabled THEN RETURN 0; END IF;
   -- On the activation/release day only, apply the new rule to a day that
   -- the old cutoff had already finalized without an explicit calendar choice.
   -- Do not reclassify historical days or overwrite a saved calendar override.
   IF v_rule.finalized_through>=v_due THEN
-   IF v_due=v_today AND v_rule.effective_from<=v_due AND NOT EXISTS(SELECT 1 FROM staff_attendance_workdays WHERE user_email=p_email AND work_date=v_due) THEN
+   IF v_due=v_today AND greatest(v_rule.effective_from,coalesce(v_rule.auto_resume_from,v_rule.effective_from))<=v_due AND NOT EXISTS(SELECT 1 FROM staff_attendance_workdays WHERE user_email=p_email AND work_date=v_due) THEN
     PERFORM rf_staff_infer_range(p_email,v_due,v_due);
     IF EXISTS(SELECT 1 FROM staff_attendance_workdays WHERE user_email=p_email AND work_date=v_due AND is_working) THEN RETURN rf_staff_auto_range(p_email,v_due,v_due); END IF;
     DELETE FROM staff_attendance_days WHERE user_email=p_email AND attendance_date=v_due AND status='Absent' AND method='automatic';
    END IF;
    RETURN 0;
   END IF;
-  PERFORM rf_staff_infer_range(p_email,greatest(v_rule.effective_from,v_rule.finalized_through+1),v_due);
-  v_total:=rf_staff_auto_range(p_email,greatest(v_rule.effective_from,v_rule.finalized_through+1),v_due);
+  PERFORM rf_staff_infer_range(p_email,greatest(v_rule.effective_from,coalesce(v_rule.auto_resume_from,v_rule.effective_from),v_rule.finalized_through+1),v_due);
+  v_total:=rf_staff_auto_range(p_email,greatest(v_rule.effective_from,coalesce(v_rule.auto_resume_from,v_rule.effective_from),v_rule.finalized_through+1),v_due);
   UPDATE staff_attendance_rules SET finalized_through=v_due WHERE user_email=p_email;
   RETURN v_total;
  END; $$;
@@ -110,6 +115,7 @@ async function setup(c){await shifts.setup(c);await c.query(`
  BEGIN
   IF p_email='demo@school.com' THEN RETURN jsonb_build_object('error','Shared demo is read-only.','status',403); END IF;
   PERFORM pg_advisory_xact_lock(hashtext('attendance:'||p_email));
+  IF NOT rf_staff_enabled(p_email) THEN RETURN jsonb_build_object('error','Staff attendance is switched OFF for this school.','status',423); END IF;
   v_now:=p_now AT TIME ZONE 'Asia/Kolkata';v_due:=rf_staff_due_day(p_email,p_now);
   -- Set the holiday before finalizing, so a new holiday never creates erroneous absences.
   INSERT INTO staff_attendance_workdays(user_email,work_date,is_working,automatic) VALUES(p_email,p_day,p_working,false) ON CONFLICT(user_email,work_date) DO UPDATE SET is_working=excluded.is_working,automatic=false;
@@ -127,7 +133,7 @@ async function setup(c){await shifts.setup(c);await c.query(`
  DECLARE result jsonb;
  BEGIN
   PERFORM rf_staff_finalize(p_email,p_now);
-  SELECT jsonb_build_object('staff',
+  SELECT jsonb_build_object('attendanceEnabled',rf_staff_enabled(p_email),'staff',
    (SELECT coalesce(jsonb_agg(to_jsonb(p) ORDER BY p.archived,p.name,p.staff_code),'[]'::jsonb) FROM (SELECT p.id,p.name,p.staff_code,p.role,p.archived,p.created_at,p.archived_at,r.roll_number,(pc.member_id IS NOT NULL) AS portal_enabled,(pc.temporary_password IS NOT NULL) AS initial_available,(f.staff_id IS NOT NULL) AS enrolled,(SELECT count(*)::int FROM staff_attendance_days d WHERE d.user_email=p.user_email AND d.staff_id=p.id) AS attendance_count FROM staff_attendance_people p LEFT JOIN portal_roll_numbers r ON r.user_email=p.user_email AND r.role='staff' AND r.member_id=p.id LEFT JOIN portal_credentials pc ON pc.user_email=p.user_email AND pc.role='staff' AND pc.member_id=p.id LEFT JOIN staff_attendance_faces f ON f.user_email=p.user_email AND f.staff_id=p.id WHERE p.user_email=p_email) p),
    'records',(SELECT coalesce(jsonb_agg(to_jsonb(d) ORDER BY d.attendance_date DESC,d.recorded_at DESC),'[]'::jsonb) FROM (SELECT staff_id,attendance_date,status,method,recorded_at,note,entry_at,departure_at,departure_method,shift_rules,day_override FROM staff_attendance_days WHERE user_email=p_email AND attendance_date>=p_month AND attendance_date<p_month+interval '1 month') d),
     'todayRecords',(SELECT coalesce(jsonb_agg(to_jsonb(d)),'[]'::jsonb) FROM (SELECT staff_id,attendance_date,status,method,recorded_at,note,entry_at,departure_at,departure_method,shift_rules,day_override FROM staff_attendance_days WHERE user_email=p_email AND attendance_date=(p_now AT TIME ZONE 'Asia/Kolkata')::date) d),
@@ -142,6 +148,6 @@ async function setup(c){await shifts.setup(c);await c.query(`
 // service catches up every eligible workday on the next authenticated read or write.
 function start(pool,dbReady){if(process.env.RF_DISPOSABLE==='yes')return;let running=false;async function run(){if(running)return;running=true;try{await dbReady;const now=clock();for(let offset=0;offset<10;offset++){const {rows}=await pool.query(`SELECT r.user_email FROM staff_attendance_rules r
  CROSS JOIN LATERAL (SELECT rf_staff_due_day(r.user_email,$1::timestamptz) AS due) d
- WHERE r.finalized_through<d.due OR (d.due=$2::date AND r.effective_from<=d.due AND NOT EXISTS(SELECT 1 FROM staff_attendance_workdays w WHERE w.user_email=r.user_email AND w.work_date=d.due))
+ WHERE r.attendance_enabled AND (r.finalized_through<d.due OR (d.due=$2::date AND greatest(r.effective_from,coalesce(r.auto_resume_from,r.effective_from))<=d.due AND NOT EXISTS(SELECT 1 FROM staff_attendance_workdays w WHERE w.user_email=r.user_email AND w.work_date=d.due)))
  ORDER BY r.user_email LIMIT 100`,[now.toISOString(),today(now)]);if(!rows.length)break;for(const row of rows)await pool.query('SELECT rf_staff_finalize($1,$2)',[row.user_email,now.toISOString()]);if(rows.length<100)break;}}catch(e){console.error('Staff cutoff reconciliation:',e.code||e.message);}finally{running=false;setTimeout(run,Math.max(1000,60000-Date.now()%60000+100)).unref();}}setTimeout(run,1000).unref();}
 module.exports={clock,today,cutoffAt,closed,dueDay,setup,start};
