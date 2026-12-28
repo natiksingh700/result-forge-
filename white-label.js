@@ -50,7 +50,7 @@ function release(r){
 function ownerSummary(s){
  if(!s.branding)return s;
  const r=release({...s.branding,school_id:s.id});
- s.branding={...s.branding,apk_ready:!!r,apk_hosted:!!r&&r.kind!=='external',apk_builder_ready:builder.ready(),published_apk_version:r?.version||null};
+ s.branding={...s.branding,apk_ready:!!r,apk_hosted:!!r&&r.kind!=='external',apk_builder_ready:builder.ready(),published_apk_version:r?.version||null,apk_update_pending:!!(s.branding.enabled&&s.access_status==='active'&&builder.updateStatus(s.branding.generated_apk).pending)};
  return s;
 }
 function apkURL(raw){

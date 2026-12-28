@@ -36,6 +36,28 @@ const control=(p,m='GET',b,status=200)=>req('/api/platform-control/'+p,m,b,'',st
   const afterVersion=await req('/school/'+slug+'/api/app-version');assert.equal(afterVersion.nativeUpdatePending,false);assert.equal(afterVersion.apkVersion,'1.0.'+r.version_code);
   assert.equal(await builder.nextNativeUpdate(db),undefined,'same native revision does not create another APK');
   console.log('PASS automatic native rebuild: stable signing identity, same package, new version, location permissions, no web-only rebuild, suspended school skipped');
+  // Publish a second school app, then modify only the first school's native
+  // label and logo. A branding-only change must not rebuild the other school.
+  const secondEmail=randomUUID()+'@example.invalid';await req('/api/auth/signup','POST',{email:secondEmail,pass:randomUUID(),inviteCode:process.env.SIGNUP_CODE});
+  const secondId=(await control('schools')).schools.find(x=>x.email===secondEmail).id;
+  await control('branding','PUT',{email:secondEmail,schoolId:secondId,enabled:true,slug:'brand-other-'+secondId,displayName:'Unchanged Academy',primaryColor:'#15365f',accentColor:'#235fe2'});
+  await control('build-apk','POST',{email:secondEmail,schoolId:secondId},202);
+  let second;
+  for(let i=0;i<150;i++){second=(await db.query('SELECT version_code,status,sha256 FROM rf_school_apk_builds WHERE user_email=$1',[secondEmail])).rows[0];if(second?.status==='ready')break;if(second?.status==='failed')throw Error('Second school build failed');await new Promise(resolve=>setTimeout(resolve,1000));}
+  assert.equal(second.version_code,1);assert.equal(await builder.nextNativeUpdate(db),undefined);
+  const logo='data:image/jpeg;base64,'+require('jpeg-js').encode({width:24,height:24,data:Buffer.alloc(24*24*4,190)},80).data.toString('base64');
+  const changed={...body,displayName:'Automatically Renamed Academy',logo};
+  await control('branding','PUT',changed);
+  assert.equal((await builder.nextNativeUpdate(db)).email,email);
+  assert.equal((await req('/school/'+slug+'/api/app-version')).nativeUpdatePending,true);
+  worker.kick();
+  let renamed;
+  for(let i=0;i<150;i++){renamed=(await db.query('SELECT version_code,status,branding_revision FROM rf_school_apk_builds WHERE user_email=$1',[email])).rows[0];if(renamed.version_code===next.version_code+1&&renamed.status==='ready')break;if(renamed.status==='failed')throw Error('Automatic branding build failed');await new Promise(resolve=>setTimeout(resolve,1000));}
+  assert.equal(renamed.version_code,next.version_code+1);
+  const updated=await download('/tmp/qa-auto-brand-upgrade.apk');assert.equal(updated.cert,one.cert);assert(updated.badging.includes("application-label:'Automatically Renamed Academy'"));
+  const untouched=(await db.query('SELECT version_code,sha256 FROM rf_school_apk_builds WHERE user_email=$1',[secondEmail])).rows[0];assert.equal(untouched.version_code,1);assert.equal(untouched.sha256,second.sha256);
+  await control('branding','PUT',{...changed,customDomain:'brand-unchanged.example.com'});assert.equal(await builder.nextNativeUpdate(db),undefined,'web-only domain update cannot unnecessarily rebuild APK');
+  console.log('PASS branding name/logo changes upgrade only selected school, same certificate, second school unchanged; domain-only save no APK rebuild');
  }finally{worker?.stop();await db.end();}
  console.log('PASS actual APK build, owner authorization, one-build-at-a-time, package/label/version, same signing certificate on regeneration, automatic public download, encrypted persisted key and valid signature');
 })().catch(e=>{console.error(e);process.exitCode=1;});

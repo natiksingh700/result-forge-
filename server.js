@@ -54,9 +54,7 @@ app.get('/api/app-builder-ready',(_req,res)=>res.set('Cache-Control','no-store')
 app.get('/api/app-version',(req,res)=>{
     const release=req.schoolBrand?whiteLabel.release(req.schoolBrand):null;
     const generated=req.schoolBrand?.generated_apk;
-    const outdated=!!(generated?.has_apk&&generated.native_revision!==apkBuilder.revision);
-    const pending=!!(outdated&&generated.can_auto_update&&
-        (generated.auto_attempt_revision!==apkBuilder.revision||generated.auto_attempts<2||generated.status==='building')&&apkBuilder.ready());
+    const {outdated,pending}=apkBuilder.updateStatus(generated);
     if(pending&&process.env.RF_DISPOSABLE!=='yes')apkBuilder.startAutoUpdater(pool).kick();
     res.set('Cache-Control','no-store').json(req.schoolBrand?{revision:appRevision,apkVersion:release?.version||'0.0.0',apkDownloadPath:release?(req.brandPrefix||'')+'/download/android.apk':null,nativeUpdatePending:pending,nativeUpdateUnavailable:outdated&&!pending}:{revision:appRevision,apkVersion});
 });
