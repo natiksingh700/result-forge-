@@ -202,7 +202,7 @@ function renderFees(){
  }
  if(feeCategory==='uniform'&&uniformYears.length){
   history.append(el('h3','Uniform fee balance'));
-  for(const e of uniformYears){const row=el('article',undefined,'rp-fee-payment'),details=el('div');details.append(el('strong',e.academic_year),el('small','Paid: '+feeCurrency.format(Number(e.paid))));row.append(details,el('strong',Number(e.due)>0?'DUE '+feeCurrency.format(Number(e.due)):'Paid',Number(e.due)>0?'rf-fee-due-pulse':'rp-fee-amount'));history.append(row);}
+  for(const e of uniformYears){const row=el('article',undefined,'rp-fee-payment'),details=el('div');details.append(el('strong',e.academic_year),el('small','Paid: '+feeCurrency.format(Number(e.paid))));if(e.sizes?.length)details.append(el('small','Size: '+e.sizes.map(Number).join(', ')));row.append(details,el('strong',Number(e.due)>0?'DUE '+feeCurrency.format(Number(e.due)):'Paid',Number(e.due)>0?'rf-fee-due-pulse':'rp-fee-amount'));history.append(row);}
  }
  if(feeCategory==='material'){
   history.append(el('h3','Material fee balance'));
@@ -221,7 +221,7 @@ function renderFees(){
  }
  history.append(el('h3',name+' · payment history'));
  if(!visible.length){const empty=el('div',undefined,'rp-empty');empty.append(el('strong','No payments recorded'),el('p','Payments will appear here when your school records them.'));history.append(empty);return;}
- for(const p of visible){const row=el('article',undefined,'rp-fee-payment'),details=el('div');row.dataset.feeReceipt=p.id;details.append(el('strong',feeDate(p.payment_date)+' · '+feeTime(p.payment_time)),el('small',[p.payment_mode,p.academic_year].filter(Boolean).join(' · ')));if(p.item&&feeCategory!=='uniform')details.append(el('small',p.item));if(p.receipt_no)details.append(el('small','Receipt: '+p.receipt_no));row.append(details,el('span',feeCurrency.format(Number(p.amount)),'rp-fee-amount'));history.append(row);}
+ for(const p of visible){const row=el('article',undefined,'rp-fee-payment'),details=el('div');row.dataset.feeReceipt=p.id;details.append(el('strong',feeDate(p.payment_date)+' · '+feeTime(p.payment_time)),el('small',[p.payment_mode,p.academic_year].filter(Boolean).join(' · ')));if(p.item)details.append(el('small',p.item));if(p.receipt_no)details.append(el('small','Receipt: '+p.receipt_no));row.append(details,el('span',feeCurrency.format(Number(p.amount)),'rp-fee-amount'));history.append(row);}
 }
 async function loadFeeHistory(){
  if(role!=='student'||!token||feeLoading||allFeesLocked())return;

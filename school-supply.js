@@ -30,9 +30,9 @@ const hash=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const stockName=(r)=>r.item+(r.size!=null?' · Size '+Number(r.size):'');
 const roleReq=(email,actor,type,studentId)=>({user:{email},params:{type,studentId},staffRecordActor:actor?.staff_name});
 async function uniformBalances(db,email,student){
- const result=await db.query(`WITH billed AS (SELECT academic_year,SUM(amount) AS amount FROM school_supply_issues WHERE user_email=$1 AND student_id=$2 AND fee_type='uniform' GROUP BY academic_year),
+ const result=await db.query(`WITH billed AS (SELECT academic_year,SUM(amount) AS amount,array_agg(DISTINCT size ORDER BY size) FILTER (WHERE size IS NOT NULL) AS sizes FROM school_supply_issues WHERE user_email=$1 AND student_id=$2 AND fee_type='uniform' GROUP BY academic_year),
  paid AS (SELECT academic_year,SUM(amount) AS paid FROM extra_fee_payments WHERE user_email=$1 AND student_id=$2 AND fee_type='uniform' GROUP BY academic_year)
- SELECT b.academic_year,b.amount,COALESCE(p.paid,0) AS paid,GREATEST(b.amount-COALESCE(p.paid,0),0) AS due FROM billed b LEFT JOIN paid p USING(academic_year) ORDER BY b.academic_year DESC`,[email,student]);
+ SELECT b.academic_year,b.amount,b.sizes,COALESCE(p.paid,0) AS paid,GREATEST(b.amount-COALESCE(p.paid,0),0) AS due FROM billed b LEFT JOIN paid p USING(academic_year) ORDER BY b.academic_year DESC`,[email,student]);
  return result.rows;
 }
 async function supplyIssues(db,email,student,type){

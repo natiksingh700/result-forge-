@@ -534,7 +534,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
      UNION ALL SELECT 'transport',CAST(id AS text),academic_year,payment_date,payment_time,amount,payment_mode,receipt_no,
         NULL::text,created_at FROM transport_ledger_payments WHERE user_email=$1 AND student_id=$2
      UNION ALL SELECT fee_type,CAST(id AS text),academic_year,payment_date,payment_time,amount,payment_mode,receipt_no,
-        CASE fee_type WHEN 'uniform' THEN NULL::text
+        CASE fee_type WHEN 'uniform' THEN concat('Size ',uniform_size)
         WHEN 'material' THEN concat_ws(' · ',material_category,material_item,concat('Qty ',quantity))
         WHEN 'exam' THEN CASE exam_term WHEN 'half-yearly' THEN 'Half Yearly' WHEN 'yearly' THEN 'Yearly' END END,created_at
         FROM extra_fee_payments WHERE user_email=$1 AND student_id=$2
