@@ -1,0 +1,8 @@
+/* Preserve the page and its active field; only suppress the fixed tabs. */
+html.rf-keyboard-open.rf-android-app #rfAppBottom,
+html.rf-keyboard-open.rf-android-app #rpAppNav {
+    display: none !important;
+}
+@media (max-width: 690px) {
+    html.rf-keyboard-open .owner-nav { display: none !important; }
+}
