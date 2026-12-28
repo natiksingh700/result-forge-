@@ -54,6 +54,12 @@
                             <button type="button" class="toggle-password-btn" aria-label="Show password"><i class="ph ph-eye"></i></button>
                         </div>
                     </div>
+                    <div id="adminTemporaryPasswordFields" class="hidden">
+                        <p><strong>Set your personal password</strong><br>Your school administrator reset your password. Choose a new personal password before you can access the portal.</p>
+                        <div class="form-group"><label for="adminNewPassword">New password</label><input id="adminNewPassword" type="password" autocomplete="new-password" minlength="8" maxlength="72" disabled></div>
+                        <div class="form-group"><label for="adminConfirmPassword">Confirm new password</label><input id="adminConfirmPassword" type="password" autocomplete="new-password" minlength="8" maxlength="72" disabled></div>
+                        <button type="button" class="btn-secondary" id="adminCancelPasswordChange">Back to login</button>
+                    </div>
                     <div class="recovery-link"><a href="#" id="showForgotBtn">Forgot password?</a></div>
                     <button type="submit" class="btn-primary" data-rf-auth-init disabled>Login <i class="ph ph-arrow-right"></i></button><small id="rfAuthConnecting" role="status">Connecting to your school workspace…</small>
                     <div class="login-divider">or</div>
@@ -1522,7 +1528,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
     <script src="feature-access.js?v=5"></script><script src="school-state.js?v=2"></script><script src="results.js?v=3"></script>
-    <script src="document.js?v=2.66.10"></script>
+    <script src="document.js?v=2.66.11"></script>
     <script src="fee-request.js?v=2"></script>
     <script src="fee-ledger.js?v=1.20"></script>
     <script src="transport-register.js?v=11"></script>
