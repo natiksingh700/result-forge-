@@ -50,14 +50,14 @@ function correctExisting(meta,student,x,changes){
 }
 function install({pool,admin,memberRoute,classes,subjectsFor,rollSync}){
  const rows=async(db,email,x)=>{const r=await db.query(`SELECT s.id,s."studentName" AS name,s."fatherName" AS father,s."classSection",s."resultData" FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND NOT p.completed AND p.start_year=$2 AND (p.admission_date IS NULL OR p.admission_date <= (now() AT TIME ZONE 'Asia/Kolkata')::date) ORDER BY s."studentName",s.id`,[email,x.session]);return r.rows.filter(s=>norm(s.classSection)===x.classKey);};
- const readContext=async(db,email,input)=>{const x=context(input);if(!(await classes(email,db)).includes(x.classKey))throw fail('Choose a valid class.');const subjects=await subjectsFor(email,x.classKey,db);if(!subjects.length||subjects.some(s=>/[|:\x00-\x1f]/.test(s)))throw fail('Configure valid subjects in Generate Results first.');return {x,subjects};};
+ const readContext=async(db,email,input,available=null)=>{const x=context(input);if(!(available||await classes(email,db)).includes(x.classKey))throw fail('Choose a valid class.');const subjects=await subjectsFor(email,x.classKey,db);if(!subjects.length||subjects.some(s=>/[|:\x00-\x1f]/.test(s)))throw fail('Configure valid subjects in Generate Results first.');return {x,subjects};};
  const stored=async(db,email,x)=>(await db.query('SELECT student_id,subject_key,subject_name,mark_value,actor_id,actor_name,version,updated_at FROM portal_exam_marks WHERE user_email=$1 AND session_year=$2 AND class_key=$3 AND exam_key=$4 AND term_key=$5',[email,x.session,x.classKey,x.examKey,x.termKey])).rows;
  const schoolPolicy=async(db,email)=>{const p=(await db.query('SELECT payload FROM school_records WHERE user_email=$1',[email])).rows[0]?.payload?.policy||{};return {min:p.min??33,aggregate:p.aggregate??35,required:p.required??true,rules:p.rules??''};};
  async function view(email,input,staffId=null){
   await platform.assertUnlocked(pool,email,'staff_marks');await rollSync(email);
-  const available=await classes(email);const examOptions=(await pool.query('SELECT DISTINCT exam_name,term_name FROM portal_exam_marks WHERE user_email=$1 AND session_year=$2 ORDER BY term_name,exam_name',[email,academic.yearForDate()])).rows;
+  const [available,examRows]=await Promise.all([classes(email),pool.query('SELECT DISTINCT exam_name,term_name FROM portal_exam_marks WHERE user_email=$1 AND session_year=$2 ORDER BY term_name,exam_name',[email,academic.yearForDate()])]);const examOptions=examRows.rows;
   if(!input.classKey)return {classes:available,examOptions,sessionYear:academic.yearLabel(academic.yearForDate())};
-  const {x,subjects}=await readContext(pool,email,input),subject=norm(input.subject);
+  const {x,subjects}=await readContext(pool,email,input,available),subject=norm(input.subject);
   if(staffId&&subject&&!subjects.some(s=>norm(s)===subject))throw fail('Choose a configured subject.');
   const [students,marks,policy]=await Promise.all([rows(pool,email,x),stored(pool,email,x),schoolPolicy(pool,email)]);
   const group=new Map();for(const m of marks){if(!group.has(m.student_id))group.set(m.student_id,new Map());group.get(m.student_id).set(m.subject_key,m);}
@@ -72,15 +72,28 @@ function install({pool,admin,memberRoute,classes,subjectsFor,rollSync}){
  });}
  async function save(email,req,i=null){return transact(email,req,i,async(c,actor,name)=>{
   const {x,subjects}=await readContext(c,email,req.body||{}),entries=req.body?.entries;if(!Array.isArray(entries)||!entries.length||entries.length>2000)throw fail('Choose marks to save.');
-  const pupils=new Map((await rows(c,email,x)).map(s=>[s.id,s])),allowed=new Map(subjects.map(s=>[norm(s),s])),prior=new Map((await stored(c,email,x)).map(m=>[JSON.stringify([m.student_id,m.subject_key]),m])),seen=new Set(),changed=new Map();
+  const pupils=new Map((await rows(c,email,x)).map(s=>[s.id,s])),allowed=new Map(subjects.map(s=>[norm(s),s])),prior=new Map((await stored(c,email,x)).map(m=>[JSON.stringify([m.student_id,m.subject_key]),m])),seen=new Set(),changed=new Map(),writes=[],savedEntries=[];
   for(const e of entries){const sid=clean(e.studentId),sub=norm(e.subject),key=JSON.stringify([sid,sub]),old=prior.get(key);if(!pupils.has(sid)||!allowed.has(sub)||seen.has(key)||!Number.isInteger(e.version)||e.version<0)throw fail('Invalid student or subject in this class.');seen.add(key);if(i&&old&&old.actor_id!==actor)throw fail('Marks entered by another teacher or Admin are read-only. Ask Admin to edit.',409);if((old?.version??0)!==e.version)throw fail('Marks changed on another device. Reload before saving.',409);
    let value='';if(e.value!==''&&e.value!=null){try{value=assess.markValue(e.value).value;}catch(err){throw fail(pupils.get(sid).name+' · '+allowed.get(sub)+': '+err.message);}}
    if(!changed.has(sid))changed.set(sid,new Map());changed.get(sid).set(sub,value);
-   if(value){await c.query(`INSERT INTO portal_exam_marks(user_email,session_year,class_key,exam_key,exam_name,term_key,term_name,student_id,subject_key,subject_name,mark_value,actor_id,actor_name) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT(user_email,session_year,class_key,exam_key,term_key,student_id,subject_key) DO UPDATE SET mark_value=excluded.mark_value,actor_id=excluded.actor_id,actor_name=excluded.actor_name,version=portal_exam_marks.version+1,updated_at=now()`,[email,x.session,x.classKey,x.examKey,x.examName,x.termKey,x.termName,sid,sub,allowed.get(sub),value,actor,name]);}
-   else if(old){await c.query("UPDATE portal_exam_marks SET mark_value='',version=version+1,updated_at=now() WHERE user_email=$1 AND session_year=$2 AND class_key=$3 AND exam_key=$4 AND term_key=$5 AND student_id=$6 AND subject_key=$7",[email,x.session,x.classKey,x.examKey,x.termKey,sid,sub]);}
+   if(value||old)writes.push({student_id:sid,subject_key:sub,subject_name:allowed.get(sub),mark_value:value});
+   else savedEntries.push({studentId:sid,subject:allowed.get(sub),value:'',version:0,actor:''});
+  }
+  // Validate the complete batch before a single set-based write. Existing
+  // versions and actor ownership are checked while holding the school lock.
+  if(writes.length){
+   const r=await c.query(`INSERT INTO portal_exam_marks(user_email,session_year,class_key,exam_key,exam_name,term_key,term_name,student_id,subject_key,subject_name,mark_value,actor_id,actor_name)
+    SELECT $1,$2,$3,$4,$5,$6,$7,w.student_id,w.subject_key,w.subject_name,w.mark_value,$8,$9
+    FROM jsonb_to_recordset($10::jsonb) AS w(student_id text,subject_key text,subject_name text,mark_value text)
+    ON CONFLICT(user_email,session_year,class_key,exam_key,term_key,student_id,subject_key) DO UPDATE SET mark_value=excluded.mark_value,
+     actor_id=CASE WHEN excluded.mark_value='' THEN portal_exam_marks.actor_id ELSE excluded.actor_id END,
+     actor_name=CASE WHEN excluded.mark_value='' THEN portal_exam_marks.actor_name ELSE excluded.actor_name END,
+     version=portal_exam_marks.version+1,updated_at=now()
+    RETURNING student_id,subject_name,mark_value,version,actor_name`,[email,x.session,x.classKey,x.examKey,x.examName,x.termKey,x.termName,actor,name,JSON.stringify(writes)]);
+   for(const m of r.rows)savedEntries.push({studentId:m.student_id,subject:m.subject_name,value:m.mark_value,version:m.version,actor:m.actor_name});
   }
   let updatedResults=0;if(!i){await platform.assertUnlocked(c,email,'academics');for(const [sid,edits] of changed){const student=pupils.get(sid),meta=JSON.parse(student.resultData||'{}'),corrected=correctExisting(meta,student,x,edits);if(corrected){await c.query('UPDATE students SET "resultData"=$3 WHERE user_email=$1 AND id=$2',[email,sid,JSON.stringify(corrected)]);updatedResults++;}}}
-  return {saved:entries.length,updatedResults};});}
+  return {saved:entries.length,updatedResults,savedEntries};});}
  admin('get','/staff-marks',(email,req)=>view(email,req.query));
  admin('post','/staff-marks',(email,req)=>save(email,req));
  admin('post','/staff-marks/generate',async(email,req)=>transact(email,req,null,async(c)=>{

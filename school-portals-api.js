@@ -110,7 +110,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
    FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND s.id=$2 AND NOT p.completed`,[email,id])).rows[0];
  };
  async function staffPhoto(email,id){const r=(await pool.query('SELECT encrypted_data FROM staff_attendance_faces WHERE user_email=$1 AND staff_id=$2',[email,id])).rows[0];if(!r)return null;try{const photo=biometric.open(r.encrypted_data,email+':'+id).photo;return typeof photo==='string'&&photo.startsWith('data:image/jpeg;base64,')?photo:null;}catch{return null;}}
- const rollSync=email=>school.transaction(pool,async c=>{await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);await academic.ensure(c,email);});
+ const rollSync=async email=>{if(!await academic.needsSync(pool,email))return false;await school.transaction(pool,async c=>{await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);await academic.ensure(c,email);});return true;};
  async function credential(c,email,role,id,reset=false){
   const member=await getMember(c,email,role,id);if(email==='demo@school.com'||!member)throw fail('Active member not found.',404);if(role==='student'&&!clean(member.father))throw fail('Add the father name in Student Database before issuing a login.');
   const existing=(await c.query('SELECT password_hash FROM portal_credentials WHERE user_email=$1 AND role=$2 AND member_id=$3',[email,role,id])).rows[0];
@@ -352,16 +352,21 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   const previous=devices.read(req,role);if(previous)await pool.query('DELETE FROM portal_sessions WHERE token_hash=$1 AND role=$2',[sessionHash(previous),role]);
   devices.set(res,role,token);return {token,role,mustChange:row.must_change};
  }));
- async function identity(req){
+ async function identity(req,feature=null){
   const token=String(req.headers.authorization||'').replace(/^Bearer /,'');if(!/^[A-Za-z0-9_-]{43}$/.test(token))throw fail('Sign in again.',401);
-  const r=(await pool.query(`SELECT s.user_email,s.role,s.member_id,c.must_change,c.password_hash FROM portal_sessions s JOIN portal_credentials c USING(user_email,role,member_id) WHERE s.token_hash=$1 AND s.expires_at>now()`,[sessionHash(token)])).rows[0];if(!r)throw fail('Sign in again.',401);
+  const tokenHash=sessionHash(token);
+  const r=(await pool.query(`SELECT s.user_email,s.role,s.member_id,c.must_change,c.password_hash,${platformAccess.schoolColumns},
+    ARRAY(SELECT l.feature FROM rf_school_feature_locks l WHERE l.user_email=s.user_email) AS locked
+    FROM portal_sessions s JOIN portal_credentials c USING(user_email,role,member_id)
+    LEFT JOIN rf_school_access_policy p ON p.user_email=s.user_email
+    WHERE s.token_hash=$1 AND s.expires_at>now()`,[tokenHash])).rows[0];if(!r)throw fail('Sign in again.',401);
   whiteLabel.assertSchool(req,r.user_email);
-  await platformAccess.assertActive(pool,r.user_email);
-  await platform.assertUnlocked(pool,r.user_email,platform.roleFeature(r.role));
+  platformAccess.assertPolicy(r);
+  if(r.locked.includes(platform.roleFeature(r.role)))throw platform.lockedError(platform.roleFeature(r.role));
   const member=await getMember(pool,r.user_email,r.role,r.member_id);if(!member)throw fail('Account is no longer active.',401);
-  return {...r,member,tokenHash:sessionHash(token)};
+  return {...r,member,tokenHash};
  }
- const memberRoute=(method,path,handler,allowChange=false)=>app[method]('/api/portal'+path,respond(async req=>{const i=await identity(req);if(i.must_change&&!allowChange)throw fail('Change your temporary password first.',403);const feature=platform.memberFeature(path);if(feature)await platform.assertUnlocked(pool,i.user_email,feature);return handler(i,req);}));
+ const memberRoute=(method,path,handler,allowChange=false)=>app[method]('/api/portal'+path,respond(async req=>{const i=await identity(req);if(i.must_change&&!allowChange)throw fail('Change your temporary password first.',403);const feature=platform.memberFeature(path);if(feature&&i.locked.includes(feature))throw platform.lockedError(feature);return handler(i,req);}));
  require('./staff-marks').install({pool,admin,memberRoute,classes,subjectsFor,rollSync});
  require('./result-publication').install({pool,admin,memberRoute,classes,rollSync});
  app.post('/api/portal/resume',respond(async(req,res)=>{
@@ -481,14 +486,14 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   return {month,today,enrollmentStart:bounds.sort().at(-1)||null,records:records.rows};
  });
  memberRoute('get','/dashboard',async i=>{
-  await rollSync(i.user_email);const member=await getMember(pool,i.user_email,i.role,i.member_id);if(!member)throw fail('Account no longer active.',401);
-  const locked=await platform.locks(pool,i.user_email);const yr=academic.yearForDate(),profile=(await pool.query('SELECT school_name,school_address,school_phone,school_contact_email FROM user_settings WHERE email=$1',[i.user_email])).rows[0]||{};
+  const rolled=await rollSync(i.user_email);const member=rolled?await getMember(pool,i.user_email,i.role,i.member_id):i.member;if(!member)throw fail('Account no longer active.',401);
+  const locked=new Set(i.locked),yr=academic.yearForDate(),profile=(await pool.query('SELECT school_name,school_address,school_phone,school_contact_email FROM user_settings WHERE email=$1',[i.user_email])).rows[0]||{};
   if(i.role==='student'){
    const [homework,qr,todayAttendance]=await Promise.all([pool.query('SELECT id,subject_name,title,details,due_date,teacher_name,created_at FROM portal_homework WHERE user_email=$1 AND session_year=$2 AND class_key=$3 ORDER BY due_date DESC,created_at DESC LIMIT 500',[i.user_email,yr,norm(member.class_section)]),pool.query('SELECT qr_image FROM portal_school_config WHERE user_email=$1',[i.user_email]),pool.query('SELECT attendance_date::text AS attendance_date,class_key,status,teacher_name,updated_at FROM portal_student_attendance WHERE user_email=$1 AND student_id=$2 AND attendance_date=$3',[i.user_email,i.member_id,school.todayInIndia()])]);
    return {role:i.role,profile,member,year:academic.yearLabel(yr),today:school.todayInIndia(),locked:[...locked],todayAttendance:locked.has('student_attendance')?null:todayAttendance.rows[0]||null,homework:locked.has('homework')?[]:homework.rows,qr:locked.has('fee_qr')?null:qr.rows[0]?.qr_image||null};
   }
-  const [assignments,homework,schoolClasses]=await Promise.all([pool.query('SELECT id,class_key,subject_name FROM portal_assignments WHERE user_email=$1 AND staff_id=$2 AND session_year=$3 ORDER BY class_key,subject_name',[i.user_email,i.member_id,yr]),pool.query('SELECT id,class_key,subject_name,title,details,due_date,created_at FROM portal_homework WHERE user_email=$1 AND staff_id=$2 AND session_year=$3 ORDER BY created_at DESC LIMIT 500',[i.user_email,i.member_id,yr]),classes(i.user_email)]);
-  return {role:i.role,profile,member,classes:schoolClasses,locked:[...locked],classTeacherClasses:locked.has('student_attendance')?[]:await teacherClasses(i.user_email,i.member_id),today:school.todayInIndia(),photo:await staffPhoto(i.user_email,i.member_id),year:academic.yearLabel(yr),assignments:locked.has('homework')?[]:assignments.rows,homework:locked.has('homework')?[]:homework.rows};
+  const [assignments,homework,schoolClasses,classTeacherClasses,photo]=await Promise.all([pool.query('SELECT id,class_key,subject_name FROM portal_assignments WHERE user_email=$1 AND staff_id=$2 AND session_year=$3 ORDER BY class_key,subject_name',[i.user_email,i.member_id,yr]),pool.query('SELECT id,class_key,subject_name,title,details,due_date,created_at FROM portal_homework WHERE user_email=$1 AND staff_id=$2 AND session_year=$3 ORDER BY created_at DESC LIMIT 500',[i.user_email,i.member_id,yr]),classes(i.user_email),locked.has('student_attendance')?Promise.resolve([]):teacherClasses(i.user_email,i.member_id),staffPhoto(i.user_email,i.member_id)]);
+  return {role:i.role,profile,member,classes:schoolClasses,locked:[...locked],classTeacherClasses,today:school.todayInIndia(),photo,year:academic.yearLabel(yr),assignments:locked.has('homework')?[]:assignments.rows,homework:locked.has('homework')?[]:homework.rows};
  });
  async function regularFeeBalances(email,id,payments){
   const params=[email,id],current=academic.yearForDate();
