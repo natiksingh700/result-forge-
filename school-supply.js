@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS school_supply_stock(
  remaining integer NOT NULL CHECK(remaining>=0),unit_price numeric(12,2) NOT NULL CHECK(unit_price>=0),
  note text NOT NULL DEFAULT '',version integer NOT NULL DEFAULT 1,last_request text NOT NULL,
  PRIMARY KEY(user_email,id),UNIQUE(user_email,fee_type,item_key));
+ALTER TABLE school_supply_stock ADD COLUMN IF NOT EXISTS rate_pending boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS school_supply_issues(
  user_email text NOT NULL,id uuid NOT NULL,fee_type text NOT NULL CHECK(fee_type IN ('material','uniform')),
  stock_id uuid NOT NULL,student_id text NOT NULL,academic_year text NOT NULL,student_name text NOT NULL,class_section text NOT NULL,
@@ -45,7 +46,7 @@ function service(recordPayment,audit){
  async function read(c,email,type){
   type=typeOK(type);await academic.ensure(c,email);const y=year();
   const [stock,roster,issues,payments]=await Promise.all([
-   c.query('SELECT id,category,item,size,remaining,unit_price,note,version FROM school_supply_stock WHERE user_email=$1 AND fee_type=$2 ORDER BY category,item,size',[email,type]),
+   c.query('SELECT id,category,item,size,remaining,unit_price,note,version,rate_pending FROM school_supply_stock WHERE user_email=$1 AND fee_type=$2 ORDER BY category,item,size',[email,type]),
    c.query(`WITH paid AS (SELECT student_id,SUM(amount) AS paid FROM extra_fee_payments WHERE user_email=$1 AND fee_type=$2 AND academic_year=$3 GROUP BY student_id),
    billed AS (SELECT student_id,SUM(amount) AS amount FROM school_supply_issues WHERE user_email=$1 AND fee_type='uniform' AND academic_year=$3 GROUP BY student_id)
    SELECT s.id,s."studentName" AS name,s."classSection" AS class,CASE WHEN $2='material' THEN m.amount ELSE b.amount END AS amount,coalesce(p.paid,0) AS paid,
@@ -66,13 +67,14 @@ function service(recordPayment,audit){
   const requestHash=request+':'+hash([type,item,category,size,remaining,unit,note,version]);
   if(existing?.last_request?.startsWith(request+':')){if(existing.last_request!==requestHash)throw fail('This stock request already has different details.',409);return {stock:existing,skipped:true};}
   if(existing&&existing.fee_type!==type)throw fail('Stock item not found.',404);
-  if(type==='uniform'&&actor&&(!existing||Math.round(Number(existing.unit_price)*100)!==Math.round(unit*100)))throw fail('Ask the school Admin to add uniform sizes or change their fee rates. Staff can update stock counts and reorder notes.',403);
+  if(type==='uniform'&&actor&&(existing?Math.round(Number(existing.unit_price)*100)!==Math.round(unit*100):unit!==0))throw fail('Only the school Admin can set uniform fee rates. Staff can add stock and new sizes for Admin pricing.',403);
+  const ratePending=type==='uniform'&&actor?(existing?existing.rate_pending:true):false;
   if(existing&&existing.version!==version||!existing&&version!==0)throw fail('Stock has changed. Refresh and review the remaining quantity.',409);
   if(existing&&(existing.item_key!==key))throw fail('Create a separate item or size instead of changing an existing stock identity.');
   const collision=await c.query('SELECT 1 FROM school_supply_stock WHERE user_email=$1 AND fee_type=$2 AND item_key=$3 AND id<>$4',[email,type,key,id]);if(collision.rowCount)throw fail('This item and size already exist. Edit its stock count.',409);
-  const row=(await c.query(`INSERT INTO school_supply_stock(user_email,id,fee_type,category,item,size,item_key,remaining,unit_price,note,last_request) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-   ON CONFLICT(user_email,id) DO UPDATE SET remaining=excluded.remaining,unit_price=excluded.unit_price,note=excluded.note,last_request=excluded.last_request,version=school_supply_stock.version+1 RETURNING *`,[email,id,type,category,item,size,key,remaining,unit,note,requestHash])).rows[0];
-  await log(c,email,actor,{category:'fee',action:existing?'edited':'added',entityType:type+'_stock',entityId:id,summary:'Stock '+stockName(row)+' · '+(existing?.remaining??0)+' → '+remaining,beforeData:existing?{remaining:existing.remaining,note:existing.note,unitPrice:Number(existing.unit_price)}:null,afterData:{remaining,note,unitPrice:unit}});
+  const row=(await c.query(`INSERT INTO school_supply_stock(user_email,id,fee_type,category,item,size,item_key,remaining,unit_price,note,last_request,rate_pending) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+   ON CONFLICT(user_email,id) DO UPDATE SET remaining=excluded.remaining,unit_price=excluded.unit_price,note=excluded.note,last_request=excluded.last_request,rate_pending=excluded.rate_pending,version=school_supply_stock.version+1 RETURNING *`,[email,id,type,category,item,size,key,remaining,unit,note,requestHash,ratePending])).rows[0];
+  await log(c,email,actor,{category:'fee',action:existing?'edited':'added',entityType:type+'_stock',entityId:id,summary:'Stock '+stockName(row)+' · '+(existing?.remaining??0)+' → '+remaining,beforeData:existing?{remaining:existing.remaining,note:existing.note,unitPrice:Number(existing.unit_price),ratePending:existing.rate_pending}:null,afterData:{remaining,note,unitPrice:unit,ratePending}});
   return {stock:row};
  }
  async function activeStudent(c,email,id){
@@ -94,7 +96,7 @@ function service(recordPayment,audit){
   await academic.ensure(c,email);
   const s=await activeStudent(c,email,sid);await school.validateFeeAllocation(c,email,s.id,year());
   const stock=(await c.query('SELECT * FROM school_supply_stock WHERE user_email=$1 AND fee_type=$2 AND id=$3 FOR UPDATE',[email,type,stockId])).rows[0];
-  if(!stock)throw fail('Stock item not found.',404);if(stock.remaining<quantity)throw fail('Not enough stock. Refresh the inventory.',409);
+  if(!stock)throw fail('Stock item not found.',404);if(stock.rate_pending)throw fail('Ask Admin to set the uniform fee rate before issuing this stock.',409);if(stock.remaining<quantity)throw fail('Not enough stock. Refresh the inventory.',409);
   // Saved inventory rate is authoritative for both supply types. The submitted
   // total only confirms the displayed price; never rewrite older issues.
   const configuredRate=Number(stock.unit_price);
