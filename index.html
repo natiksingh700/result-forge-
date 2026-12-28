@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="money-report.css?v=11">
     <link rel="icon" href="school-mark.svg" type="image/svg+xml">
     <link rel="stylesheet" href="school.css?v=10.5">
-    <link rel="stylesheet" href="staff-attendance.css?v=14">
+    <link rel="stylesheet" href="staff-attendance.css?v=15">
     <link rel="stylesheet" href="profit-loss.css?v=1">
     <link rel="stylesheet" href="app-layout.css?v=1">
     <link rel="stylesheet" href="payment-settings.css?v=3">
@@ -300,6 +300,10 @@
     <p id="staffReportStatus" role="status"></p><div id="staffReportList" class="rf-report-list"></div>
    </div>
   </section>
+  <section class="staffPanel rf-attendance-switch-panel" id="staffAttendanceSwitchPanel" hidden>
+   <div><h3>Staff attendance system</h3><p id="staffAttendanceSwitchHint" class="staffHint" role="status">Loading school attendance status…</p></div>
+   <button type="button" class="rf-attendance-switch" id="staffAttendanceSwitch" role="switch" aria-label="Staff attendance system" aria-checked="false" disabled><span class="rf-attendance-switch-knob"></span><span id="staffAttendanceSwitchLabel">OFF</span></button>
+  </section>
   <section id="staffRulesPage" hidden>
    <div class="staffRulesOverview"><h3>Current school rules (IST)</h3><p id="staffRulesCurrent" role="status"></p><p class="staffHint">Set the rules for this school only. Changes never alter past attendance.</p></div>
    <form id="staffRulesForm" class="staffPanel staffRulesPanel">
@@ -333,7 +337,7 @@
    <div class="staffTable"><table><thead><tr><th>Staff / ID</th><th>Staff Roll Number / Portal</th><th>Designation</th><th>Face enrollment</th><th>Attendance records</th><th>Actions</th></tr></thead><tbody id="staffDirectory"></tbody></table></div>
    <div id="staffDatabaseWrite" class="staffManageForm" hidden>
   <form id="staffAddForm" class="staffPanel"><h3>Add staff + photo</h3><p class="staffHint">All staff details and a verified face photo are saved together. No incomplete records.</p><label>Full name <input name="name" required maxlength="100" placeholder="e.g. Neha Sharma"></label><label>Staff ID <input name="code" required maxlength="30" placeholder="e.g. T-001" pattern="[A-Za-z0-9_\-]+"></label><label>Designation <input name="role" maxlength="100" placeholder="Teacher" list="staffDesignations"><datalist id="staffDesignations"><option value="Teacher"><option value="Driver"><option value="Peon"></datalist></label><label>Staff photo (required) <input id="staffAddPhoto" type="file" accept="image/jpeg,image/png,image/webp" required></label><img id="staffAddPreview" class="staffPhotoPreview" alt="Selected photo preview" hidden><label class="staffCheck"><input id="staffAddConsent" type="checkbox" required> The staff member has agreed to face enrollment and may opt out.</label><p id="staffAddMessage" class="staffInlineMessage" role="status" aria-live="polite"></p><button class="btn-primary" id="staffAddSave" type="submit" disabled>Save staff and photo</button></form>
-  <form id="staffEnrollForm" class="staffPanel" hidden><h3>Replace / restore staff photo</h3><label>Existing staff member <select id="staffEnrollPerson" required></select></label><label>Clear front-facing photo <input id="staffPhoto" type="file" accept="image/jpeg,image/png,image/webp" disabled></label><p class="staffHint">If the same person is not matching, confirm consent and capture a fresh reference with the same camera.</p><video id="staffReferenceCamera" muted playsinline hidden></video><div class="staffActions"><button id="staffRefStart" class="btn-secondary" type="button" disabled>Use camera for photo</button><button id="staffRefCapture" class="btn-primary" type="button" disabled>Capture photo</button><button id="staffRefStop" class="btn-secondary" type="button" hidden>Cancel camera</button></div><img id="staffEnrollPreview" class="staffPhotoPreview" alt="Selected replacement photo" hidden><label class="staffCheck"><input id="staffConsent" type="checkbox" required disabled> The staff member has agreed to face enrollment and may opt out.</label><small>Encrypted face photo and template stay in the school database. Live camera images are not retained. Manual attendance is always available.</small><p id="staffEnrollMessage" class="staffInlineMessage" role="status" aria-live="polite"></p><button class="btn-primary" id="staffEnrollSave" type="submit" disabled>Save replacement photo</button></form>
+  <form id="staffEnrollForm" class="staffPanel" hidden><h3>Replace / restore staff photo</h3><label>Existing staff member <select id="staffEnrollPerson" required></select></label><label>Clear front-facing photo <input id="staffPhoto" type="file" accept="image/jpeg,image/png,image/webp" disabled></label><p class="staffHint">If the same person is not matching, confirm consent and capture a fresh reference with the same camera.</p><video id="staffReferenceCamera" muted playsinline hidden></video><div class="staffActions"><button id="staffRefStart" class="btn-secondary" type="button" disabled>Use camera for photo</button><button id="staffRefCapture" class="btn-primary" type="button" disabled>Capture photo</button><button id="staffRefStop" class="btn-secondary" type="button" hidden>Cancel camera</button></div><img id="staffEnrollPreview" class="staffPhotoPreview" alt="Selected replacement photo" hidden><label class="staffCheck"><input id="staffConsent" type="checkbox" required disabled> The staff member has agreed to face enrollment and may opt out.</label><small>Encrypted face photo and template stay in the school database. Live camera images are not retained. Manual attendance is available when the staff attendance system is ON.</small><p id="staffEnrollMessage" class="staffInlineMessage" role="status" aria-live="polite"></p><button class="btn-primary" id="staffEnrollSave" type="submit" disabled>Save replacement photo</button></form>
    </div>
    <p class="staffNotice">Only consenting staff should enroll a face photo. Archive preserves attendance history. Delete permanently removes the selected staff member, their photo and their attendance records from the current database.</p>
   </section>
@@ -1570,7 +1574,7 @@
     <script src="profit-loss.js?v=4"></script>
     <script src="transfer-tools.js?v=1.26"></script>
     <script src="gate-pass.js?v=2"></script>
-    <script src="staff-attendance.js?v=22"></script>
+    <script src="staff-attendance.js?v=23"></script>
     <script src="transfer-certificate.js?v=5"></script>
     <script src="school.js?v=4"></script>
     <script src="payment-settings.js?v=3"></script>
