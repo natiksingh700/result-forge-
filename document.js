@@ -4597,6 +4597,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         try { localStorage.setItem(feePaymentSeenKey(), JSON.stringify(seen)); } catch (_) {}
     }
     function hasUnopenedFeePayment(studentId, latestPaymentId) {
+        const n=feeLedgerPaidTotals.get(String(studentId))?.unread;if(n!=null)return n>0;
         if (!latestPaymentId) return false;
         return String(readFeePaymentSeen()[String(studentId)] || '') !== String(latestPaymentId);
     }
@@ -4647,10 +4648,14 @@ document.addEventListener('DOMContentLoaded', async () => {
                 feeClassLateRules=Array.isArray(payload.classLateRules)?payload.classLateRules:[];
                 archivedFeeRows=Array.isArray(payload.archived)?payload.archived:[];
                 feeHistoryRows.forEach(item => {
-                    next.set(String(item.student_id), { hasLedger:item.has_ledger,openingBalance: parseNonNegNum(item.opening_balance_total), openingAutomatic:!!item.opening_balance_automatic, payments: parseNonNegNum(item.payments_total), discount: parseNonNegNum(item.discount_total), discountMonths: Array.isArray(item.discount_months) ? item.discount_months : [], lateFee:parseNonNegNum(item.late_fee),latePaid:parseNonNegNum(item.late_payment_total),lateDue:parseNonNegNum(item.late_fee_due),lateMonths:item.late_fee_months||[],lateRules:item.late_fee_rules||[], latestPaymentId: item.latest_payment_id || null });
+                    next.set(String(item.student_id), { unread:item.unread,hasLedger:item.has_ledger,openingBalance: parseNonNegNum(item.opening_balance_total), openingAutomatic:!!item.opening_balance_automatic, payments: parseNonNegNum(item.payments_total), discount: parseNonNegNum(item.discount_total), discountMonths: Array.isArray(item.discount_months) ? item.discount_months : [], lateFee:parseNonNegNum(item.late_fee),latePaid:parseNonNegNum(item.late_payment_total),lateDue:parseNonNegNum(item.late_fee_due),lateMonths:item.late_fee_months||[],lateRules:item.late_fee_rules||[], latestPaymentId: item.latest_payment_id || null });
                 });
                 updateFeeYearOptions(payload.years);
                 feeLedgerPaidTotals = next;
+                const totalUnread=feeHistoryRows.reduce((n,r)=>n+(r.unread||0),0),nav=document.getElementById('navShowFeeManagerBtn');
+                nav.classList.toggle('fee-payment-unread',totalUnread>0);
+                nav.querySelector('.rf-count')?.remove();
+                if(totalUnread){const span=document.createElement('span');span.className='rf-count fee-payment-new-badge';span.textContent=totalUnread;nav.append(span);}
                 if (activeFeeClassKey && !document.getElementById('feeDetailView')?.classList.contains('hidden')) {
                     renderFeeTable();
                 } else if (!document.getElementById('feeFoldersView')?.classList.contains('hidden')) {
@@ -4871,7 +4876,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             overviewPending += clsRem;
 
             const paymentSignature = classPaymentSignature(members);
-            const hasUnreadClassPayment = members.some(s=>hasUnopenedFeePayment(s.id,feeLedgerPaidTotals.get(String(s.id))?.latestPaymentId));
+            const hasUnreadClassPayment=members.reduce((n,s)=>n+(feeLedgerPaidTotals.get(String(s.id))?.unread||0),0);
             const card = document.createElement('button');
             card.type = 'button';
             card.className = 'option-card fee-folder-card';
@@ -4883,7 +4888,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     <span class="fee-badge">${historicalFeeView()?(clsUnknown?'Historical receipts':'Saved session'):classFee > 0 ? formatRupee(classFee) : 'Set Fee'}</span>
                 </div>
                 <strong class="fee-folder-title"></strong>
-                ${hasUnreadClassPayment ? '<span class="fee-payment-new-badge">NEW PAYMENT</span>' : ''}
+                ${hasUnreadClassPayment ? '<span class="fee-payment-new-badge">'+hasUnreadClassPayment+' NEW</span>' : ''}
                 <span class="fee-folder-meta">${members.length} student(s)</span>
                 <div class="fee-folder-summary">
                     <span class="fee-folder-meta">Opening balance: ${formatRupee(clsOpening)}</span>
@@ -4925,6 +4930,31 @@ document.addEventListener('DOMContentLoaded', async () => {
         detailView.classList.add('hidden');
         if (!skipLedgerRefresh) refreshFeeRegisterLedgerTotals();
     }
+    function feeHeadEditor(clsKey,annual){
+        const box=document.getElementById('rfHeadList'),total=document.getElementById('feeClassDefaultInput');
+        box.replaceChildren();
+        const saved=schoolState.data.feeHeads?.[clsKey];
+        const read=()=>[...box.children].map(r=>({session:currentFeeYear,name:r.children[0].value.trim(),basis:r.children[1].value,amount:r.children[2].value}));
+        const recalc=()=>{
+            const items=read();
+            total.readOnly=!!items.length;
+            total.value=String(items.reduce((p,h)=>p+Math.round(Number(h.amount)*100)*(h.basis==='Monthly'?12:1),0)/100);
+        };
+        const add=({name='',amount='',basis='Annual'}={})=>{
+            const line=document.createElement('div');
+            line.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin:8px 0';
+            line.innerHTML='<input aria-label="Fee head" list="rfHeadNames" placeholder="Fee head" maxlength="80" style="flex:2;min-width:125px"><select aria-label="Frequency" style="flex:1;min-width:110px"><option>Annual</option><option>Monthly</option><option>One-time</option></select><input aria-label="Amount" inputmode="decimal" placeholder="Amount" style="flex:1;min-width:90px"><button type="button" class="btn-secondary">Remove</button>';
+            const [title,frequency,price,remove]=line.children;
+            title.value=name;frequency.value=basis;price.value=amount;price.oninput=()=>{price.value=price.value.replaceAll(',','');recalc();};
+            frequency.onchange=recalc;remove.onclick=()=>{line.remove();recalc();};
+            box.append(line);
+        };
+        if(Array.isArray(saved))saved.forEach(add);
+        total.readOnly=!!box.children.length;
+        document.getElementById('rfAddHead').onclick=()=>{if(!box.children.length&&Number(total.value))add({name:'Tuition',amount:total.value});add();recalc();};
+        return read;
+    }
+    let readHeads=()=>[];
     function openFeeClassFolder(clsKey) {
         activeFeeClassKey = clsKey;
         const foldersView = document.getElementById('feeFoldersView');
@@ -4935,6 +4965,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (titleEl) titleEl.textContent = clsKey===archivedFeeKey?'Deleted students · Fee history':'Class: ' + feeGroupLabel(clsKey) + ' — Fee Register';
         const effectiveFee = getEffectiveClassFee(clsKey);
         if (defaultInput) defaultInput.value = effectiveFee || '';
+        readHeads=feeHeadEditor(clsKey,effectiveFee);
         document.getElementById('feeClassAdmissionInput').value=admissionDefault(clsKey)||'';
         document.getElementById('feeClassSettings').classList.toggle('hidden',historicalFeeView()||clsKey===archivedFeeKey);
         document.getElementById('saveFeeChangesBtn').classList.toggle('hidden',historicalFeeView()||clsKey===archivedFeeKey);
@@ -4998,7 +5029,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const query = (document.getElementById('feeStudentSearch')?.value || '').trim().toLowerCase();
         const students = getFeeMembers(activeFeeClassKey).filter(s => {
             if (!query) return true;
-            return String(s.studentName || '').toLowerCase().includes(query) ||
+            return [s.id,s.classSection].some(x=>String(x||'').toLowerCase().includes(query))||String(s.studentName || '').toLowerCase().includes(query) ||
                    String(s.fatherName || '').toLowerCase().includes(query) ||
                    String(s.admitCardNo || '').toLowerCase().includes(query);
         });
@@ -5029,7 +5060,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (hasUnreadPayment) {
                 const newBadge = document.createElement('span');
                 newBadge.className = 'fee-payment-new-badge';
-                newBadge.textContent = 'NEW PAYMENT';
+                newBadge.textContent = (ledgerNotice.unread||1)+' NEW';
                 strong.appendChild(newBadge);
             }
             const sub = document.createElement('div');
@@ -5228,10 +5259,16 @@ document.addEventListener('DOMContentLoaded', async () => {
             const field=document.getElementById('feeClassDefaultInput'),admission=document.getElementById('feeClassAdmissionInput');
             if(!field.value||![field,admission].every(f=>f.reportValidity()&&Number(f.value)<=9999999999.99))return alert('Enter valid class and admission fees.');
             const val=parseNonNegNum(field.value),members=getFeeMembers(activeFeeClassKey);
+            const heads=readHeads();
+            if(heads.some(h=>!h.name||!/^\d{1,10}(?:\.\d{1,2})?$/.test(h.amount))||new Set(heads.map(h=>h.name.toLowerCase())).size!==heads.length)return alert('Enter unique fee heads and valid amounts.');
             const custom=members.filter(s=>s.feeAmount!=null&&s.feeAmount!=='').length;
             if(!confirm([activeFeeClassKey+' · '+members.length+' students','Annual fee '+formatRupee(val),'New admission charge '+formatRupee(Number(admission.value)),(reset?'Replace ':'Keep ')+custom+' individual tuition overrides.','Manual opening balances stay unchanged. Continue?'].join('\n')))return;
             const btn=e.currentTarget;btn.disabled=true;
             try{
+                const map={...schoolState.data.feeHeads};
+                if(heads.length)map[activeFeeClassKey]=heads;else delete map[activeFeeClassKey];
+                schoolState.setFeePlan(map,{...readClassFeeDefaults(),[activeFeeClassKey]:val},{...schoolState.data.admissionFees,[activeFeeClassKey]:parseNonNegNum(admission.value)});
+                await schoolState.flush();
                 applyClassWideFeeLive(activeFeeClassKey,val,reset);
                 applyAdmissionFee();
                 await flushFeeSave();

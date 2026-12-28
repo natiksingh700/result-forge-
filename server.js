@@ -234,6 +234,7 @@ async function initDb() {
         await migration.query(school.migration);
         await migration.query(require('./transport-data').schema);
         await migration.query(require('./fee-accounts').schema);
+        await migration.query(require('./fee-notices').schema);
         await migration.query(require('./regular-late-fee').schema);
         await migration.query(require('./extra-fee-data').schema);
         await migration.query(require('./school-supply').schema);
@@ -1775,6 +1776,7 @@ app.get('/api/fee-ledger/class-summary', requireAuth, async (req, res) => {
           UNION SELECT left(academic_year,4)::integer FROM fee_ledger_payments WHERE user_email=$1
           UNION SELECT left(academic_year,4)::integer FROM fee_ledger_month_discounts WHERE user_email=$1
           ORDER BY 1 DESC`,[email])]);
+        await require('./fee-notices').counts(pool,email,'school',result.rows,year);
         const classLateRules=await require('./regular-late-fee').classData(pool,email,year,result.rows)||[];
         for(const row of result.rows){delete row.fee_data;delete row.admission_date;}
         const archived=archivedResult.rows,history=historyResult.rows.map(x=>x.start_year);
@@ -1862,7 +1864,7 @@ app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
             const calc=late.calculate({year:start,base:opening.automatic?y.base_fee:opening.amount,admission:opening.automatic?y.admission_fee:0,admissionDate,rules:opts,payments:pays.map(p=>({...p,date:new Date(p.payment_date).toISOString().slice(0,10)})),discounts:d,legacyDiscount:!d.length&&!pays.length&&!y.created_at?(h?.legacy_discount??JSON.parse(profile?.resultData||'{}').feeDiscount):0});
             y.late_fee=calc.total;y.late_fee_paid=calc.paid;y.late_fee_due=calc.due;y.late_fee_months=calc.months;y.late_fee_rules=calc.rules;
         }
-        res.json({ years: years.rows, payments: payments.rows, monthly_receipts:require("./receipt-allocations").byYears(years.rows,payments.rows,"school"), discounts: discounts.rows,archived });
+        res.json({ notices:await require('./fee-notices').list(pool,email,'school',studentId),years: years.rows, payments: payments.rows, monthly_receipts:require("./receipt-allocations").byYears(years.rows,payments.rows,"school"), discounts: discounts.rows,archived });
     } catch (err) {
         console.error('Fee ledger fetch error:', err);
         res.status(500).json({ error: 'Unable to load fee history right now.' });

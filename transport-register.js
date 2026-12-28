@@ -7,7 +7,7 @@
  const set=(id,text)=>{$(id).textContent=text;};
  const seenKey=()=> 'resultForgeTransportSeen_'+sessionStorage.getItem('currentUser');
  const seen=()=>{try{return JSON.parse(localStorage.getItem(seenKey())||'{}')||{};}catch{return {};}};
- const unread=r=>!!r.latestPaymentId&&String(seen()[r.id]||'')!==String(r.latestPaymentId);
+ const unread=r=>r.unread!=null?r.unread>0:!!r.latestPaymentId&&String(seen()[r.id]||'')!==String(r.latestPaymentId);
  const mark=r=>{const s=seen();if(r.latestPaymentId)s[r.id]=String(r.latestPaymentId);localStorage.setItem(seenKey(),JSON.stringify(s));};
  let data={students:[],rates:[],year:currentYear(),currentYear:currentYear(),years:[currentYear()]},year=currentYear(),billingMonth=currentMonth(),route=null,seq=0,loaded=false,saving=false,account=null;
  const active=()=>!$('feeManagerView').classList.contains('hidden')&&$('navShowTransportBtn').getAttribute('aria-current')==='page';
@@ -126,7 +126,7 @@
    const tr=node('tr');tr.dataset.studentId=r.id;if(unread(r))tr.classList.add('fee-payment-unread');
    const name=node('td'),title=node('strong',r.studentName||'Unnamed student');
    if(r.historyOnly)title.append(node('small',' · Previous student'));
-   if(unread(r))title.append(node('span','NEW PAYMENT','fee-payment-new-badge'));
+   if(unread(r))title.append(node('span',(r.unread||1)+' NEW','fee-payment-new-badge'));
    const line=node('div','Class: '+(r.classSection||'Unknown historical class')+(r.archived?' · Deleted student · Archived receipts':' · Father: '+(r.fatherName||'—')));line.style.cssText='font-size:12px;color:var(--text-muted);';
    const history=node('button','Payment History','btn-secondary');history.type='button';history.style.cssText='margin-top:7px;padding:6px 10px;font-size:12px;';
    history.onclick=()=>{mark(r);window.openStudentFeeLedger(r,'transport');};

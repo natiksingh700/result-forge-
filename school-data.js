@@ -506,6 +506,13 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
             throw bad('Invalid school records.');
         if(payload.admissionFees!==undefined&&(!payload.admissionFees||typeof payload.admissionFees!=='object'||Array.isArray(payload.admissionFees)||
             Object.values(payload.admissionFees).some(amount=>!money(amount))))throw bad('Enter valid admission fees.');
+        if(payload.fees&&Object.values(payload.fees).some(x=>!money(x)))throw bad('Enter valid annual fees.');
+        for(const [cls,items] of Object.entries(payload.feeHeads||{})){
+            if(!Array.isArray(items)||items.some(h=>!h||typeof h.name!=='string'||!h.name.trim()||h.name.length>80||!money(h.amount)||!['Monthly','Annual','One-time'].includes(h.basis))||
+                new Set(items.map(h=>h.name.trim().toLowerCase())).size!==items.length||
+                items.reduce((n,h)=>n+Math.round(Number(h.amount)*100)*(h.basis==='Monthly'?12:1),0)!==Math.round(Number(payload.fees?.[cls])*100))
+                throw bad('Review fee heads and the annual total.');
+        }
         for (const template of Object.values(payload.templates)) {
             if (!template || !Array.isArray(template.schedule || [])) throw bad('Invalid admit template.');
             const dates = [template.startDate, template.endDate, ...(template.schedule || []).map((r) => r?.[1])];
@@ -523,6 +530,15 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
         if ((before?.version || 0) !== version)
             throw Object.assign(bad('Records changed on another device. Refresh before saving.'), { status: 409 });
         await require('./platform-control').checkSchoolRecordChange(c,email,before?.payload,payload);
+        const feeInfo=data=>({fees:data?.fees||{},admissionFees:data?.admissionFees||{},heads:data?.feeHeads||{}});
+        if(!require('node:util').isDeepStrictEqual(feeInfo(before?.payload),feeInfo(payload))){
+            await require('./platform-control').assertUnlocked(c,email,'regular_fee');
+            for(const cls of new Set([...Object.keys(before?.payload?.fees||{}),...Object.keys(payload.fees||{}),...Object.keys(payload.admissionFees||{})])){
+                const info=data=>({tuition:data?.fees?.[cls]||0,admission:data?.admissionFees?.[cls]||0,heads:data?.feeHeads?.[cls]||[]});
+                const previous=info(before?.payload),next=info(payload);
+                if(!require('node:util').isDeepStrictEqual(previous,next))await writeAuditEvent(req,{category:'fee',action:'edited',entityType:'class_fee',entityId:cls,classSection:cls,summary:'Class '+cls+' annual fee changed from ₹'+previous.tuition+' to ₹'+next.tuition+' · admission ₹'+next.admission,beforeData:previous,afterData:next},c);
+            }
+        }
         if (before && require('node:util').isDeepStrictEqual(before.payload, payload))
             return { version: before.version };
         const saved = await c.query(
@@ -723,6 +739,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
         );
         return after;
     });
+    require('./fee-notices').install(route);
     require('./fee-accounts').install(route,writeAuditEvent);
     require('./transport-data').install(route,writeAuditEvent);
     require('./regular-late-fee').install(route,writeAuditEvent);

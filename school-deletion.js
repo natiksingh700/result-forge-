@@ -29,7 +29,7 @@ const order=[
  'portal_sessions','portal_credentials','portal_roll_numbers',
  'portal_assignments','portal_class_teachers','portal_daily_reports','portal_homework','portal_homework_batches','portal_school_config','portal_student_attendance',
  'student_session_history','student_session_profiles','fee_ledger_month_discounts','fee_ledger_years','regular_class_late_fee_rules','regular_late_fee_rules',
- 'rf_receipt_archive','transport_ledger_month_charges','transport_ledger_month_discounts','transport_ledger_payments','transport_ledger_years','transport_route_changes','transport_route_rates',
+ 'rf_fee_notices','rf_receipt_archive','transport_ledger_month_charges','transport_ledger_month_discounts','transport_ledger_payments','transport_ledger_years','transport_route_changes','transport_route_rates',
  'exam_fee_amounts','extra_fee_payments','material_fee_balances','material_fee_catalog','report_cashbook_names','report_entries','report_folder_archives','school_salaries',
  'school_payment_preferences','school_records','staff_attendance_rules','staff_attendance_schedules','staff_attendance_workdays','transfer_certificates',
  'rf_school_feature_locks','rf_platform_lock_history','rf_school_student_limits','rf_school_student_limit_history','rf_school_staff_limits','rf_school_staff_limit_history','rf_school_access_policy','rf_school_access_history','rf_school_login_activity','rf_school_apk_builds','rf_school_branding','admin_device_sessions','password_resets','user_settings','audit_events','users'

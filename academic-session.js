@@ -101,7 +101,7 @@ async function ensure(c,email,target=yearForDate()){
    const next=nextClass(cls,max),from=cls;
    // Unknown custom class labels are retained for manual review. Never guess a destination.
    data=rolloverResult(data,from,oldYear);cls=next.classSection||'';completed=next.completed;
-   if(!completed&&has(settings.fees?.[normalizeClass(cls)]))data.feeAmount=num(settings.fees[normalizeClass(cls)]);
+   // New sessions inherit class defaults. Only an individual override sets feeAmount.
    await c.query(`INSERT INTO audit_events(user_email,actor_email,category,action,entity_type,entity_id,student_id,student_name,class_section,summary,before_data,after_data)
       VALUES($1,$1,'student','edited','academic_promotion',$2,$2,$3,$4,$5,$6::jsonb,$7::jsonb)`,
       [email,s.id,s.studentName,cls,completed?'Completed final class · '+s.studentName:next.review?'Academic session advanced; review custom class · '+s.studentName:'Promoted '+s.studentName+' · '+from+' → '+cls,
@@ -115,6 +115,17 @@ async function ensure(c,email,target=yearForDate()){
   await c.query('UPDATE students SET "classSection"=$3,"resultData"=$4,subjects=$5 WHERE user_email=$1 AND id=$2',[email,s.id,cls,JSON.stringify(data),'[]']);
   await c.query('UPDATE student_session_profiles SET start_year=$3,completed=$4 WHERE user_email=$1 AND student_id=$2',[email,s.id,target,completed]);
  }
+ // Freeze old charges before removing expired one-time items from defaults.
+ let changed=false;
+ for(const [key,items] of Object.entries(settings.feeHeads||{})){
+  if(!Array.isArray(items))continue;
+  const kept=items.filter(h=>h.basis!=='One-time'||!(Number(h.session)<target));
+  if(kept.length!==items.length){
+   changed=true;settings.feeHeads[key]=kept;
+   settings.fees[key]=kept.reduce((n,h)=>n+Math.round(num(h.amount)*100)*(h.basis==='Monthly'?12:1),0)/100;
+  }
+ }
+ if(changed)await c.query('UPDATE school_records SET payload=$2,version=version+1 WHERE user_email=$1',[email,settings]);
  return promoted;
 }
 // A missing date means unknown, never today's date or the date the row was created.

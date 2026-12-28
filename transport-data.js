@@ -367,6 +367,7 @@ function install(route,writeAuditEvent){
   const prior=(await c.query(`SELECT left(academic_year,4)::integer AS y FROM transport_ledger_years WHERE user_email=$1
    UNION SELECT left(academic_year,4)::integer FROM transport_ledger_payments WHERE user_email=$1
    UNION SELECT left(academic_year,4)::integer FROM transport_ledger_month_discounts WHERE user_email=$1 ORDER BY y DESC`,[email])).rows.map(x=>x.y);
+  await require('./fee-notices').counts(c,email,'transport',rows,year);
   return {currentYear:now,year,years:[...new Set([now,...prior])].filter(y=>y<=now),students:rows,rates,routeCollections,monthlyCollections};
  };
  route('get','transport-ledger/register',register);
@@ -454,7 +455,7 @@ function install(route,writeAuditEvent){
    y.transport_start=startInformation(start,s,y.route_changes,y,!!entries.length);
    y.monthly_balances=billing.monthlyBalances(start,plan,ps.rows.filter(p=>Number(p.academic_year.slice(0,4))===start),ds.rows.filter(d=>Number(d.academic_year.slice(0,4))===start));
   }
-  return {years,payments:ps.rows,monthly_receipts:require('./receipt-allocations').byYears(years,ps.rows,'transport'),discounts:ds.rows,charges,feeType:'transport',archived:!!s.archived};
+  return {notices:await require('./fee-notices').list(c,email,'transport',s.id),years,payments:ps.rows,monthly_receipts:require('./receipt-allocations').byYears(years,ps.rows,'transport'),discounts:ds.rows,charges,feeType:'transport',archived:!!s.archived};
  });
  route('put','transport-ledger/:studentId/transport-start/:academicYear',async(c,email,body,req)=>{
   const s=await owned(c,email,req.params.studentId),year=yearStart(req.params.academicYear);

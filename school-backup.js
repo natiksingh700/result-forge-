@@ -242,7 +242,7 @@ module.exports = (route, secret, audit) => {
                                 conflicts.push('Card ' + card.id);
                         }
                         current.classes = [...new Set([...current.classes, ...source.classes])];
-                        for (const field of ['templates', 'fees', 'subjects', 'admissionFees']) {
+                        for (const field of ['templates', 'fees', 'subjects', 'admissionFees', 'feeHeads']) {
                             for (const [k, v] of Object.entries(source[field] || {})) {
                                 current[field] ??= {};
                                 if (!Object.hasOwn(current[field], k)) current[field][k] = v;

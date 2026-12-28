@@ -95,6 +95,11 @@ window.schoolState = (() => {
         request,
         flush,
         set,
+        setFeePlan(feeHeads,fees,admissionFees) {
+            if(!ready)throw Error('School settings are still loading.');
+            data={...data,feeHeads,fees,admissionFees};
+            persist();
+        },
         get data() {
             return data;
         },

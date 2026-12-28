@@ -176,6 +176,8 @@
         };
         dialog.showModal();
     }
+    const updatesFor=y=>(data.notices||[]).filter(n=>n.session===y.slice(0,4));
+    const updateCount=y=>updatesFor(y).reduce((sum,n)=>sum+n.changes,0);
     function renderYears() {
         year = null;
         month = null;
@@ -185,10 +187,10 @@
         let cards = years
             .map(
                 (y) =>
-                    '<div class="option-card fee-folder-card" style="text-align:left;"><button type="button" data-year="' +
+                    '<div class="option-card fee-folder-card'+(updateCount(y.academic_year)?' fee-payment-unread':'')+'" style="text-align:left;"><button type="button" data-year="' +
                     esc(y.academic_year) +
                     '" style="display:block;width:100%;text-align:left;background:none;border:0;cursor:pointer;padding:0;color:inherit;"><div class="fee-folder-top"><span class="fee-folder-icon"><i class="ph ph-folder-open"></i></span><span class="fee-badge">' +
-                    'Receipts '+money(total(y.academic_year)) +
+                    (updateCount(y.academic_year)?updateCount(y.academic_year)+' new · ':'')+'Receipts '+money(total(y.academic_year)) +
                     '</span></div><strong class="fee-folder-title">' +
                     esc(y.academic_year) +
                     '</strong><span class="fee-folder-meta">'+(ledgerType==='transport'?'Route: '+esc(y.route_name||'Not recorded')+' · Class: '+esc(y.class_section||'—')+' · Transport fee '+(y.billing_months?(()=>{const rates=[...new Set(y.billing_months.filter(m=>m.configured&&m.amount>0).map(m=>m.amount))];return rates.length===1?money(rates[0])+'/month':'Monthly plan (varies by month)';})():(y.fee_configured?'Annual contract '+money(y.annual_fee):'Not set'))+'<br>':'Class: '+esc(y.class_section||'Not recorded')+' · Regular '+(y.base_fee==null?'Not recorded':money(y.base_fee))+' · Admission '+(y.admission_fee==null?'Not recorded':money(y.admission_fee))+'<br>') +
@@ -363,7 +365,7 @@
                     .map((p) => String(p.id))
                     .sort()
                     .join('|');
-                const unread = !!signature && seenMonths[year + '_' + m[1]] !== signature;
+                const unread = Array.isArray(data.notices)?updatesFor(year).find(n=>n.month===m[1])?.changes:(!!signature && seenMonths[year + '_' + m[1]] !== signature?1:0);
                 monthSignatures[m[1]] = signature;
                 return (
                     '<button type="button" class="option-card fee-folder-card ledger-month-card' +
@@ -373,7 +375,7 @@
                     '" style="text-align:left;cursor:pointer;"><div class="fee-folder-top"><span class="fee-folder-icon"><i class="ph ph-folder"></i></span><strong class="fee-folder-title">' +
                     m[0] +
                     '</strong></div>' +
-                    (unread ? '<span class="fee-payment-new-badge">NEW PAYMENT</span>' : '') +
+                    (unread ? '<span class="fee-payment-new-badge">'+unread+' NEW</span>' : '') +
                     '<span class="fee-folder-meta">' +
                     ps.length +
                     ' payment(s)</span>'+(m[1]==='late'?'<span class="fee-folder-meta">Session opening balance: '+money(y.opening_balance)+'</span>':monthSummary(y,m[1])+chargeMarkup)+'</button>'
@@ -397,6 +399,11 @@
             (b) =>
                 (b.onclick = () => {
                     month = b.dataset.month;
+                    const notice=updatesFor(year).find(n=>n.month===month),type=ledgerType;
+                    if(notice)api(ledgerPath()+encodeURIComponent(student.id)+'/seen',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({version:notice.version})}).then(()=>{
+                        if(data.notices?.includes(notice))data.notices=data.notices.filter(n=>n!==notice);
+                        refreshRegister(type);
+                    }).catch(()=>{});
                     const key = year + '_' + month;
                     seenMonths[key] = monthSignatures[month] || '';
                     try {
