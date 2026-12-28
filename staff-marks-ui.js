@@ -7,7 +7,7 @@ function build(root,request,admin,afterGenerate){
  filters.append(label('Class',cls),label('Exam name',exam),label('Term',term));if(!admin)filters.append(label('Subject',sub));section.append(session,filters,exams);
  const refresh=el('button','Load marks','btn-secondary'),save=el('button','Save marks','btn-primary'),controls=el('div',undefined,'rf-marks-controls');refresh.type=save.type='button';save.hidden=admin;save.disabled=true;controls.append(refresh,save);section.append(controls);
  const notice=el('p','', 'rf-marks-status');notice.setAttribute('role','status');const grid=el('div',undefined,'rf-marks-grid');section.append(el('p','Use 0–100, A/AB for absent, A+, A1, B, C, etc. For a literal grade A enter Grade A. Letter-only grades do not count as numerical marks.','rf-marks-note'),notice,grid);
- const dialog=el('dialog',undefined,'rf-marks-dialog');section.append(dialog);root.append(section);
+ const dialog=el('dialog',undefined,'rf-marks-dialog');section.append(dialog);root.append(section);if(admin)window.rfResultPublication?.mountAdmin(root,request);
  let model=null,requestNo=0,working=false,closed=false,inputs=[],changed=false,lastSelection={};
  function say(s){notice.textContent=s;}
  function choose(select,options,prompt){const old=select.value;select.replaceChildren(new Option(prompt,''),...options.map(x=>new Option(x,x)));if(options.includes(old))select.value=old;}

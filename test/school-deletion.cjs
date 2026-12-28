@@ -27,7 +27,7 @@ async function counts(db,email){const sql='SELECT '+del.order.map((t,i)=>'(SELEC
 (async()=>{
  const a=await makeSchool(),b=await makeSchool();const db=new Client({connectionString:process.env.DATABASE_URL});await db.connect();
  try{
-  await del.inventory(db);assert.equal(del.order.length,61);
+  await del.inventory(db);assert.equal(del.order.length,62);
   if((await control('status')).setupRequired)await control('setup','POST',{email:owner,password,code:setup});else await control('login','POST',{email:owner,password});
   const list=await control('schools'),selected=list.schools.find(s=>s.email===a.email),second=list.schools.find(s=>s.email===b.email);
   assert.equal(selected.name,second.name);assert.notEqual(selected.id,second.id);
@@ -53,7 +53,7 @@ async function counts(db,email){const sql='SELECT '+del.order.map((t,i)=>'(SELEC
     await p.click('#deleteSchool');await p.fill('#deleteForm [name=confirmEmail]',b.email);await p.fill('#deleteForm [name=password]',password);await p.check('#deleteForm [name=permanent]');assert(await p.locator('#confirmDelete').isDisabled());await p.fill('#deleteForm [name=confirmEmail]',a.email);assert.equal(await p.locator('#confirmDelete').isDisabled(),false);await p.click('#confirmDelete');await p.waitForFunction(()=>document.querySelector('#status').textContent.includes('permanently deleted'),{},{timeout:30000});await p.waitForFunction(()=>!document.querySelector('#deleteDialog').open);assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));console.log('PASS mobile owner dialog cancel, exact email, password, checkbox and permanent delete');
    }finally{await browser.close();}
   }else await control('school','DELETE',payload);
-  assert((await counts(db,a.email)).every(x=>x===0),'all 61 tenant tables must be clear');
+  assert((await counts(db,a.email)).every(x=>x===0),'all 62 tenant tables must be clear');
   assert.deepEqual(await counts(db,b.email),beforeB,'other school must remain unchanged');
   assert(await del.isDeleted(db,a.email));
   assert(!(await control('schools')).schools.some(s=>s.email===a.email));assert((await control('schools')).schools.some(s=>s.email===b.email));
@@ -68,6 +68,6 @@ async function counts(db,email){const sql='SELECT '+del.order.map((t,i)=>'(SELEC
   // Future tenant tables cannot silently escape the purge allowlist.
   await db.query('CREATE TABLE qa_unknown_tenant(user_email text)');
   try{await control('school','DELETE',{email:b.email,schoolId:second.id,confirmEmail:b.email,password,permanent:true},503);assert.equal((await b.req('students')).length,1);}finally{await db.query('DROP TABLE qa_unknown_tenant');}
-  console.log('PASS permanent removal across 61 scoped tables, identical school names remain isolated, original credentials/sessions denied, re-registration and orphan writes blocked, unknown table fails closed, owner preserved');
+  console.log('PASS permanent removal across 62 scoped tables, identical school names remain isolated, original credentials/sessions denied, re-registration and orphan writes blocked, unknown table fails closed, owner preserved');
  }finally{await db.end();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

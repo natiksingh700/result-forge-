@@ -87,7 +87,7 @@ BEGIN
  RETURN NEW;
 END $$;
 `;
-async function setupTables(c){await c.query(schema);await c.query(require("./staff-marks").schema);}
+async function setupTables(c){await c.query(schema);await c.query(require("./staff-marks").schema);await c.query(require("./result-publication").schema);}
 async function setupTriggers(c){await c.query(`
 DROP TRIGGER IF EXISTS rf_student_portal_roll ON students;
 CREATE TRIGGER rf_student_portal_roll AFTER INSERT OR DELETE ON students FOR EACH ROW EXECUTE FUNCTION rf_portal_member_trigger();
@@ -363,6 +363,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  }
  const memberRoute=(method,path,handler,allowChange=false)=>app[method]('/api/portal'+path,respond(async req=>{const i=await identity(req);if(i.must_change&&!allowChange)throw fail('Change your temporary password first.',403);const feature=platform.memberFeature(path);if(feature)await platform.assertUnlocked(pool,i.user_email,feature);return handler(i,req);}));
  require('./staff-marks').install({pool,admin,memberRoute,classes,subjectsFor,rollSync});
+ require('./result-publication').install({pool,admin,memberRoute,classes,rollSync});
  app.post('/api/portal/resume',respond(async(req,res)=>{
   const role=req.body?.role;if(!roleOK(role))throw fail('Invalid portal role.');
   const token=devices.read(req,role);if(!token)throw fail('No saved session.',401);
