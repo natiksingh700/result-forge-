@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="/session-startup.css?v=1"><script src="session-startup.js?v=5"></script>
     <script src="android-app.js?v=1"></script>
     <link rel="stylesheet" href="jk.caa.css?v=13">
-    <link rel="stylesheet" href="money-report.css?v=11">
+    <link rel="stylesheet" href="money-report.css?v=12">
     <link rel="icon" href="school-mark.svg" type="image/svg+xml">
     <link rel="stylesheet" href="school.css?v=10.5">
     <link rel="stylesheet" href="staff-attendance.css?v=17">
@@ -1189,7 +1189,12 @@
                     </div>
                     <p class="mr-hint" id="reportManualHint">Select Student fee to credit the student ledger directly.</p>
                     <label id="reportStaffPickerLabel" hidden>Registered staff<select id="reportStaffPicker" name="registeredStaffId" disabled><option value="">Select staff or enter legacy staff</option></select></label><p id="reportStaffHint" class="mr-hint" hidden>Select staff to auto-fill the same Staff ID as Attendance.</p>
-                    <label id="reportNameLabel"><span id="reportParty">Received from</span><input name="name" required maxlength="160" placeholder="Person or organisation"></label>
+                    <label id="reportExistingPersonLabel" hidden>Existing person / item folder (optional)<select id="reportExistingPerson"><option value="">Type a new name or choose a folder</option></select></label>
+                    <div id="reportTransferFields" class="mr-pair">
+                        <label id="reportNameLabel"><span id="reportParty">Received from</span><input name="name" required maxlength="160" placeholder="Person or organisation"></label>
+                        <label id="reportSchoolPartyLabel" hidden><span id="reportSchoolPartyTitle">To</span><input id="reportSchoolParty" readonly aria-label="School party" value="School"></label>
+                    </div>
+                    <p id="reportPersonFolderHint" class="mr-hint" hidden></p>
                     <label id="reportStaffRefLabel"><span id="reportStaffRefText">Staff or item ID (optional, separates namesakes)</span><input name="staffRef" maxlength="60"></label>
                     <label id="reportPayKindLabel">Entry type<select name="payKind"><option value="">General</option><option value="advance">Advance</option><option value="salary">Salary payment</option><option value="advance-refund">Advance refund</option><option value="refund">Salary refund</option></select></label>
                     <label id="payPeriodModeLabel" hidden>Salary period type<select name="payPeriodMode"><option value="month">Whole month</option><option value="date">Specific work date</option></select></label>
@@ -1580,7 +1585,7 @@
     <script src="transport-register.js?v=11"></script>
     <script src="supply-ui.js?v=11"></script><script src="extra-fee-register.js?v=20"></script>
     <script src="activity-history.js?v=1.2"></script>
-    <script src="money-report.js?v=27"></script>
+    <script src="money-report.js?v=28"></script>
     <script src="profit-loss.js?v=4"></script>
     <script src="transfer-tools.js?v=1.28"></script>
     <script src="gate-pass.js?v=2"></script>
