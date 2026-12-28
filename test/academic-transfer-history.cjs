@@ -31,7 +31,7 @@ async function api(path,method='GET',body,status){const r=await fetch(origin+'ap
   const flat=Object.fromEntries([['rfFormat','student-v2'],...Object.entries(oldFile).map(([k,v])=>[k,typeof v==='object'?JSON.stringify(v):v])]);
   XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet([flat]),'Students');
   await p.evaluate(()=>openResultForgeTransfer('students'));await p.selectOption('#rfTransferFormat','xlsx');
-  await p.setInputFiles('#rfTransferFile',{name:'old-student-backup.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:XLSX.write(wb,{type:'buffer',bookType:'xlsx'})});
+  await p.setInputFiles('#rfTransferFile',{name:'old-student-backup.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(XLSX.write(wb,{type:'buffer',bookType:'xlsx'}))});
   await p.click('#rfTransferImport');await require('./transfer-review.cjs').confirmTransferReview(p,'students');await p.waitForSelector('#rfTransferModal',{state:'hidden'});
   const replay=(await api('students'))[0];assert.equal(replay.examName,'Second Exam');assert.equal(Object.values(replay.savedResults).length,3);
   console.log('PASS stale student JSON/XLSX transfer merges distinct historical exams, preserves conflicting live records and is replay-safe');

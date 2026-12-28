@@ -14,6 +14,7 @@ async function school(name){
 const pos=(latitude=27.17,longitude=78.03,accuracy=10,timestamp=Date.now())=>({latitude,longitude,accuracy,timestamp});
 const frames=(v=embedding)=>[{embedding:v,real:.9,live:.9},{embedding:v,real:.9,live:.9}];
 (async()=>{
+ fs.writeFileSync(process.env.RF_STAFF_TEST_CLOCK_FILE,'2026-12-28T03:30:00Z');
  const a=await school('QA School A'),b=await school('QA School B'),t=a.teacher,d=a.driver;
  assert.equal((await t.req('')).configured,false);
  await t.req('/challenge','POST',{phase:'entry',location:pos()},409);
