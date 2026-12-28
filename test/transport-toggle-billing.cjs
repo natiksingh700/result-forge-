@@ -42,7 +42,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
  assert.equal((await b.api('transport-ledger/register')).students.length,0);
  const backup=await a.api('school-backup');assert.equal(backup.archive.data.transport_route_changes.length,2);assert.equal((await a.api('school-restore','POST',backup)).conflicts.length,0);
  // New activation with no prior bill is allowed, without re-pricing months before service starts.
- await a.api('students/'+fresh,'PATCH',{...freshPupil,usesTransport:true});
+ await a.api('students/'+fresh,'PATCH',{...freshPupil,usesTransport:true,transportStartMonth:month});
  assert.equal((await reg()).students.find(s=>s.id===fresh).feeAmount,newMonths*950);
  // A legacy OFF student whose old bill is known but whose cutoff date never
  // got recorded must not have that saved obligation silently re-priced.

@@ -144,6 +144,38 @@
             cell('Monthly balance / due',due==null?'Not set':due>0?(m.month>receiptToday().slice(0,7)?'Upcoming ':'DUE ')+money(due):money(0),due>0?'due':'')+
             '</div>';
     }
+    const fullMonthLabel=m=>m?new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}):'Not set';
+    function startMonths(info){
+        const months=[];if(!info?.min||!info?.max)return months;
+        let m=info.min;
+        for(let i=0;i<12&&m<=info.max;i++){months.push(m);const [year,month]=m.split('-').map(Number);m=(month===12?year+1:year)+'-'+String(month===12?1:month+1).padStart(2,'0');}
+        return months;
+    }
+    function openTransportStart(y){
+        const info=y.transport_start;if(!info?.canEdit)return alert(info?.reason||'Transport start cannot be changed for this session.');
+        const dialog=document.createElement('dialog');dialog.className='rf-portal-dialog';dialog.id='rfTransportStartDialog';
+        const header=document.createElement('h2');header.textContent='Transport Start Month';dialog.append(header);
+        const description=document.createElement('p');description.textContent=student.studentName+' · '+y.academic_year+' · Current: '+fullMonthLabel(info.month);dialog.append(description);
+        const form=document.createElement('form'),label=document.createElement('label'),select=document.createElement('select');select.id='rfTransportStartMonth';select.required=true;
+        label.textContent='First chargeable transport month';select.append(new Option('Choose the correct month',''),...startMonths(info).map(m=>new Option(fullMonthLabel(m),m)));
+        select.value=startMonths(info).includes(info.month)?info.month:'';label.append(select);form.append(label);
+        const note=document.createElement('p');note.textContent='Route-managed opening balance and monthly fee will recalculate from the chosen month. Historical route transfers and original payment receipts are not changed. Months before the admission date are unavailable.';form.append(note);
+        const status=document.createElement('p');status.id='rfTransportStartStatus';status.setAttribute('role','status');form.append(status);
+        const actions=document.createElement('div');actions.style.cssText='display:flex;gap:10px;flex-wrap:wrap';const save=document.createElement('button'),cancel=document.createElement('button');save.type='submit';save.className='btn-primary';save.textContent='Save Transport Start Month';cancel.type='button';cancel.className='btn-secondary';cancel.textContent='Cancel';actions.append(save,cancel);form.append(actions);dialog.append(form);document.body.append(dialog);
+        let busy=false;cancel.onclick=()=>{if(!busy)dialog.close();};dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+        form.onsubmit=async e=>{
+            e.preventDefault();if(busy||!select.value)return;
+            if(!confirm('Set the first transport month to '+fullMonthLabel(select.value)+' for '+student.studentName+'? Route-managed charges will recalculate; actual receipts remain unchanged.'))return;
+            const version=openVersion,studentId=student.id,unlock=lockLedgerWrite();if(!unlock)return;
+            busy=true;save.disabled=cancel.disabled=select.disabled=true;status.textContent='Saving…';++loadVersion;
+            try{
+                await api('/api/transport-ledger/'+encodeURIComponent(studentId)+'/transport-start/'+encodeURIComponent(y.academic_year),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({effectiveMonth:select.value,expectedEventId:info.eventId,expectedMonth:info.month,confirm:true})});
+                busy=false;dialog.close();notifyActivity();
+                if(version===openVersion&&await load())renderYears();refreshRegister('transport');
+            }catch(err){status.textContent=err.message;busy=false;save.disabled=cancel.disabled=select.disabled=false;}finally{unlock();}
+        };
+        dialog.showModal();
+    }
     function renderYears() {
         year = null;
         month = null;
@@ -163,7 +195,7 @@
                     forYear(y.academic_year).length +
                     ' receipt(s)</span>'+monthSummary(y)+'</button><button type="button" class="btn-secondary" data-edit-opening="' +
                     esc(y.academic_year) +
-                    '" style="margin-top:10px;padding:6px 10px;font-size:12px;">Edit Opening Balance</button></div>',
+                    '" style="margin-top:10px;padding:6px 10px;font-size:12px;">Edit Opening Balance</button>'+(ledgerType==='transport'&&y.transport_start?'<p class="fee-folder-meta" style="margin:8px 0 4px;">Transport start: '+esc(fullMonthLabel(y.transport_start.month))+' · '+esc(String(y.opening_max_months??12))+' eligible months</p><button type="button" class="btn-secondary" data-transport-start="'+esc(y.academic_year)+'" '+(y.transport_start.canEdit?'':'disabled title="'+esc(y.transport_start.reason)+'"')+'>Set Transport Start Month</button>':'')+'</div>',
             )
             .join('');
         root.innerHTML =
@@ -198,6 +230,7 @@
                     renderMonths();
                 }),
         );
+        root.querySelectorAll('[data-transport-start]').forEach(b=>b.onclick=()=>{const y=data.years.find(x=>x.academic_year===b.dataset.transportStart);if(y)openTransportStart(y);});
         root.querySelectorAll('[data-edit-opening]').forEach(b=>{
             b.onclick=()=>{
                 const academicYear=b.dataset.editOpening, current=data.years.find(y=>y.academic_year===academicYear);
@@ -211,12 +244,12 @@
                         renderYears();
                         const note=document.createElement('p');note.setAttribute('role','status');note.className='staffNotice';note.textContent='Opening balance saved for '+saved.academic_year+' · '+money(saved.opening_balance);root.prepend(note);
                     }
-                },current?.opening_month_count);
+                },current?.opening_month_count,current);
             };
         });
     }
     // Reusable, explicit save form, avoiding unreliable chained browser prompts.
-    window.rfEditOpeningBalance=(record,type,academicYear,balance,onSaved,defaultMonths)=>{
+    window.rfEditOpeningBalance=(record,type,academicYear,balance,onSaved,defaultMonths,yearRecord)=>{
         if(!record?.id||record.archived)return;
         const prior=document.getElementById('rfOpeningBalanceDialog');
         if(prior?.open)return;
@@ -230,12 +263,16 @@
         const count=document.createElement('select');count.id='rfOpeningBalanceMonths';
         if(type==='transport'){
             const monthsLabel=document.createElement('label');monthsLabel.textContent='Chargeable months';
-            for(let i=1;i<=12;i++)count.append(new Option(i+' month'+(i===1?'':'s'),String(i)));
-            count.value=String(Math.max(1,Math.min(12,Number(defaultMonths)||12)));
+            const maximum=Math.max(0,Math.min(12,Number(yearRecord?.opening_max_months??12)));
+            for(let i=1;i<=maximum;i++)count.append(new Option(i+' month'+(i===1?'':'s'),String(i)));
+            count.value=maximum?String(Math.max(1,Math.min(maximum,Number(defaultMonths)||maximum))):'';
+            if(!maximum)count.disabled=true;
+            const allowed=document.createElement('small');allowed.textContent='Maximum '+maximum+' chargeable month(s) · Transport start: '+fullMonthLabel(yearRecord?.transport_start?.month);monthsLabel.append(allowed);
+            if(yearRecord?.transport_start?.canEdit){const change=document.createElement('button');change.type='button';change.className='btn-secondary';change.textContent='Change Transport Start Month';change.onclick=()=>{dialog.close();openTransportStart(yearRecord);};form.append(change);}
             monthsLabel.append(count);form.append(monthsLabel);
         }
         const note=document.createElement('p');
-        const preview=()=>{note.textContent=type==='transport'?'Equal monthly fee: '+money(Math.floor(Number(input.value.replace(/,/g,''))*100/Number(count.value))/100)+' · Last month adjusts rounding. Saving replaces individual monthly charges for this session; receipts and discounts are unchanged.':'Separate from Fee Paid. Saving does not add, delete or change any payment receipts.';};
+        const preview=()=>{note.textContent=type==='transport'?(!Number(count.value)?'No chargeable months. Correct the transport start month first.':'Equal monthly fee: '+money(Math.floor(Number(input.value.replace(/,/g,''))*100/Number(count.value))/100)+' · Last month adjusts rounding. Saving replaces individual monthly charges for this session; receipts and discounts are unchanged.'):'Separate from Fee Paid. Saving does not add, delete or change any payment receipts.';};
         input.addEventListener('input',preview);count.addEventListener('change',preview);preview();form.append(note);
         const status=document.createElement('p');status.id='rfOpeningBalanceStatus';status.setAttribute('role','status');form.append(status);
         const actions=document.createElement('div');actions.style.cssText='display:flex;gap:10px;flex-wrap:wrap';
@@ -244,6 +281,7 @@
         let busy=false;cancel.onclick=()=>{if(!busy)dialog.close();};dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});dialog.addEventListener('close',()=>dialog.remove(),{once:true});
         form.onsubmit=async e=>{
             e.preventDefault();if(busy)return;
+            if(type==='transport'&&!Number(count.value)){status.textContent='Choose a valid transport start month first.';return;}
             const raw=input.value.trim().replace(/,/g,'');
             const amount=Number(raw);
             if(!/^\d{1,10}(\.\d{1,2})?$/.test(raw)||!Number.isFinite(amount)||amount>100000000){status.textContent='Enter a valid non-negative amount, up to two decimal places.';return;}

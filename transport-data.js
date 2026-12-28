@@ -55,6 +55,32 @@ function routeState(s,rate){
  if(!isTransport(s))return {enabled:false,key:'',name:'',rate:null};
  return {key:routeKey(s.address),name:tidy(s.address),rate:rate?{basis:rate.basis,rate:Number(rate.rate),months:Number(rate.months)}:null};
 }
+const firstActivation=e=>!!e&&e.from_state?.enabled===false&&e.to_state?.enabled!==false;
+function eligibleTransportMonths(start,admission,plan=[]){
+ return billing.sessionMonths(start).filter(m=>(!admission||m>=String(admission).slice(0,7))&&!plan.some(p=>p.month===m&&p.serviceDisabled));
+}
+async function validateStartMonth(c,email,sid,start,value){
+ const school=require('./school-data');
+ if(typeof value!=='string'||!billing.sessionMonths(start).includes(value))
+  throw Object.assign(bad('Select a transport start month within this academic session.'),{studentValidation:true});
+ const profile=(await c.query('SELECT admission_date::text AS date FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[email,sid])).rows[0];
+ if(profile?.date&&value<profile.date.slice(0,7))throw Object.assign(bad('Transport cannot start before the student’s admission month.'),{studentValidation:true});
+ try{await school.validateFeeAllocation(c,email,sid,yearLabel(start),value.slice(5));}
+ catch(e){throw Object.assign(e,{studentValidation:true});}
+ return value;
+}
+function startInformation(start,s,events,yearRow,custom){
+ const first=events[0],calendar=billing.sessionMonths(start),min=eligibleTransportMonths(start,s.admission_date)[0]||null;
+ const max=firstActivation(first)&&events.length>1?events[1].effective_month:calendar.at(-1);
+ const month=firstActivation(first)?first.effective_month:min;
+ let reason='';
+ if(!isTransport(s)||s.archived)reason='Transport is not active for this student.';
+ else if(start!==require('./academic-session').yearForDate())reason='Previous academic sessions are read-only for transport start corrections.';
+ else if(first&&!firstActivation(first))reason='This session has an established route/service history. Its initial start cannot be changed automatically.';
+ else if(custom||yearRow?.opening_balance_source==='manual'||yearRow&&!yearRow.opening_balance_source&&Number(yearRow.opening_balance)>0)reason='A manual opening balance or custom monthly fee is already saved. Review the manual plan before changing its start.';
+ else if(!min||min>max)reason='No eligible transport month remains.';
+ return {month,min,max,eventId:firstActivation(first)?first.id:null,canEdit:!reason,reason,explicit:!!first?.to_state?.initialStart};
+}
 function initialRouteSetup(events,state){
  return events.length>0&&events.every(e=>!e.from_state?.key&&(!e.to_state?.key||e.to_state.key===state.key)&&
   !e.from_state?.rate&&!e.to_state?.rate&&e.from_state?.enabled!==false&&e.to_state?.enabled!==false);
@@ -64,11 +90,15 @@ function effectiveFee(start,events,s,rate,autoSplit=false){
  // Older blank route/address setup is enrollment setup, not a historical transfer.
  const initialSetup=initialRouteSetup(events,state);
  let plan=billing.billingPlan(start,rate?.basis==='monthly'&&initialSetup?[]:events,state);
- if(autoSplit&&rate?.basis==='annual'&&rate.annual_split_months&&(!events.length||initialSetup)){
+ if(autoSplit&&rate?.basis==='annual'&&rate.annual_split_months&&(!events.length||initialSetup||events.length===1&&events[0].to_state?.initialStart===true)){
   // Annual defaults explicitly chosen in the new route form. Do not invent
   // monthly allocations for legacy annual/mixed-rate transfer histories.
-  const split=billing.splitOpeningBalance(start,Number(rate.rate),Number(rate.annual_split_months));
-  plan={months:split.map((r,i)=>({month:billing.sessionMonths(start)[i],amount:r.amount,configured:true,route:state.name,routeKey:state.key})),total:Number(rate.rate),configured:true,partial:false};
+  const explicit=events.length===1&&events[0].to_state?.initialStart===true?events[0].effective_month:null;
+  const calendar=billing.sessionMonths(start),available=explicit?eligibleTransportMonths(start,s.admission_date).filter(m=>m>=explicit):calendar,count=Math.min(Number(rate.annual_split_months),available.length);
+  if(count){
+   const split=billing.splitOpeningBalance(start,Number(rate.rate),count,available);
+   plan={months:split.map((r,i)=>({month:calendar[i],amount:r.amount,configured:true,route:state.name,routeKey:state.key,...(explicit&&calendar[i]<explicit?{serviceDisabled:true}:{})})),total:Number(rate.rate),configured:true,partial:false};
+  }
  }
  // Only auto route allocations are adjusted to the verified admission month;
  // older manually set balances/charges stay unchanged.
@@ -90,7 +120,7 @@ function currentCharge(start,events,s,rate,h,overrides=[]){
  let charge=effectiveFee(start,events,s,rate,!!h?.route_auto_split||candidate);
  const total=billing.completePlanTotal(charge.months),virtual=candidate&&total!==null;
  if(candidate&&!virtual)charge=effectiveFee(start,events,s,rate,false);
- return {...charge,openingBalance:virtual?total:Number(h?.opening_balance||0),routeAutoSplit:!!h?.route_auto_split||virtual};
+ return {...charge,openingBalance:virtual||h?.opening_balance_source==='route'&&!overrides.length&&total!==null?total:Number(h?.opening_balance||0),routeAutoSplit:!!h?.route_auto_split||virtual};
 }
 // Older saved monthly contracts may not yet have a breakdown. Recreate it
 // only when the recorded route rate agrees with the saved session total.
@@ -127,15 +157,20 @@ async function studentMonthlyBalances(c,email,sid){
 }
 // Record a real route-to-route transfer under the same school lock as the
 // student's address edit. Existing records without a known transfer are left alone.
-async function recordRouteChange(c,email,old,next,start,now=new Date()){
+async function recordRouteChange(c,email,old,next,start,now=new Date(),startMonth=undefined){
  if(!old||!next)return null;
- const wasActive=isTransport(old),active=isTransport(next);
+ const wasActive=isTransport(old),active=isTransport(next),explicit=startMonth!==undefined&&startMonth!==null;
+ if(explicit&&(wasActive||!active))throw Object.assign(bad('Choose a transport start month only when enabling transport. Use Transport Fee History to correct a saved start.'),{studentValidation:true});
  if(!wasActive&&!active)return null;
  const from=wasActive?routeKey(old.address):'',to=active?routeKey(next.address):'';
  if(wasActive===active&&from===to)return null;
  const [prior,current]=await Promise.all([rateFor(c,email,from,start),rateFor(c,email,to,start)]);
+ let initial=false;
  if(!wasActive&&active){
   const saved=await findYear(c,email,next.id,start),events=await routeEvents(c,email,next.id,start);
+  initial=!events.length&&!saved?.fee_configured;
+  if(initial&&!explicit)throw Object.assign(bad('Choose the first transport start month instead of assuming a service history.'),{studentValidation:true});
+  if(explicit){await validateStartMonth(c,email,next.id,start,startMonth);if(events.some(e=>e.effective_month>startMonth))throw Object.assign(bad('Choose a start month on or after the last recorded transport change.'),{studentValidation:true});}
   if(saved?.fee_configured&&Number(saved.annual_fee)>0&&!events.length){
    // Older deployments did not record the OFF date. Preserve the known
    // saved obligation rather than assume the pupil was OFF since April.
@@ -145,9 +180,9 @@ async function recordRouteChange(c,email,old,next,start,now=new Date()){
   }
  }
 
- const effective=billing.effectiveMonth(now),id=crypto.randomUUID();
+ const effective=explicit?startMonth:billing.effectiveMonth(now),id=crypto.randomUUID();
  await c.query('INSERT INTO transport_route_changes(id,user_email,student_id,start_year,changed_at,effective_month,from_state,to_state) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
- [id,email,next.id,start,now,effective,routeState(old,prior),routeState(next,current)]);
+ [id,email,next.id,start,now,effective,routeState(old,prior),{...routeState(next,current),...(explicit&&initial?{initialStart:true}:{})}]);
  // Persist the final charge even when the new state disables transport,
  // rather than letting that roster edit hide or re-price historical months.
  if(active)await snapshotYear(c,email,next,start);
@@ -389,7 +424,7 @@ function install(route,writeAuditEvent){
    const charge=currentCharge(now,await routeEvents(c,email,s.id,now),s,r,y,charges.filter(x=>Number(x.academic_year.slice(0,4))===now));
    if(!y){y={academic_year:yearLabel(now),opening_balance:charge.openingBalance,route_auto_split:charge.routeAutoSplit,automatic:true};years.unshift(y);}
    if(y.opening_balance_source==='route')y.automatic=true;
-   Object.assign(y,{class_section:s.classSection,route_key:key,route_name:tidy(s.address),annual_fee:charge.amount,fee_configured:charge.configured,billing_months:charge.months});
+   Object.assign(y,{class_section:s.classSection,route_key:key,route_name:tidy(s.address),opening_balance:charge.openingBalance,annual_fee:charge.amount,fee_configured:charge.configured,billing_months:charge.months});
   }
   if(s.archived)for(const p of [...ps.rows,...ds.rows])if(!years.some(y=>y.academic_year===p.academic_year))years.push({academic_year:p.academic_year,opening_balance:0,route_name:p.student_snapshot?.route||'',class_section:p.resolved_class||'',fee_configured:false,automatic:true});
   const allChanges=(await c.query('SELECT id,start_year,changed_at,effective_month,from_state,to_state FROM transport_route_changes WHERE user_email=$1 AND student_id=$2 ORDER BY changed_at,id',[email,s.id])).rows;
@@ -404,16 +439,43 @@ function install(route,writeAuditEvent){
     (y.route_auto_split&&plan?.filter(r=>r.configured&&!r.beforeAdmission&&!r.serviceDisabled).length)||
     (rate?.basis==='monthly'?Number(rate.months):Number(rate?.annual_split_months||12));
    if(total!==null){y.annual_fee=total;y.fee_configured=true;y.billing_months=plan;}
+   y.opening_max_months=eligibleTransportMonths(start,s.admission_date,y.billing_months||[]).length;
+   y.transport_start=startInformation(start,s,y.route_changes,y,!!entries.length);
    y.monthly_balances=billing.monthlyBalances(start,plan,ps.rows.filter(p=>Number(p.academic_year.slice(0,4))===start),ds.rows.filter(d=>Number(d.academic_year.slice(0,4))===start));
   }
   return {years,payments:ps.rows,monthly_receipts:require('./receipt-allocations').byYears(years,ps.rows,'transport'),discounts:ds.rows,charges,feeType:'transport',archived:!!s.archived};
+ });
+ route('put','transport-ledger/:studentId/transport-start/:academicYear',async(c,email,body,req)=>{
+  const s=await owned(c,email,req.params.studentId),year=yearStart(req.params.academicYear);
+  const [old,events,overrides]=await Promise.all([findYear(c,email,s.id,year),routeEvents(c,email,s.id,year),c.query('SELECT 1 FROM transport_ledger_month_charges WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=$3 LIMIT 1',[email,s.id,String(year)])]);
+  const info=startInformation(year,s,events,old,!!overrides.rowCount),selected=body.effectiveMonth;
+  if(!info.canEdit)throw bad(info.reason,409);
+  if(body.confirm!==true||!Object.hasOwn(body,'expectedEventId')||body.expectedEventId!==info.eventId||body.expectedMonth!==info.month)throw bad('The transport start changed. Refresh its history and confirm the correction.',409);
+  await validateStartMonth(c,email,s.id,year,selected);
+  if(selected<info.min||selected>info.max)throw bad('Select a month from '+info.min+' to '+info.max+'. Later route changes cannot be overwritten.');
+  // Protect recorded historical settlements if the chosen start moves later.
+  if(selected>info.month){
+   const past=(await c.query(`SELECT 1 FROM transport_ledger_payments WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=$3 AND COALESCE(billing_month,to_char(payment_date,'YYYY-MM'))<$4
+    UNION ALL SELECT 1 FROM transport_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=$3 AND amount>0 AND month=ANY($5::text[]) LIMIT 1`,[email,s.id,String(year),selected,billing.sessionMonths(year).filter(m=>m<selected).map(m=>m.slice(5))])).rowCount;
+   if(past)throw bad('Earlier receipts or discounts already exist. Moving the start later would invalidate their months.',409);
+  }
+  const prior=events[0];
+  let eventId=prior?.id;
+  if(prior){
+   await c.query('UPDATE transport_route_changes SET effective_month=$4,to_state=to_state||$5::jsonb WHERE user_email=$1 AND student_id=$2 AND id=$3',[email,s.id,prior.id,selected,JSON.stringify({initialStart:true})]);
+  }else{
+   const rate=await rateFor(c,email,routeKey(s.address),year);eventId=crypto.randomUUID();
+   await c.query('INSERT INTO transport_route_changes(id,user_email,student_id,start_year,changed_at,effective_month,from_state,to_state) VALUES($1,$2,$3,$4,NOW(),$5,$6,$7)',[eventId,email,s.id,year,selected,{enabled:false,key:'',name:'',rate:null},{...routeState(s,rate),initialStart:true}]);
+  }
+  const saved=await snapshotYear(c,email,s,year,{autoFill:true});
+  await audit(req,c,s,'edited','transport_start_month',eventId,'Transport start month corrected to '+selected+'; original receipts unchanged',{startMonth:info.month,academic_year:yearLabel(year),opening_balance:old?.opening_balance??null},{startMonth:selected,academic_year:yearLabel(year),opening_balance:saved?.opening_balance??null});
+  return {success:true,year:saved,startMonth:selected};
  });
  async function splitOpening(c,email,s,y,amount,requested){
   if(requested===undefined)return; // legacy callers can retain carry-forward semantics
   const start=yearStart(y.academic_year),count=monthCount(requested);
   const profile=(await c.query('SELECT admission_date::text AS admission_date FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[email,s.id])).rows[0];
-  const plan=y.billing_months||[],available=billing.sessionMonths(start).filter(m=>
-   (!profile?.admission_date||m>=profile.admission_date.slice(0,7))&&!plan.some(p=>p.month===m&&p.serviceDisabled));
+  const plan=y.billing_months||[],available=eligibleTransportMonths(start,profile?.admission_date,plan);
   let split;try{split=billing.splitOpeningBalance(start,amount,count,available);}catch(e){throw bad(e.message);}
   // Explicit opening-balance allocation replaces previously customized month
   // charges for this session; all receipts, discounts and routes stay intact.

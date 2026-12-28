@@ -1373,8 +1373,9 @@ app.patch('/api/students/:id', requireAuth, async (req, res) => {
             [studentName.trim(), classSection, (fatherName || '').trim(), (motherName || '').trim(), nextDob, (panId || '').trim().toUpperCase(), studentId, user_email, usesTransport??null,contactAddress??null,JSON.stringify(contactMeta)]
             );
             if(updated.rowCount){
-                await require('./transport-data').recordRouteChange(c,user_email,{...old,completed:profile.completed},{...updated.rows[0],completed:profile.completed},profile.start_year);
+                if(req.body.transportStartMonth!==undefined)await platform.assertUnlocked(c,user_email,'transport_fee');
                 await academic.setAdmission(c,user_email,studentId,req.body.newAdmission,req.body.admissionDate);
+                await require('./transport-data').recordRouteChange(c,user_email,{...old,completed:profile.completed},{...updated.rows[0],completed:profile.completed},profile.start_year,new Date(),req.body.transportStartMonth);
             }
             updated.profile=(await c.query('SELECT start_year AS "academicYearStart",admission_year AS "admissionYearStart",admission_date::text AS "admissionDate",completed AS "academicCompleted" FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[user_email,studentId])).rows[0];
             if((dobChanged||updated.profile?.admissionDate!==profile.admission_date)&&!school.birthBeforeAdmission(nextDob,updated.profile?.admissionDate))throw Object.assign(Error('Date of birth must be before the actual admission date.'),{studentValidation:true});
@@ -1392,6 +1393,7 @@ app.patch('/api/students/:id', requireAuth, async (req, res) => {
         if(err.rosterConflict)return res.status(409).json({error:err.message,rosterConflict:true});
         if(err.studentValidation)return res.status(400).json({error:err.message});
         if(err.transportBillingConflict)return res.status(409).json({error:err.message});
+        if([400,403,409].includes(err.status))return res.status(err.status).json({error:err.message});
         console.error("Student update error:", err);
         return res.status(500).json({ error: "Unable to update student details right now. Please try again." });
     }
@@ -1512,14 +1514,14 @@ app.post('/api/students', requireAuth, async (req, res) => {
         const rows = students.map(s => {
             const {
                 id, user_email: ignoredEmail, studentName, classSection,
-                fatherName, motherName, address, dob, subjects, resultData: ignoredRaw, academicYearStart, admissionYearStart, admissionDate, academicCompleted, newAdmission, ...resultData
+                fatherName, motherName, address, dob, subjects, resultData: ignoredRaw, academicYearStart, admissionYearStart, admissionDate, academicCompleted, newAdmission, transportStartMonth, ...resultData
             } = s;
             const prior=oldStudents.get(String(id)),priorResult=JSON.parse(prior?.resultData||'{}');
             for(const k of ['usesTransport','mobileNumber','category','admitCardNo'])if(resultData[k]===undefined&&priorResult[k]!==undefined)resultData[k]=priorResult[k];
             return {
                 id: String(id ?? crypto.randomUUID()),
                 newAdmission: newAdmission!==false,
-                admissionDate,admissionYearStart,
+                admissionDate,admissionYearStart,transportStartMonth,
                 studentName: studentName || '',
                 classSection: classSection || '',
                 fatherName: fatherName || '',
@@ -1585,7 +1587,9 @@ app.post('/api/students', requireAuth, async (req, res) => {
         );
         for (const row of rows) {
             const old = oldStudents.get(String(row.id));
-            if(old)await require('./transport-data').recordRouteChange(client,user_email,{...old,completed:old.academicCompleted},{...row,completed:old.academicCompleted},old.academicYearStart);
+            if(row.transportStartMonth!==undefined)await platform.assertUnlocked(client,user_email,'transport_fee');
+            if(old)await require('./transport-data').recordRouteChange(client,user_email,{...old,completed:old.academicCompleted},{...row,completed:old.academicCompleted},old.academicYearStart,new Date(),row.transportStartMonth);
+            else if(row.transportStartMonth!==undefined)await require('./transport-data').recordRouteChange(client,user_email,{...row,resultData:JSON.stringify({usesTransport:false}),completed:false},{...row,completed:false},academic.yearForDate(),new Date(),row.transportStartMonth);
             const current = { studentName:row.studentName, classSection:row.classSection, fatherName:row.fatherName, motherName:row.motherName, dob:row.dob, address:row.address, subjects:row.subjects, resultData:row.resultData };
             if (!old) {
                 await auditInsert({category:'student',action:'added',entityType:'student',studentId:row.id,studentName:row.studentName,classSection:row.classSection,summary:'New student added: '+(row.studentName||row.id),afterData:current});
