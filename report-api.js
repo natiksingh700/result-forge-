@@ -143,8 +143,16 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
         if (!validDate(from) || !validDate(to) || from > to) {
             return res.status(400).json({ error: 'Choose a valid date range.' });
         }
+        let client;
         try {
-            const result = await pool.query(
+            client = await pool.connect();
+            // The cash ledger, salary settlements, folder directory and archive
+            // metadata must all describe one committed state. A second admin
+            // can edit/delete entries while we read these separate queries.
+            // Read-only MVCC does not lock writers or retain the snapshot past
+            // this response.
+            await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+            const result = await client.query(
                 `
                 SELECT 'manual' AS source, CAST(id AS TEXT) AS id, direction, name, purpose, amount,
                        to_char(entry_date, 'YYYY-MM-DD') AS date, entry_time AS time,
@@ -183,11 +191,11 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
             `,
                 [req.user.email, from, to],
             );
-            const salaries = await pool.query(
+            const salaries = await client.query(
                 'SELECT name,staff_ref AS "staffRef",period,amount FROM school_salaries WHERE user_email=$1',
                 [req.user.email],
             );
-            const payroll = await pool.query(
+            const payroll = await client.query(
                 `SELECT ${columns} FROM report_entries WHERE user_email=$1 AND pay_kind<>'' ORDER BY entry_date DESC,entry_time DESC`,
                 [req.user.email],
             );
@@ -196,18 +204,21 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
             // and allow explicitly unrelated expenses to opt out.
             const workDates=new Set(salaries.rows.filter(r=>r.period.length===10)
                 .map(r=>reportFolderKey('person',r.name,r.staffRef)+r.period));
-            const general=workDates.size?(await pool.query(
+            const general=workDates.size?(await client.query(
                 `SELECT ${columns} FROM report_entries WHERE user_email=$1 AND direction='out' AND pay_kind='' AND salary_excluded=FALSE
                  AND to_char(entry_date,'YYYY-MM-DD') IN (SELECT period FROM school_salaries WHERE user_email=$1 AND length(period)=10)
                  ORDER BY entry_date DESC,entry_time DESC`,[req.user.email])).rows:[];
             const automaticSalaryPayments=general.filter(r=>workDates.has(reportFolderKey('person',r.name,r.staffRef)+r.date));
             // Directory is independent of the cash-report date filter. Only manual entries create person/item folders.
-            const directory=await pool.query(
+            const directory=await client.query(
                 `SELECT DISTINCT name,staff_ref AS "staffRef",party_type AS "partyType",pay_kind AS "payKind",direction,expense_category AS "expenseCategory"
                  FROM report_entries WHERE user_email=$1`,[req.user.email]
             );
-            const [archives,cashbookResult,registeredStaff]=await Promise.all([pool.query('SELECT folder_key AS key,kind,name,staff_ref AS "staffRef" FROM report_folder_archives WHERE user_email=$1 ORDER BY archived_at DESC',[req.user.email]),pool.query('SELECT name FROM report_cashbook_names WHERE user_email=$1',[req.user.email]),staffFinance.directory(pool,req.user.email)]);
+            const archives=await client.query('SELECT folder_key AS key,kind,name,staff_ref AS "staffRef" FROM report_folder_archives WHERE user_email=$1 ORDER BY archived_at DESC',[req.user.email]);
+            const cashbookResult=await client.query('SELECT name FROM report_cashbook_names WHERE user_email=$1',[req.user.email]);
+            const registeredStaff=await staffFinance.directory(client,req.user.email);
             const cashbook=cashbookResult.rows[0];
+            await client.query('COMMIT');
             res.set('Cache-Control', 'no-store').json({
                 cashbookName:cashbook?.name||'Expenses',
                 archivedFolders:archives.rows,
@@ -219,8 +230,11 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                 automaticSalaryPayments,
             });
         } catch (err) {
+            if (client) await client.query('ROLLBACK').catch(() => {});
             console.error('Report read failed', err.code);
             res.status(500).json({ error: 'Could not load the report. Please retry.' });
+        } finally {
+            if (client) client.release();
         }
     });
 

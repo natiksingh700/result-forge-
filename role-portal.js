@@ -200,7 +200,7 @@ $('rpProfileForm').onsubmit=async e=>{e.preventDefault();if(profileSaving)return
 };
 // Date-only attendance records are rendered on the school calendar (IST).
 let attendanceClasses=[],attendanceMember=null,attendanceDate='',attendanceToday='',attendanceRows=[],attendanceOriginal=new Map(),attendanceDraft=new Map(),attendanceLoading=false,attendanceRefreshing=false,attendanceSaving=false,attendanceRequest=0,attendanceLoadedClass='';
-let studentAttendanceRecords=[],studentAttendanceToday='',studentAttendanceRequest=0,studentAttendanceMonth='';
+let studentAttendanceRecords=[],studentAttendanceToday='',studentAttendanceFrom='',studentAttendanceRequest=0,studentAttendanceMonth='';
 const attendanceClass=$('rpAttendanceClass'),attendanceStatus=$('rpClassAttendanceStatus'),attendanceSave=$('rpSaveAttendance'),attendanceAll=$('rpMarkAllPresent'),attendanceMonth=$('rpAttendanceMonth');
 const validAttendance=status=>status==='Present'||status==='Absent';
 const attendanceDateInput=$('rpAttendanceDate'),pastAttendanceEdit=$('rpPastAttendanceEdit');
@@ -215,7 +215,7 @@ function attendanceCounts(target,records){
 }
 function resetAttendance(){
  attendanceRequest++;studentAttendanceRequest++;attendanceClasses=[];attendanceMember=null;attendanceDate='';attendanceToday='';attendanceDateInput.value='';pastAttendanceEdit.checked=false;attendanceRows=[];attendanceOriginal.clear();attendanceDraft.clear();attendanceLoading=attendanceRefreshing=attendanceSaving=false;attendanceLoadedClass='';
- studentAttendanceRecords=[];studentAttendanceToday='';studentAttendanceMonth='';attendanceMonth.value='';attendanceMonth.removeAttribute('max');attendanceClass.replaceChildren();
+ studentAttendanceRecords=[];studentAttendanceToday='';studentAttendanceFrom='';studentAttendanceMonth='';$('rpAttendanceBeforeLegend').hidden=true;attendanceMonth.value='';attendanceMonth.removeAttribute('max');attendanceClass.replaceChildren();
  for(const id of ['rpClassAttendanceRows','rpClassAttendanceCounts','rpStudentAttendanceCounts','rpAttendanceCalendar','rpAttendanceHistory','rpTodayAttendance'])$(id).replaceChildren();
  attendanceStatus.textContent=$('rpStudentAttendanceStatus').textContent='';attendanceSave.disabled=attendanceAll.disabled=true;$('rpClassAttendance').hidden=$('rpStudentAttendance').hidden=true;
 }
@@ -242,12 +242,15 @@ function initAttendance(r){
    else loadClassAttendance(attendanceLoadedClass===attendanceClass.value);
   }
  }else{
-  $('rpStudentAttendance').hidden=false;studentAttendanceToday=r.today||'';
+  $('rpStudentAttendance').hidden=false;const dashboardToday=r.today||'';
   const todayCard=$('rpTodayAttendance');todayCard.replaceChildren();
-  const details=el('div');details.append(el('small','Today · '+formatAttendanceDate(studentAttendanceToday)),attendancePill(r.todayAttendance?.status));
+  const details=el('div');details.append(el('small','Today · '+formatAttendanceDate(dashboardToday)),attendancePill(r.todayAttendance?.status));
   if(r.todayAttendance?.teacher_name)details.append(el('small','Marked by '+r.todayAttendance.teacher_name));
   todayCard.append(details);
-  attendanceMonth.max=studentAttendanceToday.slice(0,7);if(!attendanceMonth.value||attendanceMonth.value>attendanceMonth.max)attendanceMonth.value=attendanceMonth.max;
+  // Keep studentAttendanceToday as the date of the last rendered calendar,
+  // not the dashboard's latest day. Otherwise quiet refresh skips a midnight
+  // change when the returned attendance records have not changed.
+  attendanceMonth.max=dashboardToday.slice(0,7);if(!attendanceMonth.value||attendanceMonth.value>attendanceMonth.max)attendanceMonth.value=attendanceMonth.max;
   if(!inApp||appView==='attendance')loadStudentAttendance(studentAttendanceMonth===attendanceMonth.value);
  }
 }
@@ -339,16 +342,19 @@ function renderStudentAttendance(){
  const byDate=new Map(studentAttendanceRecords.map(r=>[String(r.attendance_date).slice(0,10),r]));
  for(const day of ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'])root.append(el('b',day,'rp-calendar-weekday'));
  for(let i=0;i<(start.getUTCDay()+6)%7;i++)root.append(el('span',undefined,'rp-calendar-blank'));
- const counts=[];
+ const counts=[];let hasBefore=false;
  for(let i=1;i<=days;i++){
   const date=month+'-'+String(i).padStart(2,'0'),record=byDate.get(date),status=record?.status;
-  const future=date>studentAttendanceToday,cell=el('div',undefined,'rp-calendar-day '+(validAttendance(status)?status.toLowerCase():future?'future':'unmarked'));
-  const label=validAttendance(status)?status:future?'Upcoming':'Not marked';
-  cell.append(el('strong',String(i)),el('small',validAttendance(status)?status==='Present'?'P':'A':future?'':'—'));
+  const future=date>studentAttendanceToday,before=!record&&!!studentAttendanceFrom&&date<studentAttendanceFrom;
+  if(before)hasBefore=true;
+  const cell=el('div',undefined,'rp-calendar-day '+(validAttendance(status)?status.toLowerCase():future?'future':before?'before-admission':'unmarked'));
+  const label=validAttendance(status)?status:future?'Upcoming':before?'Before admission':'Not marked';
+  cell.append(el('strong',String(i)),el('small',validAttendance(status)?status==='Present'?'P':'A':future?'':before?'N/E':'—'));
   cell.setAttribute('aria-label',formatAttendanceDate(date)+': '+label+(record?.teacher_name?', marked by '+record.teacher_name:''));cell.title=cell.getAttribute('aria-label');
   if(date===studentAttendanceToday)cell.classList.add('today');root.append(cell);
-  if(!future)counts.push(status);
+  if(!future&&!before)counts.push(status);
  }
+ $('rpAttendanceBeforeLegend').hidden=!hasBefore;
  attendanceCounts($('rpStudentAttendanceCounts'),counts);
  const marked=studentAttendanceRecords.filter(r=>validAttendance(r.status)||r.status==='Not marked').sort((a,b)=>String(b.attendance_date).localeCompare(String(a.attendance_date)));
  if(!marked.length){history.append(el('p','No attendance has been marked for this month.','rp-empty'));return;}
@@ -367,9 +373,9 @@ async function loadStudentAttendance(quiet=false){
  try{
   const result=await api('/student-attendance?month='+encodeURIComponent(month));
   if(generation!==studentAttendanceRequest||active!==token||attendanceMonth.value!==month)return;
-  const nextToday=result.today||studentAttendanceToday,rows=Array.isArray(result.records)?result.records:[];
-  if(retaining&&studentAttendanceToday===nextToday&&JSON.stringify(rows)===JSON.stringify(studentAttendanceRecords))return;
-  studentAttendanceMonth=result.month||month;studentAttendanceToday=nextToday;studentAttendanceRecords=rows;
+  const nextToday=result.today||studentAttendanceToday,nextFrom=result.enrollmentStart||'',rows=Array.isArray(result.records)?result.records:[];
+  if(retaining&&studentAttendanceToday===nextToday&&studentAttendanceFrom===nextFrom&&JSON.stringify(rows)===JSON.stringify(studentAttendanceRecords))return;
+  studentAttendanceMonth=result.month||month;studentAttendanceToday=nextToday;studentAttendanceFrom=nextFrom;studentAttendanceRecords=rows;
   renderStudentAttendance();$('rpStudentAttendanceStatus').textContent='';
  }catch(e){if(generation===studentAttendanceRequest&&active===token&&!retaining)$('rpStudentAttendanceStatus').textContent=e.message;}
 }

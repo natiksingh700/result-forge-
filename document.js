@@ -4281,7 +4281,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             modal.querySelector('#acNextStudent')?.addEventListener('click', () => switchAdmitStudent(1));
         }
 
-        const handleAdmitAction = saveOnly => {
+        const handleAdmitAction = async saveOnly => {
             const value = id => (modal.querySelector('#' + id)?.value || '').trim();
             const readInstField = id => {
                 const el = document.getElementById(id);
@@ -4313,14 +4313,23 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (!isBulkMode) {
                 const enteredAdmitNo = value('acNumber');
                 if (enteredAdmitNo && student.admitCardNo !== enteredAdmitNo) {
-                    student.admitCardNo = enteredAdmitNo;
-                    const dbList = getDb();
+                    const dbList = structuredClone(getDb());
                     const targetRow = dbList.find(s => String(s.id) === String(student.id));
-                    if (targetRow) {
-                        targetRow.admitCardNo = enteredAdmitNo;
-                        if (sessionStorage.getItem('currentUser') !== 'demo@school.com') {
-                            saveDb(dbList);
-                        }
+                    if (!targetRow) { alert('Student records changed. Reopen the admit card.'); return; }
+                    targetRow.admitCardNo = enteredAdmitNo;
+                    if (sessionStorage.getItem('currentUser') !== 'demo@school.com') {
+                        // Admission numbers belong to the roster. Do not publish a card
+                        // with a number the server rejected (duplicate or stale update).
+                        const controls=[...modal.querySelectorAll('input,button')].filter(el=>!el.disabled);
+                        controls.forEach(el=>el.disabled=true);
+                        let accepted;
+                        try { accepted=await saveDb(dbList); }
+                        finally { controls.forEach(el=>el.disabled=false); }
+                        if(!accepted || !modal.isConnected)return;
+                        student=getDb().find(s=>String(s.id)===String(student.id));
+                        if(!student || student.admitCardNo!==enteredAdmitNo){alert('Admission number changed. Reopen the admit card.');return;}
+                    } else {
+                        student.admitCardNo=enteredAdmitNo;
                     }
                 }
             }

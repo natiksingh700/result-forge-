@@ -42,7 +42,7 @@ function setup(t) {
         connect: async () => pool,
         release() {},
         async query(sql, args = []) {
-            const query = sql.replaceAll('::jsonb', '').replace('DEFAULT NOW()', 'DEFAULT CURRENT_TIMESTAMP').replace(' FOR UPDATE', '').replace(' FOR SHARE', '');
+            const query = sql.replace('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY','BEGIN').replaceAll('::jsonb', '').replace('DEFAULT NOW()', 'DEFAULT CURRENT_TIMESTAMP').replace(' FOR UPDATE', '').replace(' FOR SHARE', '');
             const params = Object.fromEntries(args.map((v, i) => ['$' + (i + 1), v]));
             const rows = db.prepare(query).all(params);
             return {rows, rowCount: rows.length};
