@@ -47,7 +47,7 @@ BEGIN
   b:=COALESCE(NULLIF(current_setting('app.rf_receipt_balance',true),''),'null')::jsonb;
   IF b IS NOT NULL AND jsonb_typeof(b)='object' THEN b:=b||jsonb_build_object('remaining',GREATEST((b->>'previous')::numeric-NEW.amount,0)); END IF;
   NEW.receipt_versions:=jsonb_build_array(jsonb_build_object('number',1,'recordedAt',now(),'state','ISSUED','fields',n,'student',s,'school',brand,
-    'logoKey',rf_receipt_asset(NEW.user_email,logo),'signatureKey',rf_receipt_asset(NEW.user_email,sig),'receiver',actor,'balance',b));
+    'logoKey',rf_receipt_asset(NEW.user_email,logo),'signatureKey',rf_receipt_asset(NEW.user_email,sig),'receiver',actor,'balance',b,'batch',COALESCE(NULLIF(current_setting('app.rf_receipt_batch',true),''),'null')::jsonb));
   RETURN NEW;
  END IF;
  old_fields:=rf_receipt_print_fields(to_jsonb(OLD));

@@ -90,13 +90,13 @@ window.rfStaffFees=async(api,member)=>{
    q.oninput=show;show();
   }
   if(canAct('receive')){
-   const receive=details('Receive payment'),{wrap,student}=studentChooser(t==='transport'),amount=input('Amount in rupees',{inputMode:'decimal'}),mode=modes(),component=select([['Regular school fee','regular'],['Late fee','late_fee']]);
+   const receive=details('Receive payment'),{wrap,student}=studentChooser(t==='transport'),amount=input('Amount in rupees',{inputMode:'decimal'}),mode=modes(),component=select([['School fee (automatic allocation)','regular'],['Late fee','late_fee']]);
    let key=crypto.randomUUID();
    const submit=button('Record payment',async()=>{
     if(!student.value||!(Number(amount.value)>0)||!confirm('Record '+money(amount.value)+' for '+student.selectedOptions[0].text+' · '+mode.value+'?'))return;
     submit.disabled=true;
     try{const r=await run(pre+'receive',{id:student.value,amount:amount.value,mode:mode.value,key,component:t==='transport'?'regular':component.value});
-     key=crypto.randomUUID();amount.value='';alert(r.name+' · '+money(r.amount)+' · Receipt '+r.receipt);if(list.childElementCount)await history();
+     key=crypto.randomUUID();amount.value='';alert(r.name+' · '+money(r.amount)+' received · '+(r.receipts?.length||1)+' receipt(s). View history for late fee and month allocations.');if(list.childElementCount)await history();
     }catch(e){alert(e.message);}finally{submit.disabled=false;}
    });receive.append(wrap,field('Amount',amount),field('Payment mode',mode));if(t==='school')receive.append(field('Fee category',component));receive.append(submit);section.append(receive);
   }

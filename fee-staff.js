@@ -169,19 +169,20 @@ function install({admin,memberRoute,pool,platform,getMember}){
    if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(key||'')||!modes.includes(mode))throw fail('Invalid payment request or payment mode.',400);
    const component=body.component||'regular';
    if(transport&&component!=='regular'||!['regular','late_fee'].includes(component))throw fail('Select the correct fee category.',400);
-   const requestId=snapshotKey(i,key),retryKeys=[requestId,'staff:'+key];
-   const all=(await c.query(`SELECT student_id,amount,payment_mode,receipt_no,payment_component,'school' AS kind FROM fee_ledger_payments WHERE user_email=$1 AND request_key=ANY($2::text[])
-    UNION ALL SELECT student_id,amount,payment_mode,receipt_no,'regular','transport' FROM transport_ledger_payments WHERE user_email=$1 AND request_key=ANY($2::text[])`,[email,retryKeys])).rows;
+   const requestId=snapshotKey(i,key),retryKeys=[requestId,'staff:'+key],monthly=require('./monthly-receipts'),prefix=monthly.batchPrefix(requestId,true);
+   if((await c.query('SELECT 1 FROM rf_receipt_archive WHERE user_email=$1 AND (request_key=ANY($2::text[]) OR left(request_key,$3)=$4) LIMIT 1',[email,retryKeys,prefix.length,prefix])).rowCount)throw fail('This payment request belongs to a cancelled receipt. Review history.',409);
+   const all=(await c.query(`SELECT student_id,amount,payment_mode,receipt_no,payment_component,request_key,'school' AS kind,id FROM fee_ledger_payments WHERE user_email=$1 AND (request_key=ANY($2::text[]) OR left(request_key,$3)=$4)
+    UNION ALL SELECT student_id,amount,payment_mode,receipt_no,'regular',request_key,'transport',id FROM transport_ledger_payments WHERE user_email=$1 AND request_key=ANY($2::text[]) ORDER BY id`,[email,retryKeys,prefix.length,prefix])).rows;
    if(all.length){
-    const old=all[0];
-    if(all.length!==1||old.kind!==kind||old.student_id!==id||old.payment_mode!==mode||accounts.cents(old.amount)!==accounts.cents(amount)||old.payment_component!==component)throw fail('This request has already been used.',409);
-    return {receipt:old.receipt_no,name:student.name,amount:old.amount};
+    const old=all[0],group=all.every(p=>p.request_key?.startsWith(prefix)),total=all.reduce((n,p)=>n+accounts.cents(p.amount),0);
+    if(all.some(p=>p.kind!==kind||p.student_id!==id||p.payment_mode!==mode)||total!==accounts.cents(amount)||group&&(kind!=='school'||component!=='regular')||!group&&(all.length!==1||old.payment_component!==component))throw fail('This request has already been used.',409);
+    return {receipt:old.receipt_no,name:student.name,amount:total/100,receipts:all.map(p=>p.receipt_no)};
    }
-   if((await c.query('SELECT 1 FROM rf_receipt_archive WHERE user_email=$1 AND request_key=ANY($2::text[]) LIMIT 1',[email,retryKeys])).rowCount)throw fail('This payment request belongs to a cancelled receipt. Review history.',409);
    const now=new Date(),payment={academicYear:year,amount,paymentDate:school.todayInIndia(now),paymentTime:now.toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}),paymentMode:mode,requestId,paymentComponent:component};
-   const result=transport?await ops('post','transport-ledger/:studentId/payments',payment,{studentId:id}):await school.addPayment(c,email,id,payment,false);
-   if(!result.skipped&&!transport)await log({...subject,action:'added',entityId:result.payment.receipt_no,summary:'Received ₹'+result.payment.amount+' for '+student.name+' · '+result.payment.receipt_no,afterData:{receipt_no:result.payment.receipt_no,amount:result.payment.amount,payment_mode:mode,academic_year:year}});
-   return {receipt:result.payment.receipt_no,name:student.name,amount:result.payment.amount};
+   const result=transport?await ops('post','transport-ledger/:studentId/payments',payment,{studentId:id}):component==='regular'?await monthly.save(c,email,id,{...payment,billingMonth:'auto'},'school',b=>school.addPayment(c,email,id,b,false),async y=>(await late.studentBalance(c,email,id,y,undefined,true))?.months.map(m=>({month:m.month,due:m.regular_due})),{staff:true}):await school.addPayment(c,email,id,payment,false);
+   const receipts=result.payments||[result.payment];
+   if(!result.skipped&&!transport)for(const p of receipts)await log({...subject,action:'added',entityId:p.receipt_no,summary:'Received ₹'+p.amount+' for '+student.name+' · '+p.receipt_no,afterData:{receipt_no:p.receipt_no,amount:p.amount,payment_mode:mode,academic_year:year}});
+   return {receipt:result.payment.receipt_no,name:student.name,amount:receipts.reduce((n,p)=>n+accounts.cents(p.amount),0)/100,receipts:receipts.map(p=>p.receipt_no)};
   }
   if(['discount','opening','route_fee'].includes(operation)){
    const why=cleanReason(reason);
@@ -237,6 +238,8 @@ function install({admin,memberRoute,pool,platform,getMember}){
   if(reverse)await accounts.reverse(c,email,id,old.id,kind,{reason:why});
   else{
    amountOf(amount,true);
+   const prefix=require('./monthly-receipts').groupPrefix(old.request_key);
+   if(prefix&&(await c.query(`SELECT (SELECT count(*) FROM ${table} WHERE user_email=$1 AND student_id=$2 AND left(request_key,$3)=$4)+(SELECT count(*) FROM rf_receipt_archive WHERE user_email=$1 AND student_id=$2 AND kind=$5 AND left(request_key,$3)=$4) AS n`,[email,id,prefix.length,prefix,kind])).rows[0].n>1&&accounts.cents(amount)!==accounts.cents(old.amount))throw fail('This is a split transaction. Ask the administrator to review the original payment before correcting its amount.',409);
    const nextMode=mode??old.payment_mode;if(!modes.includes(nextMode))throw fail('Select a valid payment mode.',400);
    await c.query(`UPDATE ${table} SET amount=$1,payment_mode=$2 WHERE user_email=$3 AND student_id=$4 AND id=$5`,[amount,nextMode,email,id,old.id]);
   }
