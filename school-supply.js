@@ -1,0 +1,142 @@
+'use strict';
+const {randomUUID,createHash}=require('node:crypto');
+const school=require('./school-data'),academic=require('./academic-session'),platform=require('./platform-control'),access=require('./platform-access');
+const schema=`
+CREATE TABLE IF NOT EXISTS school_supply_stock(
+ user_email text NOT NULL,id uuid NOT NULL,fee_type text NOT NULL CHECK(fee_type IN ('material','uniform')),
+ category text NOT NULL,item text NOT NULL,size numeric(6,2),item_key text NOT NULL,
+ remaining integer NOT NULL CHECK(remaining>=0),unit_price numeric(12,2) NOT NULL CHECK(unit_price>=0),
+ note text NOT NULL DEFAULT '',version integer NOT NULL DEFAULT 1,last_request text NOT NULL,
+ PRIMARY KEY(user_email,id),UNIQUE(user_email,fee_type,item_key));
+CREATE TABLE IF NOT EXISTS school_supply_issues(
+ user_email text NOT NULL,id uuid NOT NULL,fee_type text NOT NULL CHECK(fee_type IN ('material','uniform')),
+ stock_id uuid NOT NULL,student_id text NOT NULL,academic_year text NOT NULL,student_name text NOT NULL,class_section text NOT NULL,
+ category text NOT NULL,item text NOT NULL,size numeric(6,2),quantity integer NOT NULL CHECK(quantity>0),
+ amount numeric(12,2) NOT NULL CHECK(amount>=0),charge_mode text NOT NULL CHECK(charge_mode IN ('included','add')),
+ issued_at timestamptz NOT NULL DEFAULT now(),staff_ref text NOT NULL,staff_name text NOT NULL,payload_hash text NOT NULL,
+ PRIMARY KEY(user_email,id));
+CREATE INDEX IF NOT EXISTS supply_issue_student ON school_supply_issues(user_email,fee_type,student_id,academic_year);
+`;
+const fail=(message,status=400)=>Object.assign(Error(message),{status});
+const typeOK=t=>{if(!['material','uniform'].includes(t))throw fail('Choose Material or Uniform Records.');return t;};
+const year=()=>academic.yearLabel(academic.yearForDate());
+const uuid=v=>{if(typeof v!=='string'||!/^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(v))throw fail('Invalid request or item ID.');return v.toLowerCase();};
+const label=(v,max=120,required=true)=>{if(typeof v!=='string')throw fail('Enter valid text.');const x=v.trim().replace(/\s+/g,' ');if((required&&!x)||x.length>max||/[\x00-\x1f\x7f]/.test(x))throw fail('Check item name or note.');return x;};
+const amount=v=>{if(!school.money(v)||Number(v)>9999999999.99)throw fail('Enter a valid amount.');return Number(v);};
+const integer=(v,min,max)=>{if(!['string','number'].includes(typeof v)||!/^\d+$/.test(String(v))||!Number.isSafeInteger(Number(v))||Number(v)<min||Number(v)>max)throw fail('Enter a valid quantity.');return Number(v);};
+const hash=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
+const stockName=(r)=>r.item+(r.size!=null?' · Size '+Number(r.size):'');
+const roleReq=(email,actor,type,studentId)=>({user:{email},params:{type,studentId},staffRecordActor:actor?.staff_name});
+async function uniformBalances(db,email,student){
+ const result=await db.query(`WITH billed AS (SELECT academic_year,SUM(amount) AS amount FROM school_supply_issues WHERE user_email=$1 AND student_id=$2 AND fee_type='uniform' GROUP BY academic_year),
+ paid AS (SELECT academic_year,SUM(amount) AS paid FROM extra_fee_payments WHERE user_email=$1 AND student_id=$2 AND fee_type='uniform' GROUP BY academic_year)
+ SELECT b.academic_year,b.amount,COALESCE(p.paid,0) AS paid,GREATEST(b.amount-COALESCE(p.paid,0),0) AS due FROM billed b LEFT JOIN paid p USING(academic_year) ORDER BY b.academic_year DESC`,[email,student]);
+ return result.rows;
+}
+function service(recordPayment,audit){
+ const log=async(c,email,actor,event)=>audit(roleReq(email,actor),{...event,summary:event.summary+(actor?.staff_name?' · Entered by '+actor.staff_name:' · Admin')},c);
+ async function read(c,email,type){
+  type=typeOK(type);await academic.ensure(c,email);const y=year();
+  const [stock,roster,issues,payments]=await Promise.all([
+   c.query('SELECT id,category,item,size,remaining,unit_price,note,version FROM school_supply_stock WHERE user_email=$1 AND fee_type=$2 ORDER BY category,item,size',[email,type]),
+   c.query(`WITH paid AS (SELECT student_id,SUM(amount) AS paid FROM extra_fee_payments WHERE user_email=$1 AND fee_type=$2 AND academic_year=$3 GROUP BY student_id),
+   billed AS (SELECT student_id,SUM(amount) AS amount FROM school_supply_issues WHERE user_email=$1 AND fee_type='uniform' AND academic_year=$3 GROUP BY student_id)
+   SELECT s.id,s."studentName" AS name,s."classSection" AS class,CASE WHEN $2='material' THEN m.amount ELSE b.amount END AS amount,coalesce(p.paid,0) AS paid,
+    CASE WHEN (CASE WHEN $2='material' THEN m.amount ELSE b.amount END) IS NULL THEN NULL ELSE greatest((CASE WHEN $2='material' THEN m.amount ELSE b.amount END)-coalesce(p.paid,0),0) END AS due
+   FROM students s LEFT JOIN student_session_profiles sp ON sp.user_email=s.user_email AND sp.student_id=s.id LEFT JOIN paid p ON p.student_id=s.id
+   LEFT JOIN material_fee_balances m ON m.user_email=s.user_email AND m.student_id=s.id AND m.academic_year=$3 LEFT JOIN billed b ON b.student_id=s.id
+   WHERE s.user_email=$1 AND NOT coalesce(sp.completed,false) ORDER BY s."classSection",s."studentName",s.id`,[email,type,y]),
+   c.query('SELECT id,stock_id,student_id,student_name,class_section,category,item,size,quantity,amount,charge_mode,issued_at,staff_name FROM school_supply_issues WHERE user_email=$1 AND fee_type=$2 AND academic_year=$3 ORDER BY issued_at DESC,id',[email,type,y]),
+   c.query(`SELECT id,student_id,student_snapshot->>'name' AS student_name,rf_fee_class(user_email,student_id,academic_year,student_snapshot->>'class') AS class_section,payment_date::text,payment_time,amount,payment_mode,receipt_no,uniform_size,quantity,material_category,material_item FROM extra_fee_payments WHERE user_email=$1 AND fee_type=$2 AND academic_year=$3 ORDER BY payment_date DESC,payment_time DESC,created_at DESC`,[email,type,y])
+  ]);
+  return {year:y,today:school.todayInIndia(),stock:stock.rows,students:roster.rows,issues:issues.rows,payments:payments.rows};
+ }
+ async function saveStock(c,email,type,b,actor){
+  type=typeOK(type);const id=uuid(b.id),request=uuid(b.requestId),item=label(b.item),category=type==='material'?label(b.category||'Books'):'',size=type==='uniform'?amount(b.size):null;
+  if(type==='uniform'&&(!size||size>9999.99))throw fail('Enter a positive numerical uniform size.');
+  const remaining=integer(b.remaining,0,1000000),unit=amount(b.unitPrice),note=label(b.note||'',500,false),key=JSON.stringify([category.toLowerCase(),item.toLowerCase(),size]),version=integer(b.version??0,0,1000000000);
+  const existing=(await c.query('SELECT * FROM school_supply_stock WHERE user_email=$1 AND id=$2 FOR UPDATE',[email,id])).rows[0];
+  const requestHash=request+':'+hash([type,item,category,size,remaining,unit,note,version]);
+  if(existing?.last_request?.startsWith(request+':')){if(existing.last_request!==requestHash)throw fail('This stock request already has different details.',409);return {stock:existing,skipped:true};}
+  if(existing&&existing.fee_type!==type)throw fail('Stock item not found.',404);
+  if(existing&&existing.version!==version||!existing&&version!==0)throw fail('Stock has changed. Refresh and review the remaining quantity.',409);
+  if(existing&&(existing.item_key!==key))throw fail('Create a separate item or size instead of changing an existing stock identity.');
+  const collision=await c.query('SELECT 1 FROM school_supply_stock WHERE user_email=$1 AND fee_type=$2 AND item_key=$3 AND id<>$4',[email,type,key,id]);if(collision.rowCount)throw fail('This item and size already exist. Edit its stock count.',409);
+  const row=(await c.query(`INSERT INTO school_supply_stock(user_email,id,fee_type,category,item,size,item_key,remaining,unit_price,note,last_request) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+   ON CONFLICT(user_email,id) DO UPDATE SET remaining=excluded.remaining,unit_price=excluded.unit_price,note=excluded.note,last_request=excluded.last_request,version=school_supply_stock.version+1 RETURNING *`,[email,id,type,category,item,size,key,remaining,unit,note,requestHash])).rows[0];
+  await log(c,email,actor,{category:'fee',action:existing?'edited':'added',entityType:type+'_stock',entityId:id,summary:'Stock '+stockName(row)+' · '+(existing?.remaining??0)+' → '+remaining,beforeData:existing?{remaining:existing.remaining,note:existing.note}:null,afterData:{remaining,note,unitPrice:unit}});
+  return {stock:row};
+ }
+ async function activeStudent(c,email,id){
+  const s=(await c.query('SELECT s.id,s."studentName" AS name,s."classSection" AS class,p.completed FROM students s LEFT JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND s.id=$2',[email,id])).rows[0];
+  if(!s||s.completed)throw fail('Choose an active student from this school.',404);return s;
+ }
+ function paymentInput(b,stock,quantity,requestId,paid,remarks){
+  return {requestId,amount:paid,paymentDate:b.paymentDate,paymentTime:b.paymentTime,paymentMode:b.paymentMode,transactionId:b.transactionId||'',remarks:remarks||'',quantity,uniformSize:stock.size==null?undefined:Number(stock.size),materialCategory:stock.category,materialItem:stock.item};
+ }
+ async function issue(c,email,type,b,actor){
+  type=typeOK(type);const id=uuid(b.requestId),stockId=uuid(b.stockId),sid=String(b.studentId||''),quantity=integer(b.quantity,1,999),total=amount(b.amount),paid=amount(b.paidAmount??0);
+  const chargeMode=type==='uniform'?'add':b.chargeMode;if(!['included','add'].includes(chargeMode))throw fail('Choose whether material charge is already in the opening balance.');
+  const expectedBalance=type==='material'&&Object.hasOwn(b,'materialBalanceExpected')?(b.materialBalanceExpected===null?null:amount(b.materialBalanceExpected)):undefined;
+  if(paid>total)throw fail('Payment cannot exceed this purchase amount. Record other dues separately.');
+  if(paid&&school.academicYearForDate(b.paymentDate)!==year())throw fail('Choose a receipt date in the current academic session.');
+  const digest=hash([type,stockId,sid,quantity,total,paid,chargeMode,expectedBalance??null,b.paymentDate||'',b.paymentTime||'',b.paymentMode||'',b.transactionId||'']);
+  const prior=(await c.query('SELECT * FROM school_supply_issues WHERE user_email=$1 AND id=$2',[email,id])).rows[0];
+  if(prior){if(prior.payload_hash!==digest)throw fail('This issue request already exists with different details.',409);return {issue:prior,skipped:true};}
+  await academic.ensure(c,email);
+  const s=await activeStudent(c,email,sid);await school.validateFeeAllocation(c,email,s.id,year());
+  const stock=(await c.query('SELECT * FROM school_supply_stock WHERE user_email=$1 AND fee_type=$2 AND id=$3 FOR UPDATE',[email,type,stockId])).rows[0];
+  if(!stock)throw fail('Stock item not found.',404);if(stock.remaining<quantity)throw fail('Not enough stock. Refresh the inventory.',409);
+  if(type==='material'&&total>0){
+   const args=[email,s.id,year()],balance=(await c.query('SELECT amount FROM material_fee_balances WHERE user_email=$1 AND student_id=$2 AND academic_year=$3 FOR UPDATE',args)).rows[0];
+   if(expectedBalance!==undefined&&(balance?Number(balance.amount):null)!==expectedBalance)throw fail('The material opening balance changed. Refresh and review whether this charge is already included.',409);
+   if(chargeMode==='included'&&!balance)throw fail('No material opening balance is set. Choose Add new charge.');
+   if(chargeMode==='add'){
+    const next=Math.round((Number(balance?.amount||0)+total)*100)/100;if(!school.money(next))throw fail('Material balance exceeds the allowed amount.');
+    await c.query('INSERT INTO material_fee_balances(user_email,student_id,academic_year,amount) VALUES($1,$2,$3,$4) ON CONFLICT(user_email,student_id,academic_year) DO UPDATE SET amount=excluded.amount',[...args,next]);
+    await log(c,email,actor,{category:'fee',action:balance?'edited':'added',entityType:'material_fee',entityId:s.id,studentId:s.id,studentName:s.name,classSection:s.class,summary:'Material charge added from inventory issue · ₹'+total,beforeData:balance||null,afterData:{amount:next}});
+   }
+  }
+  const saved=(await c.query(`INSERT INTO school_supply_issues(user_email,id,fee_type,stock_id,student_id,academic_year,student_name,class_section,category,item,size,quantity,amount,charge_mode,staff_ref,staff_name,payload_hash)
+  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,[email,id,type,stockId,s.id,year(),s.name,s.class||'',stock.category,stock.item,stock.size,quantity,total,chargeMode,actor?.staff_ref||'',actor?.staff_name||'Admin',digest])).rows[0];
+  await c.query('UPDATE school_supply_stock SET remaining=remaining-$3,version=version+1 WHERE user_email=$1 AND id=$2',[email,stockId,quantity]);
+  let payment=null;if(paid>0){const result=await recordPayment(c,email,paymentInput(b,stock,quantity,'supply-issue:'+id,paid,'Inventory issue '+id),roleReq(email,actor,type,s.id));payment=result.payment;}
+  await log(c,email,actor,{category:'fee',action:'added',entityType:type+'_issue',entityId:id,studentId:s.id,studentName:s.name,classSection:s.class,summary:'Issued '+stockName(stock)+' × '+quantity+' · ₹'+total+(chargeMode==='included'?' (already in fee balance)':''),afterData:{quantity,total,chargeMode,receipt:payment?.receipt_no||null}});
+  return {issue:saved,payment};
+ }
+ async function payment(c,email,type,b,actor){
+  type=typeOK(type);const requestId=uuid(b.requestId),sid=String(b.studentId||''),stockId=b.stockId?uuid(b.stockId):null,paid=amount(b.amount);
+  if(!paid)throw fail('Enter the amount actually received.');if(school.academicYearForDate(b.paymentDate)!==year())throw fail('Choose a receipt date in the current academic session.');
+  await academic.ensure(c,email);const s=await activeStudent(c,email,sid);
+  const stock=stockId?(await c.query('SELECT * FROM school_supply_stock WHERE user_email=$1 AND fee_type=$2 AND id=$3',[email,type,stockId])).rows[0]:{category:type==='material'?label(b.materialCategory||'Books'):'',item:type==='material'?label(b.materialItem):'Uniform',size:type==='uniform'?amount(b.uniformSize):null};if(!stock)throw fail('Choose the item being paid for.',404);
+  // Payment-only entries never issue stock or increase a billed amount. Both
+  // admin and staff use the existing extra_fee_payments writer/receipt identity.
+  return recordPayment(c,email,paymentInput(b,stock,integer(b.quantity??1,1,999),'supply-payment:'+requestId,paid,'Payment recorded for '+stockName(stock)),roleReq(email,actor,type,s.id));
+ }
+ return {read,saveStock,issue,payment};
+}
+function installAdmin(route,s){
+ route('get','supply/:type',(c,e,b,r)=>s.read(c,e,r.params.type));
+ route('put','supply/:type/stock',(c,e,b,r)=>s.saveStock(c,e,r.params.type,b));
+ route('post','supply/:type/issue',(c,e,b,r)=>s.issue(c,e,r.params.type,b));
+ route('post','supply/:type/payment',(c,e,b,r)=>s.payment(c,e,r.params.type,b));
+}
+function installMember({pool,memberRoute,service:s}){
+ function run(action){return async(i,req)=>{
+  const type=typeOK(req.params.type);if(i.role!=='staff')throw fail('Staff access required.',403);
+  return school.transaction(pool,async c=>{
+   await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[i.user_email]);await access.assertActive(c,i.user_email);
+   await platform.assertUnlocked(c,i.user_email,'staff_portal',platform.feeFeatures[type]);
+   const p=(await c.query(`SELECT p.id,p.name,p.staff_code,p.record_modules FROM staff_attendance_people p JOIN portal_sessions s ON s.user_email=p.user_email AND s.member_id=p.id AND s.role='staff'
+     JOIN portal_credentials pc ON pc.user_email=s.user_email AND pc.role=s.role AND pc.member_id=s.member_id
+     WHERE p.user_email=$1 AND p.id=$2 AND NOT p.archived AND s.token_hash=$3 AND s.expires_at>now() AND NOT pc.must_change FOR SHARE OF p,s`,[i.user_email,i.member_id,i.tokenHash])).rows[0];
+   if(!p||!Array.isArray(p.record_modules)||!p.record_modules.includes(type))throw fail('This records duty is not assigned to your account.',403);
+   return s[action](c,i.user_email,type,req.body||{},{staff_ref:p.id,staff_name:p.name+' ('+p.staff_code+')'});
+  });
+ };}
+ memberRoute('get','/supply/:type',run('read'));
+ memberRoute('put','/supply/:type/stock',run('saveStock'));
+ memberRoute('post','/supply/:type/issue',run('issue'));
+ memberRoute('post','/supply/:type/payment',run('payment'));
+}
+module.exports={schema,service,installAdmin,installMember,uniformBalances};

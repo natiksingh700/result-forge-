@@ -53,7 +53,7 @@ function install(route,audit){
  const log=async(req,c,s,type,action,entityId,summary,beforeData,afterData)=>{
   const row=afterData?.academic_year?afterData:beforeData?.academic_year?beforeData:null;
   const cls=row?(await c.query('SELECT rf_fee_class($1,$2,$3,$4) AS class',[req.user.email,s.id,row.academic_year,row.student_snapshot?.class||null])).rows[0].class:s.classSection;
-  return audit(req,{category:'fee',action,entityType:type+'_fee',entityId,studentId:s.id,studentName:s.studentName,classSection:cls,summary:label(type)+' · '+summary,beforeData,afterData},c);};
+  return audit(req,{category:'fee',action,entityType:type+'_fee',entityId,studentId:s.id,studentName:s.studentName,classSection:cls,summary:label(type)+' · '+summary+(req.staffRecordActor?' · Entered by '+req.staffRecordActor:''),beforeData,afterData},c);};
  const normalizeMaterial=(value,required=true)=>{
   const name=school.tidy(value);
   if((required&&!name)||name.length>120||/[\u0000-\u001f]/.test(name))throw bad('Enter a material name up to 120 characters.');
@@ -218,15 +218,16 @@ function install(route,audit){
    c.query(`SELECT student_id,exam_term,SUM(amount) AS paid,COUNT(*) AS count,SUM(quantity) AS quantity,
      (array_agg(student_snapshot ORDER BY payment_date DESC,created_at DESC))[1] AS snapshot,(array_agg(rf_fee_class(user_email,student_id,academic_year,student_snapshot->>'class') ORDER BY payment_date DESC,created_at DESC))[1] AS resolved_class FROM extra_fee_payments
      WHERE user_email=$1 AND fee_type=$2 AND academic_year=$3 AND ($4::text IS NULL OR lower(material_category)=$4) GROUP BY student_id,exam_term`,[email,type,year,category]),
-   type==='exam'?c.query('SELECT student_id,exam_term,amount FROM exam_fee_amounts WHERE user_email=$1 AND academic_year=$2',[email,year]):type==='material'?c.query('SELECT student_id,amount FROM material_fee_balances WHERE user_email=$1 AND academic_year=$2',[email,year]):Promise.resolve({rows:[]}),
+   type==='exam'?c.query('SELECT student_id,exam_term,amount FROM exam_fee_amounts WHERE user_email=$1 AND academic_year=$2',[email,year]):type==='material'?c.query('SELECT student_id,amount FROM material_fee_balances WHERE user_email=$1 AND academic_year=$2',[email,year]):c.query("SELECT student_id,SUM(amount) AS amount,SUM(quantity) AS issued_quantity,(array_agg(student_name ORDER BY issued_at DESC))[1] AS student_name,(array_agg(class_section ORDER BY issued_at DESC))[1] AS class_section FROM school_supply_issues WHERE user_email=$1 AND fee_type='uniform' AND academic_year=$2 GROUP BY student_id",[email,year]),
    c.query(`SELECT DISTINCT academic_year FROM extra_fee_payments WHERE user_email=$1 AND fee_type=$2
       UNION SELECT academic_year FROM exam_fee_amounts WHERE user_email=$1 AND $2='exam'
       UNION SELECT academic_year FROM material_fee_balances WHERE user_email=$1 AND $2='material'
+      UNION SELECT academic_year FROM school_supply_issues WHERE user_email=$1 AND fee_type=$2
       UNION SELECT start_year::text||'-'||(start_year+1)::text FROM student_session_history WHERE user_email=$1`,[email,type]),
    type==='material'?c.query("SELECT student_id,SUM(amount) AS paid FROM extra_fee_payments WHERE user_email=$1 AND fee_type='material' AND academic_year=$2 GROUP BY student_id",[email,year]):Promise.resolve({rows:[]})
   ]);
   const rows=new Map();
-  const make=(id,name,cls,admission,father,former=false,archived=false)=>({id,name,class:cls,admission,father,former,archived,paid:0,count:0,quantity:0,openingBalance:null,materialPaid:0,terms:{'half-yearly':{paid:0,amount:null},yearly:{paid:0,amount:null}}});
+  const make=(id,name,cls,admission,father,former=false,archived=false)=>({id,name,class:cls,admission,father,former,archived,paid:0,count:0,quantity:0,openingBalance:null,materialPaid:0,uniformAmount:null,uniformIssuedQuantity:null,terms:{'half-yearly':{paid:0,amount:null},yearly:{paid:0,amount:null}}});
   const sessionStart=Number(year.slice(0,4));
   for(const s of roster.rows){
    // A continuing pupil with a known/current roster and no prior admission
@@ -244,8 +245,8 @@ function install(route,audit){
    if(p.exam_term)row.terms[p.exam_term].paid=Number(p.paid);
   }
   for(const p of charges.rows){
-   if(!rows.has(p.student_id))rows.set(p.student_id,make(p.student_id,'Deleted student · '+p.student_id,'','','',true,true));
-   if(type==='material')rows.get(p.student_id).openingBalance=Number(p.amount);else rows.get(p.student_id).terms[p.exam_term].amount=Number(p.amount);
+   if(!rows.has(p.student_id))rows.set(p.student_id,make(p.student_id,p.student_name||('Deleted student · '+p.student_id),p.class_section||'','','',true,true));
+   if(type==='material')rows.get(p.student_id).openingBalance=Number(p.amount);else if(type==='uniform'){rows.get(p.student_id).uniformAmount=Number(p.amount);rows.get(p.student_id).uniformIssuedQuantity=Number(p.issued_quantity);}else rows.get(p.student_id).terms[p.exam_term].amount=Number(p.amount);
   }
   if(type==='material')for(const p of materialTotals.rows){const row=rows.get(p.student_id);if(row)row.materialPaid=Number(p.paid);}
   return {year,currentYear:now(),years:[...new Set([yearLabel(now()),...(['exam','material'].includes(type)?[yearLabel(now()-1)]:[]),year,...history.rows.map(r=>r.academic_year)])].sort().reverse(),students:[...rows.values()].sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''))||String(a.class||'').localeCompare(String(b.class||'')))};
@@ -255,7 +256,7 @@ function install(route,audit){
   const rows=(await c.query(`SELECT id,user_email,student_id,fee_type,academic_year,payment_date,payment_time,amount,payment_mode,transaction_id,remarks,uniform_size,quantity,exam_term,receipt_no,request_key,student_snapshot,created_at,material_category,material_item,voucher_data IS NOT NULL AND voucher_data <> '' AS "hasVoucher",rf_fee_class(user_email,student_id,academic_year,student_snapshot->>'class') AS resolved_class FROM extra_fee_payments WHERE user_email=$1 AND student_id=$2 AND fee_type=$3 ORDER BY payment_date DESC,payment_time DESC,created_at DESC`,[email,id,type])).rows;
   const active=(await c.query('SELECT 1 FROM students WHERE user_email=$1 AND id=$2',[email,id])).rowCount;
   if(!active&&!rows.length){
-   const charges=type==='exam'?(await c.query('SELECT 1 FROM exam_fee_amounts WHERE user_email=$1 AND student_id=$2 LIMIT 1',[email,id])).rowCount:type==='material'?(await c.query('SELECT 1 FROM material_fee_balances WHERE user_email=$1 AND student_id=$2 LIMIT 1',[email,id])).rowCount:0;
+   const charges=type==='exam'?(await c.query('SELECT 1 FROM exam_fee_amounts WHERE user_email=$1 AND student_id=$2 LIMIT 1',[email,id])).rowCount:type==='material'?(await c.query('SELECT 1 FROM material_fee_balances WHERE user_email=$1 AND student_id=$2 LIMIT 1',[email,id])).rowCount:(await c.query("SELECT 1 FROM school_supply_issues WHERE user_email=$1 AND student_id=$2 AND fee_type='uniform' LIMIT 1",[email,id])).rowCount;
    if(!charges)throw bad('Student fee history not found in this school.',404);
   }
   return {payments:rows,archived:!active};
@@ -289,7 +290,7 @@ function install(route,audit){
  });
  route('put','extra-fees/exam/:studentId/amount',async(c,email,b,req)=>({fee:(await saveExaminationAmounts(c,email,b,req,[b]))[0]}));
  route('put','extra-fees/exam/:studentId/amounts',async(c,email,b,req)=>({fees:await saveExaminationAmounts(c,email,b,req,b.amounts)}));
- route('post','extra-fees/:type/:studentId/payments',async(c,email,b,req)=>{
+ const recordPayment=async(c,email,b,req)=>{
   const type=validType(req.params.type);receiptIdentity.assertFeeType(b,type);await academic.ensure(c,email);const s=await owned(c,email,req.params.studentId);
   const year=validateYear(type==='exam'&&b.academicYear?b.academicYear:school.academicYearForDate(b.paymentDate));
   const v=school.normalizeFeePayment({...b,academicYear:year}),rawQty=b.quantity===undefined?1:b.quantity,size=type==='uniform'?Number(b.uniformSize):null,qty=type==='uniform'||type==='material'?Number(rawQty):null,term=type==='exam'?validTerm(b.examTerm):null;
@@ -312,7 +313,8 @@ function install(route,audit){
   const p=(await c.query(`INSERT INTO extra_fee_payments(id,user_email,student_id,fee_type,academic_year,payment_date,payment_time,amount,payment_mode,transaction_id,remarks,voucher_data,uniform_size,quantity,exam_term,receipt_no,request_key,student_snapshot,material_category,material_item)
   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING *`,[id,email,s.id,type,...v,size,qty,term,receipt,key,snapshot,material.category,material.item])).rows[0];
   await log(req,c,s,type,'added',id,'Receipt '+receipt+' · ₹'+p.amount,null,safe(p));return {payment:safe(p)};
- });
+ };
+ route('post','extra-fees/:type/:studentId/payments',recordPayment);
  for(const method of ['put','delete']) route(method,'extra-fees/:type/:studentId/payments/:paymentId',async(c,email,b,req)=>{
   const type=validType(req.params.type),id=req.params.paymentId;if(!/^[0-9a-f-]{36}$/i.test(id))throw bad('Invalid receipt ID.');
   const sid=req.params.studentId,args=[email,sid,type,id],old=(await c.query('SELECT * FROM extra_fee_payments WHERE user_email=$1 AND student_id=$2 AND fee_type=$3 AND id=$4',args)).rows[0];
@@ -330,5 +332,6 @@ function install(route,audit){
   const p=(await c.query('SELECT voucher_data FROM extra_fee_payments WHERE user_email=$1 AND student_id=$2 AND fee_type=$3 AND id=$4',[email,req.params.studentId,type,id])).rows[0];
   if(!p?.voucher_data)throw bad('Voucher not found.',404);return {voucher:p.voucher_data};
  });
+ return {recordPayment};
 }
 module.exports={schema,install};

@@ -5,6 +5,8 @@ const cutoff=require('./staff-attendance-cutoff');
 const shifts=require('./staff-attendance-shifts');
 const location=require('./staff-attendance-location');
 const MODEL='human-3.3.6-faceres';
+const recordModuleKeys=new Set(['material','uniform']);
+function recordModules(value){if(value==null)return [];if(!Array.isArray(value)||value.some(v=>!recordModuleKeys.has(v)))throw fail('Choose valid assigned record modules.');return [...new Set(value)].sort();}
 const directoryBuiltins=new Set(['teacher','driver','peon','receptionist','other']);
 function directoryLabel(value){if(typeof value!=='string')throw fail('Enter a valid category name.');const label=value.normalize('NFC').trim().replace(/\s+/g,' ');if(!label||label.length>40||/[\x00-\x1f\x7f]/.test(label))throw fail('Enter a category name of 1 to 40 characters.');return {label,key:label.toLowerCase()};}
 function secondRole(value){if(value==null)return '';if(typeof value!=='string'||value.trim().length>100||/[\x00-\x1f\x7f]/.test(value))throw fail('Second designation must be 100 characters or fewer.');return value.trim();}
@@ -57,6 +59,7 @@ async function setup(c){await c.query(`
  PRIMARY KEY(user_email,id), UNIQUE(user_email,staff_code));
  ALTER TABLE staff_attendance_people ADD COLUMN IF NOT EXISTS secondary_role text NOT NULL DEFAULT '';
  ALTER TABLE staff_attendance_people ADD COLUMN IF NOT EXISTS directory_category text NOT NULL DEFAULT '';
+ ALTER TABLE staff_attendance_people ADD COLUMN IF NOT EXISTS record_modules jsonb NOT NULL DEFAULT '[]'::jsonb;
  CREATE TABLE IF NOT EXISTS staff_directory_categories (
    user_email text NOT NULL, category_key text NOT NULL, label text NOT NULL,
    PRIMARY KEY(user_email,category_key));
@@ -80,7 +83,7 @@ async function setup(c){await c.query(`
   IF p_action='manual' AND NOT rf_staff_enabled(p_email) THEN RETURN jsonb_build_object('error','Staff attendance is switched OFF for this school.','status',423); END IF;
   PERFORM rf_staff_finalize(p_email,v_now);
   IF p_action='create' THEN
-   INSERT INTO staff_attendance_people(user_email,id,name,staff_code,role,secondary_role,directory_category,created_at) VALUES(p_email,p_id,p_payload->>'name',p_payload->>'code',p_payload->>'role',coalesce(p_payload->>'secondaryRole',''),coalesce(p_payload->>'directoryCategory',''),v_now) RETURNING * INTO v_staff;
+   INSERT INTO staff_attendance_people(user_email,id,name,staff_code,role,secondary_role,directory_category,record_modules,created_at) VALUES(p_email,p_id,p_payload->>'name',p_payload->>'code',p_payload->>'role',coalesce(p_payload->>'secondaryRole',''),coalesce(p_payload->>'directoryCategory',''),coalesce(p_payload->'recordModules','[]'::jsonb),v_now) RETURNING * INTO v_staff;
    INSERT INTO staff_attendance_rules(user_email,effective_from,finalized_through) VALUES(p_email,v_today,v_today-1) ON CONFLICT(user_email) DO NOTHING;
    INSERT INTO staff_attendance_faces(user_email,staff_id,encrypted_data) VALUES(p_email,p_id,p_payload->>'encrypted');
    v_result:=jsonb_build_object('id',p_id,'enrolled',true); v_action:='added'; v_summary:='Staff added with consented face enrollment: '||v_staff.name;
@@ -195,13 +198,13 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
   return {category_key:key,label};
  });
  route('put','/staff/:id/directory-profile',async(c,email,req)=>{
-  const role=secondRole(req.body?.secondaryRole),category=await directoryCategory(c,email,req.body?.directoryCategory);
-  const row=(await c.query('UPDATE staff_attendance_people SET secondary_role=$3,directory_category=$4 WHERE user_email=$1 AND id=$2 AND NOT archived RETURNING id,name,role,secondary_role,directory_category',[email,req.params.id,role,category])).rows[0];
+  const role=secondRole(req.body?.secondaryRole),category=await directoryCategory(c,email,req.body?.directoryCategory),modules=req.body?.recordModules===undefined?null:recordModules(req.body.recordModules);
+  const row=(await c.query('UPDATE staff_attendance_people SET secondary_role=$3,directory_category=$4,record_modules=coalesce($5::jsonb,record_modules) WHERE user_email=$1 AND id=$2 AND NOT archived RETURNING id,name,role,secondary_role,directory_category,record_modules',[email,req.params.id,role,category,modules===null?null:JSON.stringify(modules)])).rows[0];
   if(!row)throw fail('Active staff member not found.',404);
-  await audit(c,req,'edited',row.id,'Staff directory details updated: '+row.name);
+  await audit(c,req,'edited',row.id,'Staff directory details updated: '+row.name+' · Records: '+(row.record_modules.join(', ')||'None'));
   return row;
  });
- fast('post','/staff',async(email,req)=>{const name=String(req.body?.name||'').trim(),code=String(req.body?.code||'').trim().toUpperCase();let role=String(req.body?.role||'').trim(),secondaryRoleValue=secondRole(req.body?.secondaryRole);if(!role&&secondaryRoleValue){role=secondaryRoleValue;secondaryRoleValue='';}const directoryCategoryValue=await directoryCategory(pool,email,req.body?.directoryCategory);if(!name||name.length>100||role.length>100||!/^[A-Z0-9_-]{1,30}$/.test(code))throw fail('Enter a staff name and unique staff ID (letters, numbers, hyphens or underscores).');const value=enrollment(req.body),id=crypto.randomUUID();const result=await mutate(email,'create',id,{name,role,code,secondaryRole:secondaryRoleValue,directoryCategory:directoryCategoryValue,encrypted:crypt.seal(value,email+':'+id)});await app.locals.portalEnsureStaff?.(email,id);const roll=(await pool.query("SELECT roll_number FROM portal_roll_numbers WHERE user_email=$1 AND role='staff' AND member_id=$2",[email,id])).rows[0];return {...result,role,secondary_role:secondaryRoleValue,directory_category:directoryCategoryValue,roll_number:roll?.roll_number,portal_enabled:true,initial_available:true};});
+ fast('post','/staff',async(email,req)=>{const name=String(req.body?.name||'').trim(),code=String(req.body?.code||'').trim().toUpperCase();let role=String(req.body?.role||'').trim(),secondaryRoleValue=secondRole(req.body?.secondaryRole);if(!role&&secondaryRoleValue){role=secondaryRoleValue;secondaryRoleValue='';}const directoryCategoryValue=await directoryCategory(pool,email,req.body?.directoryCategory),modules=recordModules(req.body?.recordModules);if(!name||name.length>100||role.length>100||!/^[A-Z0-9_-]{1,30}$/.test(code))throw fail('Enter a staff name and unique staff ID (letters, numbers, hyphens or underscores).');const value=enrollment(req.body),id=crypto.randomUUID();const result=await mutate(email,'create',id,{name,role,code,secondaryRole:secondaryRoleValue,directoryCategory:directoryCategoryValue,recordModules:modules,encrypted:crypt.seal(value,email+':'+id)});await app.locals.portalEnsureStaff?.(email,id);const roll=(await pool.query("SELECT roll_number FROM portal_roll_numbers WHERE user_email=$1 AND role='staff' AND member_id=$2",[email,id])).rows[0];return {...result,role,secondary_role:secondaryRoleValue,directory_category:directoryCategoryValue,record_modules:modules,roll_number:roll?.roll_number,portal_enabled:true,initial_available:true};});
  fast('put','/staff/:id/face',async(email,req)=>{const id=req.params.id;return mutate(email,'replace',id,{encrypted:crypt.seal(enrollment(req.body),email+':'+id)});});
  fast('delete','/staff/:id/face',async(email,req)=>mutate(email,'revoke',req.params.id,{}));
  fast('delete','/staff/:id',async(email,req)=>{if(typeof req.body?.confirmCode!=='string')throw fail('Type the exact staff ID to confirm permanent deletion.');const count=req.body.expectedRecordCount;if(!Number.isInteger(count)||count<0||count>2147483647)throw fail('Attendance has changed. Refresh the register and confirm again.',409);return mutate(email,'delete',req.params.id,{code:req.body.confirmCode.trim().toUpperCase(),count});});
