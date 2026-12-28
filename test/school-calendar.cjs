@@ -16,7 +16,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
  await b.api('school-calendar','PUT',{startMonth:1});
  await b.api('school-records','PUT',{version:0,payload:{classes:['LKG'],cards:[],templates:{},fees:{LKG:12000}}});
  await b.api('students','POST',{students:[{id:bid,studentName:'January Pupil',classSection:'LKG',fatherName:'Parent',newAdmission:false,feeAmount:12000}]});
- await b.api('fee-ledger/'+bid+'/payments','POST',{requestId:randomUUID(),amount:1000,paymentDate:byear+'-03-01',paymentTime:'12:00',paymentMode:'Cash'});
+ await b.api('fee-ledger/'+bid+'/payments','POST',{requestId:randomUUID(),amount:1000,paymentDate:byear+'-03-01',paymentTime:'00:00',paymentMode:'Cash'});
  const bm=await b.api('money-report?feeMonth='+byear+'-03');assert(bm.entries.length>0,'January calendar March report');
  assert.equal((await b.api('students'))[0].academicYearStart,byear);
  
@@ -37,7 +37,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
  await a.api('school-calendar','PUT',{startMonth:5},409);
  await a.api('transport-ledger/route-fee','PUT',{routeKey:'North',year,basis:'monthly',rate:1000,months:12});
  for(const path of ['fee-ledger','transport-ledger']){
-  await a.api(path+'/'+id+'/payments','POST',{requestId:randomUUID(),amount:2000,paymentDate:today,paymentTime:'12:00',paymentMode:'UPI'});
+  await a.api(path+'/'+id+'/payments','POST',{requestId:randomUUID(),amount:2000,paymentDate:today,paymentTime:'00:00',paymentMode:'UPI'});
   const d=await a.api(path+'/'+id+'?compact=1'),y=d.years.find(v=>v.academic_year===ay);
   assert(y,path+' has current session');
   const plan=path==='fee-ledger'?y.late_fee_months:y.monthly_balances.months;assert.deepEqual(plan.map(m=>m.month),months);

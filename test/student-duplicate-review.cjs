@@ -16,7 +16,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
   await db.query('INSERT INTO student_session_profiles(user_email,student_id,start_year) VALUES($1,$2,$3)',[email,id,year]);
  }
  await db.query('INSERT INTO fee_ledger_years(user_email,student_id,academic_year,opening_balance) VALUES($1,$2,$3,1000),($1,$4,$3,2000)',[a.email,a1,ay,a2]);
- await a.api('fee-ledger/'+a2+'/payments','POST',{requestId:randomUUID(),amount:500,paymentDate:today,paymentTime:'12:00',paymentMode:'Cash'});
+ await a.api('fee-ledger/'+a2+'/payments','POST',{requestId:randomUUID(),amount:500,paymentDate:today,paymentTime:'00:00',paymentMode:'Cash'});
  const before=await db.query('SELECT id,student_id,amount,receipt_no FROM fee_ledger_payments WHERE user_email=$1 ORDER BY id',[a.email]);
  const groups=(await a.api('students/duplicates')).groups;assert.equal(groups.length,1);assert.deepEqual(groups[0].map(r=>r.id).sort(),[a1,a2].sort());
  assert.equal((await b.api('students/duplicates')).groups.length,0);

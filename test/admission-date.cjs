@@ -59,8 +59,8 @@ const date=today===before?today:new Date(Date.parse(today)-86400000).toISOString
   for(const prefix of ['fee-ledger/','transport-ledger/']){
    const sid=randomUUID(),student={...continuing,id:sid,studentName:'Discount '+sid,admitCardNo:sid};
    await api('students','POST',{students:[...await api('students'),student]});
-   await api(prefix+sid+'/years','POST',{academicYear:year,openingBalance:0});
-   await api(prefix+sid+'/discounts/'+year+'/04','PUT',{amount:50});
+   await api(prefix+sid+'/years','POST',{academicYear:year,openingBalance:500});
+   await api(prefix+sid+'/discounts/'+year+'/04','PUT',{amount:50,category:'General',reason:'QA admission-month discount'});
    const denied=await api('students/'+sid,'PATCH',{...student,admissionDate:today},400);assert.match(denied.error,/monthly fee discount/);
    await api('students/'+sid,'PATCH',{...student,admissionDate:before});
   }
