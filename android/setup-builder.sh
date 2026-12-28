@@ -22,7 +22,18 @@ fetch(){
 }
 fetch https://dl.google.com/android/repository/build-tools_r35_linux.zip "$work/build.zip" bd3a4966912eb8b30ed0d00b0cda6b6543b949d5ffe00bea54c04c81e1561d88
 fetch https://dl.google.com/android/repository/platform-35_r02.zip "$work/platform.zip" 0988cacad01b38a18a47bac14a0695f246bc76c1b06c0eeb8eb0dc825ab0c8e0
-fetch https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.39.0/ecj-3.39.0.jar "$sdk/ecj.jar" 01f5a92ac19bb2b3bf85e295a68f2c73c264369109158b566ce9b490af982948
+# Maven Central can rate-limit shared build IPs. Use identical, checksum-
+# verified bytes from its other official endpoints and keep a small cache.
+ecjsha=01f5a92ac19bb2b3bf85e295a68f2c73c264369109158b566ce9b490af982948
+ecjcache="$PWD/../node_modules/.cache/resultforge-android/ecj-3.39.0.jar"
+if [[ -f "$ecjcache" ]] && echo "$ecjsha  $ecjcache" | sha256sum -c - >/dev/null 2>&1; then
+ cp "$ecjcache" "$sdk/ecj.jar"
+else
+ fetch https://maven-central.storage-download.googleapis.com/maven2/org/eclipse/jdt/ecj/3.39.0/ecj-3.39.0.jar "$sdk/ecj.jar" "$ecjsha" ||
+ fetch https://repo1.maven.org/maven2/org/eclipse/jdt/ecj/3.39.0/ecj-3.39.0.jar "$sdk/ecj.jar" "$ecjsha" ||
+ fetch https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.39.0/ecj-3.39.0.jar "$sdk/ecj.jar" "$ecjsha"
+ mkdir -p "$(dirname "$ecjcache")"; cp "$sdk/ecj.jar" "$ecjcache"
+fi
 unzip -qo "$work/build.zip" -d "$sdk/tools"; unzip -qo "$work/platform.zip" -d "$sdk/platform"
 # Render's installed Java may vary. Bundle a verified JRE if needed.
 if ! command -v java >/dev/null || ! command -v keytool >/dev/null || ! java -version 2>&1 | grep -Eq 'version "(17|2[0-9])\.'; then
