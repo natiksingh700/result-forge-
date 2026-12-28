@@ -503,3 +503,12 @@ body:has(#reportDialog[open]) { overflow: hidden; }
 #moneyReportView .mr-fee-shortcut {background:var(--fee-panel);color:var(--fee-ink);border:1px solid var(--fee-border)}
 #moneyReportView[data-folder-view="fee"] .mr-location {border-color:var(--fee-border);background:var(--fee-panel)}
 #moneyReportView[data-folder-view="fee"] .mr-location-kind {background:var(--fee-icon);color:var(--fee-ink)}
+
+/* Cash movement keeps both endpoints visible, while only the counterparty
+   is editable. No duplicate person or cashbook transaction is created. */
+#reportTransferFields { gap: 10px; }
+#reportTransferFields[hidden], #reportSchoolPartyLabel[hidden], #reportExistingPersonLabel[hidden], #reportPersonFolderHint[hidden] { display: none !important; }
+#reportTransferFields[data-other="false"] { grid-template-columns: 1fr; }
+#reportSchoolParty { background: var(--soft, #eef4fa); cursor: default; }
+.mr-transfer-line { display: block; white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 480px) { #reportTransferFields { grid-template-columns: 1fr; } }
