@@ -376,10 +376,14 @@ function install(route,writeAuditEvent){
  require('./fee-session-close').install(route,register,writeAuditEvent);
  route('get','fee-ledger/overview',(c,email,body,req)=>require('./fee-accounts').overview(c,email,body,req,register));
  route('delete','fee-ledger/:studentId/payments/:paymentId',async(c,email,body,req)=>{
-  const s=await owned(c,email,req.params.studentId),id=req.params.paymentId;
+  const sid=req.params.studentId,id=req.params.paymentId;
   if(!/^\d+$/.test(id))throw bad('Invalid payment.');
-  const r=await require('./fee-accounts').reverse(c,email,s.id,id,'school',body);
-  await writeAuditEvent(req,{category:'fee',action:'edited',entityType:'receipt_reversal',entityId:id,studentId:s.id,studentName:s.studentName,classSection:s.classSection,summary:(body.state||'CANCELLED')+' · '+r.receipt_no+' · ₹'+r.amount+' · '+body.reason,beforeData:r,afterData:{reason:body.reason,state:body.state||'CANCELLED'}},c);
+  // A regular fee payment belongs to the school ledger even if the pupil
+  // never used transport. Scope the original receipt to the same school and
+  // student; preserve its saved identity for an archived student.
+  const s=(await c.query('SELECT id,"studentName","classSection" FROM students WHERE user_email=$1 AND id=$2',[email,sid])).rows[0];
+  const r=await require('./fee-accounts').reverse(c,email,sid,id,'school',body);
+  await writeAuditEvent(req,{category:'fee',action:'edited',entityType:'receipt_reversal',entityId:id,studentId:sid,studentName:s?.studentName||r.student_snapshot?.name,classSection:s?.classSection||r.student_snapshot?.class,summary:(body.state||'CANCELLED')+' · '+r.receipt_no+' · ₹'+r.amount+' · '+body.reason,beforeData:r,afterData:{reason:body.reason,state:body.state||'CANCELLED'}},c);
   return {success:true,deletedPaymentId:id};
  });
  const saveRouteFee=async(c,email,body,req)=>{

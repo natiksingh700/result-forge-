@@ -154,7 +154,8 @@ function install(route,audit){
     if(!p||p>999999999999||!String(body.reason||'').trim()||String(body.reason).length>500)throw bad('Enter a positive amount and correction reason.');
     if(cents(body.previous)!==cents(before.amount))throw bad('Amount changed. Refresh the ledger first.');
     if(before.request_key?.startsWith('combined:'))throw bad('Reverse both allocations and record the corrected split.');
-    if(before.request_key?.startsWith('monthly:')&&(await c.query(`SELECT count(*) AS n FROM ${table} WHERE user_email=$1 AND student_id=$2 AND split_part(request_key,':',2)=split_part($3,':',2)`,[email,studentId,before.request_key])).rows[0].n>1)throw bad('This is a split transaction. Reverse the original receipts and record the corrected payment.');
+    const prefix=require('./monthly-receipts').groupPrefix(before.request_key);
+    if(prefix&&(await c.query(`SELECT (SELECT count(*) FROM ${table} WHERE user_email=$1 AND student_id=$2 AND left(request_key,$3)=$4)+(SELECT count(*) FROM rf_receipt_archive WHERE user_email=$1 AND student_id=$2 AND kind=$5 AND left(request_key,$3)=$4) AS n`,[email,studentId,prefix.length,prefix,table==='fee_ledger_payments'?'school':'transport'])).rows[0].n>1)throw bad('This is a split transaction. Reverse the original receipts and record the corrected payment.');
     if(table==='fee_ledger_payments'&&(await c.query("SELECT 1 FROM fee_ledger_payments WHERE user_email=$1 AND student_id=$2 AND id=$3 AND payment_component='late_fee'",params)).rowCount)throw bad('Reverse and reissue late fee payments.');
     field='amount';value=p/100;summary='Amount changed from ₹'+before.amount+' to ₹'+value+' · '+body.reason;
    }
