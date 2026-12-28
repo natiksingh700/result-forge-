@@ -496,6 +496,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     function setActiveSidebarNav(activeId) {
         document.getElementById('rfAccountSettings')?.classList.toggle('hidden', activeId !== 'userProfileWidget');
+        document.getElementById('staffMarksView')?.classList.toggle('hidden',activeId!=='navStaffMarksBtn');
+        if(activeId!=='navStaffMarksBtn')window.closeStaffMarks?.();
+        const resultActive=['tabGenerateBtn','navStaffMarksBtn'].includes(activeId);
+        document.getElementById('navResultSectionBtn')?.classList.toggle('account-active',resultActive);
+        if(resultActive){document.getElementById('resultSubnav').hidden=false;document.getElementById('navResultSectionBtn').setAttribute('aria-expanded','true');}
         const studentActive=['tabManageBtn','navStudentAttendanceBtn'].includes(activeId);
         document.getElementById('navStudentSectionBtn')?.classList.toggle('account-active',studentActive);
         if(studentActive){document.getElementById('studentSubnav').hidden=false;document.getElementById('navStudentSectionBtn').setAttribute('aria-expanded','true');}
@@ -521,7 +526,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             document.getElementById('feeSubnav').hidden=false;
             document.getElementById('navFeeSectionBtn').setAttribute('aria-expanded','true');
         }
-        ['userProfileWidget','navStaffRulesBtn','navStaffDatabaseBtn','navStaffAttendanceBtn','navStaffReportsBtn', 'navStudentAttendanceBtn', 'tabManageBtn', 'tabGenerateBtn', 'navShowAdmitCardBtn', 'navShowFeeManagerBtn', 'navShowTransportBtn', 'navShowUniformBtn', 'navShowExamBtn', 'navShowMaterialBtn', 'navShowReportBtn', 'navShowProfitLossBtn', 'navShowSavedResultsBtn', 'navShowSavedAdmitsBtn', 'navShowActivityHistoryBtn'].forEach(id => {
+        ['userProfileWidget','navStaffRulesBtn','navStaffDatabaseBtn','navStaffAttendanceBtn','navStaffReportsBtn', 'navStudentAttendanceBtn', 'tabManageBtn', 'tabGenerateBtn', 'navStaffMarksBtn', 'navShowAdmitCardBtn', 'navShowFeeManagerBtn', 'navShowTransportBtn', 'navShowUniformBtn', 'navShowExamBtn', 'navShowMaterialBtn', 'navShowReportBtn', 'navShowProfitLossBtn', 'navShowSavedResultsBtn', 'navShowSavedAdmitsBtn', 'navShowActivityHistoryBtn'].forEach(id => {
             const el = document.getElementById(id);
             if (!el) return;
             const isActive = id === activeId;
@@ -561,6 +566,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             generateView.classList.remove('hidden');
             setActiveSidebarNav('tabGenerateBtn');
         });
+        document.getElementById('navStaffMarksBtn')?.addEventListener('click',()=>{
+            resetTabs();for(const id of ['feeLedgerView','transportRegisterView','extraFeeView'])document.getElementById(id)?.classList.add('hidden');setActiveSidebarNav('navStaffMarksBtn');window.openStaffMarks?.(apiFetch,fetchRoster);window.scrollTo(0,0);
+        });
         tabManageBtn.addEventListener('click', () => {
             resetTabs();
             manageView.classList.remove('hidden');
@@ -598,10 +606,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             window.openMoneyReport(apiFetch, normalizeClassValue);
             window.scrollTo(0, 0);
         });
-        for(const [buttonId,subnavId] of [['navStudentSectionBtn','studentSubnav'],['navAccountSectionBtn','accountSubnav'],['navFeeSectionBtn','feeSubnav'],['navStaffSectionBtn','staffSubnav']]){
+        for(const [buttonId,subnavId] of [['navResultSectionBtn','resultSubnav'],['navStudentSectionBtn','studentSubnav'],['navAccountSectionBtn','accountSubnav'],['navFeeSectionBtn','feeSubnav'],['navStaffSectionBtn','staffSubnav']]){
             const button=document.getElementById(buttonId);
             button?.addEventListener('click',event=>{
-                if(buttonId==='navStudentSectionBtn')event.stopPropagation(); // Keep the mobile drawer open while expanding Students.
+                if(['navStudentSectionBtn','navResultSectionBtn'].includes(buttonId))event.stopPropagation(); // Keep the mobile drawer open while expanding Students.
                 const subnav=document.getElementById(subnavId);
                 subnav.hidden=!subnav.hidden;
                 button.setAttribute('aria-expanded',String(!subnav.hidden));
@@ -2805,7 +2813,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         row.className = 'subject-row';
         row.innerHTML = `
             <input type="text" name="subjectName[]" placeholder="Subject" required>
-            <input type="text" name="obtainedMarks[]" placeholder="Marks / A (Absent)" inputmode="decimal" autocomplete="off">
+            <input type="text" name="obtainedMarks[]" placeholder="Marks / letter grade / A (Absent)" inputmode="text" autocomplete="off">
             <button type="button" class="btn-remove" title="Remove Subject">×</button>
         `;
         row.querySelectorAll('input')[0].value=sub;
@@ -3140,12 +3148,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         for (let i = 0; i < subjectNames.length; i++) {
             const sub = subjectNames[i].value;
             const enteredValue = (obtained[i].value || '').trim().toUpperCase();
-            const isAbsent = enteredValue === 'A';
-            const {marks,minimum}=assessment.rows[i];
+            const {marks,minimum,absent:isAbsent,letter,failed}=assessment.rows[i];
 
 
             let grade = 'E';
-            if (isAbsent) {
+            if(letter){grade=letter;if(failed){hasFailedSubjects=true;failedSubjects.push(sub.toUpperCase());}}else if (isAbsent) {
                 grade = 'A';
                 hasFailedSubjects = true;
                 failedSubjects.push(sub.toUpperCase() + ' (ABSENT)');
@@ -3167,19 +3174,19 @@ document.addEventListener('DOMContentLoaded', async () => {
             marksTableBody.innerHTML += `
                 <tr>
                     <td>${new Option(sub.toUpperCase()).innerHTML}</td>
-                    <td>100</td>
-                    <td>${minimum}</td>
-                    <td>${isAbsent ? 'A' : marks}</td>
+                    <td>${letter?'—':100}</td>
+                    <td>${letter?'—':minimum}</td>
+                    <td>${letter|| (isAbsent ? 'A' : marks)}</td>
                     <td>${grade}</td>
                 </tr>
             `;
         }
 
-        const percentage = (grandTotal / maxTotalMarks) * 100;
+        const percentage = maxTotalMarks?grandTotal / maxTotalMarks * 100:null;
 
         // Co-Scholastic grades are auto-assigned from the student's overall percentage.
         // All four areas use the same percentage-based grade as requested.
-        const coScholasticGrade = percentage >= 90 ? 'A+' :
+        const coScholasticGrade = percentage===null?'—':percentage >= 90 ? 'A+' :
             percentage >= 75 ? 'A' :
             percentage >= 60 ? 'B' :
             percentage >= 40 ? 'C' : 'D';
@@ -3199,7 +3206,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const coScholasticString = Array(4).fill(coScholasticGrade).join('|');
 
         
-        let overallGrade = 'E';
+        let overallGrade = assessment.overallGrade;
         let autoRemark = 'Failed, please meet the class teacher.';
         if(percentage >= 91) { overallGrade = 'A1'; autoRemark = 'Outstanding! Keep it up.'; }
         else if(percentage >= 81) { overallGrade = 'A2'; autoRemark = 'Excellent performance.'; }
@@ -3209,7 +3216,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         else if(percentage >= 41) { overallGrade = 'C2'; autoRemark = 'Needs significant improvement.'; }
         else if(assessment.resultStatus==='Passed') { overallGrade = 'D'; autoRemark = 'Passed, needs careful attention.'; }
         
-        if (assessment.resultStatus==='Passed') {
+        if(assessment.resultStatus==='Graded'){autoRemark='Qualitative grades recorded.';}else if (assessment.resultStatus==='Passed') {
             if (hasFailedSubjects) {
                 autoRemark = `Passed. Needs to work hard in: ${failedSubjects.join(', ')}`;
             }
@@ -3226,8 +3233,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         const cgpa = assessment.cgpa;
         const resultStatus = assessment.resultStatus;
 
-        document.getElementById('dispTotalMarks').textContent = `${grandTotal}/${maxTotalMarks}`;
-        document.getElementById('dispPercentage').textContent = percentage.toFixed(2);
+        document.getElementById('dispTotalMarks').textContent = maxTotalMarks?`${grandTotal}/${maxTotalMarks}`:'—';
+        document.getElementById('dispPercentage').textContent = assessment.percentage;
         document.getElementById('dispOverallGrade').textContent = overallGrade;
         document.getElementById('dispCGPA').textContent = cgpa;
         document.getElementById('dispResult').textContent = resultStatus;
@@ -3302,7 +3309,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     subjectsData: newSubjectsData,
                     grandTotal: grandTotal,
                     maxTotalMarks: maxTotalMarks,
-                    percentage: percentage.toFixed(2),
+                    percentage: assessment.percentage,
                     overallGrade: overallGrade,
                     cgpa: cgpa,
                     resultStatus: resultStatus,
@@ -3722,7 +3729,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if(parts.length >= 2) {
                     const name = parts[0].trim();
                     const checked=assess(subStr,student.passingPolicy||{min:student.minMarksVal??33}).rows[0];
-                    const marks=checked.absent?'A':checked.marks;
+                    const marks=checked.letter||(checked.absent?'A':checked.marks);
                     const minM=checked.minimum;
                     
                     let grade = 'E';
@@ -3737,18 +3744,18 @@ document.addEventListener('DOMContentLoaded', async () => {
                     marksBody.innerHTML += `
                         <tr>
                             <td style="text-align:left;">${new Option(name).innerHTML}</td>
-                            <td>100</td>
-                            <td>${minM}</td>
+                            <td>${checked.letter?'—':100}</td>
+                            <td>${checked.letter?'—':minM}</td>
                             <td>${marks}</td>
-                            <td>${checked.absent?'A':grade}</td>
+                            <td>${checked.letter||(checked.absent?'A':grade)}</td>
                         </tr>
                     `;
                 }
             });
         }
         
-        if(q('#dispTotalMarks')) q('#dispTotalMarks').textContent = student.grandTotal!=null ? (student.grandTotal + '/' + (student.maxTotalMarks || '')) : '';
-        if(q('#dispPercentage')) q('#dispPercentage').textContent = student.percentage ? student.percentage + '%' : '';
+        if(q('#dispTotalMarks')) q('#dispTotalMarks').textContent = student.maxTotalMarks===0?'—':student.grandTotal!=null ? (student.grandTotal + '/' + (student.maxTotalMarks || '')) : '';
+        if(q('#dispPercentage')) q('#dispPercentage').textContent = student.percentage==='—'?'—':student.percentage ? student.percentage + '%' : '';
         if(q('#dispOverallGrade')) q('#dispOverallGrade').textContent = student.overallGrade || '';
         if(q('#dispCGPA')) q('#dispCGPA').textContent = student.cgpa || '';
         

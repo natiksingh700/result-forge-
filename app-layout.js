@@ -30,6 +30,7 @@
    ['tabManageBtn','Student database','Add, edit and find students','students'],
    ['navStudentAttendanceBtn','Student attendance','Review class-wise daily attendance','attendance'],
    ['tabGenerateBtn','Generate results','Marks, grades and report cards','doc'],
+   ['navStaffMarksBtn','Staff-uploaded Results','Review marks and generate results','doc'],
    ['navShowAdmitCardBtn','Generate admit cards','Prepare exam admit cards','doc'],
    ['navShowSavedResultsBtn','Saved results','Browse and print past results','book'],
    ['navShowSavedAdmitsBtn','Saved admit cards','Open saved exam cards','book'],
