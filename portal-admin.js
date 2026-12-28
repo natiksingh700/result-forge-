@@ -1,7 +1,7 @@
 (() => {
 'use strict';
 const $=id=>document.getElementById(id),panel=$('rfPortalAdmin'),dialog=$('rfPortalDialog'),body=$('rfPortalDialogBody');
-let snapshot=null,requesting=false,accountRole="student";
+let snapshot=null,requesting=false,accountRole="student",assignmentSnapshot=null,assignmentSerial=0;
 const element=(tag,value,cls)=>{const e=document.createElement(tag);if(value!==undefined)e.textContent=value;if(cls)e.className=cls;return e;};
 function button(label,handler){const e=element('button',label,'btn-secondary');e.type='button';e.onclick=handler;return e;}
 async function api(path='',method='GET',payload){const token=sessionStorage.getItem('authToken');const r=await fetch('/api/portal-admin'+path,{method,cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:payload===undefined?undefined:JSON.stringify(payload)});const result=await r.json();if(!r.ok)throw Object.assign(Error(result.error||'Portal operation failed.'),{status:r.status});return result;}
@@ -68,26 +68,44 @@ bulkButton.onclick=async()=>{
 function homeworkRows(target,list){target.replaceChildren();if(!list.length){target.append(element('p','No homework yet.','rf-portal-muted'));return;}for(const h of list){const card=element('article',undefined,'rf-portal-entry');card.append(element('strong',h.subject_name+' · '+(h.class_key||'')),element('h3',h.title),element('p',h.details),element('small','Due '+h.due_date));target.append(card);}}
 window.RFViewStaffPortal=async id=>{modal('Staff portal · Admin view').append(element('p','Loading…'));try{const r=await api('/staff-view/'+encodeURIComponent(id));if(!dialog.open)return;body.replaceChildren();if(r.photo){const img=element('img');img.className='rf-portal-avatar';img.alt='Staff photo';img.src=r.photo;body.append(img);}body.append(element('h3',r.member.name),element('p','Staff ID: '+r.member.staff_code+' · Roll Number '+r.member.roll_number),element('p','Read-only school admin view. Staff password is not used.'),element('h3','Class teacher for'));const classes=r.classTeacherClasses||[];body.append(element('p',classes.length?classes.join(', '):'No class teacher assignments.'));if(r.assignments?.length){body.append(element('h3','Previous subject presets'));for(const a of r.assignments)body.append(element('p',a.class_key+' · '+a.subject_name));}body.append(element('h3','Homework'));const list=element('div');homeworkRows(list,r.homework);body.append(list);}catch(e){if(dialog.open)body.replaceChildren(element('p',e.message));}};
 document.addEventListener('click',e=>{const b=e.target.closest('[data-portal-role]');if(b)window.RFPortalCredential(b.dataset.portalRole,b.dataset.portalMember,b.dataset.portalAction,b.dataset.portalName);const v=e.target.closest('[data-portal-view]');if(v)window.RFViewStaffPortal(v.dataset.portalView);});
-function render(){const r=snapshot,af=$('rfPortalAssignmentForm'),qf=$('rfQrAdminForm'),locked=new Set(r.locked||[]);for(const e of af.elements)e.disabled=r.demo||locked.has('student_attendance');for(const e of qf.elements)e.disabled=r.demo||locked.has('fee_qr');$('rfQrRemove').disabled=r.demo||locked.has('fee_qr');
+function render(){const r=snapshot,qf=$('rfQrAdminForm'),locked=new Set(r.locked||[]);for(const e of qf.elements)e.disabled=r.demo||locked.has('fee_qr');$('rfQrRemove').disabled=r.demo||locked.has('fee_qr');
  const preview=$('rfQrAdminPreview');preview.hidden=!r.qr;if(r.qr)preview.src=r.qr;else preview.removeAttribute('src');
- const oldStaff=af.elements.staffId.value,oldClass=af.elements.classKey.value;
- af.elements.staffId.replaceChildren(new Option('Choose staff',''),...r.staff.map(p=>new Option(p.name+' · '+p.staff_code,p.id)));
- af.elements.classKey.replaceChildren(new Option('Choose class',''),...r.classes.map(c=>new Option(c,c)));
- if([...af.elements.staffId.options].some(o=>o.value===oldStaff))af.elements.staffId.value=oldStaff;
- if([...af.elements.classKey.options].some(o=>o.value===oldClass))af.elements.classKey.value=oldClass;
- const assignment=$('rfPortalAssignments');assignment.replaceChildren();
- const teachers=Array.isArray(r.classTeachers)?r.classTeachers:[];
- if(!teachers.length)assignment.append(element('p',locked.has('student_attendance')?'Student attendance locked by VidyaAxis Support.':'No class teachers assigned yet.','rf-portal-muted'));
- for(const a of teachers){
+ renderAccounts();
+}
+const assignmentForm=$('rfPortalAssignmentForm'),assignmentList=$('rfPortalAssignments');
+const assignmentMessage=t=>$('rfClassTeacherStatus').textContent=t;
+const assignmentVisible=()=>!$('staffAttendanceView').classList.contains('hidden')&&!$('staffDatabasePage').hidden;
+function assignmentDisabled(disabled){for(const e of assignmentForm.elements)e.disabled=disabled;}
+window.rfResetClassTeacherAssignments=()=>{assignmentSerial++;assignmentSnapshot=null;assignmentDisabled(true);assignmentForm.elements.staffId.replaceChildren(new Option('Choose staff',''));assignmentForm.elements.classKey.replaceChildren(new Option('Choose class',''));assignmentList.replaceChildren();assignmentMessage('');};
+function renderAssignments(){
+ const r=assignmentSnapshot;if(!r)return;
+ const oldStaff=assignmentForm.elements.staffId.value,oldClass=assignmentForm.elements.classKey.value;
+ assignmentForm.elements.staffId.replaceChildren(new Option('Choose staff',''),...r.staff.map(p=>new Option(p.name+' · '+p.staff_code,p.id)));
+ assignmentForm.elements.classKey.replaceChildren(new Option('Choose class',''),...r.classes.map(c=>new Option(c,c)));
+ if([...assignmentForm.elements.staffId.options].some(o=>o.value===oldStaff))assignmentForm.elements.staffId.value=oldStaff;
+ if([...assignmentForm.elements.classKey.options].some(o=>o.value===oldClass))assignmentForm.elements.classKey.value=oldClass;
+ assignmentDisabled(!!r.demo||requesting);
+ assignmentList.replaceChildren();
+ if(!r.classTeachers.length)assignmentList.append(element('p','No class teachers assigned yet.','rf-portal-muted'));
+ for(const a of r.classTeachers){
   const item=element('div',undefined,'rf-portal-admin-row'),label=element('div');label.append(element('strong',a.class_key),element('small',a.teacher_name));item.append(label);
   if(!r.demo)item.append(button('Remove',async()=>{
    if(requesting||!confirm('Remove '+a.teacher_name+' as class teacher for '+a.class_key+'? Earlier attendance will be kept.'))return;
-   requesting=true;try{await api('/class-teacher?classKey='+encodeURIComponent(a.class_key)+'&expectedStaffId='+encodeURIComponent(a.staff_id),'DELETE');await refresh();message('Class teacher removed.');}catch(e){if(e.status===409)await refresh();message(e.message);}finally{requesting=false;}
+   const token=sessionStorage.getItem('authToken');requesting=true;assignmentDisabled(true);
+   try{await api('/class-teacher?classKey='+encodeURIComponent(a.class_key)+'&expectedStaffId='+encodeURIComponent(a.staff_id),'DELETE');await refreshAssignments();if(assignmentVisible()&&token===sessionStorage.getItem('authToken'))assignmentMessage('Class teacher removed.');}
+   catch(e){if(e.status===409)await refreshAssignments();if(assignmentVisible()&&token===sessionStorage.getItem('authToken'))assignmentMessage(e.message);}
+   finally{requesting=false;if(assignmentVisible()&&assignmentSnapshot)assignmentDisabled(!!assignmentSnapshot.demo);}
   }));
-  assignment.append(item);
+  assignmentList.append(item);
  }
- renderAccounts();
 }
+async function refreshAssignments(){
+ if(!assignmentVisible())return;const id=++assignmentSerial,token=sessionStorage.getItem('authToken');
+ assignmentDisabled(true);assignmentMessage('Loading class teacher assignments…');
+ try{const r=await api('/class-teacher');if(id!==assignmentSerial||token!==sessionStorage.getItem('authToken')||!assignmentVisible())return;assignmentSnapshot=r;renderAssignments();assignmentMessage(r.demo?'Shared demo is read-only.':'');}
+ catch(e){if(id===assignmentSerial&&token===sessionStorage.getItem('authToken')&&assignmentVisible()){window.rfResetClassTeacherAssignments();assignmentMessage(e.message);}}
+}
+window.rfRefreshClassTeacherAssignments=refreshAssignments;
 const accountTabs={student:$('rfStudentAccountsTab'),staff:$('rfStaffAccountsTab')},accountSearch=$('rfPortalAccountSearch');
 function chooseAccounts(role,focus=false){
  if(role!=='student'&&role!=='staff')return;
@@ -113,16 +131,17 @@ function renderAccounts(){
 }
 
 panel.addEventListener('toggle',()=>{if(panel.open)refresh();});
-$('rfPortalAssignmentForm').addEventListener('submit',async e=>{
- e.preventDefault();const f=e.currentTarget,payload=Object.fromEntries(new FormData(f));
- if(requesting||snapshot?.demo||!payload.staffId||!payload.classKey)return;
- const existing=(snapshot?.classTeachers||[]).find(a=>a.class_key===payload.classKey);
- if(existing&&String(existing.staff_id)===String(payload.staffId)){message('This staff member is already the assigned class teacher.');return;}
- const teacher=snapshot?.staff.find(a=>String(a.id)===String(payload.staffId));
+assignmentForm.addEventListener('submit',async e=>{
+ e.preventDefault();const f=e.currentTarget,payload=Object.fromEntries(new FormData(f)),r=assignmentSnapshot;
+ if(requesting||!r||r.demo||!payload.staffId||!payload.classKey||!assignmentVisible())return;
+ const existing=r.classTeachers.find(a=>a.class_key===payload.classKey);
+ if(existing&&String(existing.staff_id)===String(payload.staffId)){assignmentMessage('This staff member is already the assigned class teacher.');return;}
+ const teacher=r.staff.find(a=>String(a.id)===String(payload.staffId));
  if(existing&&!confirm('Replace '+existing.teacher_name+' with '+(teacher?.name||'the selected staff member')+' as class teacher for '+payload.classKey+'? Earlier attendance will be kept.'))return;
- requesting=true;const submit=f.querySelector('button[type="submit"]');submit.disabled=true;
- try{await api('/class-teacher','POST',{...payload,expectedStaffId:existing?.staff_id??null});await refresh();message('Class teacher assigned.');}
- catch(err){if(err.status===409)await refresh();message(err.message);}finally{requesting=false;submit.disabled=!!snapshot?.demo;}
+ const token=sessionStorage.getItem('authToken');requesting=true;assignmentDisabled(true);
+ try{await api('/class-teacher','POST',{...payload,expectedStaffId:existing?.staff_id??null});await refreshAssignments();if(assignmentVisible()&&token===sessionStorage.getItem('authToken'))assignmentMessage('Class teacher assigned.');}
+ catch(err){if(err.status===409)await refreshAssignments();if(assignmentVisible()&&token===sessionStorage.getItem('authToken'))assignmentMessage(err.message);}
+ finally{requesting=false;if(assignmentVisible()&&assignmentSnapshot)assignmentDisabled(!!assignmentSnapshot.demo);}
 });
 $('rfQrAdminForm').addEventListener('submit',async e=>{e.preventDefault();const file=e.currentTarget.elements.qr.files[0];if(!file||file.size>1024*1024||!['image/jpeg','image/png'].includes(file.type)){message('Choose a PNG or JPEG QR image up to 1 MB.');return;}try{const qr=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(file);});await api('/qr','PUT',{qr});await refresh();message('School QR saved.');}catch(err){message(err.message);}});
 $('rfQrRemove').onclick=async()=>{if(!confirm('Remove the displayed school QR from student portals?'))return;try{await api('/qr','PUT',{qr:null});refresh();}catch(e){message(e.message);}};

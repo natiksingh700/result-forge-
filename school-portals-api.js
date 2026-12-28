@@ -197,6 +197,11 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   if(includeArchived){const ids=new Set(active.map(x=>x.id));for(const row of marked.rows)if(!ids.has(row.id))result.push(row);}
   return result.sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
  }
+ admin('get','/class-teacher',async email=>{
+  await rollSync(email);
+  const [staff,cls,teachers]=await Promise.all([pool.query('SELECT id,name,staff_code FROM staff_attendance_people WHERE user_email=$1 AND NOT archived ORDER BY name,staff_code',[email]),classes(email),classTeacherList(email)]);
+  return {staff:staff.rows,classes:cls,classTeachers:teachers,demo:email==='demo@school.com'};
+ });
  admin('post','/class-teacher',async(email,req)=>{
   const classKey=norm(req.body?.classKey),staffId=clean(req.body?.staffId),expected=req.body?.expectedStaffId;
   if(!classKey||classKey.length>80||!staffId||staffId.length>256)throw fail('Choose a class and active teacher.');

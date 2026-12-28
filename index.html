@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="profit-loss.css?v=1">
     <link rel="stylesheet" href="app-layout.css?v=1">
     <link rel="stylesheet" href="payment-settings.css?v=3">
-    <link rel="stylesheet" href="portal.css?v=20"><link rel="stylesheet" href="/supply-ui.css?v=8">
+    <link rel="stylesheet" href="portal.css?v=21"><link rel="stylesheet" href="/supply-ui.css?v=8">
     <link rel="stylesheet" href="premium.css?v=1">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
@@ -248,10 +248,10 @@
       <p id="rfRemindDue" role="status"></p><p id="rfRemindCounts"></p>
       <small>Each student has at most one reminder in each monthly slot. A provider response is recorded as accepted, not delivered. Ambiguous attempts are not automatically resent. If the account is disabled, the worker cannot reserve messages.</small></details>
       <details class="rf-account-card" id="rfPortalAdmin"><summary>Student &amp; Staff Portal Access</summary>
-       <p>Assign class teachers for student attendance, manage student and staff logins, and set your school's common QR.</p><p id="rfPortalAdminStatus" role="status"></p>
+       <p>Manage student and staff logins, and set your school's common QR.</p><p id="rfPortalAdminStatus" role="status"></p>
        <form id="rfQrAdminForm"><label>School payment QR (PNG/JPEG, max 1 MB)<input type="file" name="qr" accept="image/png,image/jpeg"></label><button class="btn-primary" type="submit">Save school QR</button><button id="rfQrRemove" type="button" class="btn-secondary">Remove QR</button></form>
        <img id="rfQrAdminPreview" alt="School payment QR" class="rf-portal-qr" hidden><small>Manual payment only. This does not verify payments or create receipts.</small>
-       <h3>Class Teacher Assignments</h3><p>One class teacher per class can mark student attendance. Changing the teacher keeps earlier attendance records unchanged.</p><form id="rfPortalAssignmentForm"><label>Class<select name="classKey" required></select></label><label>Class teacher<select name="staffId" required></select></label><button type="submit" class="btn-primary">Assign class teacher</button></form><div id="rfPortalAssignments" aria-label="Assigned class teachers"></div>
+
        <section class="rf-account-directory" aria-label="Portal login accounts">
         <h3>Login accounts</h3>
         <div class="rf-account-tabs" role="tablist" aria-label="Choose account type">
@@ -334,6 +334,12 @@
   <section id="staffDatabasePage" hidden>
    <div class="staffPageBar"><div><h3>Staff directory</h3><p>Manage staff details and face enrollment. Attendance records are in Staff Attendance.</p></div><button type="button" id="staffAddOpen" class="btn-primary">+ Add staff</button></div>
    <p id="rfStaffQuota" class="rf-student-quota" role="status" hidden></p><div id="staffDatabaseSummary" class="staffSummary staffDatabaseSummary"></div>
+   <section id="rfClassTeacherCard" class="staffPanel rf-class-teacher-card" aria-labelledby="rfClassTeacherTitle">
+    <h3 id="rfClassTeacherTitle">Class Teacher Assignments</h3><p class="staffHint">One class teacher per class can mark student attendance. Changing the teacher keeps earlier attendance records unchanged.</p>
+    <p id="rfClassTeacherStatus" class="staffInlineMessage" role="status" aria-live="polite"></p>
+    <form id="rfPortalAssignmentForm" class="rf-class-teacher-form"><label>Class<select name="classKey" required disabled></select></label><label>Class teacher<select name="staffId" required disabled></select></label><button type="submit" class="btn-primary" disabled>Assign class teacher</button></form>
+    <div id="rfPortalAssignments" aria-label="Assigned class teachers"></div>
+   </section>
    <div class="staffDirectoryCategoryBar"><div id="staffDirectoryTabs" class="staffCategoryTabs" role="group" aria-label="Filter staff database by category"></div><button type="button" id="staffCategoryCreateOpen" class="btn-secondary">+ Create category</button></div>
    <form id="staffCategoryCreateForm" class="staffPanel staffDirectoryCategoryForm" hidden><label>Category name <input name="label" maxlength="40" required placeholder="e.g. Accounts, Reception"></label><div class="staffActions"><button type="submit" class="btn-primary" id="staffCategoryCreateSave">Create category</button><button type="button" class="btn-secondary" id="staffCategoryCreateCancel">Cancel</button></div><p id="staffCategoryCreateMessage" class="staffInlineMessage" role="status"></p></form>
    <form id="staffDirectoryEditForm" class="staffPanel" hidden><h3>Edit staff directory details</h3><p id="staffDirectoryEditPerson" class="staffHint"></p><label>Primary designation <input name="primary" readonly></label><label>Second designation (optional) <input name="secondaryRole" maxlength="100" list="staffDesignations" placeholder="e.g. Material and uniform records"></label><label>Staff database category <select name="directoryCategory"></select></label><fieldset class="staffRecordDuties"><legend>Assigned work modules</legend><label class="staffCheck"><input type="checkbox" name="recordModules" value="material"> Material Records</label><label class="staffCheck"><input type="checkbox" name="recordModules" value="uniform"> Uniform Records</label><small>Only selected modules appear in this staff account and permit school fee recording.</small></fieldset><p class="staffHint">This changes directory details only. Attendance, salary, face enrollment and login ID remain unchanged.</p><div class="staffActions"><button type="submit" id="staffDirectoryEditSave" class="btn-primary">Save details</button><button type="button" id="staffDirectoryEditCancel" class="btn-secondary">Cancel</button></div><p id="staffDirectoryEditMessage" class="staffInlineMessage" role="status"></p></form>
@@ -1577,12 +1583,12 @@
     <script src="profit-loss.js?v=4"></script>
     <script src="transfer-tools.js?v=1.27"></script>
     <script src="gate-pass.js?v=2"></script>
-    <script src="staff-attendance.js?v=25"></script>
+    <script src="staff-attendance.js?v=26"></script>
     <script src="transfer-certificate.js?v=5"></script>
     <script src="school.js?v=4"></script>
     <script src="payment-settings.js?v=3"></script>
     <script src="fee-reminders.js?v=1"></script>
-    <script defer src="portal-admin.js?v=10"></script>
+    <script defer src="portal-admin.js?v=11"></script>
     <script src="app-layout.js?v=10"></script>
     <script src="app-update.js?v=7"></script>
 <dialog id="rfPortalDialog" class="rf-portal-dialog"><header><h2 id="rfPortalDialogTitle"></h2><button type="button" id="rfPortalDialogClose" class="btn-secondary">Close</button></header><div id="rfPortalDialogBody"></div></dialog>
