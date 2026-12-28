@@ -195,6 +195,7 @@
         if(clean(ref))return {match:null};
         return sameName.length===1?{match:sameName[0]}:sameName.length>1?{ambiguous:true}:{match:null};
     }
+    let linkedOther=null;
     function syncOtherFolder({apply=false}={}){
         const show=form.elements.partyType.value==='other'&&!form.elements.payKind.value;
         const wrapper=$('reportTransferFields'),picker=$('reportExistingPerson'),hint=$('reportPersonFolderHint');
@@ -212,7 +213,7 @@
         const signature=JSON.stringify(options.map(r=>[key(r),caption(r)]));
         if(picker.dataset.signature!==signature){picker.replaceChildren(new Option('Type a new name or choose a folder',''),...options.map(r=>new Option(caption(r),key(r))));picker.dataset.signature=signature;}
         const name=form.elements.name.value,ref=form.elements.staffRef.value,result=otherMatch(name,ref),match=result.match;
-        if(match&&apply){form.elements.name.value=match.name;form.elements.staffRef.value=match.staffRef;}
+        if(match&&apply){form.elements.name.value=match.name;form.elements.staffRef.value=match.staffRef;linkedOther=match;}
         picker.value=match&&!isArchived('person',match.name,match.staffRef)?key(match):'';
         hint.textContent=!clean(name)?'Choose an existing folder or enter a new person / item name.':result.ambiguous?'More than one folder has this name. Select the correct folder or enter its unique ID.':
             match?(isArchived('person',match.name,match.staffRef)?'This folder is archived. Restore it to see new entries.':'This entry will be recorded in the existing folder: '+caption(match)+'.'):
@@ -220,11 +221,11 @@
     }
     $('reportExistingPerson').onchange=()=>{
         const match=personChoices().find(r=>key(r)===$('reportExistingPerson').value);
-        if(match){form.elements.name.value=match.name;form.elements.staffRef.value=match.staffRef;}
+        if(match){form.elements.name.value=match.name;form.elements.staffRef.value=match.staffRef;linkedOther=match;}else{form.elements.name.value='';form.elements.staffRef.value='';linkedOther=null;}
         syncOtherFolder();
     };
-    form.elements.name.addEventListener('input',()=>{if(form.elements.partyType.value==='other')syncOtherFolder();});
-    form.elements.staffRef.addEventListener('input',()=>{if(form.elements.partyType.value==='other')syncOtherFolder();});
+    form.elements.name.addEventListener('input',()=>{if(form.elements.partyType.value==='other'){if(linkedOther&&clean(form.elements.name.value).toLowerCase()!==linkedOther.name.toLowerCase()){if(clean(form.elements.staffRef.value)===linkedOther.staffRef)form.elements.staffRef.value='';linkedOther=null;}syncOtherFolder();}});
+    form.elements.staffRef.addEventListener('input',()=>{if(form.elements.partyType.value==='other'){if(linkedOther&&clean(form.elements.staffRef.value)!==linkedOther.staffRef)linkedOther=null;syncOtherFolder();}});
     const registeredPair=row=>row&&registeredStaff.find(p=>key(p)===key(row));
     const activeNameMatches=name=>registeredStaff.filter(p=>!p.archived&&clean(p.name).toLowerCase()===clean(name).toLowerCase());
     const activeRegisteredPair=row=>{const p=registeredPair(row);return p&&!p.archived?p:null;};
@@ -905,7 +906,7 @@
         showDialog(viewDirection(row.direction) === 'in' ? 'You Got' : 'You Gave', false);
     }
     function edit(row) {
-        form.reset();form.elements.name.readOnly=form.elements.staffRef.readOnly=false;
+        linkedOther=null;form.reset();form.elements.name.readOnly=form.elements.staffRef.readOnly=false;
         periodModeManual=!!row;
         selected = row || {
             name: isPersonFolder()?folder.name:'',
