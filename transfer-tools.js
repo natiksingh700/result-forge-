@@ -79,7 +79,7 @@
         motherName:'Mother’s name', panId:'PAN / PEN ID', admitCardNo:'Admission no.', recordType:'Record type',
         academicYear:'Academic session', paymentDate:'Payment date', paymentTime:'Time', paymentMode:'Payment mode',
         transactionId:'Reference', receiptNo:'Receipt no.', receipt:'Receipt no.', remarks:'Notes',
-        uniformSize:'Size', quantity:'Quantity', materialCategory:'Material category', materialItem:'Material / book',
+        uniformItem:'Uniform item', uniformSize:'Size', quantity:'Quantity', materialCategory:'Material category', materialItem:'Material / book',
         examTerm:'Exam term', amount:'Amount (₹)', startDate:'Start date', endDate:'End date', examName:'Exam name'
     };
     const printLabel = key => printLabels[key] || key.replace(/([a-z0-9])([A-Z])/g,'$1 $2').replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());
@@ -245,7 +245,7 @@
         ...payload.payments.map(p=>({recordType:'PAYMENT',feeType:payload.feeType,studentId:payload.student.id,academicYear:p.academic_year,
             paymentDate:String(p.payment_date).slice(0,10),paymentTime:p.payment_time,amount:p.amount,paymentMode:p.payment_mode,
             transactionId:p.transaction_id||'',remarks:p.remarks||'',receiptNo:p.receipt_no,voucherData:p.voucher_data||'',
-            ...(payload.feeType==='uniform'?{uniformSize:p.uniform_size,quantity:p.quantity}:payload.feeType==='exam'?{examTerm:p.exam_term}:{materialCategory:p.material_category,materialItem:p.material_item,quantity:p.quantity}),
+            ...(payload.feeType==='uniform'?{uniformItem:p.uniform_item,uniformSize:p.uniform_size,quantity:p.quantity}:payload.feeType==='exam'?{examTerm:p.exam_term}:{materialCategory:p.material_category,materialItem:p.material_item,quantity:p.quantity}),
             studentSnapshot:JSON.stringify(p.student_snapshot)})),
         ...payload.amounts.map(a=>({recordType:payload.feeType==='material'?'MATERIAL_BALANCE':'EXAM_FEE',feeType:payload.feeType,studentId:payload.student.id,academicYear:a.academic_year,examTerm:a.exam_term,amount:a.amount})),
         ...payload.catalog.flatMap(c=>[ {recordType:'CATALOG',feeType:payload.feeType,studentId:payload.student.id,materialCategory:c.name,materialItem:''},...c.items.map(item=>({recordType:'CATALOG',feeType:payload.feeType,studentId:payload.student.id,materialCategory:c.name,materialItem:item}))])
