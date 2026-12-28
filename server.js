@@ -103,6 +103,7 @@ async function initDb() {
             )
         `);
         
+        await migration.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password boolean NOT NULL DEFAULT false');
         await migration.query(`
             CREATE TABLE IF NOT EXISTS admin_device_sessions (
                 token_hash TEXT PRIMARY KEY, user_email TEXT NOT NULL, password_hash TEXT NOT NULL,
@@ -965,17 +966,37 @@ app.post('/api/auth/login', async (req, res) => {
 
         const match = await bcrypt.compare(pass, user.password_hash);
         if (!match){if(ownerRateError)throw ownerRateError;return res.status(401).json({error:'Invalid email or password'});}
+        // A Super Admin reset is a temporary credential, not a full login.
+        const newPassword=req.body?.newPassword;
+        const account=String(user.email).trim().toLowerCase();
+        await platformAccess.assertActive(pool,account);
+        if(user.must_change_password && newPassword===undefined){
+            clearAdminLogin(attempt);
+            try{await app.locals.undoOrdinaryOwnerProbe?.(req);}catch{}
+            return res.set('Cache-Control','no-store').json({mustChange:true});
+        }
+        if(newPassword!==undefined && !user.must_change_password)return res.status(409).json({error:'This temporary password is no longer active. Sign in again.'});
+        if(user.must_change_password && (typeof newPassword!=='string'||newPassword.length<8||Buffer.byteLength(newPassword)>72||!newPassword.trim()||await bcrypt.compare(newPassword,user.password_hash)))
+            return res.status(400).json({error:'Choose a different personal password of at least 8 characters (maximum 72 bytes).'});
+        const newHash=user.must_change_password?await bcrypt.hash(newPassword,12):null;
         clearAdminLogin(attempt);
         try{await app.locals.undoOrdinaryOwnerProbe?.(req);}catch{}
 
         const device=devices.create(), sid=devices.hash(device), old=devices.read(req,'admin');
-        const account=String(user.email).trim().toLowerCase();
-        await platformAccess.assertActive(pool,account);
         await school.transaction(pool,async c=>{
+            await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[account]);
             await platformAccess.assertActive(c,account);
+            const latest=(await c.query('SELECT password_hash,must_change_password FROM users WHERE id=$1 AND LOWER(BTRIM(email))=$2',[user.id,account])).rows[0];
+            if(!latest||latest.password_hash!==user.password_hash||latest.must_change_password!==user.must_change_password)
+                throw Object.assign(Error('Credentials changed. Sign in again.'),{status:401});
+            if(newHash){
+                await c.query('UPDATE users SET password_hash=$1,must_change_password=false WHERE id=$2',[newHash,user.id]);
+                await c.query('UPDATE password_resets SET used=TRUE WHERE LOWER(BTRIM(email))=$1',[account]);
+                await c.query('DELETE FROM admin_device_sessions WHERE user_email=$1',[account]);
+            }
             if(old)await c.query('DELETE FROM admin_device_sessions WHERE token_hash=$1',[devices.hash(old)]);
             await c.query('DELETE FROM admin_device_sessions WHERE expires_at<=now()');
-            await c.query("INSERT INTO admin_device_sessions(token_hash,user_email,password_hash,expires_at) VALUES($1,$2,$3,now()+interval '365 days')",[sid,account,user.password_hash]);
+            await c.query("INSERT INTO admin_device_sessions(token_hash,user_email,password_hash,expires_at) VALUES($1,$2,$3,now()+interval '365 days')",[sid,account,newHash||user.password_hash]);
             await platformActivity.recordLogin(c,account,'admin');
         });
         devices.set(res,'admin',device);
@@ -1131,7 +1152,7 @@ app.post('/api/auth/reset-password', async (req,res) => {
                 SELECT id FROM password_resets WHERE token=$1 AND LOWER(BTRIM(email))=$2 AND used=FALSE AND expires_at>now() ORDER BY id DESC LIMIT 1
             ) AND used=FALSE RETURNING id`,[tokenHash,email]);
             if(consumed.rowCount!==1)throw Object.assign(Error(expired),{status:400});
-            const updated=await c.query('UPDATE users SET password_hash=$1 WHERE LOWER(BTRIM(email))=$2',[passwordHash,email]);
+            const updated=await c.query('UPDATE users SET password_hash=$1,must_change_password=false WHERE LOWER(BTRIM(email))=$2',[passwordHash,email]);
             if(updated.rowCount!==1)throw Object.assign(Error('The account for this reset token no longer exists.'),{status:404});
             await c.query('UPDATE password_resets SET used=TRUE WHERE LOWER(BTRIM(email))=$1',[email]);
             await c.query('DELETE FROM admin_device_sessions WHERE user_email=$1',[email]);

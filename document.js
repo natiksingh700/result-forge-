@@ -332,19 +332,36 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // Login Logic
     if(loginForm) {
+        const temporaryFields=document.getElementById('adminTemporaryPasswordFields'),newField=document.getElementById('adminNewPassword'),confirmField=document.getElementById('adminConfirmPassword'),emailField=document.getElementById('loginEmail'),passwordField=document.getElementById('loginPassword'),loginSubmit=loginForm.querySelector('button[type=submit]');
+        let changingTemporaryPassword=false,loginPending=false;
+        function temporaryMode(active){
+            changingTemporaryPassword=active;
+            temporaryFields.classList.toggle('hidden',!active);
+            for(const field of [newField,confirmField]){field.disabled=!active;field.required=active;field.value='';}
+            emailField.readOnly=active;passwordField.readOnly=active;passwordField.type='password';
+            loginSubmit.textContent=active?'Set password & sign in':'Login →';
+            if(active)newField.focus();
+        }
+        document.getElementById('adminCancelPasswordChange').onclick=()=>{if(loginPending)return;temporaryMode(false);passwordField.value='';passwordField.focus();};
+        for(const button of [showSignUpBtn,showForgotBtn])button?.addEventListener('click',()=>{if(changingTemporaryPassword){temporaryMode(false);passwordField.value='';}});
         loginForm.addEventListener('submit', async (e) => {
             e.preventDefault();
+            if(loginPending)return;
             const email = document.getElementById('loginEmail').value.toLowerCase().trim();
             const pass = document.getElementById('loginPassword').value;
-
+            if(changingTemporaryPassword&&(newField.value!==confirmField.value||newField.value.length<8||newField.value===pass)){alert('Choose a different password of at least 8 characters and confirm it.');return;}
+            loginPending=true;loginSubmit.disabled=true;
             try {
                 const res = await fetch('/api/auth/login', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ email, pass })
+                    body: JSON.stringify({ email, pass, ...(changingTemporaryPassword?{newPassword:newField.value}:{}) })
                 });
                 const data = await res.json().catch(() => ({}));
 
+                if(res.ok&&data.mustChange===true){
+                    temporaryMode(true);return;
+                }
                 if(res.ok&&data.platformOwner===true&&data.redirect==='/platform-control'){
                     sessionStorage.removeItem('currentUser');sessionStorage.removeItem('authToken');localStorage.removeItem(adminLogoutKey);localStorage.setItem(deviceKey('rfLastDeviceRole'),'owner');loginForm.reset();location.replace('/platform-control');return;
                 }
@@ -356,6 +373,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     loginForm.reset();
                     window.location.reload();
                 } else {
+                    if(changingTemporaryPassword&&(res.status===401||res.status===409)){temporaryMode(false);passwordField.value='';}
                     alert(data.error || (res.status >= 500
                         ? 'Server/database error. Please try again in a moment.'
                         : 'Invalid email address or password!'));
@@ -363,13 +381,14 @@ document.addEventListener('DOMContentLoaded', async () => {
             } catch (err) {
                 console.error('Login request failed:', err);
                 alert('Cannot reach the login server. Check your internet connection and try again.');
-            }
+            } finally {loginPending=false;loginSubmit.disabled=false;}
         });
 
         // Demo Login Button Handler
         const demoLoginBtn = document.getElementById('demoLoginBtn');
         if (demoLoginBtn) {
             demoLoginBtn.addEventListener('click', () => {
+                if(loginPending)return;temporaryMode(false);
                 document.getElementById('loginEmail').value = 'demo@school.com';
                 document.getElementById('loginPassword').value = 'demo';
                 // Trigger form submission

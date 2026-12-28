@@ -141,6 +141,27 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  app.put('/api/platform-control/school-access',wrap(async(req,res)=>{await authorize(req);res.json(await platformAccess.updateAccess(pool,req.body));}));
  app.put('/api/platform-control/plan-template',wrap(async(req,res)=>{await authorize(req);res.json(await platformAccess.saveTemplate(pool,req.body,features));}));
  app.put('/api/platform-control/school-plan',wrap(async(req,res)=>{await authorize(req);res.json(await platformAccess.applyPlan(pool,req.body,features));}));
+ // Owner-assisted recovery never reads or returns the current school password.
+ app.post('/api/platform-control/school-password',wrap(async(req,res)=>{
+  await authorize(req);await rate(req,'school-password');
+  const {email,schoolId,confirmEmail,ownerPassword,newPassword}=req.body||{},target=normalize(email);
+  if(!target||target==='demo@school.com'||confirmEmail!==target||!Number.isSafeInteger(schoolId)||schoolId<1)throw fail('Confirm the exact school email.');
+  if(typeof newPassword!=='string'||newPassword.length<8||Buffer.byteLength(newPassword)>72||!newPassword.trim())throw fail('Choose a school password of at least 8 characters (maximum 72 bytes).');
+  const owner=await getOwner();
+  if(!owner||typeof ownerPassword!=='string'||Buffer.byteLength(ownerPassword)>72||!await bcrypt.compare(ownerPassword,owner.password_hash))throw fail('Incorrect Super Admin password.',403);
+  if(await bcrypt.compare(newPassword,owner.password_hash))throw fail('Choose a password different from your Super Admin password.');
+  const passwordHash=await bcrypt.hash(newPassword,12);
+  await platformAccess.txn(pool,async c=>{
+   const school=await platformAccess.target(c,target,schoolId);
+   const updated=await c.query('UPDATE users SET password_hash=$1,must_change_password=true WHERE id=$2 AND LOWER(BTRIM(email))=$3',[passwordHash,schoolId,school]);
+   if(updated.rowCount!==1)throw fail('School account changed. Refresh the list.',409);
+   await c.query('UPDATE password_resets SET used=TRUE WHERE LOWER(BTRIM(email))=$1',[school]);
+   await c.query('DELETE FROM admin_device_sessions WHERE user_email=$1',[school]);
+   await c.query('INSERT INTO rf_school_access_history(user_email,action,details) VALUES($1,$2,$3)',[school,'password_reset','School Admin temporary password issued by Super Admin']);
+  });
+  await clearRate(req,'school-password');
+  res.json({ok:true});
+ }));
  app.delete('/api/platform-control/school',wrap(async(req,res)=>{
   await authorize(req);await rate(req,'school-delete');
   const {email,schoolId,confirmEmail,password,permanent}=req.body||{},target=normalize(email);
