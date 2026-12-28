@@ -136,15 +136,28 @@ async function enforcePayment(c,email,sid,year,date,amount,component){
 function install(route,audit){
  route('put','fee-ledger/late-fee-rules',async(c,email,body,req)=>{
   const school=require('./school-data'),bad=(message,status=400)=>Object.assign(new Error(message),{status});
-  const year=Number(body.year),month=String(body.effectiveMonth||''),due=31,amount=Number(body.amount),classKey=body.classKey==null?null:academic.normalizeClass(body.classKey);
+  const year=Number(body.year),due=31,amount=Number(body.amount),classKey=body.classKey==null?null:academic.normalizeClass(body.classKey),fullSession=body.fullSession===true;
+  const month=fullSession&&Number.isInteger(year)?sessionMonths(year)[0]:String(body.effectiveMonth||'');
   const monthOnly=body.monthOnly===true;
   let ids=body.studentIds;
+  if(fullSession&&(!classKey||monthOnly))throw bad('Choose a class for the full-session rule.');
   if(monthOnly&&(classKey!==null||!Array.isArray(ids)||ids.length!==1))throw bad('Choose one student and one fee month.');
   if(year!==academic.yearForDate()||!sessionMonths(year).includes(month)||!school.money(body.amount)||amount<0||amount>1000000||classKey!==null&&(!classKey||classKey.length>80)||!Array.isArray(ids)||(!ids.length&&!classKey)||ids.length>5000||ids.some(id=>typeof id!=='string'||!id)||new Set(ids).size!==ids.length)throw bad('Choose valid current-session students, start month and late fee.');
-  let owned;
+  let owned,oldClass=[],oldCopies=[];
   if(classKey){
    owned=(await c.query('SELECT s.id,s."studentName",s."classSection" FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND NOT p.completed AND p.start_year=$2',[email,year])).rows.filter(s=>academic.normalizeClass(s.classSection)===classKey);
    ids=owned.map(s=>s.id);
+   if(fullSession){
+    oldClass=(await c.query('SELECT * FROM regular_class_late_fee_rules WHERE user_email=$1 AND class_key=$2 AND start_year=$3 ORDER BY effective_month',[email,classKey,year])).rows;
+    // Legacy class saves copied each rule into member rows. Retire only the
+    // matching recurring copies of old class rules; keep individual changes
+    // and month-only overrides, as well as all prior-session data.
+    oldCopies=(await c.query(`UPDATE regular_late_fee_rules r SET forward_rule=false
+     FROM regular_class_late_fee_rules k WHERE k.user_email=$1 AND k.class_key=$2 AND k.start_year=$3
+     AND r.user_email=k.user_email AND r.start_year=k.start_year AND r.effective_month=k.effective_month
+     AND r.amount=k.amount AND r.due_day=k.due_day AND r.forward_rule AND r.student_id=ANY($4::text[]) RETURNING r.student_id,r.effective_month,r.amount,r.month_override`,[email,classKey,year,ids])).rows;
+    await c.query('DELETE FROM regular_class_late_fee_rules WHERE user_email=$1 AND class_key=$2 AND start_year=$3',[email,classKey,year]);
+   }
    // Class default is durable, including when no students have enrolled yet.
    await c.query(`INSERT INTO regular_class_late_fee_rules(user_email,class_key,start_year,effective_month,amount,due_day) VALUES($1,$2,$3,$4,$5,31)
     ON CONFLICT(user_email,class_key,start_year,effective_month) DO UPDATE SET amount=excluded.amount,due_day=31`,[email,classKey,year,month,amount]);
@@ -157,10 +170,10 @@ function install(route,audit){
   // A deliberate class-wide Save replaces that month's rule for existing
   // students, while the stored class default is inherited by new arrivals.
   if(monthOnly)await c.query(`INSERT INTO regular_late_fee_rules(user_email,student_id,start_year,effective_month,amount,due_day,forward_rule,month_override) VALUES($1,$2,$3,$4,0,31,false,$5) ON CONFLICT(user_email,student_id,start_year,effective_month) DO UPDATE SET month_override=excluded.month_override`,[email,ids[0],year,month,amount]);
-  else if(ids.length)await c.query(`INSERT INTO regular_late_fee_rules(user_email,student_id,start_year,effective_month,amount,due_day)
+  else if(ids.length&&!fullSession)await c.query(`INSERT INTO regular_late_fee_rules(user_email,student_id,start_year,effective_month,amount,due_day)
    SELECT $1,x,$2,$3,$4,$5 FROM unnest($6::text[]) AS x
    ON CONFLICT(user_email,student_id,start_year,effective_month) DO UPDATE SET amount=excluded.amount,due_day=excluded.due_day,forward_rule=true,month_override=NULL`,[email,year,month,amount,due,ids]);
-  await audit(req,{category:'fee',action:'edited',entityType:'regular_late_fee_rule',entityId:classKey|| (ids.length===1?ids[0]:month),studentId:!classKey&&ids.length===1?ids[0]:null,studentName:!classKey&&ids.length===1?owned[0].studentName:null,classSection:classKey||(ids.length===1?owned[0].classSection:null),summary:'Regular fee late charge: ₹'+amount+(monthOnly?' for this overdue month only · ':' per overdue month after month end · effective ')+month+' · '+(classKey?'Class '+classKey+' · ':'')+ids.length+' student(s)',beforeData:old,afterData:{classKey,studentIds:ids,year,month,amount,due,monthOnly}},c);
+  await audit(req,{category:'fee',action:'edited',entityType:'regular_late_fee_rule',entityId:classKey|| (ids.length===1?ids[0]:month),studentId:!classKey&&ids.length===1?ids[0]:null,studentName:!classKey&&ids.length===1?owned[0].studentName:null,classSection:classKey||(ids.length===1?owned[0].classSection:null),summary:'Regular fee late charge: ₹'+amount+(fullSession?' per overdue month · full session from ':monthOnly?' for this overdue month only · ':' per overdue month after month end · effective ')+month+' · '+(classKey?'Class '+classKey+' · ':'')+ids.length+' student(s)',beforeData:fullSession?{classRules:oldClass,retiredClassCopies:oldCopies}:old,afterData:{classKey,studentIds:ids,year,month,amount,due,monthOnly,fullSession}},c);
   return {success:true,count:ids.length,classKey};
  });
 }
