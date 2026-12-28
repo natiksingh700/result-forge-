@@ -384,10 +384,10 @@
         salaries = [],
         payroll = [], automaticSalaryPayments=[];
     const period = $('salaryPeriod'), workPeriod=$('salaryWorkPeriod');
-    let selectedWorkPeriod='', salaryViewMode='', periodModeManual=false, monthlyPeriodPinned=false, cashDateTouched=false;
+    let selectedWorkPeriod='', salaryViewMode='', salaryMonthChosen=false, periodModeManual=false, monthlyPeriodPinned=false, cashDateTouched=false;
     period.value = receiptToday().slice(0, 7);
     function openFolder(row, month) {
-        if(!row||!folder||key(row)!==key(folder)||row.kind!==folder.kind) {selectedWorkPeriod='';salaryViewMode='';}
+        if(!row||!folder||key(row)!==key(folder)||row.kind!==folder.kind) {selectedWorkPeriod='';salaryViewMode='';salaryMonthChosen=false;}
         if(row && row.kind!=='expense' && row.kind!=='mode' && row.kind!=='fee' && !isPersonFolder()) period.value=month||selectedReportMonth();
         folder = row;
         advancedFiltersOpen=false;
@@ -635,7 +635,7 @@
             return btn;
         }));
     }
-    period.onchange=()=>{salaryViewMode='month';selectedWorkPeriod='';render();};
+    period.onchange=()=>{salaryViewMode='month';selectedWorkPeriod='';salaryMonthChosen=true;render();};
     workPeriod.onchange=()=>{if(!workPeriod.value)return;salaryViewMode='date';selectedWorkPeriod=workPeriod.value;period.value=selectedWorkPeriod.slice(0,7);render();};
     $('salaryPeriodKind').onchange=()=>{
         salaryViewMode=$('salaryPeriodKind').value;
@@ -913,7 +913,7 @@
     }
     function edit(row) {
         linkedOther=null;form.reset();form.elements.name.readOnly=form.elements.staffRef.readOnly=false;
-        periodModeManual=!!row;monthlyPeriodPinned=!!row;cashDateTouched=!!row;
+        periodModeManual=!!row;monthlyPeriodPinned=!!row||(!row&&isStaff(folder)&&salaryViewMode==='month'&&salaryMonthChosen);cashDateTouched=!!row;
         selected = row || {
             name: isPersonFolder()?folder.name:'',
             staffRef: isPersonFolder()?folder.staffRef:'',
@@ -1430,7 +1430,7 @@
     $('reportBillingDetails').ontoggle=()=>{if($('reportBillingDetails').open){$('reportBillingMonth').value||=receiptToday().slice(0,7);loadBillingReport();}};
     window.openMoneyReport = (apiFetch, normalize) => {
         const account=sessionStorage.getItem('currentUser');
-        if(account!==activeAccount){++billingReportVersion;$('reportBillingDetails').open=false;$('reportBillingRows').replaceChildren();$('reportBillingStatus').textContent='';$('reportBillingMonth').value=receiptToday().slice(0,7);activeAccount=account;advancedFiltersOpen=false;selectedWorkPeriod='';salaryViewMode='';folder=null;directory=[];registeredStaff=[];archivedFolders=[];cashbookName='Expenses';salaries=[];payroll=[];automaticSalaryPayments=[];entries=[];loaded=false;setPeriod('month');}
+        if(account!==activeAccount){++billingReportVersion;$('reportBillingDetails').open=false;$('reportBillingRows').replaceChildren();$('reportBillingStatus').textContent='';$('reportBillingMonth').value=receiptToday().slice(0,7);activeAccount=account;advancedFiltersOpen=false;selectedWorkPeriod='';salaryViewMode='';salaryMonthChosen=false;folder=null;directory=[];registeredStaff=[];archivedFolders=[];cashbookName='Expenses';salaries=[];payroll=[];automaticSalaryPayments=[];entries=[];loaded=false;setPeriod('month');}
 
         if (!request) {
             request = apiFetch;

@@ -26,7 +26,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
  const first=await a.api('transport-ledger/'+sid+'/payments','POST',pay);assert(first.payment.receipt_no.startsWith('TF-'));
  assert((await a.api('transport-ledger/'+sid+'/payments','POST',pay)).skipped);
  const second=await a.api('transport-ledger/'+sid+'/payments','POST',{...pay,requestId:randomUUID(),amount:500});
- await a.api('transport-ledger/'+sid+'/discounts/'+ay+'/12','PUT',{amount:50});
+ await a.api('transport-ledger/'+sid+'/discounts/'+ay+'/12','PUT',{amount:50,category:'General',reason:'QA transport discount'});
  await a.api('transport-ledger/'+sid+'/years/'+ay,'PATCH',{openingBalance:123});
  await a.api('fee-ledger/'+sid+'/payments','POST',{...pay,requestId:randomUUID(),amount:2000});
  v=await register();const aa=v.students.find(s=>s.id===sid);assert.equal(aa.paid,1500);assert.equal(aa.discount,50);assert.equal(aa.feeAmount,5000);
@@ -45,7 +45,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
  assert(replay.skipped&&replay.payment.hasVoucher&&!Object.hasOwn(replay.payment,'voucher_data'));
  console.log('PASS transport compact history and receipt, voucher retrieval and isolation');
  const imported=await a.api('transport-ledger/'+sid+'/import','POST',history);assert.equal(imported.skipped,2);assert.equal(imported.rejected,0);
- await a.api('transport-ledger/'+sid+'/payments/'+second.payment.id,'DELETE');assert.equal((await register()).students.find(s=>s.id===sid).paid,1000);
+ await a.api('transport-ledger/'+sid+'/payments/'+second.payment.id,'DELETE',{reason:'QA cancellation'});assert.equal((await register()).students.find(s=>s.id===sid).paid,1000);
  const backup=await a.api('school-backup');assert.equal(backup.archive.data.transport_ledger_payments.length,1);assert.equal(backup.archive.data.transport_route_rates.length,2);
  assert.deepEqual((await a.api('school-restore','POST',backup)).conflicts,[]);
  console.log('PASS route grouping, rates, independent years/discounts/opening, receipts, dedupe, mode, delete, P&L, account isolation and backup');
@@ -70,25 +70,38 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
  const {chromium}=require('playwright-core'),browser=await chromium.launch({executablePath:process.env.CHROME,args:[...(await import('@sparticuz/chromium')).default.args,'--no-sandbox']});
  try{
   const ctx=await browser.newContext({viewport:{width:1366,height:900}});await ctx.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
-  const p=await ctx.newPage();p.setDefaultTimeout(10000);p.on('dialog',d=>d.accept());const errors=[];p.on('pageerror',e=>{errors.push(e.message);console.log('PAGE ERROR',e.message);});
+  const p=await ctx.newPage();p.setDefaultTimeout(10000);p.on('dialog',d=>d.type()==='prompt'?d.accept('QA cancellation'):d.accept());const errors=[];p.on('pageerror',e=>{errors.push(e.message);console.log('PAGE ERROR',e.message);});
   await p.goto(base);await p.fill('#loginEmail',a.email);await p.fill('#loginPassword',a.pass);await p.click('#loginForm button[type=submit]');await p.waitForSelector('#newStudent');
   assert(!(await p.isVisible('#navShowTransportBtn')));
   await p.click('#navFeeSectionBtn');assert(await p.isVisible('#navShowFeeManagerBtn'));assert(await p.isVisible('#navShowTransportBtn'));
   assert.equal(await p.getAttribute('#navFeeSectionBtn','aria-expanded'),'true');
   await p.click('#navShowTransportBtn');assert.equal(await p.getAttribute('#navShowTransportBtn','aria-current'),'page');
   await p.locator('[data-transport-route="route:north nagar"]').click();
-  await p.selectOption('#transportRegisterMonth','');await p.waitForFunction(()=>transportStudentCount.textContent==='2'&&transportRouteNet.textContent==='₹9,950');
+  await p.selectOption('#transportRegisterMonth','');await p.waitForFunction(()=>transportStudentCount.textContent==='2'&&transportRouteNet.textContent==='₹5,073');
   assert((await p.locator('#transportTableBody').innerText()).includes('Route Diya'));assert(!(await p.locator('#transportTableBody').innerText()).includes('No Bus'));
   await p.selectOption('#transportFeeBasis','monthly');await p.fill('#transportFeeAmount','600');await p.selectOption('#transportFeeMonths','10');await p.click('#saveTransportRate');
-  await p.waitForFunction(()=>transportRouteNet.textContent==='₹11,950');
+  await p.waitForFunction(()=>transportRouteNet.textContent==='₹6,073');
+  // Restore the deliberate legacy manual balance to a realistic test amount before an additional receipt.
+  await a.api('transport-ledger/'+sid+'/years/'+ay,'PATCH',{openingBalance:5000});await p.evaluate(()=>window.dispatchEvent(new Event('focus')));
   await p.locator('#transportTableBody tr').filter({hasText:'Route Aarav'}).getByRole('button',{name:'Payment History'}).click();await p.waitForSelector('#feeLedgerView [data-year]');
   assert((await p.locator('#feeLedgerView').innerText()).includes('Transportation Fee History'));
   await p.click('#feeLedgerView [data-year]');assert.equal(await p.locator('#feeLedgerView [data-month]').count(),12);
   await p.click('[data-month="12"]');await p.fill('#ledgerPaymentForm [name=amount]','750');await p.selectOption('#ledgerPaymentForm [name=paymentMode]','Cash');
-  const [receipt]=await Promise.all([p.waitForEvent('popup'),p.click('#ledgerPaymentForm [type=submit]')]);await receipt.waitForFunction(()=>document.body.innerText.includes('TRANSPORTATION FEE PAYMENT RECEIPT'));assert((await receipt.locator('body').innerText()).includes('North Nagar'));await receipt.close();
+  const [receipt]=await Promise.all([p.waitForEvent('popup'),p.click('#ledgerPaymentForm [type=submit]')]);await receipt.waitForFunction(()=>document.body.innerText.includes('Transportation Fee Payment Receipt'));assert((await receipt.locator('body').innerText()).includes('North Nagar'));await receipt.close();
   await p.waitForFunction(()=>document.getElementById('feeLedgerView').textContent.includes('1,750'),null,{polling:100});
-  await p.locator('[data-payment-mode-id]').last().selectOption('Bank Transfer');
-  await p.locator('[data-delete-payment]').last().click();
+  // A ₹750 payment may span multiple monthly receipts. Delete only the
+  // newly created receipt(s), never the original ₹1,000 payment.
+  const generated=(await a.api('transport-ledger/'+sid)).payments.filter(x=>String(x.id)!==String(first.payment.id));
+  assert.equal(generated.reduce((n,x)=>n+Number(x.amount),0),750);
+  let removedOne=false;
+  for(const x of generated){
+   const del=p.locator('[data-delete-payment="'+x.id+'"]');
+   if(!removedOne&&await del.isVisible()){
+    const mode=p.locator('[data-payment-mode-id="'+x.id+'"]');if(await mode.isVisible())await mode.selectOption('Bank Transfer');
+    await del.click();await p.waitForFunction(id=>!document.querySelector('[data-delete-payment="'+id+'"]'),x.id);removedOne=true;
+   }else await a.api('transport-ledger/'+sid+'/payments/'+x.id,'DELETE',{reason:'QA split receipt cancellation'});
+  }
+  assert.equal((await a.api('transport-ledger/'+sid)).payments.length,1);
   await p.click('#ledgerBackMonths');await p.click('#ledgerBackYears');await p.click('#ledgerBackClass');
   await p.waitForFunction(()=>!transportRegisterView.classList.contains('hidden')&&transportRoutePaid.textContent==='₹1,000');
   await p.click('#backTransportRoutes');

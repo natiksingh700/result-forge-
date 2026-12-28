@@ -18,7 +18,7 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
  assert.equal(north.paid,1200);assert.equal(south.paid,500);assert.equal(north.students[0].id,id);assert.equal(v.students.find(s=>s.id===id).paid,1700);assert.equal(v.students.find(s=>s.id===id).feeAmount,9000);
  assert(!v.students.some(s=>s.routeKey==='north route'));assert.equal((await b.api('transport-ledger/register')).routeCollections.length,0);
  // Delete and import original JSON receipt after moving routes: restore original receipt attribution.
- await a.api(path+'/payments/'+first.id,'DELETE');assert(!(await reg()).routeCollections.some(r=>r.routeKey==='north route'));
+ await require('./simulate-missing-receipt.cjs')(a.email,'transport_ledger_payments',first.id);assert(!(await reg()).routeCollections.some(r=>r.routeKey==='north route'));
  const imported=await a.api(path+'/import','POST',{payments:[first]});assert.equal(imported.added,1);
  v=await reg();assert.equal(v.routeCollections.find(r=>r.routeKey==='north route').paid,1200);assert.equal(v.routeCollections.find(r=>r.routeKey==='south route').paid,500);
  assert.equal(v.students.find(s=>s.id===id).paid,1700);
