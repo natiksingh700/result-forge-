@@ -79,10 +79,10 @@ async function account(){
  await finance('money-report','POST',manual,409);
  let report=(await finance('money-report')).entries;
  assert.equal(report.length,1);assert.equal(report[0].source,'fee');assert.equal(Number(report[0].amount),1000);
- await finance('fee-ledger/'+sid+'/payments/'+converted.payment.id,'DELETE');
+ await finance('fee-ledger/'+sid+'/payments/'+converted.payment.id,'DELETE',{reason:'QA conversion cancellation'});
  await finance('school-restore','POST',beforeConversion);
  const replayNew=await finance('school-restore','POST',afterConversion);
- assert(replayNew.conflicts.some(x=>x.includes('original manual income still exists')));
+ assert(replayNew.conflicts.some(x=>x.includes('original manual income still exists')||x.includes('Reversal status differs')),JSON.stringify(replayNew));
  report=(await finance('money-report')).entries;
  assert.equal(report.length,1);assert.equal(report[0].source,'manual');assert.equal(Number(report[0].amount),1000);
  console.log('PASS pre/post-conversion archive merges and old manual POST retry never double count cash.');

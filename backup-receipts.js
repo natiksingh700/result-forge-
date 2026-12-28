@@ -76,7 +76,29 @@ async function reconcileBackupReceipt(c,email,table,row,archiveConflicts){
   importedReceiptNumber({receipt_no:receipt},type);
   const old=await findImportedReceipt(c,email,type,receipt);
   if(!old)return null;
-  if(isDeepStrictEqual(canonicalReceipt(type,old),canonicalReceipt(type,row))&&!(type==='uniform'&&old.uniform_item&&row.uniform_item&&String(old.uniform_item).toLowerCase()!==String(row.uniform_item).toLowerCase()))return {skipped:true};
+  // An unsigned fee import intentionally accepts only limited receipt identity
+  // fields and creates no version snapshots. Recover missing historical
+  // metadata from this verified signed backup, but never replace a conflicting
+  // identity, amount, payment date, allocation, or an existing version.
+  const imported=!old.request_key&&Array.isArray(old.receipt_versions)&&old.receipt_versions.length===0;
+  const merged={...old,student_snapshot:old.student_snapshot};
+  if(imported&&old.student_snapshot&&row.student_snapshot){
+   merged.student_snapshot={...old.student_snapshot};
+   for(const key of ['father','school','receiver'])if(!Object.hasOwn(merged.student_snapshot,key)&&Object.hasOwn(row.student_snapshot,key))merged.student_snapshot[key]=row.student_snapshot[key];
+  }
+  if(isDeepStrictEqual(canonicalReceipt(type,merged),canonicalReceipt(type,row))&&!(type==='uniform'&&old.uniform_item&&row.uniform_item&&String(old.uniform_item).toLowerCase()!==String(row.uniform_item).toLowerCase())){
+   const versions=imported&&Array.isArray(row.receipt_versions)?row.receipt_versions:[];
+   const requestKey=imported?row.request_key??null:old.request_key;
+   if(imported&&requestKey){
+    const args=[email,old.student_id,requestKey,old.id];
+    if(table==='extra_fee_payments')args.push(type);
+    if((await c.query('SELECT 1 FROM '+table+' WHERE user_email=$1 AND student_id=$2 AND request_key=$3 AND id<>$4'+(table==='extra_fee_payments'?' AND fee_type=$5':''),args)).rowCount)return {conflict:label+' (original request ID belongs to a different receipt; review manually)'};
+   }
+   if(imported&&(!isDeepStrictEqual(old.student_snapshot,merged.student_snapshot)||versions.length||requestKey)){
+    await c.query('UPDATE '+table+' SET student_snapshot=$3::jsonb,receipt_versions=$4::jsonb,request_key=$5 WHERE user_email=$1 AND id=$2',[email,old.id,JSON.stringify(merged.student_snapshot),JSON.stringify(versions),requestKey]);
+   }
+   return {skipped:true};
+  }
   return {conflict:label+' (existing receipt has different details; review manually)'};
  }catch(e){
   if(e.status!==400)throw e;
