@@ -35,6 +35,12 @@
             month: 'short',
             year: '2-digit',
         });
+    const salaryPeriodLabel = (value) => {
+        const raw=String(value||'');
+        if(/^\d{4}-(0[1-9]|1[012])$/.test(raw))return new Date(raw+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'})+' ('+raw+')';
+        if(/^\d{4}-\d{2}-\d{2}$/.test(raw))return dateLabel(raw)+' ('+raw+')';
+        return raw;
+    };
     const timeLabel = (time) => {
         const [h, m] = time.split(':');
         return (Number(h) % 12 || 12) + ':' + m + (Number(h) >= 12 ? ' PM' : ' AM');
@@ -378,7 +384,7 @@
         salaries = [],
         payroll = [], automaticSalaryPayments=[];
     const period = $('salaryPeriod'), workPeriod=$('salaryWorkPeriod');
-    let selectedWorkPeriod='', salaryViewMode='', periodModeManual=false;
+    let selectedWorkPeriod='', salaryViewMode='', periodModeManual=false, monthlyPeriodPinned=false, cashDateTouched=false;
     period.value = receiptToday().slice(0, 7);
     function openFolder(row, month) {
         if(!row||!folder||key(row)!==key(folder)||row.kind!==folder.kind) {selectedWorkPeriod='';salaryViewMode='';}
@@ -594,7 +600,7 @@
         const scope=isDate?selectedWorkPeriod:period.value;
         const {labels,values,rows,setting,unallocated,unallocatedNet}=salarySummary(folder,scope);
         const due=dueRows.find(x=>key(x)===key(folder)&&x.period===scope);
-        $('salaryTypeSummary').textContent=isDate?'Date-wise wages · '+dateLabel(scope):setting.amount===null?'Salary not set':'Monthly recurring salary';
+        $('salaryTypeSummary').textContent=isDate?'Date-wise wages · '+dateLabel(scope):setting.amount===null?'Salary not set':'Monthly recurring salary · '+salaryPeriodLabel(scope);
         if(due)$('salaryTypeSummary').append(' ',dueBadge(due.due));
         $('salaryPeriodHint').textContent=isDate?'Salary and payments for this work date, including same-day general payments unless excluded.':'Full salary period, including all dated and whole-month payments.';
         $('salaryAllocationHint').hidden=!(isDate&&unallocated.length);
@@ -624,7 +630,7 @@
             return block;
         }));
         $('salaryRows').replaceChildren(...rows.map(r=>{
-            const btn=element('button',join([r.date,r.period.length===10?'Work date '+dateLabel(r.period):'Whole month',r.autoSalary?'Other salary paid (automatic)':payLabels[r.payKind],rupees(r.amount),r.mode,r.notes]));
+            const btn=element('button',join([r.date,r.period.length===10?'Work date '+dateLabel(r.period):salaryPeriodLabel(r.period),r.autoSalary?'Other salary paid (automatic)':payLabels[r.payKind],rupees(r.amount),r.mode,r.notes]));
             btn.onclick=()=>salaryDetail(r);
             return btn;
         }));
@@ -769,7 +775,7 @@
             const fields = [
                 caption(e),
                 e.admission,
-                e.period,
+                salaryPeriodLabel(e.period),
                 payLabels[e.payKind],
                 e.purpose,
                 expenseTransaction(e)?expenseName(e):'',
@@ -827,7 +833,7 @@
             if(row.source==='manual')info.append(element('small',transferLine(row),'mr-transfer-line'));
             const metadata = join([
                 payLabels[row.payKind] === row.purpose ? '' : payLabels[row.payKind],
-                row.period,
+                row.payKind?salaryPeriodLabel(row.period):row.period,
                 expenseTransaction(row)?expenseName(row):'',
                 row.mode,
                 row.receipt || row.reference,
@@ -870,7 +876,7 @@
             ['To',row.source==='manual'?transferParties(row).to:''],
             ['Admission ID', row.admission],
             ['Type', payLabels[row.payKind]],
-            ['Salary period', row.period],
+            ['Salary period', salaryPeriodLabel(row.period)],
             ['Salary allocation', automaticSalaryPayments.some(r=>r.id===row.id)&&row.source==='manual'?'Date-wise salary · '+dateLabel(row.date)+' (automatic)':row.salaryExcluded?'Excluded from date-wise salary':''],
             ['Purpose', row.purpose],
             ['Expense category',expenseTransaction(row)?expenseName(row):''],
@@ -907,7 +913,7 @@
     }
     function edit(row) {
         linkedOther=null;form.reset();form.elements.name.readOnly=form.elements.staffRef.readOnly=false;
-        periodModeManual=!!row;
+        periodModeManual=!!row;monthlyPeriodPinned=!!row;cashDateTouched=!!row;
         selected = row || {
             name: isPersonFolder()?folder.name:'',
             staffRef: isPersonFolder()?folder.staffRef:'',
@@ -1122,6 +1128,7 @@
                 }
             }
             values.payKind ||= '';
+            if(values.payKind&&values.payPeriodMode!=='date'&&!monthlyPeriodPinned)values.period=String(values.date||'').slice(0,7);
             values.salaryExcluded=!values.payKind&&form.elements.salaryExcluded.checked&&!form.elements.salaryExcluded.disabled;
             if(values.payKind&&values.payPeriodMode==='date'){
                 if(!values.payWorkDate)return showError('Choose the work date this salary payment applies to.');
@@ -1327,24 +1334,41 @@
         if(daily&&!workDate.value&&!selected?.source)
             workDate.value=isPersonFolder()&&selectedWorkPeriod?selectedWorkPeriod:preferredWorkDate(person);
         if(daily&&workDate.value)form.elements.period.value=workDate.value.slice(0,7);
+        if(payrollEntry&&!daily&&!monthlyPeriodPinned&&form.elements.date.value)form.elements.period.value=form.elements.date.value.slice(0,7);
+        syncSalaryMonthHint();
     }
+    function syncSalaryMonthHint(){
+        const month=form.elements.period.value,dateMonth=form.elements.date.value.slice(0,7),hint=$('reportSalaryMonthHint');
+        if(!month){hint.textContent='Select the salary month.';return;}
+        const mismatch=dateMonth&&month!==dateMonth;
+        hint.textContent=salaryPeriodLabel(month)+(mismatch?' · Payment date is in '+salaryPeriodLabel(dateMonth)+'. This amount will apply only to the selected salary month.':monthlyPeriodPinned?' · Selected salary month.':' · Automatically follows the actual payment date.');
+        $('reportUsePaymentMonth').hidden=!monthlyPeriodPinned&&!mismatch;
+    }
+    $('reportUsePaymentMonth').onclick=()=>{monthlyPeriodPinned=false;form.elements.period.value=form.elements.date.value.slice(0,7);syncPayPeriod(!!form.elements.payKind.value);};
+
     const syncReceiptTime=()=>window.rfReceiptTimeLimit(form.elements.date,form.elements.time,selected?.source?selected:null);
-    form.elements.date.addEventListener('change',syncReceiptTime);
+    form.elements.date.addEventListener('change',()=>{
+        cashDateTouched=true;
+        syncReceiptTime();
+        if(!monthlyPeriodPinned&&form.elements.payPeriodMode.value!=='date'&&form.elements.date.value)form.elements.period.value=form.elements.date.value.slice(0,7);
+        syncPayPeriod(!!form.elements.payKind.value);
+    });
     for(const event of ['focus','input','change'])form.elements.time.addEventListener(event,syncReceiptTime);
     function syncDateToPeriod(){
         // New transactions default to the chosen work date. Editing the allocation
         // of a saved payment must not change its actual transaction date.
         if(selected?.source)return;
-        if(form.elements.payPeriodMode.value==='date'&&form.elements.payWorkDate.value)
-            form.elements.date.value=actualDate(form.elements.payWorkDate.value);
-        else form.elements.date.value=actualDate(dateInMonth(form.elements.date.value,form.elements.period.value));
-        syncReceiptTime();
+        if(form.elements.payPeriodMode.value==='date'&&form.elements.payWorkDate.value){
+            if(!cashDateTouched)form.elements.date.value=actualDate(form.elements.payWorkDate.value);
+        }else if(!monthlyPeriodPinned&&form.elements.date.value)form.elements.period.value=form.elements.date.value.slice(0,7);
+        syncReceiptTime();syncSalaryMonthHint();
     }
-    form.elements.period.addEventListener('change',()=>{syncPayPeriod(!!form.elements.payKind.value);syncDateToPeriod();});
+    // Explicit salary month overrides the default but never changes the cash date.
+    form.elements.period.addEventListener('change',()=>{monthlyPeriodPinned=true;syncPayPeriod(!!form.elements.payKind.value);syncSalaryMonthHint();});
     form.elements.payPeriodMode.addEventListener('change',()=>{periodModeManual=true;syncPayPeriod(!!form.elements.payKind.value);syncDateToPeriod();});
     form.elements.payWorkDate.addEventListener('change',()=>{periodModeManual=true;syncDateToPeriod();});
     form.elements.payKind.addEventListener('change',()=>{
-        if(form.elements.payKind.value&&!selected?.source)syncDateToPeriod();
+        if(form.elements.payKind.value){syncPayPeriod(true);if(!selected?.source)syncDateToPeriod();}
     });
     // Match known staff automatically, while keeping an explicit General entry available for reimbursements.
     form.elements.name.addEventListener('change',()=>{
@@ -1477,7 +1501,7 @@
             e.admission,
             e.staffRef,
             payLabels[e.payKind],
-            e.period,
+            salaryPeriodLabel(e.period),
             expenseTransaction(e)?expenseName(e):'',
             e.source==='manual'?transferParties(e).from:'',
             e.source==='manual'?transferParties(e).to:'',
@@ -1519,9 +1543,9 @@
             periods.set(key(folder)+scope,{...folder,period:scope});
         }
         const salary = [['Staff', 'Salary period (month or work date)', 'Salary', 'Net advances', 'Net salary paid', 'Balance', 'Salary type / work dates']];
-        for (const e of periods.values()) {
+        for (const e of [...periods.values()].sort((a,b)=>caption(a).localeCompare(caption(b))||a.period.localeCompare(b.period))) {
             const t = salarySummary(e, e.period);
-            salary.push([caption(e), e.period, ...t.values.slice(0, 3), t.labels[3] + ' ' + t.values[3], t.setting.type==='datewise'?t.setting.dailyRows.map(r=>r.period+' '+rupees(r.amount)).join('; ')||'Date-wise: no dates':'Monthly recurring']);
+            salary.push([caption(e), salaryPeriodLabel(e.period), ...t.values.slice(0, 3), t.labels[3] + ' ' + t.values[3], t.setting.type==='datewise'?t.setting.dailyRows.map(r=>r.period+' '+rupees(r.amount)).join('; ')||'Date-wise: no dates':'Monthly recurring']);
         }
         return { school, subtitle, summary, header, rows, ledgers, salary };
     }
@@ -1598,7 +1622,7 @@
                         e.purpose,
                         e.source==='manual'?transferLine(e):'',
                         payLabels[e.payKind],
-                        e.period,
+                        salaryPeriodLabel(e.period),
                         e.mode,
                         sourceLabel(e),
                         e.receipt,
