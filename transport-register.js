@@ -153,7 +153,7 @@
   const g=groups().find(x=>x.id===route),btn=$('saveTransportRate'),amount=$('transportFeeAmount');
   amount.value=amount.value.trim().replace(/,/g,'');if(saving||!g||!amount.value||!amount.reportValidity())return;
   saving=true;btn.disabled=true;
-  try{const result=await request('route-fee',{method:'PUT',body:JSON.stringify({routeKey:g.key,year,basis:$('transportFeeBasis').value,rate:amount.value.trim().replace(/,/g,''),months:Number($('transportFeeMonths').value)})});await load(true);set('transportRouteStatus','Route fee saved. '+result.initialized+' missing student opening balance(s) and monthly plan(s) filled. Existing manual balances and charges preserved.');window.dispatchEvent(new Event('resultForge:activity-updated'));}
+  try{const result=await request('route-fee',{method:'PUT',body:JSON.stringify({routeKey:g.key,year,basis:$('transportFeeBasis').value,rate:amount.value.trim().replace(/,/g,''),months:Number($('transportFeeMonths').value)})});await load(true);set('transportRouteStatus','Route fee saved. '+result.initialized+' new opening balance(s) initialized. Route-managed opening balances follow this rate and each student’s selected chargeable months. Manual balances preserved.');window.dispatchEvent(new Event('resultForge:activity-updated'));}
   catch(e){set('transportRouteStatus',e.message);}finally{saving=false;btn.disabled=false;}
  };
  $('backTransportRoutes').onclick=()=>{route=null;render();};

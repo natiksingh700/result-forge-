@@ -777,6 +777,8 @@
                             </div>
                         </div>
                         <fieldset class="student-transport"><legend>Uses school transport?</legend><div class="student-transport-choices"><label><input type="radio" name="dbTransport" value="yes" required> Yes</label><label><input type="radio" name="dbTransport" value="no" required checked> No</label></div></fieldset>
+                        <div id="dbTransportStartField" class="form-group hidden" hidden><label for="dbTransportStartMonth">Transport Start Month</label><select id="dbTransportStartMonth" disabled><option value="">Choose the first chargeable month</option></select><small>Choose when this pupil actually began using transport. No month is assumed automatically.</small></div>
+                        <p id="dbTransportStartExisting" class="mr-hint hidden" hidden>To correct a saved transport start month, open Transportation Fee → student's Payment History.</p>
                         <div class="form-group"><label for="dbAdmissionStatus">Admission status (this academic session)</label><select id="dbAdmissionStatus"><option value="new">New admission — add one-time admission fee</option><option value="continuing">Continuing student — no admission fee</option></select><small id="dbAdmissionHint">Select Continuing Student for an existing pupil entering the database.</small></div>
                         <div class="form-group"><label for="dbAdmissionDate">Actual admission date</label><input id="dbAdmissionDate" type="date"><small>Required for new admissions. An existing date may be corrected, but cannot be cleared or moved past earlier fee records. Leave blank only for older unknown dates.</small></div>
                         <footer>
@@ -1579,10 +1581,10 @@
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
     <script src="result-publication-ui.js?v=2"></script><script src="staff-marks-ui.js?v=4"></script><script src="feature-access.js?v=7"></script><script src="school-state.js?v=2"></script><script src="results.js?v=4"></script>
-    <script src="document.js?v=2.66.12"></script>
+    <script src="document.js?v=2.66.13"></script>
     <script src="fee-request.js?v=2"></script>
-    <script src="fee-ledger.js?v=1.22"></script>
-    <script src="transport-register.js?v=11"></script>
+    <script src="fee-ledger.js?v=1.23"></script>
+    <script src="transport-register.js?v=12"></script>
     <script src="supply-ui.js?v=11"></script><script src="extra-fee-register.js?v=20"></script>
     <script src="activity-history.js?v=1.2"></script>
     <script src="money-report.js?v=30"></script>

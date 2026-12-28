@@ -128,7 +128,11 @@ function monthlyBalances(year,plan,payments=[],discounts=[]){
 // Cash belongs to the physical route on the payment date/time, irrespective of
 // the billing month rule. User payment timestamps are India time to the minute.
 function receiptRoute(events,date,time,fallback){
- const ts=Date.parse(date+'T'+time+':59+05:30'),next=byTime(events).find(e=>new Date(e.changed_at).getTime()>ts);
+ const sorted=byTime(events),ts=Date.parse(date+'T'+time+':59+05:30'),first=sorted[0];
+ // An explicit initial setup is a verified billing start, not an inferred
+ // transport-off period up to the date the administrator entered the data.
+ if(first?.to_state?.initialStart===true&&date.slice(0,7)>=first.effective_month&&ts<new Date(first.changed_at).getTime())return first.to_state.name||fallback;
+ const next=sorted.find(e=>new Date(e.changed_at).getTime()>ts);
  return next?next.from_state?.name||'':fallback;
 }
 module.exports={indiaDay,effectiveMonth,sessionMonths,billingPlan,splitOpeningBalance,completePlanTotal,applyMonthlyOverrides,monthlyBalances,allocateMonthlyCash,sourceMonth,receiptOrder,receiptRoute};

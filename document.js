@@ -1751,12 +1751,29 @@ document.addEventListener('DOMContentLoaded', async () => {
     const admissionStatusInput=document.getElementById('dbAdmissionStatus');
     const updateAdmissionDateRequired=()=>{const existing=currentDbState.find(s=>String(s.id)===String(editingStudentId.value));admissionDateInput.required=!!existing?.admissionDate||(admissionStatusInput.value==='new'&&(!existing||existing.admissionYearStart!==existing.academicYearStart));};
     admissionStatusInput.addEventListener('change',updateAdmissionDateRequired);
+    const transportStartField=document.getElementById('dbTransportStartField'),transportStartSelect=document.getElementById('dbTransportStartMonth');
+    const selectedTransport=()=>addStudentForm.querySelector('[name=dbTransport]:checked')?.value==='yes';
+    function syncTransportStart(reset=false){
+        const existing=currentDbState.find(s=>String(s.id)===String(editingStudentId.value)),active=selectedTransport(),show=active&&!existing?.usesTransport&&!existing?.academicCompleted;
+        transportStartField.hidden=!show;transportStartField.classList.toggle('hidden',!show);transportStartSelect.disabled=!show;transportStartSelect.required=show;
+        const existingHint=document.getElementById('dbTransportStartExisting');existingHint.hidden=!(active&&existing?.usesTransport);existingHint.classList.toggle('hidden',existingHint.hidden);
+        if(!show)return;
+        const date=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+        const year=existing?.academicYearStart??(Number(date.slice(0,4))-(date.slice(5,7)<'04'?1:0)),floor=admissionDateInput.value.slice(0,7),old=reset?'':transportStartSelect.value;
+        const months=Array.from({length:12},(_,i)=>{const m=i+4;return (Number(year)+Math.floor((m-1)/12))+'-'+String((m-1)%12+1).padStart(2,'0');}).filter(m=>!floor||m>=floor);
+        const signature=months.join(',');
+        if(transportStartSelect.dataset.signature!==signature||reset){transportStartSelect.replaceChildren(new Option('Choose the first chargeable month',''),...months.map(m=>new Option(new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}),m)));transportStartSelect.dataset.signature=signature;transportStartSelect.value=months.includes(old)?old:'';}
+    }
+    for(const radio of addStudentForm.querySelectorAll('[name=dbTransport]'))radio.addEventListener('change',()=>syncTransportStart(true));
+    admissionDateInput.addEventListener('change',()=>syncTransportStart());
+    const readTransportStart=()=>transportStartSelect.disabled?{}:{transportStartMonth:transportStartSelect.value};
     const updateAdmissionDateMax=()=>{admissionDateInput.max=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());};
     document.getElementById('newStudent').addEventListener('click', () => {
         updateAdmissionDateMax();
         addStudentForm.reset();
         setCategoryChoice();
         editingStudentId.value = '';
+        syncTransportStart(true);
         document.getElementById('dbAdmissionStatus').disabled=false;
         updateAdmissionDateRequired();
         for(const radio of addStudentForm.querySelectorAll('[name=dbTransport]'))radio.required=true;
@@ -1790,6 +1807,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         panId: (document.getElementById('dbPanId').value || '').trim().toUpperCase(),
                         academicYearStart:currentDbState.find(x=>String(x.id)===String(editingId))?.academicYearStart,
                         usesTransport:addStudentForm.querySelector('[name=dbTransport]:checked')?addStudentForm.querySelector('[name=dbTransport]:checked').value==='yes':undefined,
+                        ...readTransportStart(),
                         admissionDate:admissionDateInput.value||null,
                         newAdmission:document.getElementById('dbAdmissionStatus').value==='new'
                     };
@@ -1827,6 +1845,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     admissionDate:admissionDateInput.value||null,
                         newAdmission:document.getElementById('dbAdmissionStatus').value==='new',
                     usesTransport:addStudentForm.querySelector('[name=dbTransport]:checked')?.value==='yes',
+                    ...readTransportStart(),
                     classSection: document.getElementById('dbClass').value,
                     studentName: document.getElementById('dbStudentName').value,
                     fatherName: document.getElementById('dbFatherName').value,
@@ -1903,6 +1922,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 admission.value=student.admissionYearStart!=null&&student.admissionYearStart===student.academicYearStart?'new':'continuing';
                 admission.disabled=!!student.academicCompleted||(student.admissionYearStart!=null&&student.admissionYearStart<student.academicYearStart);
                 editingStudentId.value = String(student.id);
+                syncTransportStart(true);
                 editingRosterVersion=currentRosterVersion;
                 updateAdmissionDateRequired();
                 if (addStudentSubmit) addStudentSubmit.innerHTML = '<i class="ph ph-floppy-disk"></i> Update Student';
