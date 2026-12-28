@@ -64,7 +64,7 @@ async function validateStartMonth(c,email,sid,start,value){
  if(typeof value!=='string'||!billing.sessionMonths(start).includes(value))
   throw Object.assign(bad('Select a transport start month within this academic session.'),{studentValidation:true});
  const profile=(await c.query('SELECT admission_date::text AS date FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[email,sid])).rows[0];
- if(profile?.date&&value<profile.date.slice(0,7))throw Object.assign(bad('Transport cannot start before the student’s admission month.'),{studentValidation:true});
+ if(profile?.date&&value<profile.date.slice(0,7))throw Object.assign(bad('Admission date is '+profile.date+'. Transport cannot start before '+profile.date.slice(0,7)+'.'),{studentValidation:true});
  try{await school.validateFeeAllocation(c,email,sid,yearLabel(start),value.slice(5));}
  catch(e){throw Object.assign(e,{studentValidation:true});}
  return value;
@@ -79,7 +79,7 @@ function startInformation(start,s,events,yearRow,custom){
  else if(first&&!firstActivation(first))reason='This session has an established route/service history. Its initial start cannot be changed automatically.';
  else if(custom||yearRow?.opening_balance_source==='manual'||yearRow&&!yearRow.opening_balance_source&&Number(yearRow.opening_balance)>0)reason='A manual opening balance or custom monthly fee is already saved. Review the manual plan before changing its start.';
  else if(!min||min>max)reason='No eligible transport month remains.';
- return {month,min,max,eventId:firstActivation(first)?first.id:null,canEdit:!reason,reason,explicit:!!first?.to_state?.initialStart};
+ return {month,min,max,admission_date:s.admission_date||null,eventId:firstActivation(first)?first.id:null,canEdit:!reason,reason,explicit:!!first?.to_state?.initialStart};
 }
 function initialRouteSetup(events,state){
  return events.length>0&&events.every(e=>!e.from_state?.key&&(!e.to_state?.key||e.to_state.key===state.key)&&
@@ -489,7 +489,9 @@ function install(route,writeAuditEvent){
     (y.route_auto_split&&plan?.filter(r=>r.configured&&!r.beforeAdmission&&!r.serviceDisabled).length)||
     (rate?.basis==='monthly'?Number(rate.months):Number(rate?.annual_split_months||12));
    if(total!==null){y.annual_fee=total;y.fee_configured=true;y.billing_months=plan;}
-   y.opening_max_months=eligibleTransportMonths(start,s.admission_date,y.billing_months||[]).length;
+   y.admission_date=s.admission_date||null;
+   y.opening_eligible_months=eligibleTransportMonths(start,s.admission_date,y.billing_months||[]);
+   y.opening_max_months=y.opening_eligible_months.length;
    y.transport_start=startInformation(start,s,y.route_changes,y,!!entries.length);
    y.monthly_balances=billing.monthlyBalances(start,plan,ps.rows.filter(p=>Number(p.academic_year.slice(0,4))===start),ds.rows.filter(d=>Number(d.academic_year.slice(0,4))===start));
   }
@@ -526,7 +528,7 @@ function install(route,writeAuditEvent){
   const start=yearStart(y.academic_year),count=monthCount(requested);
   const profile=(await c.query('SELECT admission_date::text AS admission_date FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[email,s.id])).rows[0];
   const plan=y.billing_months||[],available=eligibleTransportMonths(start,profile?.admission_date,plan);
-  let split;try{split=billing.splitOpeningBalance(start,amount,count,available);}catch(e){throw bad(e.message);}
+  let split;try{split=billing.splitOpeningBalance(start,amount,count,available);}catch(e){throw bad(e.message+(profile?.admission_date?' Admission date: '+profile.admission_date+'; months before admission cannot be charged.':'')+' Eligible transport months: '+(available.join(', ')||'none')+'.');}
   // Explicit opening-balance allocation replaces previously customized month
   // charges for this session; all receipts, discounts and routes stay intact.
   await c.query(`INSERT INTO transport_ledger_month_charges(user_email,student_id,academic_year,month,amount)

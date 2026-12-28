@@ -19,7 +19,7 @@ async function call(path,m='GET',body,auth=token,status){const r=await fetch(bas
  await call('students/'+late.id,'PATCH',{...late,usesTransport:true,transportStartMonth:months[0]},token,400);
  await call('students/'+late.id,'PATCH',{...late,usesTransport:true,transportStartMonth:jan});
  const get=async id=>(await call('transport-ledger/'+id)).years[0],correct=async(id,month)=>{const d=await get(id);return call('transport-ledger/'+id+'/transport-start/'+ay,'PUT',{effectiveMonth:month,expectedMonth:d.transport_start.month,expectedEventId:d.transport_start.eventId,confirm:true});};
- y=await get(late.id);assert.equal(y.opening_max_months,3);assert.equal(Number(y.opening_balance),1200);assert.equal(y.transport_start.min,july);
+ y=await get(late.id);assert.equal(y.opening_max_months,3);assert.equal(Number(y.opening_balance),1200);assert.equal(y.transport_start.min,july);assert.equal(y.admission_date,july+'-01');assert.deepEqual(y.opening_eligible_months,months.slice(9));
  await correct(late.id,july);y=await get(late.id);assert.equal(y.opening_max_months,9);assert.equal(Number(y.opening_balance),3600);assert.equal(y.transport_start.month,july);assert(y.billing_months.filter(m=>m.month>=july).every(m=>m.amount===400));
  await call('students/'+browser.id,'PATCH',{...browser,usesTransport:true,transportStartMonth:jan});y=await get(browser.id);assert.equal(y.opening_max_months,3);assert.equal(Number(y.opening_balance),1200);
  await rate(450);y=await get(fresh.id);assert.equal(Number(y.opening_balance),5400);assert(y.billing_months.every(m=>m.amount===450));assert.equal((await call('transport-ledger/'+fresh.id)).payments[0].receipt_no,pay.receipt_no);
@@ -37,10 +37,12 @@ async function call(path,m='GET',body,auth=token,status){const r=await fetch(bas
  await p.click('#navFeeSectionBtn');await p.click('#navShowTransportBtn');await p.waitForSelector('#transportRouteGrid [data-transport-route="route:north route"]');await p.click('[data-transport-route="route:north route"]');
  await p.locator('#transportTableBody tr[data-student-id="'+browser.id+'"]').getByRole('button',{name:'Payment History'}).click();await p.waitForSelector('[data-year="'+ay+'"]');
  assert((await p.locator('#feeLedgerView').innerText()).includes('3 eligible months'));
- await p.locator('[data-edit-opening="'+ay+'"]').click();assert.equal(await p.locator('#rfOpeningBalanceMonths option').count(),3);assert.equal(await p.inputValue('#rfOpeningBalanceMonths'),'3');
+ await p.locator('[data-edit-opening="'+ay+'"]').click();assert.equal(await p.locator('#rfOpeningBalanceMonths option').count(),3);assert.equal(await p.inputValue('#rfOpeningBalanceMonths'),'3');assert((await p.locator('#rfOpeningAdmissionReason').innerText()).includes('Admission date is not recorded'));assert((await p.locator('#rfOpeningTransportReason').textContent()).includes('Maximum 3 chargeable'));
  await p.getByRole('button',{name:'Change Transport Start Month'}).click();await p.selectOption('#rfTransportStartMonth',months[0]);await p.getByRole('button',{name:'Save Transport Start Month'}).click();await p.waitForSelector('#rfTransportStartDialog',{state:'hidden'});await p.waitForFunction(()=>document.querySelector('#feeLedgerView').textContent.includes('12 eligible months'));
  y=await get(browser.id);assert.equal(y.transport_start.month,months[0]);assert.equal(y.opening_max_months,12);assert.equal(Number(y.opening_balance),5400);
  await p.locator('[data-edit-opening="'+ay+'"]').click();assert.equal(await p.locator('#rfOpeningBalanceMonths option').count(),12);assert.equal(await p.inputValue('#rfOpeningBalanceMonths'),'12');await p.getByRole('button',{name:'Cancel',exact:true}).click();
+ await p.evaluate(async id=>{await window.openStudentFeeLedger({id,studentName:'July Admission'},'transport');},late.id);await p.waitForSelector('[data-year="'+ay+'"]');await p.locator('[data-edit-opening="'+ay+'"]').click();
+ assert.equal(await p.locator('#rfOpeningBalanceMonths option').count(),9);const message=await p.locator('#rfOpeningAdmissionReason').innerText();assert(message.includes('1 July '+year));assert(message.includes('April '+year+' – June '+year));assert(message.includes('9 months'));await p.getByRole('button',{name:'Cancel',exact:true}).click();
  assert.deepEqual(errors,[]);console.log('PASS browser mandatory start month on add; 3 eligible month dropdown corrected to 12 from opening dialog, route opening auto-updates.');
  }finally{await b.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
