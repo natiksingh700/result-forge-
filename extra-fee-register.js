@@ -15,6 +15,8 @@ const api=async(path,method='GET',body)=>{
  const idempotent=method==='PUT'||method==='POST'&&(path==='material/catalog'||path.endsWith('/payments')&&!!body?.requestId);
  return window.rfFeeRequest('/api/extra-fees/'+path,{method,headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken'),'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)},{idempotent,onRetry:()=>{if(path==='material/catalog'&&method==='POST')$('materialCatalogStatus').textContent='Connection interrupted. Reconnecting…';else status('Connection interrupted. Reconnecting…',method!=='GET');}});
 };
+const supplies=window.RFSupplyUI?.create($('extraSupplyPanel'),async(path,method='GET',body)=>window.rfFeeRequest('/api'+path,{method,headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken'),'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)},{idempotent:method==='PUT'||!!body?.requestId}),()=>{load(true);if(selected)loadHistory(true);});
+$('extraSupplyOpen').onclick=()=>{if(!supplies||type==='exam')return;if(!$('extraSupplyPanel').hidden){supplies.reset();return;}supplies.configure([type],true);$('extraSupplyPanel').scrollIntoView({block:'nearest'});};
 const title=()=>({uniform:'Uniform Fee',exam:'Examination Fee',material:'Material Fee'})[type];
 let materialCatalog=[{name:'Books',items:[]}],catalogSeq=0;
 const labelFor=p=>type==='uniform'?'Size '+p.uniform_size+' × '+p.quantity:type==='material'?p.material_category+' · '+p.material_item+' × '+p.quantity:termName(p.exam_term);
@@ -31,6 +33,8 @@ function termCell(info){
  if(info.amount!==null)td.append(create('div','Fee '+money(info.amount)));
  td.append(makeDueBadge(info));return td;
 }
+const uniformDue=s=>s.uniformAmount==null?null:Math.max(0,Math.round((Number(s.uniformAmount)-Number(s.paid))*100)/100);
+const uniformBadge=s=>{const due=uniformDue(s);return create('span',due==null?'No issued balance':due>0?'DUE '+money(due):'Paid',due>0?'rf-fee-due-pulse':'rf-fee-term-state');};
 const materialDue=s=>s.openingBalance==null?null:Math.max(0,Math.round((Number(s.openingBalance)-Number(s.materialPaid))*100)/100);
 function materialBalanceBadge(s){
  const due=materialDue(s);return create('span',due==null?'Opening balance not set':due>0?'DUE '+money(due):'Paid',due>0?'rf-fee-due-pulse':'rf-fee-term-state');
@@ -57,31 +61,31 @@ function renderMaterialFolders(){
 }
 function render(){
  const visible=rows(),head=create('tr');
- for(const name of type==='material'?['Admission no.','Student','Opening Balance','Paid (all materials)','Due']:type!=='exam'?['Admission no.','Student','Purchases','Quantity','Total collected']:['Admission no.','Student','Half Yearly','Yearly','Total collected'])head.append(create('th',name));
+ for(const name of type==='material'?['Admission no.','Student','Opening Balance','Paid (all materials)','Due']:type!=='exam'?['Admission no.','Student','Receipts','Quantity','Total collected','Issued amount / Due']:['Admission no.','Student','Half Yearly','Yearly','Total collected'])head.append(create('th',name));
  $('extraFeeHead').replaceChildren(head);const body=$('extraFeeRows');body.replaceChildren();
  for(const s of visible){
   const tr=create('tr');tr.dataset.extraStudent=s.id;
   const name=create('td'),btn=create('button',type==='material'?'Open student':'Payment History','btn-secondary');btn.type='button';btn.style.cssText='margin-top:6px;padding:6px 10px;font-size:12px';btn.onclick=()=>openStudent(s);
   name.append(create('strong',s.name),create('div','Class: '+(s.class||'Unknown historical class')+(s.archived?' · Deleted student · Archived receipts':s.former?' · Former student':'')),btn);
   if(type==='material'){const due=create('td');due.append(materialBalanceBadge(s));tr.append(create('td',s.admission||'—'),name,create('td',s.openingBalance==null?'Not set':money(s.openingBalance)),create('td',money(s.materialPaid)),due);}
-  else tr.append(create('td',s.admission||'—'),name,...(type!=='exam'?[create('td',String(s.count)),create('td',String(s.quantity))]:[termCell(s.terms['half-yearly']),termCell(s.terms.yearly)]),create('td',money(s.paid)));
+  else {tr.append(create('td',s.admission||'—'),name,...(type!=='exam'?[create('td',String(s.count)),create('td',String(s.uniformIssuedQuantity??s.quantity))]:[termCell(s.terms['half-yearly']),termCell(s.terms.yearly)]),create('td',money(s.paid)));if(type==='uniform'){const td=create('td');if(s.uniformAmount!=null)td.append(create('div',money(s.uniformAmount)));td.append(uniformBadge(s));tr.append(td);}}
   body.append(tr);
  }
- if(!visible.length){const tr=create('tr'),td=create('td','No matching students.');td.colSpan=5;tr.append(td);body.append(tr);}
+ if(!visible.length){const tr=create('tr'),td=create('td','No matching students.');td.colSpan=type==='uniform'?6:5;tr.append(td);body.append(tr);}
  $('extraStudentCount').textContent=visible.length;$('extraFeeCollected').textContent=money(visible.reduce((n,s)=>n+Math.round(s.paid*100),0)/100);
- const due=visible.reduce((n,s)=>n+(type==='material'?Math.round(Number(materialDue(s)||0)*100):Math.round(termDue(s.terms['half-yearly'])*100)+Math.round(termDue(s.terms.yearly)*100)),0)/100;
- $('extraExamDueCard').classList.toggle('hidden',!['exam','material'].includes(type));$('extraExamDueCard').querySelector('.stat-label').textContent=type==='material'?'Material Fee Due':'Examination Fee Due';$('extraExamDueTotal').textContent=money(due);$('extraExamDueTotal').classList.toggle('rf-fee-due-pulse',due>0);renderMaterialFolders();
+ const due=visible.reduce((n,s)=>n+(type==='material'?Math.round(Number(materialDue(s)||0)*100):type==='uniform'?Math.round(Number(uniformDue(s)||0)*100):Math.round(termDue(s.terms['half-yearly'])*100)+Math.round(termDue(s.terms.yearly)*100)),0)/100;
+ $('extraExamDueCard').classList.toggle('hidden',!['exam','material','uniform'].includes(type));$('extraExamDueCard').querySelector('.stat-label').textContent=type==='material'?'Material Fee Due':type==='uniform'?'Uniform Fee Due':'Examination Fee Due';$('extraExamDueTotal').textContent=money(due);$('extraExamDueTotal').classList.toggle('rf-fee-due-pulse',due>0);renderMaterialFolders();
  $('extraExamEarlierSession').classList.toggle('hidden',type!=='exam');$('extraExamSessionInput').max=String(start(day()));
 }
-async function load(){
- const v=++seq;status('Loading students…');
+async function load(silent=false){
+ const v=++seq;if(!silent)status('Loading students…');
  try{
   const category=type==='material'?$('materialCategory').value:'';
-  const result=await api(type+'/register?year='+year.slice(0,4)+(category?'&category='+encodeURIComponent(category):''));if(v!==seq)return;data=result;year=result.year;
+  const result=await api(type+'/register?year='+year.slice(0,4)+(category?'&category='+encodeURIComponent(category):''));if(v!==seq)return;if(silent&&JSON.stringify(result)===JSON.stringify(data))return;data=result;year=result.year;
   $('extraFeeYear').replaceChildren(...result.years.map(y=>new Option(y+(y===current()?' (current)':''),y)));$('extraFeeYear').value=year;
   const cls=$('extraFeeClass'),old=cls.value;cls.replaceChildren(new Option('All classes',''),...[...new Set(result.students.map(s=>s.class).filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).map(c=>new Option(c,c)));cls.value=[...cls.options].some(o=>o.value===old)?old:'';
   render();status('');if(selected){selected=data.students.find(s=>s.id===selected.id)||selected;renderStudent();}
- }catch(e){if(v===seq)status(e.message);}
+ }catch(e){if(v===seq&&!silent)status(e.message);}
 }
 const syncReceiptTime=()=>window.rfReceiptTimeLimit(form.elements.paymentDate,form.elements.paymentTime);
 form.elements.paymentDate.addEventListener('change',syncReceiptTime);
@@ -99,6 +103,7 @@ function renderStudent(){
  $('extraFeeStudent').textContent=selected.name;$('extraFeeStudentMeta').textContent='Class: '+(selected.class||'Unknown historical class')+' · '+year+' · Collected '+money(type==='material'?selected.materialPaid:selected.paid)+(selected.archived?' · Archived receipts (mode correction only)':'');
  $('extraExamAmounts').classList.toggle('hidden',type!=='exam'||selected.archived||selected.former&&year===current());
  $('materialOpeningPanel').classList.toggle('hidden',type!=='material');
+ $('uniformSupplyBalance').classList.toggle('hidden',type!=='uniform');if(type==='uniform'){$('uniformSupplyBalance').replaceChildren(create('strong','Issued amount: '+(selected.uniformAmount==null?'Not set':money(selected.uniformAmount))),create('span','Paid: '+money(selected.paid)),uniformBadge(selected));}
  if(type==='material'){
   if(!materialDirty)$('materialOpeningAmount').value=selected.openingBalance??'';
   $('materialSaveOpening').disabled=!!selected.archived||selected.former&&year===current()||saving;
@@ -236,8 +241,9 @@ form.onsubmit=async e=>{
 };
 window.openExtraFeeRegister=t=>{
  const user=sessionStorage.getItem('currentUser');if(account!==user||type!==t){account=user;year=current();data={students:[]};materialCatalog=[{name:'Books',items:[]}];$('materialCategory').value='';}
- type=t;materialClass=null;catalogSeq++;closeStudent();view.classList.remove('hidden');$('materialCatalogPanel').classList.toggle('hidden',type!=='material');if(type==='material'){renderCatalog();loadCatalog();}$('extraFeeTitle').textContent=title();$('extraFeeHint').textContent=type==='uniform'?'All students in one list. Enter the numerical size, quantity and actual amount for each purchase. No fixed fee.':type==='material'?'Open a class, select a student, set a material opening balance and record payments. No monthly folders.':'All students in one list. Half Yearly and Yearly examination fees are tracked separately for each academic session.';
+ type=t;supplies?.reset();$('extraSupplyOpen').classList.toggle('hidden',type==='exam');materialClass=null;catalogSeq++;closeStudent();view.classList.remove('hidden');$('materialCatalogPanel').classList.toggle('hidden',type!=='material');if(type==='material'){renderCatalog();loadCatalog();}$('extraFeeTitle').textContent=title();$('extraFeeHint').textContent=type==='uniform'?'All students in one list. Enter the numerical size, quantity and actual amount for each purchase. No fixed fee.':type==='material'?'Open a class, select a student, set a material opening balance and record payments. No monthly folders.':'All students in one list. Half Yearly and Yearly examination fees are tracked separately for each academic session.';
  $('extraFeeSearch').value='';$('extraFeeClass').value='';render();load();
 };
 window.addEventListener('focus',()=>{if(active()&&!saving){load();if(selected)loadHistory();}});
+setInterval(()=>{if(active()&&!document.hidden&&!saving&&!materialDirty&&!examDirty){load(true);if(selected)loadHistory(true);}},15000);
 })();

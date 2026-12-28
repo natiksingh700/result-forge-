@@ -719,7 +719,9 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
     });
     require('./transport-data').install(route,writeAuditEvent);
     require('./regular-late-fee').install(route,writeAuditEvent);
-    require('./extra-fee-data').install(route,writeAuditEvent);
+    const extraFees=require('./extra-fee-data').install(route,writeAuditEvent);
+    app.locals.supplyRecords=require('./school-supply').service(extraFees.recordPayment,writeAuditEvent);
+    require('./school-supply').installAdmin(route,app.locals.supplyRecords);
     require('./school-backup')(route, secret, writeAuditEvent);
 }
 module.exports = { assertImportStudent, importedStudentSnapshot,migration, install, normalizeFeePayment:normalize, money, dateOK, dobOK, birthBeforeAdmission, yearOK, tidy, transaction, ensureAcademicYear, currentAcademicYear, academicYearForDate, todayInIndia, validateStudentReceipt, validateFeeAllocation, reportFolderKey, folderArchiveSchema, cashbookNameSchema };

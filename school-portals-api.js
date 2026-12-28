@@ -104,7 +104,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  function seal(pass,email,role,id){const iv=crypto.randomBytes(12),c=crypto.createCipheriv('aes-256-gcm',key,iv);c.setAAD(Buffer.from(aad(email,role,id)));return [iv,c.update(pass,'utf8'),c.final(),c.getAuthTag()].map(b=>b.toString('base64url')).join('.');}
  function open(payload,email,role,id){const [iv,a,b,tag]=payload.split('.').map(x=>Buffer.from(x,'base64url')),d=crypto.createDecipheriv('aes-256-gcm',key,iv);d.setAAD(Buffer.from(aad(email,role,id)));d.setAuthTag(tag);return Buffer.concat([d.update(Buffer.concat([a,b])),d.final()]).toString('utf8');}
  const getMember=async(db,email,role,id)=>{
-  if(role==='staff')return (await db.query(`SELECT p.id,p.name,p.staff_code,p.role AS designation,p.secondary_role AS secondary_designation,r.roll_number FROM staff_attendance_people p JOIN portal_roll_numbers r ON r.user_email=p.user_email AND r.role='staff' AND r.member_id=p.id WHERE p.user_email=$1 AND p.id=$2 AND NOT p.archived`,[email,id])).rows[0];
+  if(role==='staff')return (await db.query(`SELECT p.id,p.name,p.staff_code,p.role AS designation,p.secondary_role AS secondary_designation,p.record_modules,r.roll_number FROM staff_attendance_people p JOIN portal_roll_numbers r ON r.user_email=p.user_email AND r.role='staff' AND r.member_id=p.id WHERE p.user_email=$1 AND p.id=$2 AND NOT p.archived`,[email,id])).rows[0];
   return (await db.query(`SELECT s.id,s."studentName" AS name,s."fatherName" AS father,s."motherName" AS mother,s."classSection" AS class_section,s.dob,s.address,
    coalesce(NULLIF(btrim(s."resultData"::jsonb->>'mobileNumber'),''),NULLIF(btrim(s."resultData"::jsonb->>'mobile'),''),NULLIF(btrim(s."resultData"::jsonb->>'mobileNo'),''),NULLIF(btrim(s."resultData"::jsonb->>'phone'),''),NULLIF(btrim(s."resultData"::jsonb->>'phoneNumber'),''),NULLIF(btrim(s."resultData"::jsonb->>'contactNumber'),''),NULLIF(btrim(s."resultData"::jsonb->>'parentMobileNumber'),''),'') AS phone,coalesce(s."resultData"::jsonb->>'admitCardNo','') AS admission,p.start_year
    FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND s.id=$2 AND NOT p.completed`,[email,id])).rows[0];
@@ -368,6 +368,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  }
  const memberRoute=(method,path,handler,allowChange=false)=>app[method]('/api/portal'+path,respond(async req=>{const i=await identity(req);if(i.must_change&&!allowChange)throw fail('Change your temporary password first.',403);const feature=platform.memberFeature(path);if(feature&&i.locked.includes(feature))throw platform.lockedError(feature);return handler(i,req);}));
  require('./staff-marks').install({pool,admin,memberRoute,classes,subjectsFor,rollSync});
+ require('./school-supply').installMember({pool,memberRoute,service:app.locals.supplyRecords});
  require('./result-publication').install({pool,admin,memberRoute,classes,rollSync});
  app.post('/api/portal/resume',respond(async(req,res)=>{
   const role=req.body?.role;if(!roleOK(role))throw fail('Invalid portal role.');
@@ -527,7 +528,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   if(i.role!=='student')throw fail('Student access required.',403);
   if(Object.keys(req.query||{}).length)throw fail('Payment history is available only for your own account.',400);
   const params=[i.user_email,i.member_id];
-  const [payments,transport,examFees,transportMonths,materialFees]=await Promise.all([
+  const [payments,transport,examFees,transportMonths,materialFees,uniformFees]=await Promise.all([
    pool.query(`SELECT 'regular' AS category,CAST(id AS text) AS id,academic_year,payment_date,payment_time,amount,payment_mode,receipt_no,
         CASE WHEN payment_component='late_fee' THEN 'Late Fee' ELSE NULL END::text AS item,created_at FROM fee_ledger_payments WHERE user_email=$1 AND student_id=$2
      UNION ALL SELECT 'transport',CAST(id AS text),academic_year,payment_date,payment_time,amount,payment_mode,receipt_no,
@@ -551,11 +552,11 @@ function install(app,{pool,dbReady,requireAuth,secret}){
       GREATEST(f.amount-COALESCE(SUM(p.amount),0),0) AS due
       FROM material_fee_balances f LEFT JOIN extra_fee_payments p ON p.user_email=f.user_email AND p.student_id=f.student_id
       AND p.fee_type='material' AND p.academic_year=f.academic_year WHERE f.user_email=$1 AND f.student_id=$2
-      GROUP BY f.academic_year,f.amount ORDER BY f.academic_year DESC`,params)
+      GROUP BY f.academic_year,f.amount ORDER BY f.academic_year DESC`,params),require('./school-supply').uniformBalances(pool,i.user_email,i.member_id)
   ]);
   const regularFees=await regularFeeBalances(i.user_email,i.member_id,payments.rows);
   const l=await platform.locks(pool,i.user_email);
-  return {locked:[...l],transportEnabled:!l.has('transport_fee')&&!!transport.rows[0]?.enabled,payments:payments.rows.filter(r=>!l.has(platform.feeFeatures[r.category])).map(({created_at,...row})=>row),examFees:l.has('exam_fee')?[]:examFees.rows,regularFees:l.has('regular_fee')?[]:regularFees,transportMonths:l.has('transport_fee')?[]:transportMonths,materialFees:l.has('material_fee')?[]:materialFees.rows,asOf:new Date().toISOString()};
+  return {locked:[...l],transportEnabled:!l.has('transport_fee')&&!!transport.rows[0]?.enabled,payments:payments.rows.filter(r=>!l.has(platform.feeFeatures[r.category])).map(({created_at,...row})=>row),examFees:l.has('exam_fee')?[]:examFees.rows,regularFees:l.has('regular_fee')?[]:regularFees,transportMonths:l.has('transport_fee')?[]:transportMonths,materialFees:l.has('material_fee')?[]:materialFees.rows,uniformFees:l.has('uniform_fee')?[]:uniformFees,asOf:new Date().toISOString()};
  });
  memberRoute('get','/subjects',async(i,req)=>{
   if(i.role!=='staff')throw fail('Staff access required.',403);
