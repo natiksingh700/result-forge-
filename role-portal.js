@@ -84,7 +84,7 @@ function renderAppNavigation(r){if(!inApp)return;const nav=$('rpAppNav'),tabs=ap
 }
 if(inApp)window.RFAndroidBack=()=>{if(token&&appView!=='home'){chooseAppView('home');return true;}return false;};
 function render(r){
- dash=r;const m=r.member;$('rpDashboard').dataset.role=r.role;
+ dash=r;window.rfCalendar.set(r.academicStartMonth);const m=r.member;$('rpDashboard').dataset.role=r.role;
  $('rpTopLabel').textContent=r.role==='staff'?'Staff workspace':'Student workspace';
  $('rpDashboardKicker').textContent=r.role==='staff'?'STAFF WORKSPACE':'STUDENT WORKSPACE';
  $('rpDashboardHeading').textContent=r.role==='staff'?'Teaching dashboard':'My student dashboard';
@@ -133,7 +133,7 @@ function renderFees(){
  const regularOptions=regularYears.flatMap(y=>{
   const start=Number(y.academic_year.slice(0,4)),byMonth=new Map((y.late_fee_months||[]).map(m=>[m.month,m]));
   return Array.from({length:12},(_,i)=>{
-   const m=(start+Math.floor((i+3)/12))+'-'+String((i+3)%12+1).padStart(2,'0'),charge=byMonth.get(m);
+   const m=window.rfCalendar.months(start)[i],charge=byMonth.get(m);
    if(charge)return {...charge,academic_year:y.academic_year};
    const paid=activeRows.filter(p=>p.category==='regular'&&p.item!=='Late Fee'&&p.academic_year?.slice(0,4)===String(start)&&(p.billing_month||String(p.payment_date).slice(0,7))===m).reduce((n,p)=>n+Math.round(Number(p.amount)*100),0)/100;
    return {month:m,academic_year:y.academic_year,installment:null,regular_paid:paid,regular_due:null,late_fee:0,late_paid:0,late_due:0};

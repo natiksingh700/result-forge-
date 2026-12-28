@@ -225,6 +225,7 @@
         <button type="submit" id="rfSaveSchoolProfile" class="btn-primary" disabled>Save school details</button>
       </form>
       <p id="rfSchoolProfileStatus" role="status"></p><small>PAN is school account information only, not a student PAN/PEN or a printed document field.</small></section>
+      <section class="rf-account-card"><h3>Academic Session</h3><p>Choose the first month of the school year. All academic fees, results and class promotions follow this calendar.</p><form id="rfAcademicCalendarForm"><label>Session starts in<select name="startMonth" disabled></select></label><button name="save" type="submit" class="btn-primary" disabled>Save academic session</button></form><p id="rfAcademicCalendarStatus" role="status"></p></section>
       <details class="rf-account-card" id="rfFeeReminders"><summary>WhatsApp Fee Reminders (n8n)</summary>
       <p>Optional automation. Disabled until you configure your school's n8n workflow and approved WhatsApp template. Sends only to parents who gave consent, twice per month. Meta message charges may apply.</p>
       <p><a href="/download/fee-reminders-n8n.json" download="resultforge-whatsapp-fee-reminders.json">Download n8n workflow (inactive)</a> · Import into n8n and connect your school credentials.</p><p id="rfRemindStatus" role="status" aria-live="polite"></p><form id="rfRemindConfig">
@@ -1303,7 +1304,7 @@
                         <h3>Set route fee</h3><div class="form-row" style="align-items:end;">
                             <div class="form-group"><label for="transportFeeBasis">Fee basis</label><select id="transportFeeBasis"><option value="monthly">Monthly fee</option><option value="annual">Annual contract</option></select></div>
                             <div class="form-group"><label for="transportFeeAmount">Fee amount (₹)</label><input id="transportFeeAmount" type="text" inputmode="decimal" pattern="[0-9]+([.][0-9]{1,2})?" placeholder="0"></div>
-                            <div class="form-group" id="transportFeeMonthsLabel"><label for="transportFeeMonths">Chargeable months from April</label><select id="transportFeeMonths"></select></div>
+                            <div class="form-group" id="transportFeeMonthsLabel"><label for="transportFeeMonths">Chargeable months from session start</label><select id="transportFeeMonths"></select></div>
                             <button type="button" class="btn-primary" id="saveTransportRate">Save Route Fee</button>
                         </div><p id="transportRateHint" style="font-size:12px;color:var(--muted);"></p>
                     </div>
@@ -1581,20 +1582,21 @@
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
     <script src="result-publication-ui.js?v=2"></script><script src="staff-marks-ui.js?v=4"></script><script src="feature-access.js?v=7"></script><script src="school-state.js?v=2"></script><script src="results.js?v=4"></script>
-    <script src="document.js?v=2.66.13"></script>
+    <script src="academic-calendar-ui.js?v=1"></script>
+    <script src="document.js?v=2.66.14"></script>
     <script src="fee-request.js?v=2"></script>
-    <script src="fee-ledger.js?v=1.23"></script>
-    <script src="transport-register.js?v=12"></script>
-    <script src="supply-ui.js?v=11"></script><script src="extra-fee-register.js?v=20"></script>
+    <script src="fee-ledger.js?v=1.24"></script>
+    <script src="transport-register.js?v=13"></script>
+    <script src="supply-ui.js?v=12"></script><script src="extra-fee-register.js?v=21"></script>
     <script src="activity-history.js?v=1.2"></script>
-    <script src="money-report.js?v=30"></script>
-    <script src="profit-loss.js?v=4"></script>
-    <script src="transfer-tools.js?v=1.28"></script>
+    <script src="money-report.js?v=31"></script>
+    <script src="profit-loss.js?v=5"></script>
+    <script src="transfer-tools.js?v=1.29"></script>
     <script src="gate-pass.js?v=2"></script>
     <script src="staff-attendance.js?v=26"></script>
     <script src="transfer-certificate.js?v=5"></script>
     <script src="school.js?v=4"></script>
-    <script src="payment-settings.js?v=3"></script>
+    <script src="payment-settings.js?v=4"></script>
     <script src="fee-reminders.js?v=1"></script>
     <script defer src="portal-admin.js?v=11"></script>
     <script src="app-layout.js?v=10"></script>

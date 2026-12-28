@@ -9,7 +9,7 @@ function effectiveMonth(now=new Date()){
  return (m===12?y+1:y)+'-'+String(m===12?1:m+1).padStart(2,'0');
 }
 function sessionMonths(year){
- return Array.from({length:12},(_,i)=>{const m=i+4;return (Number(year)+Math.floor((m-1)/12))+'-'+String((m-1)%12+1).padStart(2,'0');});
+ return require('./school-calendar').months(year);
 }
 const cents=n=>Math.round(Number(n||0)*100);
 const byTime=events=>[...events].sort((a,b)=>new Date(a.changed_at)-new Date(b.changed_at)||String(a.id).localeCompare(String(b.id)));

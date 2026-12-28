@@ -324,7 +324,7 @@ function install(route,writeAuditEvent){
     const amount=Number(row.amount),receipts=Number(row.receipts);route.paid=Math.round((route.paid+amount)*100)/100;route.receipts+=receipts;route.students.push({...person,paid:amount,receipts});
    }
   }
-  const discounts=(await c.query("SELECT student_id,SUM(amount) AS discount,json_agg(json_build_object('month',month,'amount',amount) ORDER BY CASE WHEN month<'04' THEN '1'||month ELSE '0'||month END) FILTER(WHERE amount>0) AS months FROM transport_ledger_month_discounts WHERE user_email=$1 AND left(academic_year,4)=$2 GROUP BY student_id",[email,String(year)])).rows;
+  const discounts=(await c.query("SELECT student_id,SUM(amount) AS discount,json_agg(json_build_object('month',month,'amount',amount) ORDER BY MOD(month::int-COALESCE((SELECT academic_start_month FROM user_settings WHERE email=$1),4)+12,12)) FILTER(WHERE amount>0) AS months FROM transport_ledger_month_discounts WHERE user_email=$1 AND left(academic_year,4)=$2 GROUP BY student_id",[email,String(year)])).rows;
   const overrideRows=(await c.query('SELECT student_id,month,amount FROM transport_ledger_month_charges WHERE user_email=$1 AND left(academic_year,4)=$2',[email,String(year)])).rows,overrideMap=new Map();
   for(const row of overrideRows){if(!overrideMap.has(row.student_id))overrideMap.set(row.student_id,[]);overrideMap.get(row.student_id).push(row);}
   const paid=new Map(payments.map(p=>[p.student_id,p])),disc=new Map(discounts.map(d=>[d.student_id,d]));

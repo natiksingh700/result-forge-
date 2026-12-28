@@ -18,7 +18,7 @@
             return {from:iso(y,m,1),to:iso(y,m,last),buckets:Array.from({length:last},(_,i)=>({id:iso(y,m,i+1),label:String(i+1),full:dateLabel(iso(y,m,i+1))}))};
         }
         const y=Number(year);if(!Number.isInteger(y)||y<1000||y>9998)return null;
-        const first=yearType==='academic'?4:1;
+        const first=yearType==='academic'?(typeof window==='undefined'?4:window.rfCalendar.month):1;
         const b=Array.from({length:12},(_,i)=>{
             const n=first+i,yy=y+Math.floor((n-1)/12),mm=(n-1)%12+1,start=iso(yy,mm,1);
             return {id:start.slice(0,7),label:new Date(start+'T00:00:00Z').toLocaleDateString('en-IN',{month:'short',timeZone:'UTC'}),full:dateLabel(start,true)};

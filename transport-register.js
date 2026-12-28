@@ -2,7 +2,7 @@
  'use strict';
  const $=id=>document.getElementById(id),view=$('transportRegisterView');
  const money=n=>(Number(n)||0).toLocaleString('en-IN',{style:'currency',currency:'INR',minimumFractionDigits:0,maximumFractionDigits:2});
- const cents=n=>Math.round((Number(n)||0)*100),currentMonth=()=>new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Asia/Kolkata'}).format(new Date()).slice(0,7),currentYear=()=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'numeric'}).formatToParts(new Date());return Number(p.find(x=>x.type==='year').value)-(Number(p.find(x=>x.type==='month').value)<4?1:0);};
+ const cents=n=>Math.round((Number(n)||0)*100),currentMonth=()=>new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Asia/Kolkata'}).format(new Date()).slice(0,7),currentYear=()=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'numeric'}).formatToParts(new Date());return Number(p.find(x=>x.type==='year').value)-(Number(p.find(x=>x.type==='month').value)<window.rfCalendar.month?1:0);};
  const node=(tag,text='',cls='')=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;};
  const set=(id,text)=>{$(id).textContent=text;};
  const seenKey=()=> 'resultForgeTransportSeen_'+sessionStorage.getItem('currentUser');
@@ -12,7 +12,7 @@
  let data={students:[],rates:[],year:currentYear(),currentYear:currentYear(),years:[currentYear()]},year=currentYear(),billingMonth=currentMonth(),route=null,seq=0,loaded=false,saving=false,account=null;
  const active=()=>!$('feeManagerView').classList.contains('hidden')&&$('navShowTransportBtn').getAttribute('aria-current')==='page';
  const request=(path,options={})=>window.rfFeeRequest('/api/transport-ledger/'+path,{...options,headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken'),'Content-Type':'application/json',...options.headers}},{idempotent:options.method==='PUT',onRetry:()=>set('transportRouteStatus','Connection interrupted. Reconnecting…')});
- const months=y=>Array.from({length:12},(_,i)=>(y+Math.floor((i+3)/12))+'-'+String((i+3)%12+1).padStart(2,'0'));
+ const months=y=>window.rfCalendar.months(y);
  const monthLabel=m=>new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'});
  const monthly=r=>r.monthly?.months?.find(m=>m.month===billingMonth);
  const balance=r=>{if(billingMonth){const m=monthly(r);return {net:cents(m?.net),paid:cents(m?.paid),due:cents(m?.due),configured:!!m?.configured};}const net=Math.max(0,cents(r.feeAmount)-cents(r.discount)),paid=cents(r.paid);return {net,paid,due:Math.max(0,net-paid),configured:!!r.configured};};
@@ -77,7 +77,7 @@
  function rateHint(){
   const monthly=$('transportFeeBasis').value==='monthly';$('transportFeeMonthsLabel').classList.remove('hidden');
   const amount=Number($('transportFeeAmount').value)||0,count=Number($('transportFeeMonths').value)||12;
-  const base=monthly?'Monthly route fee per student: '+money(amount)+' · '+count+' chargeable months from April. Mid-month transfers keep the old charge for that month; the new rate starts next month.':'Annual route fee: '+money(amount)+' · '+count+' chargeable months from April · '+money(Math.floor(amount*100/count)/100)+'/month (final charge adjusts rounding).';
+  const base=monthly?'Monthly route fee per student: '+money(amount)+' · '+count+' chargeable months from '+window.rfCalendar.monthLabel(window.rfCalendar.month)+'. Mid-month transfers keep the old charge for that month; the new rate starts next month.':'Annual route fee: '+money(amount)+' · '+count+' chargeable months from April · '+money(Math.floor(amount*100/count)/100)+'/month (final charge adjusts rounding).';
   set('transportRateHint',base+' Saving fills missing opening balances and monthly plans for active students on this route only. Existing manual balances and monthly overrides are preserved.');
  }
  function renderDetail(g){

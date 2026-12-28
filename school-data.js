@@ -1,4 +1,5 @@
 'use strict';
+const calendar=require('./school-calendar');
 const staffFinance=require('./staff-finance');
 const crypto = require('node:crypto');
 const receiptIdentity=require('./receipt-identity');
@@ -17,7 +18,7 @@ const yearOK = (y) => {
 };
 const academicYearForDate = (date) => {
     if (!dateOK(date)) throw bad('Choose a valid payment date.');
-    const start = Number(date.slice(0, 4)) - (date.slice(5, 7) < '04' ? 1 : 0);
+    const start = calendar.startYear(date);
     return start + '-' + (start + 1);
 };
 // Cash receipts use the school's India calendar, independent of the server or browser timezone.
@@ -39,7 +40,7 @@ async function ensureAcademicYear(c, email, sid, year) {
 const onOrAfterSessionStart = (date, year) =>
     dateOK(date) &&
     yearOK(year) &&
-    date >= year.slice(0, 4) + '-04-01'; // Late receipts may settle an earlier session.
+    date >= calendar.startDate(year.slice(0,4)); // Late receipts may settle an earlier session.
 const money = (x) => ['string','number'].includes(typeof x) && /^\d{1,10}(\.\d{1,2})?$/.test(String(x));
 const tidy = (s) =>
     String(s || '')
@@ -93,7 +94,7 @@ async function validateFeeAllocation(c,email,sid,year,month=null) {
     if(profile?.admission_year!=null&&start<Number(profile.admission_year)||
        profile?.admission_date&&start<Number(academicYearForDate(profile.admission_date).slice(0,4)))
         throw bad('Fees and discounts cannot be configured for a session before this student was admitted.');
-    if(month!==null&&profile?.admission_date&&(start+(month<'04'?1:0))+'-'+month<profile.admission_date.slice(0,7))
+    if(month!==null&&profile?.admission_date&&(start+(Number(month)<calendar.month()?1:0))+'-'+month<profile.admission_date.slice(0,7))
         throw bad('Discount cannot be configured for a month before this student was admitted.');
 }
 

@@ -5,7 +5,7 @@ const modes=['Cash','UPI','Bank Transfer','Cheque','Card','Other'];
 const money=n=>Number(n||0).toLocaleString('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2,minimumFractionDigits:0});
 const create=(tag,text='',cls='')=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;};
 const day=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-const start=d=>Number(d.slice(0,4))-(d.slice(5,7)<'04'?1:0);
+const start=d=>window.rfCalendar.startYear(d);
 const current=()=>start(day())+'-'+(start(day())+1);
 const termName=t=>t==='half-yearly'?'Half Yearly':'Yearly';
 const active=()=>!$('feeManagerView').classList.contains('hidden')&&!view.classList.contains('hidden');
@@ -94,8 +94,8 @@ const syncReceiptTime=()=>window.rfReceiptTimeLimit(form.elements.paymentDate,fo
 form.elements.paymentDate.addEventListener('change',syncReceiptTime);
 for(const event of ['focus','input','change'])form.elements.paymentTime.addEventListener(event,syncReceiptTime);
 function resetForm(){
- form.reset();requestId=crypto.randomUUID();const today=day(),chosen=type==='exam'||year===current()?today:year.slice(5)+'-03-31';form.elements.paymentDate.value=chosen;
- form.elements.paymentDate.min=year.slice(0,4)+'-04-01';form.elements.paymentDate.max=type==='exam'?today:[today,year.slice(5)+'-03-31'].sort()[0];
+ form.reset();requestId=crypto.randomUUID();const today=day(),chosen=type==='exam'||year===current()?today:window.rfCalendar.endDate(year);form.elements.paymentDate.value=chosen;
+ form.elements.paymentDate.min=window.rfCalendar.startDate(year);form.elements.paymentDate.max=type==='exam'?today:[today,window.rfCalendar.endDate(year)].sort()[0];
  form.elements.paymentTime.value=window.rfReceiptClock().time;syncReceiptTime();
  for(const [id,field,show] of [['extraSizeLabel','uniformSize',type==='uniform'],['extraQtyLabel','quantity',type!=='exam'],['extraMaterialCategoryLabel','materialCategory',type==='material'],['extraMaterialItemLabel','materialItem',type==='material'],['extraTermLabel','examTerm',type==='exam']]){
   $(id).classList.toggle('hidden',!show);form.elements[field].disabled=!show;form.elements[field].required=show;

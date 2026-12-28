@@ -144,7 +144,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
         if(feeMonth!==undefined){
             if(typeof feeMonth!=='string'||!validDate(feeMonth+'-01'))return res.status(400).json({error:'Choose a valid fee month.'});
             try{
-                const year=Number(feeMonth.slice(0,4))-(feeMonth.slice(5)<'04'?1:0);
+                const year=require('./school-calendar').startYear(feeMonth+'-01');
                 const records=await pool.query(`SELECT 'school' AS kind,id::text,student_id,academic_year,receipt_no,billing_month,
                     to_char(payment_date,'YYYY-MM-DD') AS payment_date,payment_time,payment_mode,amount,
                     COALESCE(student_snapshot->>'name','Student '||student_id) AS name,rf_fee_class(user_email,student_id,academic_year,student_snapshot->>'class') AS class
