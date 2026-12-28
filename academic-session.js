@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS student_session_history (
  PRIMARY KEY(user_email,student_id,start_year)
 );
 ALTER TABLE student_session_profiles ADD COLUMN IF NOT EXISTS admission_date DATE;
+ALTER TABLE student_session_profiles ADD COLUMN IF NOT EXISTS admission_date_precision TEXT NOT NULL DEFAULT 'day' CHECK (admission_date_precision='day' OR (admission_date_precision='month' AND admission_date IS NOT NULL AND EXTRACT(DAY FROM admission_date)=1));
 ALTER TABLE student_session_history ADD COLUMN IF NOT EXISTS admission_prorated BOOLEAN NOT NULL DEFAULT FALSE;
 INSERT INTO student_session_profiles(user_email,student_id,start_year)
  SELECT user_email,id,EXTRACT(YEAR FROM (NOW() AT TIME ZONE 'Asia/Kolkata' - make_interval(months=>COALESCE((SELECT academic_start_month FROM user_settings WHERE email=students.user_email),4)-1)))::integer FROM students
@@ -155,16 +156,36 @@ function admissionDate(value, knownYear=null){
  return value;
 }
 const schoolError=message=>Object.assign(Error(message),{status:400,studentValidation:true});
-async function enroll(c,email,id,newAdmission,target=yearForDate(),date=undefined,importedYear=null){
+// Month precision stores the first day solely as a lower bound for academic
+// calculations. Exact historical dates are retained when the same month is submitted.
+function admissionInput(value,precision,previous=null){
+ const priorDate=previous?.admission_date??previous?.admissionDate??null;
+ const priorPrecision=previous?.admission_date_precision??previous?.admissionDatePrecision??'day';
+ if(precision!==undefined&&precision!==null&&!['day','month'].includes(precision))throw schoolError('Choose exact date or month and year.');
+ if(value===undefined)return {date:priorDate,precision:priorPrecision};
+ if(value===null||value==='')return {date:null,precision:'day'};
+ const isMonth=typeof value==='string'&&/^\d{4}-\d{2}$/.test(value);
+ const mode=precision??(isMonth?'month':value===priorDate?priorPrecision:'day');
+ if(mode==='month'){
+   if(typeof value!=='string'||!/^\d{4}-\d{2}(?:-01)?$/.test(value))throw schoolError('Enter a valid admission month and year.');
+   const month=value.slice(0,7),date=month+'-01';
+   if(!require('./school-data').dateOK(date))throw schoolError('Enter a valid admission month and year.');
+   if(priorDate?.slice(0,7)===month&&priorPrecision==='day')return {date:priorDate,precision:'day'};
+   return {date,precision:'month'};
+ }
+ if(isMonth)throw schoolError('Enter the exact admission date.');
+ return {date:value,precision:'day'};
+}
+async function enroll(c,email,id,newAdmission,target=yearForDate(),date=undefined,importedYear=null,precision=undefined){
  const knownYear=importedYear==null?(newAdmission?target:null):Number(importedYear);
  if(knownYear!==null&&(!Number.isInteger(knownYear)||knownYear<1000||knownYear>target||newAdmission&&knownYear!==target))
   throw schoolError('Choose a valid admission academic session.');
  if(newAdmission&&date!==undefined&&(date===null||date===''))throw schoolError('Actual admission date is required for a new admission.');
- date=admissionDate(date,knownYear);
+ const input=admissionInput(date,precision);date=admissionDate(input.date,knownYear);
  const previous=(await c.query('SELECT admission_year,admission_date::text FROM student_session_profiles WHERE user_email=$1 AND student_id=$2',[email,id])).rows[0];
  if(previous)throw Object.assign(schoolError('This student ID belongs to a previously deleted pupil. Restore their signed school backup, or add the new pupil with a new ID.'),{status:409});
  await validateAdmissionChange(c,email,id,null,{admission_year:knownYear,admission_date:date});
- await c.query(`INSERT INTO student_session_profiles(user_email,student_id,start_year,admission_year,admission_date) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,[email,id,target,knownYear,date]);
+ await c.query(`INSERT INTO student_session_profiles(user_email,student_id,start_year,admission_year,admission_date,admission_date_precision) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`,[email,id,target,knownYear,date,input.precision]);
 }
 // The exact date and academic allocation are two independent boundaries: a
 // later cash receipt may settle an older school year but never a pre-admission
@@ -214,21 +235,21 @@ async function validateAdmissionChange(c,email,id,previous,next){
  if(stricter(candidate.month,old.month)&&limits.first_discount_month&&candidate.month>limits.first_discount_month)
   throw schoolError('Admission date cannot be after an existing monthly fee discount for '+limits.first_discount_month+'. Review the fee history before changing it.');
 }
-async function setAdmission(c,email,id,isNew,date){
- const profile=(await c.query('SELECT start_year,admission_year,admission_date::text,completed FROM student_session_profiles WHERE user_email=$1 AND student_id=$2 FOR UPDATE',[email,id])).rows[0];
+async function setAdmission(c,email,id,isNew,date,precision){
+ const profile=(await c.query('SELECT start_year,admission_year,admission_date::text,admission_date_precision,completed FROM student_session_profiles WHERE user_email=$1 AND student_id=$2 FOR UPDATE',[email,id])).rows[0];
  if(!profile)return;
  let year=profile.admission_year;
  if(typeof isNew==='boolean'&&!profile.completed&&(year==null||year===profile.start_year)){
   if(!isNew)year=null;
   else if(!(await c.query('SELECT 1 FROM student_session_history WHERE user_email=$1 AND student_id=$2 LIMIT 1',[email,id])).rowCount)year=profile.start_year;
  }
- const raw=date===undefined?profile.admission_date:date;
+ const input=admissionInput(date,precision,profile),raw=input.date;
  if(year===profile.start_year&&profile.admission_year!==year&&!raw)throw schoolError('Actual admission date is required when changing to new admission.');
  // Unchanged legacy profile metadata need not pass new input rules.
  const value=raw===profile.admission_date&&year===profile.admission_year?raw:admissionDate(raw,year);
  const next={admission_year:year,admission_date:value};
  await validateAdmissionChange(c,email,id,profile,next);
- if(year!==profile.admission_year||value!==profile.admission_date)
-  await c.query('UPDATE student_session_profiles SET admission_year=$3,admission_date=$4 WHERE user_email=$1 AND student_id=$2',[email,id,year,value]);
+ if(year!==profile.admission_year||value!==profile.admission_date||input.precision!==profile.admission_date_precision)
+  await c.query('UPDATE student_session_profiles SET admission_year=$3,admission_date=$4,admission_date_precision=$5 WHERE user_email=$1 AND student_id=$2',[email,id,year,value,input.precision]);
 }
-module.exports={needsSync,schema,yearForDate,yearLabel,normalizeClass,nextClass,feeFor,feeForProfile,rolloverResult,ensure,enroll,setAdmission,admissionDate};
+module.exports={needsSync,schema,yearForDate,yearLabel,normalizeClass,nextClass,feeFor,feeForProfile,rolloverResult,ensure,enroll,setAdmission,admissionDate,admissionInput};

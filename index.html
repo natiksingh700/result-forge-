@@ -782,7 +782,10 @@
                         <div id="dbTransportStartField" class="form-group hidden" hidden><label for="dbTransportStartMonth">Transport Start Month</label><select id="dbTransportStartMonth" disabled><option value="">Choose the first chargeable month</option></select><small>Choose when this pupil actually began using transport. No month is assumed automatically.</small></div>
                         <p id="dbTransportStartExisting" class="mr-hint hidden" hidden>To correct a saved transport start month, open Transportation Fee → student's Payment History.</p>
                         <div class="form-group"><label for="dbAdmissionStatus">Admission status (this academic session)</label><select id="dbAdmissionStatus"><option value="new">New admission — add one-time admission fee</option><option value="continuing">Continuing student — no admission fee</option></select><small id="dbAdmissionHint">Select Continuing Student for an existing pupil entering the database.</small></div>
-                        <div class="form-group"><label for="dbAdmissionDate">Actual admission date</label><input id="dbAdmissionDate" type="date"><small>Required for new admissions. An existing date may be corrected, but cannot be cleared or moved past earlier fee records. Leave blank only for older unknown dates.</small></div>
+                        <div class="form-group"><label for="dbAdmissionPrecision">Admission information</label><select id="dbAdmissionPrecision"><option value="day">Exact admission date</option><option value="month">Month &amp; year only</option></select>
+                        <div id="dbAdmissionDateField"><label for="dbAdmissionDate">Exact admission date</label><input id="dbAdmissionDate" type="date"></div>
+                        <div id="dbAdmissionMonthField" hidden><label for="dbAdmissionMonth">Admission month &amp; year</label><input id="dbAdmissionMonth" type="month" disabled></div>
+                        <small>Required for new admissions. Choose month and year when the exact day is unknown. Fees still calculate from that month; an exact date is needed for a Transfer Certificate. An existing recorded date cannot be cleared or moved past earlier fee records.</small></div>
                         <footer>
                             <button type="button" id="cancelStudentEdit" class="btn-secondary">Cancel</button>
                             <button type="submit" class="btn-primary"><i class="ph ph-floppy-disk"></i> Save Student</button>
@@ -1431,7 +1434,7 @@
                                 <th>Discount (₹)</th>
                                 <th>Fee Paid (₹)</th>
                                 <th>Remaining (₹)</th>
-                                <th>Opening Balance (₹)</th>
+                                <th>Calculated Session Fee (₹)</th>
                             </tr>
                         </thead>
                         <tbody id="feeTableBody"></tbody>
@@ -1586,18 +1589,18 @@
     <script src="result-publication-ui.js?v=2"></script><script src="staff-marks-ui.js?v=4"></script><script src="feature-access.js?v=7"></script><script src="school-state.js?v=3"></script><script src="results.js?v=4"></script>
     <script src="academic-calendar-ui.js?v=1"></script>
     <script src="student-merge-ui.js?v=1"></script>
-    <script src="document.js?v=2.66.20"></script>
+    <script src="document.js?v=2.66.22"></script>
     <script src="fee-request.js?v=2"></script>
-    <script src="professional-receipt.js?v=2"></script><script src="fee-ledger.js?v=1.31"></script><script defer src="fee-office-ui.js?v=3"></script><script defer src="fee-dashboard.js?v=2.2"></script>
+    <script src="professional-receipt.js?v=2"></script><script src="fee-ledger.js?v=1.32"></script><script defer src="fee-office-ui.js?v=4"></script><script defer src="fee-dashboard.js?v=2.2"></script>
     <script src="transport-register.js?v=16"></script>
     <script src="supply-ui.js?v=12"></script><script src="extra-fee-register.js?v=22.1"></script>
     <script src="activity-history.js?v=1.3"></script>
     <script src="money-report.js?v=32"></script>
     <script src="profit-loss.js?v=5"></script>
-    <script src="transfer-preview.js?v=1"></script><script src="transfer-tools.js?v=1.31"></script>
+    <script src="transfer-preview.js?v=1"></script><script src="transfer-tools.js?v=1.32"></script>
     <script src="gate-pass.js?v=2"></script>
     <script src="staff-attendance.js?v=26"></script>
-    <script src="transfer-certificate.js?v=5"></script>
+    <script src="transfer-certificate.js?v=6"></script>
     <script src="school.js?v=4"></script>
     <script src="payment-settings.js?v=4"></script>
     <script src="fee-reminders.js?v=1"></script>

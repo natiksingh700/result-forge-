@@ -146,7 +146,7 @@
         const monthName=m?.month?new Date(m.month+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'short',year:'numeric',timeZone:'UTC'}):'';
         const cell=(label,value,kind='',metric='')=>'<span class="ledger-balance-cell '+kind+'" data-ledger-metric="'+metric+'"><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></span>';
         return '<div class="ledger-balance-grid" data-ledger-balance-summary="1">'+
-            (!monthCode?cell('Session opening balance',money(yearRecord.opening_balance),'opening','opening'):'')+
+            (!monthCode?cell('Calculated session fee',money(yearRecord.opening_balance),'opening','opening'):'')+
             cell((monthCode?'Monthly fee':'Monthly fee'+(monthName?' · '+monthName:''))+(ledgerType==='school'&&Number(yearRecord.admission_fee)>0&&(!yearRecord.admission_prorated||Number(m?.admission_charge)>0)?' (incl. admission)':''),amount==null?'Not set':money(amount),'','fee')+
             cell('Discount applied',discount==null?'—':money(discount),'discount','discount')+
             cell('Fee after discount',net==null?'Not set':money(net),'','net')+
@@ -168,8 +168,22 @@
         const session=window.rfCalendar.months(academicYear);
         if(!actual)return 'Admission date is not recorded. No months are excluded solely on the basis of admission.';
         const before=session.filter(m=>m<actual.slice(0,7)),eligible=session.filter(m=>m>=actual.slice(0,7));
-        const dateText=new Date(actual+'T12:00:00Z').toLocaleDateString('en-IN',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
-        return 'Admission date: '+dateText+'. '+(before.length?'Months before admission ('+fullMonthLabel(before[0])+' – '+fullMonthLabel(before.at(-1))+') cannot be set or charged. '+(eligible.length?'School fee months: '+fullMonthLabel(eligible[0])+' – '+fullMonthLabel(eligible.at(-1))+' ('+eligible.length+' months).':'No eligible months in this session.'):'Admission is on or before the start of this session; all 12 school fee months are eligible.');
+        const monthOnly=(y?.admission_date_precision||y?.transport_start?.admission_date_precision||record?.admissionDatePrecision||record?.admissionPrecision)==='month';
+        const dateText=monthOnly?fullMonthLabel(actual.slice(0,7)):new Date(actual+'T12:00:00Z').toLocaleDateString('en-IN',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
+        return (monthOnly?'Admission month: ':'Admission date: ')+dateText+(monthOnly?' (exact day not recorded). ':'. ')+(before.length?'Months before admission ('+fullMonthLabel(before[0])+' – '+fullMonthLabel(before.at(-1))+') cannot be set or charged. '+(eligible.length?'School fee months: '+fullMonthLabel(eligible[0])+' – '+fullMonthLabel(eligible.at(-1))+' ('+eligible.length+' months).':'No eligible months in this session.'):'Admission is on or before the start of this session; all 12 school fee months are eligible.');
+    }
+    function yearFeeNote(y,record,type){
+        const admission=admissionExplanation(y,record,y.academic_year),opening=money(y.opening_balance);
+        if(type==='transport'){
+            const eligible=y.opening_eligible_months||[],charged=(y.billing_months||[]).filter(m=>m.configured&&m.amount>0),rates=[...new Set(charged.map(m=>Number(m.amount)) )];
+            const manual=y.opening_balance_source==='manual'||(!y.automatic&&!y.opening_balance_source&&Number(y.opening_balance)>0);
+            return admission+' '+(y.transport_start?.month?'Transport start: '+fullMonthLabel(y.transport_start.month)+'. ':'')+(eligible.length?eligible.length+' eligible transport months: '+eligible.map(fullMonthLabel).join(', ')+'. ':'')+(manual?'Previously saved manual session fee '+opening+' is preserved.':!y.fee_configured&&!Number(y.opening_balance)?'Set the route fee to calculate the session fee automatically.':'Route fee calculates the session fee automatically: '+opening+(rates.length===1?' ('+charged.length+' charged months × '+money(rates[0])+')':'')+'.');
+        }
+        const p=y.admission_proration;
+        if(y.opening_balance_automatic===false)return admission+' Previously saved manual session fee '+opening+' is preserved.';
+        if(p?.prorationReview)return admission+' Review required: saved discount '+money(p.savedDiscount)+' exceeds the admission-based fee '+money(p.proposedOpening)+'. Existing session fee '+opening+' is preserved.';
+        if(p?.prorated)return admission+' Annual regular fee '+money(p.annualBase)+' ÷ 12 × '+p.eligibleMonths+' months = '+money(p.base)+' + '+money(p.admission)+' one-time admission fee = '+opening+'. The admission charge is included in the first eligible month. All other eligible months use the prorated regular fee.';
+        return admission+' Session fee '+opening+' is calculated automatically from the configured school fee.';
     }
     function startMonths(info){
         const months=[];if(!info?.min||!info?.max)return months;
@@ -222,9 +236,7 @@
                     esc(y.academic_year) +
                     '</strong><span class="fee-folder-meta">'+(ledgerType==='transport'?'Route: '+esc(y.route_name||'Not recorded')+' · Class: '+esc(y.class_section||'—')+' · Transport fee '+(y.billing_months?(()=>{const rates=[...new Set(y.billing_months.filter(m=>m.configured&&m.amount>0).map(m=>m.amount))];return rates.length===1?money(rates[0])+'/month':'Monthly plan (varies by month)';})():(y.fee_configured?'Annual contract '+money(y.annual_fee):'Not set'))+'<br>':'Class: '+esc(y.class_section||'Not recorded')+' · Regular '+(y.base_fee==null?'Not recorded':money(y.base_fee))+' · Admission '+(y.admission_fee==null?'Not recorded':money(y.admission_fee))+'<br>') +
                     forYear(y.academic_year).length +
-                    ' receipt(s)</span>'+monthSummary(y)+'</button><button type="button" class="btn-secondary" data-edit-opening="' +
-                    esc(y.academic_year) +
-                    '" style="margin-top:10px;padding:6px 10px;font-size:12px;">Edit Opening Balance</button>'+(ledgerType==='transport'&&y.transport_start?'<p class="fee-folder-meta" style="margin:8px 0 4px;">Transport start: '+esc(fullMonthLabel(y.transport_start.month))+' · '+esc(String(y.opening_max_months??12))+' eligible months</p><button type="button" class="btn-secondary" data-transport-start="'+esc(y.academic_year)+'" '+(y.transport_start.canEdit?'':'disabled title="'+esc(y.transport_start.reason)+'"')+'>Set Transport Start Month</button>':'')+'</div>',
+                    ' receipt(s)</span>'+monthSummary(y)+'</button><p class="ledger-month-explain" data-year-fee-note="'+esc(y.academic_year)+'">'+esc(yearFeeNote(y,student,ledgerType))+'</p>'+(ledgerType==='transport'&&y.transport_start?'<p class="fee-folder-meta" style="margin:8px 0 4px;">Transport start: '+esc(fullMonthLabel(y.transport_start.month))+' · '+esc(String(y.opening_max_months??12))+' eligible months</p><button type="button" class="btn-secondary" data-transport-start="'+esc(y.academic_year)+'" '+(y.transport_start.canEdit?'':'disabled title="'+esc(y.transport_start.reason)+'"')+'>Set Transport Start Month</button>':'')+'</div>',
             )
             .join('');
         root.innerHTML =
@@ -236,20 +248,20 @@
             esc(student.fatherName || '—') +
             '</p></div><button class="btn-primary" id="createLedgerYear"><i class="ph ph-folder-plus"></i> Add Another Academic Year</button></div><div class="stats-grid" style="margin-bottom:16px;"><div class="stat-card"><div class="stat-details"><span class="stat-label">Academic Years</span><span class="stat-value">' +
             years.length +
-            '</span></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Opening Balance</span><span class="stat-value">' +
+            '</span></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Calculated session fee</span><span class="stat-value">' +
             money(data.years.reduce((s, y) => s + Number(y.opening_balance || 0), 0)) +
             '</span></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Receipts Recorded</span><span class="stat-value">' +
             money(data.payments.reduce((s, p) => s + Number(p.amount || 0), 0)) +
             '</span></div></div><div class="stat-card"><div class="stat-details"><span class="stat-label">Actual Fee Paid (Receipts Only)</span><span class="stat-value">' +
             money(data.payments.filter(p=>ledgerType!=='school'||p.payment_component!=='late_fee').reduce((s, p) => s + Number(p.amount || 0), 0)) +
-            '</span></div></div></div><p style="font-size:12px;color:var(--text-muted);margin:-4px 0 14px;">Fee Paid is calculated only from recorded receipts. Opening Balance is kept separately and is never added to Fee Paid.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;">' +
+            '</span></div></div></div><p style="font-size:12px;color:var(--text-muted);margin:-4px 0 14px;">Set class or route fee once. The session fee is calculated automatically; actual receipts are separate.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;">' +
             (cards ||
                 '<div class="option-card" style="padding:22px;color:var(--text-muted);">The current academic year is created automatically when you open fee history.</div>') +
             '</div>';
         root.querySelector('#ledgerBackClass').onclick = backClass;
         if(student.archived){
             root.querySelector('#createLedgerYear').classList.add('hidden');
-            root.querySelectorAll('[data-edit-opening]').forEach(b=>b.classList.add('hidden'));
+
             const note=document.createElement('p');note.textContent='Archived student: original receipts remain available. Only payment-mode corrections are allowed.';root.prepend(note);
         }else root.querySelector('#createLedgerYear').onclick = createYear;
         root.querySelectorAll('[data-year]').forEach(
@@ -260,72 +272,7 @@
                 }),
         );
         root.querySelectorAll('[data-transport-start]').forEach(b=>b.onclick=()=>{const y=data.years.find(x=>x.academic_year===b.dataset.transportStart);if(y)openTransportStart(y);});
-        root.querySelectorAll('[data-edit-opening]').forEach(b=>{
-            b.onclick=()=>{
-                const academicYear=b.dataset.editOpening, current=data.years.find(y=>y.academic_year===academicYear);
-                const version=openVersion,type=ledgerType,record=student;
-                window.rfEditOpeningBalance(record,type,academicYear,current?.opening_balance||0,async saved=>{
-                    if(version===openVersion&&student?.id===record.id){
-                        const existing=data.years.find(y=>y.academic_year.slice(0,4)===saved.academic_year.slice(0,4));
-                        if(existing)Object.assign(existing,saved,{opening_balance_automatic:false});else data.years.push(saved);
-                        if(type==='transport')await refreshDerivedBalances();
-                        if(version!==openVersion)return;
-                        renderYears();
-                        const note=document.createElement('p');note.setAttribute('role','status');note.className='staffNotice';note.textContent='Opening balance saved for '+saved.academic_year+' · '+money(saved.opening_balance);root.prepend(note);
-                    }
-                },current?.opening_month_count,current);
-            };
-        });
     }
-    // Reusable, explicit save form, avoiding unreliable chained browser prompts.
-    window.rfEditOpeningBalance=(record,type,academicYear,balance,onSaved,defaultMonths,yearRecord)=>{
-        if(!record?.id||record.archived)return;
-        const prior=document.getElementById('rfOpeningBalanceDialog');
-        if(prior?.open)return;
-        prior?.remove();
-        const dialog=document.createElement('dialog');dialog.id='rfOpeningBalanceDialog';dialog.className='rf-portal-dialog';
-        const header=document.createElement('header'),title=document.createElement('h2');title.textContent='Edit Opening Balance';header.append(title);dialog.append(header);
-        const description=document.createElement('p');description.textContent=String(record.studentName||'Student')+' · '+academicYear;dialog.append(description);
-        if(type==='school'&&yearRecord?.admission_proration){const info=yearRecord.admission_proration,n=document.createElement('p');n.className='ledger-month-explain';n.textContent=info.prorationReview?'Review required: recorded discount '+money(info.savedDiscount)+' exceeds the proposed opening balance '+money(info.proposedOpening)+'. Existing charge is retained until the discount is reviewed.':'Annual regular fee '+money(info.annualBase)+' × '+info.eligibleMonths+'/12 = '+money(info.base)+' + admission '+money(info.admission)+' = '+money(info.proposedOpening)+'.';dialog.append(n);}
-        const admission=document.createElement('p');admission.id='rfOpeningAdmissionReason';admission.className='ledger-month-explain';admission.textContent=admissionExplanation(yearRecord,record,academicYear);dialog.append(admission);
-        const form=document.createElement('form');form.id='rfOpeningBalanceForm';
-        const label=document.createElement('label');label.textContent='Opening balance (₹)';
-        const input=document.createElement('input');input.id='rfOpeningBalanceInput';input.inputMode='decimal';input.required=true;input.autocomplete='off';input.value=String(Number(balance||0));label.append(input);form.append(label);
-        const count=document.createElement('select');count.id='rfOpeningBalanceMonths';
-        if(type==='transport'){
-            const monthsLabel=document.createElement('label');monthsLabel.textContent='Chargeable months';
-            const maximum=Math.max(0,Math.min(12,Number(yearRecord?.opening_max_months??12)));
-            for(let i=1;i<=maximum;i++)count.append(new Option(i+' month'+(i===1?'':'s'),String(i)));
-            count.value=maximum?String(Math.max(1,Math.min(maximum,Number(defaultMonths)||maximum))):'';
-            if(!maximum)count.disabled=true;
-            const allowed=document.createElement('small');const available=yearRecord?.opening_eligible_months;const first=yearRecord?.transport_start?.month;allowed.id='rfOpeningTransportReason';allowed.textContent='Transport start: '+fullMonthLabel(first)+'. Maximum '+maximum+' chargeable month(s) in this session.'+(Array.isArray(available)?' Eligible months: '+(available.map(fullMonthLabel).join(', ')||'None')+'. Months before admission or when transport was off cannot be charged.':'');monthsLabel.append(allowed);
-            if(yearRecord?.transport_start?.canEdit){const change=document.createElement('button');change.type='button';change.className='btn-secondary';change.textContent='Change Transport Start Month';change.onclick=()=>{dialog.close();openTransportStart(yearRecord);};form.append(change);}
-            monthsLabel.append(count);form.append(monthsLabel);
-        }
-        const note=document.createElement('p');
-        const preview=()=>{note.textContent=type==='transport'?(!Number(count.value)?'No chargeable months. Correct the transport start month first.':'Equal monthly fee: '+money(Math.floor(Number(input.value.replace(/,/g,''))*100/Number(count.value))/100)+' · Last month adjusts rounding. Saving replaces individual monthly charges for this session; receipts and discounts are unchanged.'):'Separate from Fee Paid. Saving does not add, delete or change any payment receipts.';};
-        input.addEventListener('input',preview);count.addEventListener('change',preview);preview();form.append(note);
-        const status=document.createElement('p');status.id='rfOpeningBalanceStatus';status.setAttribute('role','status');form.append(status);
-        const actions=document.createElement('div');actions.style.cssText='display:flex;gap:10px;flex-wrap:wrap';
-        const save=document.createElement('button');save.type='submit';save.className='btn-primary';save.textContent='Save Opening Balance';
-        const cancel=document.createElement('button');cancel.type='button';cancel.className='btn-secondary';cancel.textContent='Cancel';actions.append(save,cancel);form.append(actions);dialog.append(form);document.body.append(dialog);
-        let busy=false;cancel.onclick=()=>{if(!busy)dialog.close();};dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});dialog.addEventListener('close',()=>dialog.remove(),{once:true});
-        form.onsubmit=async e=>{
-            e.preventDefault();if(busy)return;
-            if(type==='transport'&&!Number(count.value)){status.textContent='Choose a valid transport start month first.';return;}
-            const raw=input.value.trim().replace(/,/g,'');
-            const amount=Number(raw);
-            if(!/^\d{1,10}(\.\d{1,2})?$/.test(raw)||!Number.isFinite(amount)||amount>100000000){status.textContent='Enter a valid non-negative amount, up to two decimal places.';return;}
-            busy=true;save.disabled=cancel.disabled=input.disabled=true;status.textContent='Saving…';
-            try{
-                const url=(type==='transport'?'/api/transport-ledger/':'/api/fee-ledger/')+encodeURIComponent(record.id)+'/years/'+encodeURIComponent(academicYear);
-                const result=await api(url,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({openingBalance:amount,...(type==='transport'?{chargeableMonths:Number(count.value)}:{})})});
-                busy=false;dialog.close();await onSaved?.(result.year);notifyActivity();
-                Promise.resolve(refreshRegister(type)).catch(()=>{});
-            }catch(error){status.textContent=error.message;busy=false;save.disabled=cancel.disabled=input.disabled=false;}
-        };
-        dialog.showModal();input.focus();input.select();
-    };
     async function createYear() {
         const today = receiptToday(),
             start = window.rfCalendar.startYear(today),
@@ -334,28 +281,11 @@
         if (!y) return;
         if (!/^\d{4}\s*[-–/]\s*\d{2,4}$/.test(y.trim()))
             return alert('Enter a valid academic year, e.g. 2026-27.');
-        let opening = 0;
-        if (!data.years.length) {
-            const v = prompt(
-                'Initial session fee before discounts and payments (₹). New receipts will be recorded separately. Enter 0 if there is no verified opening balance:',
-                '0',
-            );
-            if (v === null) return;
-            opening = Number(v.replace(/,/g, ''));
-            if (!Number.isFinite(opening) || opening < 0 || opening > 100000000)
-                return alert('Invalid opening balance.');
-        }
-        let chargeableMonths;
-        if(ledgerType==='transport'&&opening>0){
-            const v=prompt('How many chargeable months should the opening balance be divided into? (1–12)','12');
-            if(v===null)return;chargeableMonths=Number(v);
-            if(!Number.isInteger(chargeableMonths)||chargeableMonths<1||chargeableMonths>12)return alert('Choose 1–12 chargeable months.');
-        }
         try {
             await api(ledgerPath() + encodeURIComponent(student.id) + '/years', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ academicYear: y.trim(), openingBalance: opening,...(chargeableMonths?{chargeableMonths}:{}) }),
+                body: JSON.stringify({ academicYear: y.trim(), automatic:true }),
             });
             await load();
             renderYears();
@@ -525,7 +455,7 @@
             entries.length +
             ' fee allocation(s) · Total adjusted ' +
             money(entries.reduce((s, p) => s + Number(p.amount || 0), 0)) +(ledgerType==='school'&&ledgerYear?.late_fee_rules?.length?' · Regular receipts '+money(entries.filter(p=>p.payment_component!=='late_fee').reduce((s,p)=>s+Number(p.amount),0))+' · Late fee receipts '+money(entries.filter(p=>p.payment_component==='late_fee').reduce((s,p)=>s+Number(p.amount),0)):'')+
-            '</p></div><div class="ledger-opening-banner">Session opening balance: <strong>'+money(ledgerYear?.opening_balance)+'</strong> · Separate from monthly fee and receipts</div>'+balanceMarkup+cashHistory(year,month)+(late?'<p>Record money received after '+esc(sessionEnd())+' for this older academic session. The actual receipt date is used in View Report and Loss &amp; Profit.</p>':'<div class="option-card" style="padding:16px;margin-bottom:16px;"><h3>Monthly Discount</h3><form id="ledgerDiscountForm" style="display:flex;align-items:end;gap:12px;flex-wrap:wrap;"><div class="form-group" style="flex:1;min-width:180px;margin:0;"><label>Discount recorded in ' +
+            '</p></div><div class="ledger-opening-banner">Calculated session fee: <strong>'+money(ledgerYear?.opening_balance)+'</strong> · Separate from monthly fee and receipts</div>'+balanceMarkup+cashHistory(year,month)+(late?'<p>Record money received after '+esc(sessionEnd())+' for this older academic session. The actual receipt date is used in View Report and Loss &amp; Profit.</p>':'<div class="option-card" style="padding:16px;margin-bottom:16px;"><h3>Monthly Discount</h3><form id="ledgerDiscountForm" style="display:flex;align-items:end;gap:12px;flex-wrap:wrap;"><div class="form-group" style="flex:1;min-width:180px;margin:0;"><label>Discount recorded in ' +
             m[0] +
             ' (₹)</label><small>Recorded discount can be applied to other eligible months; the breakdown above shows the applied amount.</small><input type="number" name="discount" min="0" max="100000000" step="0.01" value="' +
             esc((data.discounts.find((x) => x.academic_year === year && x.month === month) || {}).amount || 0) +

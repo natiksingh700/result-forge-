@@ -10,7 +10,7 @@ const dateOK = (s) =>
     new Date(s).toISOString().slice(0, 10) === s;
 const normalizedDob = value=>String(value??'').trim().replace(/^(\d\d)[/. -](\d\d)[/. -](\d{4})$/,'$3-$2-$1');
 const dobOK = value=>!value||(dateOK(normalizedDob(value))&&normalizedDob(value)<=todayInIndia());
-const birthBeforeAdmission=(dob,admission)=>!dob||!admission||!dateOK(normalizedDob(dob))||!dateOK(admission)||normalizedDob(dob)<admission;
+const birthBeforeAdmission=(dob,admission,precision='day')=>!dob||!admission||!dateOK(normalizedDob(dob))||!dateOK(admission)||normalizedDob(dob)<(precision==='month'?new Date(Date.UTC(Number(admission.slice(0,4)),Number(admission.slice(5,7)),0)).toISOString().slice(0,10):admission);
 const yearOK = (y) => {
     if(typeof y!=='string')return false;
     const parts = /^(\d{4})\s*[-–/]\s*(\d{2}|\d{4})$/.exec(y);
@@ -398,7 +398,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
         const id = body.studentId;
         if (typeof id !== 'string' || !id || id.includes('\0')) throw bad('Choose a student.');
         const student = (await c.query(
-            `SELECT s."studentName",s."classSection",s.dob,p.admission_date::text AS actual_admission FROM students s LEFT JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND s.id=$2 FOR SHARE OF s`,[email,id]
+            `SELECT s."studentName",s."classSection",s.dob,p.admission_date::text AS actual_admission,p.admission_date_precision FROM students s LEFT JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND s.id=$2 FOR SHARE OF s`,[email,id]
         )).rows[0];
         if (!student) throw bad('Student not found in this school.');
         const data = {layout:2};
@@ -410,7 +410,9 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
         if (!data.school || !data.name || !data.lastClass || !data.reason) throw bad('Enter the school, student, class and reason for leaving.');
         if (data.name !== tidy(student.studentName) || data.lastClass !== tidy(student.classSection))
             throw bad('Student details changed. Reopen Transfer Certificate.');
-        if(student.actual_admission){
+        if(student.actual_admission&&student.admission_date_precision==='month'){
+            if(!dateOK(data.joined)||data.joined.slice(0,7)!==student.actual_admission.slice(0,7))throw bad('Only the admission month is recorded. Enter the verified actual date within that month before issuing this certificate.');
+        }else if(student.actual_admission){
             if(data.joined&&data.joined!==student.actual_admission)throw bad('The admission date differs from the student record. Correct Student Database before issuing this certificate.');
             data.joined=student.actual_admission;
         }
