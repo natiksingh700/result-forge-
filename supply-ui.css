@@ -4,3 +4,38 @@ html.rf-android-app #rpDashboard[data-role=staff] #rpAppNav[data-tab-count="9"]{
 html.rf-android-app #rpAppNav[data-tab-count="9"] button{flex:0 0 55px;min-width:55px;font-size:10px}
 
 .supply-form input[readonly]{background:#eaf1fc;color:#244c80;font-weight:750}.supply-list h4{margin:10px 0 4px}#uniformIssuedHistory{margin:14px 0}#uniformIssueOpen{margin:8px 0}
+
+/* Named stock folders: counts stay visible even when a category is collapsed. */
+.rf-supply-root [data-part=stock]{max-height:none;overflow:visible;gap:6px}
+.rf-supply-root .supply-stock-group{margin:0;padding:0;background:#f8faff;overflow:hidden}
+.rf-supply-root .supply-stock-group-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 8px;align-items:center;padding:10px 12px;list-style:none;font-size:14px;line-height:1.3}
+.supply-stock-group-head::-webkit-details-marker{display:none}
+.supply-stock-name{overflow-wrap:anywhere}
+.supply-stock-name::before{content:"▸";display:inline-block;margin-right:6px}
+.supply-stock-group[open] .supply-stock-name::before{content:"▾"}
+.supply-stock-count{font-size:12px;font-weight:750;color:#126444;background:#e5f4eb;padding:4px 7px;border-radius:7px;white-space:nowrap}
+.supply-stock-subtitle{grid-column:1/-1;font-size:11px;font-weight:500;color:#536d8a;padding-left:14px}
+.supply-stock-rows{display:grid;gap:4px;padding:0 8px 7px}
+.rf-supply-root .supply-stock-card{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;padding:7px 8px;margin:0}
+.supply-stock-info,.supply-stock-controls{min-width:0;display:grid;gap:3px}
+.supply-stock-info>strong,.supply-stock-controls>strong{font-size:13px;line-height:1.35}
+.supply-stock-info small{font-size:11px}
+.supply-stock-controls{text-align:right}
+.rf-supply-root .supply-stock-controls button{margin:0;padding:6px 8px;font-size:11px;min-height:34px}
+.supply-stock-empty{color:#ad3e24}
+@media(max-width:600px){
+ .rf-supply-root .supply-heading h2{font-size:18px;line-height:1.3}
+ .rf-supply-root .supply-panel{padding:10px;margin:8px 0}
+ .rf-supply-root .supply-panel h3{font-size:15px;line-height:1.35}
+ .rf-supply-root .supply-panel h4{font-size:13px}
+ .rf-supply-root .supply-panel p,.rf-supply-root .supply-heading p{font-size:12px;line-height:1.4}
+ .rf-supply-root .supply-stat{padding:7px;gap:2px}
+ .rf-supply-root .supply-stat strong{font-size:15px}
+ .rf-supply-root .supply-stat small{font-size:11px}
+ .rf-supply-root .supply-panel summary{font-size:13px}
+ .rf-supply-root .supply-form{gap:7px}
+ .rf-supply-root .supply-form label{font-size:12px}
+ .rf-supply-root .supply-form input,.rf-supply-root .supply-form select,.rf-supply-root .supply-form textarea{padding:8px;font-size:13px}
+ .rf-supply-root .supply-card:not(.supply-stock-card){padding:8px;font-size:13px}
+ .rf-supply-root .supply-stock-group-head{font-size:13px;padding:8px}
+}
