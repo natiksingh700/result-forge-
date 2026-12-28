@@ -10,7 +10,7 @@ async function call(path,method='GET',body,auth=token,status){const r=await fetc
 (async()=>{
  const email=randomUUID()+'@example.invalid',pass=randomUUID(),sid=randomUUID();
  await call('auth/signup','POST',{email,pass,inviteCode:process.env.SIGNUP_CODE});token=(await call('auth/login','POST',{email,pass})).token;
- await call('students','POST',{students:[{id:sid,studentName:'Monthly Receipt QA',fatherName:'Parent',classSection:'5TH',newAdmission:true,admissionDate:admission,address:'North',usesTransport:true,feeAmount:3250}]});
+ await call('students','POST',{students:[{id:sid,studentName:'Monthly Receipt QA',fatherName:'Parent',classSection:'5TH',newAdmission:true,admissionDate:admission,address:'North',usesTransport:true,feeAmount:7800}]});
  await call('transport-ledger/route-fee','PUT',{routeKey:'North',year,basis:'monthly',rate:650,months:12});
  for(const type of ['fee-ledger','transport-ledger']){
   const url=type+'/'+sid,pay={academicYear:ay,paymentDate:cashDate,paymentTime:'00:00',billingMonth:selected,amount:1300,paymentMode:'UPI',transactionId:'NOV-DEC-QA',requestId:randomUUID()};
