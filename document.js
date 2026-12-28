@@ -236,6 +236,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const renewAdmin=()=>{if(sessionStorage.getItem('currentUser'))resumeAdmin().catch(()=>{});};
     window.addEventListener('focus',renewAdmin);
     setInterval(renewAdmin,6*60*60*1000);
+    const primaryLogo = document.querySelector('#resultCard .school-logo');
+    let lX = 0, lY = 0, lScale = 1;
     // Check Auto-Login and Initialize Data
     const currentUser = sessionStorage.getItem('currentUser');
     const blockedMessage=sessionStorage.getItem('rfSchoolAccessMessage');if(!currentUser&&blockedMessage){sessionStorage.removeItem('rfSchoolAccessMessage');setTimeout(()=>alert(blockedMessage),0);}
@@ -978,7 +980,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // --- Interactive Drag & Drop Logo Logic ---
     const uploadLogo = document.getElementById('uploadLogo');
-    const primaryLogo = document.querySelector('#resultCard .school-logo');
 
     // Always apply the saved account logo to the actual card being displayed/printed.
     // Cards are cloned for bulk results, so each clone must receive the saved logo too.
@@ -1015,7 +1016,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     }
 
-    let lX = 0, lY = 0, lScale = 1;
     let isDragging = false, startMouseX = 0, startMouseY = 0, startX = 0, startY = 0;
 
     function saveLogoSettings() {
@@ -1395,7 +1395,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             applySchoolLogoToCard(document.getElementById('resultCard'));
             const savedSettings = localStorage.getItem(`logoSettings_${currentUser}`);
             if (savedSettings) {
-                const s = JSON.parse(savedSettings);
+                let s={};try{s=JSON.parse(savedSettings)||{};}catch{console.warn("Invalid logo position. Using defaults.");}
                 lScale = s.scale || 1;
                 lX = s.x || 0;
                 lY = s.y || 0;
@@ -4871,7 +4871,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             overviewPending += clsRem;
 
             const paymentSignature = classPaymentSignature(members);
-            const hasUnreadClassPayment = !!paymentSignature && readFeeClassSeen()[String(clsKey)] !== paymentSignature;
+            const hasUnreadClassPayment = members.some(s=>hasUnopenedFeePayment(s.id,feeLedgerPaidTotals.get(String(s.id))?.latestPaymentId));
             const card = document.createElement('button');
             card.type = 'button';
             card.className = 'option-card fee-folder-card';
