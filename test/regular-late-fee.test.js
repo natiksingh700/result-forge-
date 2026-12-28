@@ -65,3 +65,8 @@ test('a future-month surplus waiver cannot erase a legitimately accrued earlier 
  assert.equal(r.months.find(m=>m.month==='2026-12').late_fee,100);
  assert.equal(r.total,100);
 });
+
+test('one-month late fee overrides preserve the recurring class or student rate in following months',()=>{
+ const r=calculate({year:2026,base:12000,today:'2027-02-01',rules:[{effective_month:'2026-10',amount:100,scope:'class'},{effective_month:'2026-11',amount:150,scope:'month'},{effective_month:'2026-12',amount:0,scope:'month'}]});
+ assert.deepEqual(r.months.filter(m=>m.month>='2026-10'&&m.month<='2027-01').map(x=>[x.month,x.late_fee]),[['2026-10',100],['2026-11',150],['2026-12',0],['2027-01',100]]);
+});

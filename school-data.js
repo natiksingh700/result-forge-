@@ -252,7 +252,7 @@ async function addPayment(c, email, sid, row, importing, occurrences) {
     await validateStudentReceipt(c, email, sid, values[1], values[0],!!billingMonth&&component==='regular');
     if(billingMonth)await validateFeeAllocation(c,email,sid,values[0],billingMonth.slice(5));
     require('./payment-datetime').assertActualPaymentTime(values[1],values[2]);
-    if(!importing)await require('./regular-late-fee').enforcePayment(c,email,sid,values[0],values[1],values[3],component);
+    const lateBalance=!importing?await require('./regular-late-fee').enforcePayment(c,email,sid,values[0],values[1],values[3],component):null;
     if (!receipt) receipt = 'RF-' + values[1].slice(0, 4) + '-' + crypto.randomUUID().toUpperCase();
     if (importing)
         await c.query(
@@ -261,14 +261,23 @@ async function addPayment(c, email, sid, row, importing, occurrences) {
         );
 
     if(!importing)await require('./receipt-versions').markIssue(c,email,sid,values[0],'school',{component});
-    const payment = (
+    // A standalone penalty receipt also snapshots its paid months. Do not
+    // replace the full original split breakdown supplied by the bulk engine.
+    let ownBatch=false;
+    if(!importing&&component==='late_fee'&&!(await c.query("SELECT NULLIF(current_setting('app.rf_receipt_batch',true),'') AS batch")).rows[0].batch){
+        const parts=require('./monthly-receipts').lateParts(values[3],lateBalance);
+        await c.query("SELECT set_config('app.rf_receipt_batch',$1,true)",[JSON.stringify({reference:receipt.slice(-12),date:values[1],time:values[2],total:values[3],lateFee:parts.late,lateMonths:parts.items,parts:[{month:null,amount:values[3],component:'late_fee'}]})]);
+        ownBatch=true;
+    }
+    let payment;
+    try{payment = (
         await c.query(
             `INSERT INTO fee_ledger_payments
         (user_email,student_id,academic_year,payment_date,payment_time,amount,payment_mode,transaction_id,remarks,voucher_data,receipt_no,request_key,student_snapshot,payment_component,billing_month)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
             [email, sid, ...values, receipt, key,snapshot,component,billingMonth],
         )
-    ).rows[0];
+    ).rows[0];}finally{if(ownBatch)await c.query("SELECT set_config('app.rf_receipt_batch','',true)").catch(()=>{});}
     return { payment };
 }
 

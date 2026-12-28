@@ -155,6 +155,18 @@
             cell('Monthly balance / due',due==null?'Not set':due>0?(m.month>receiptToday().slice(0,7)?'Upcoming ':'DUE ')+money(due):money(0),due>0?'due':'','due')+
             '</div>';
     }
+    function monthlyLateCard(ledgerYear,charge){
+        if(ledgerType!=='school'||month==='late'||!ledgerYear)return '';
+        const selected=window.rfCalendar.months(year).find(x=>x.slice(5)===month);
+        const prior=(ledgerYear.late_fee_months||[]).filter(x=>x.month<selected&&Number(x.late_due)>0);
+        const due=prior.reduce((sum,x)=>sum+Math.round(Number(x.late_due)*100),0)/100;
+        const own=charge?(charge.configured?'Late fee '+money(charge.late_fee)+' · Paid '+money(charge.late_paid)+' · Due '+money(charge.late_due)+' · Rate '+money(charge.rate):'No late fee rate configured for this month.'):'No fee assigned for this month.';
+        const timing=charge?.configured?(Number(charge.late_fee)>0?'Late fee added because the fee was unpaid at month end.':receiptToday()<=charge.due_date?'Late fee applies automatically after '+dateLabel(charge.due_date)+' if the fee remains unpaid.':'No late fee added for this month.'):'Configure a rate to add a late charge automatically after month end if unpaid.';
+        const canEdit=!!charge&&!student.archived&&Number(year.slice(0,4))===window.rfCalendar.startYear();
+        return '<div class="option-card" data-month-late-card style="padding:16px;margin-bottom:16px"><h3>Late fee · '+esc(fullMonthLabel(selected))+'</h3><p>'+esc(own)+'</p><p class="fee-folder-meta">'+esc(timing)+'</p>'+
+        (due?'<p><strong>Pending late fee from earlier months: '+money(due)+'</strong></p><ul>'+prior.map(x=>'<li>'+esc(fullMonthLabel(x.month))+': '+money(x.late_due)+'</li>').join('')+'</ul>':'<p class="fee-folder-meta">No unpaid late fees from earlier months.</p>')+
+        (canEdit?'<form id="ledgerLateFeeForm" style="display:flex;gap:12px;align-items:end;flex-wrap:wrap"><div class="form-group"><label for="ledgerLateRate">Late fee rate (₹)</label><input id="ledgerLateRate" name="amount" type="number" min="0" max="1000000" step="0.01" required value="'+esc(charge.rate??0)+'"></div><div class="form-group"><label for="ledgerLateScope">Apply to</label><select id="ledgerLateScope" name="scope"><option value="month">This month only</option><option value="forward">This month and following months</option></select></div><button type="submit" class="btn-primary">Save Late Fee</button></form><small>₹0 waives the selected late charge. Regular fees and receipts are not edited.</small>':'')+'</div>';
+    }
     function cashHistory(y,code){
       const rows=cashEntries(y,code);
       return '<div class="option-card ledger-cash-history" style="padding:16px;margin-bottom:16px;"><h3>Actual payments received · '+money(sumMoney(rows))+'</h3><p>These are original receipts dated in this month. Their fee adjustments may appear in other months. Do not add both totals.</p>'+
@@ -394,7 +406,7 @@
         const ledgerYear=data.years.find(y=>y.academic_year===year),lateDue=Number(ledgerYear?.late_fee_due||0);
         const paymentComponent=ledgerType==='school'&&ledgerYear?.late_fee_rules?.length?'<div class="form-group"><label>Payment type</label><select name="paymentComponent"><option value="regular" selected>School Fee (auto split bulk payment)</option><option value="late_fee">Late Fee only</option></select><small>'+(lateDue?'Pending late fee '+money(lateDue)+' is deducted first for bulk payments. Choose Late Fee only if paying just the penalty.':'No pending late fee. Larger payments cover older unpaid installments first.')+'</small></div>':'';
         const approved=data.discounts.find(x=>x.academic_year===year&&x.month===month);
-        const balanceMarkup=!late&&ledgerYear?monthSummary(ledgerYear,month)+(lateCharge?.configured?'<p class="fee-folder-meta">Late fee: '+money(lateCharge.late_fee)+' · Paid: '+money(lateCharge.late_paid)+' · Due: '+money(lateCharge.late_due)+'</p>':''):'';
+        const balanceMarkup=!late&&ledgerYear?monthSummary(ledgerYear,month)+monthlyLateCard(ledgerYear,lateCharge):'';
         const m = late?['Late Receipts','late']:months.find((x) => x[1] === month),
             entries = monthEntries(year)
                 .filter((p) => receiptMonth(p) === month)
@@ -475,6 +487,21 @@
                 : '<p style="color:var(--text-muted);">No receipts allocated to this fee month.</p>') +
             '</div>';
         root.querySelector('#ledgerBackMonths').onclick = renderMonths;
+        const lateForm=root.querySelector('#ledgerLateFeeForm');
+        if(lateForm)lateForm.onsubmit=async e=>{
+            e.preventDefault();
+            const selected=window.rfCalendar.months(year).find(x=>x.slice(5)===month),amount=Number(lateForm.elements.amount.value),monthOnly=lateForm.elements.scope.value==='month';
+            if(!Number.isFinite(amount)||amount<0||amount>1000000)return alert('Enter a valid late fee rate.');
+            if(!confirm('Save '+money(amount)+' late fee for '+fullMonthLabel(selected)+(monthOnly?' only':' and the following months')+'? Past overdue charges may be recalculated.'))return;
+            const version=openVersion,unlock=lockLedgerWrite();if(!unlock)return;
+            try{
+                await api('/api/fee-ledger/late-fee-rules',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({studentIds:[String(student.id)],year:Number(year.slice(0,4)),effectiveMonth:selected,amount,monthOnly})});
+                notifyActivity();void refreshRegister('school');
+                if(version===openVersion&&await load())renderMonth({keepPayment:true,keepDiscount:true});
+                alert('Late fee saved successfully.');
+            }catch(err){alert(err.message||'Unable to save late fee.');}finally{unlock();}
+        };
+
         root.querySelectorAll('[data-original-cash-receipt]').forEach(b=>b.onclick=()=>{const p=cashEntries(year,month).find(x=>String(x.id)===b.dataset.originalCashReceipt);if(p)printReceipt(p);});
         root.querySelectorAll('[data-delete-cash-payment]').forEach(b=>b.onclick=()=>{const p=cashEntries(year,month).find(x=>String(x.id)===b.dataset.deleteCashPayment);if(p)void deletePayment(p.id);});
 
