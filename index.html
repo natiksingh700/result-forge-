@@ -20,7 +20,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-</head>
+<link rel="stylesheet" href="/mobile-keyboard.css?v=1"><script defer src="/mobile-keyboard.js?v=1"></script></head>
 <body>
     <div id="rfSessionSplash" role="status" aria-live="polite"><div class="rf-session-panel"><img src="/school-mark.svg" alt="" width="68" height="68"><strong>ResultForge</strong><span class="rf-session-spinner" aria-hidden="true"></span><small id="rfSessionMessage">Opening your school workspace…</small><button type="button" id="rfSessionRetry" hidden>Try again</button></div></div>
     <div id="authWrapper">
@@ -321,7 +321,7 @@
    </form><p id="staffRulesMessage" role="status" class="staffInlineMessage"></p>
    <form id="staffLocationForm" class="staffPanel staffRulesPanel">
     <h3>School location · staff self-attendance</h3><p id="staffLocationCurrent" class="staffNotice" role="status"></p>
-    <p class="staffHint">Set these coordinates while physically at your school, or use verified school map coordinates. Staff must give fresh, precise location permission and pass a live face check inside the approved radius for both Entry and Departure. An administrator can still make supervised corrections.</p>
+    <p class="staffHint">Set these coordinates while physically at your school, or use verified school map coordinates (in Google Maps, long-press the exact school location and copy its latitude and longitude). The saved school location never follows your phone. Staff must give fresh, precise location permission and pass a live face check inside the approved radius for both Entry and Departure. An administrator can still make supervised corrections.</p>
     <div class="staffRulesGrid"><label>School latitude <input name="latitude" type="number" min="-90" max="90" step="any" required placeholder="Latitude"></label><label>School longitude <input name="longitude" type="number" min="-180" max="180" step="any" required placeholder="Longitude"></label><label>Approved radius (metres) <input name="radius" type="number" min="25" max="500" step="1" value="100" required></label></div>
     <div class="staffActions"><button type="button" id="staffUseLocation" class="btn-secondary">Use my current school location</button><button type="submit" class="btn-primary">Save school location</button></div>
     <p class="staffHint">Device location may be inaccurate or falsified. Treat self-attendance as a signal, not sole proof for disciplinary or salary decisions. Staff location coordinates are not retained after attendance checks.</p><p id="staffLocationMessage" role="status" class="staffInlineMessage"></p>
@@ -1570,7 +1570,7 @@
     <script src="profit-loss.js?v=4"></script>
     <script src="transfer-tools.js?v=1.26"></script>
     <script src="gate-pass.js?v=2"></script>
-    <script src="staff-attendance.js?v=20"></script>
+    <script src="staff-attendance.js?v=21"></script>
     <script src="transfer-certificate.js?v=5"></script>
     <script src="school.js?v=4"></script>
     <script src="payment-settings.js?v=3"></script>
