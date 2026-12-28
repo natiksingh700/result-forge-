@@ -16,7 +16,7 @@ function renderDirectoryControls(){
  fillDirectoryCategories($('#staffAddForm').elements.directoryCategory);fillDirectoryCategories($('#staffDirectoryEditForm').elements.directoryCategory);
 }
 function closeDirectoryEdit(){directoryEditId=null;const f=$('#staffDirectoryEditForm');f.hidden=true;f.reset();$('#staffDirectoryEditMessage').textContent='';}
-function openDirectoryEdit(id){const p=data?.staff.find(x=>x.id===id&&!x.archived);if(!p)return;const f=$('#staffDirectoryEditForm');directoryEditId=id;$('#staffDirectoryEditPerson').textContent=p.name+' · '+p.staff_code;f.elements.primary.value=p.role||'';f.elements.secondaryRole.value=p.secondary_role||'';f.elements.directoryCategory.value=p.directory_category||'';$('#staffDirectoryEditMessage').textContent='';f.hidden=false;f.scrollIntoView({behavior:'smooth',block:'center'});}
+function openDirectoryEdit(id){const p=data?.staff.find(x=>x.id===id&&!x.archived);if(!p)return;const f=$('#staffDirectoryEditForm');directoryEditId=id;$('#staffDirectoryEditPerson').textContent=p.name+' · '+p.staff_code;f.elements.primary.value=p.role||'';f.elements.secondaryRole.value=p.secondary_role||'';f.elements.directoryCategory.value=p.directory_category||'';$('#staffDirectoryEditMessage').textContent='';f.hidden=false;syncControls();f.scrollIntoView({behavior:'smooth',block:'center'});}
 
 const visibleRecords=()=>{const ids=new Set((data?.staff||[]).filter(categoryMatch).map(p=>p.id));return (data?.records||[]).filter(r=>ids.has(r.staff_id));};
 let api,data,stream,referenceStream,capturedReference,engine,loadPromise,epoch=0,busy=false,activeMessage=null,revision=0,readSerial=0,pageMode='database',cutoffTimer=null,serverClockReceived=0;
