@@ -26,7 +26,8 @@ function setup(t) {
         INSERT INTO students VALUES ('s1','one','Pupil 1','5TH'), ('s2','two','Pupil 2','4TH');
         ALTER TABLE students ADD COLUMN "resultData" TEXT;
         CREATE TABLE school_salaries(user_email TEXT,name TEXT,staff_ref TEXT,period TEXT,amount REAL);
-        CREATE TABLE staff_attendance_people(user_email TEXT,id TEXT,name TEXT,staff_code TEXT,role TEXT,archived INTEGER DEFAULT 0);
+        CREATE TABLE staff_attendance_people(user_email TEXT,id TEXT,name TEXT,staff_code TEXT,role TEXT,archived INTEGER DEFAULT 0,directory_category TEXT DEFAULT '');
+        CREATE TABLE staff_directory_categories(user_email TEXT,category_key TEXT,label TEXT);
         INSERT INTO fee_ledger_payments VALUES
           (1,'one','s1','2026-12-01','09:00',100,'Cash',NULL,NULL,'R1','2026-27','2026-12-01'),
           (2,'one','s1','2026-12-01','09:00',120,'UPI','abc',NULL,'R2','2026-27','2026-12-01'),
@@ -112,6 +113,6 @@ test('manual entries reject invalid amounts, stale edits and duplicate requests 
     assert.equal(audit[1].afterData.direction, 'in');
 });
 
-test('registered staff ID and name are canonical and scoped to their school',async t=>{const {db,call}=setup(t);db.exec("INSERT INTO staff_attendance_people VALUES ('one','s-a','QA Staff','01','Teacher',0),('two','s-b','Other Staff','01','Teacher',0)");const data=(await call('get')).data;assert.equal(data.registeredStaff.length,1);assert.equal(data.registeredStaff[0].staffRef,'01');const saved=await call('post',{...entry(),partyType:'staff',name:'QA Staff',staffRef:'incorrect',registeredStaffId:'s-a'});assert.equal(saved.code,201);assert.equal(saved.data.entry.staffRef,'01');assert.equal((await call('post',{...entry(),partyType:'staff',name:'Other Staff',registeredStaffId:'s-b'})).code,404);});
+test('registered staff ID and name are canonical and scoped to their school',async t=>{const {db,call}=setup(t);db.exec("INSERT INTO staff_attendance_people VALUES ('one','s-a','QA Staff','01','Teacher',0,'office'),('two','s-b','Other Staff','01','Teacher',0,'office'); INSERT INTO staff_directory_categories VALUES ('one','office','Office Team'),('two','office','Other School Team')");const data=(await call('get')).data;assert.equal(data.registeredStaff.length,1);assert.equal(data.registeredStaff[0].staffRef,'01');assert.equal(data.registeredStaff[0].directoryCategoryLabel,'Office Team');const saved=await call('post',{...entry(),partyType:'staff',name:'QA Staff',staffRef:'incorrect',registeredStaffId:'s-a'});assert.equal(saved.code,201);assert.equal(saved.data.entry.staffRef,'01');assert.equal((await call('post',{...entry(),partyType:'staff',name:'Other Staff',registeredStaffId:'s-b'})).code,404);});
 
 test('retrying a converted manual entry never duplicates income and remains school-scoped',async t=>{const {db,call}=setup(t);const row=entry();db.prepare('UPDATE fee_ledger_payments SET request_key=? WHERE id=1').run('report-conversion:'+row.id);assert.equal((await call('post',row,'one')).code,409);assert.equal((await call('post',row,'two')).code,201);});
