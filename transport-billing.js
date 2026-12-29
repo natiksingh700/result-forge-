@@ -79,14 +79,21 @@ function allocateMonthlyCash(year,balances,payments=[]){
  // Explicit monthly receipts establish their own month before legacy cash
  // can consume those installments. Aggregated old 'month' callers are
  // explicitly month-scoped; production reads retain billing_month and cash date.
+ const pinned=new Set();
+ for(const p of rows){
+  const a=p.manual_allocations;
+  if(!Array.isArray(a)||!a.length||a.some(x=>!months.includes(x.month)||!Number.isFinite(Number(x.amount))||cents(x.amount)<=0)||new Set(a.map(x=>x.month)).size!==a.length||a.reduce((n,x)=>n+cents(x.amount),0)!==cents(p.amount))continue;
+  pinned.add(p);
+  for(const x of a){const remainder=apply(p,x.month,cents(x.amount));if(remainder)put(p,x.month,remainder,remainder);}
+ }
  const explicit=p=>!!(p.billing_month||p.month&&!p.payment_date&&!p.date);
- for(const p of rows.filter(explicit)){
+ for(const p of rows.filter(p=>!pinned.has(p)&&explicit(p))){
   const m=sourceMonth(p),amount=cents(p.amount);
   if(capacity.has(m)){const remaining=apply(p,m,amount);if(remaining)deferred.push({p,m,amount:remaining,forward:true});}
   else if(months.includes(m)||m<months[0])put(p,m,amount,0,true);
   else deferred.push({p,m,amount});
  }
- for(const p of rows.filter(p=>!explicit(p))){
+ for(const p of rows.filter(p=>!pinned.has(p)&&!explicit(p))){
   const m=sourceMonth(p),amount=cents(p.amount);
   if(capacity.has(m)){
    // No split needed: preserve a genuine small payment in its cash month.

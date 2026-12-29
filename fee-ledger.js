@@ -124,12 +124,7 @@
     const sumMoney=rows=>rows.reduce((n,p)=>n+Math.round(Number(p.amount||0)*100),0)/100;
     function cashEntries(y,code){
         const end=window.rfCalendar.endDate(y),ym=window.rfCalendar.months(y).find(x=>x.slice(5)===code);
-        return forYear(y).filter(p=>code==='late'?day(p.payment_date)>end:ym&&day(p.payment_date).slice(0,7)===ym);
-    }
-    function cashAllocationLabel(p){
-        const view=monthEntries(p.academic_year).find(x=>String(x.id)===String(p.id));
-        if(view?.allocation_breakdown?.length)return view.allocation_breakdown.map(x=>fullMonthLabel(x.month)+': '+money(x.amount)+(Number(x.unallocated)>0?' (credit '+money(x.unallocated)+')':'')).join(' · ');
-        return p.billing_month?fullMonthLabel(p.billing_month):'Allocation not available; actual receipt is unchanged.';
+        return (data.cash_groups||[]).filter(p=>p.academic_year===y&&(code==='late'?day(p.payment_date)>end:ym&&day(p.payment_date).slice(0,7)===ym));
     }
     // The session opening balance is shown once above the month folders.
     function monthSummary(yearRecord,monthCode=null){
@@ -175,10 +170,14 @@
         (due?'<p><strong>Pending late fee from earlier months: '+money(due)+'</strong></p><ul>'+prior.map(x=>'<li>'+esc(fullMonthLabel(x.month))+': '+money(x.late_due)+'</li>').join('')+'</ul>':'<p class="fee-folder-meta">No unpaid late fees from earlier months.</p>')+
         (canEdit?'<form id="ledgerLateFeeForm" style="display:flex;gap:12px;align-items:end;flex-wrap:wrap"><div class="form-group"><label for="ledgerLateRate">Late fee rate (₹)</label><input id="ledgerLateRate" name="amount" type="number" min="0" max="1000000" step="0.01" required value="'+esc(charge.rate??0)+'"></div><div class="form-group"><label for="ledgerLateScope">Apply to</label><select id="ledgerLateScope" name="scope"><option value="month">This month only</option><option value="forward">This month and following months</option></select></div><button type="submit" class="btn-primary">Save Late Fee</button></form><small>₹0 waives the selected late charge. Regular fees and receipts are not edited.</small>':'')+'</div>';
     }
+    function moveButton(a){
+        if(student.archived||a.component==='late_fee'||!a.month||!window.rfCalendar.months(year).includes(a.month)||!Number(a.amount))return '';
+        return '<button type="button" class="btn-secondary" data-move-allocation="'+esc(a.id)+'" data-from-month="'+esc(a.month)+'" data-allocation-amount="'+esc(a.amount)+'">Remove / Move month</button>';
+    }
     function cashHistory(y,code){
       const rows=cashEntries(y,code);
-      return '<div class="option-card ledger-cash-history" style="padding:16px;margin-bottom:16px;"><h3>Actual payments received · '+money(sumMoney(rows))+'</h3><p>These are original receipts dated in this month. Their fee adjustments may appear in other months. Do not add both totals.</p>'+
-        (rows.length?'<div class="ledger-cash-list">'+rows.map(p=>'<div class="ledger-cash-line"><div><strong>'+money(p.amount)+' · '+esc(dateLabel(p.payment_date))+'</strong><small>'+esc(p.payment_mode)+' · '+esc(p.receipt_no||'Receipt')+'</small><small>Adjusted: '+esc(cashAllocationLabel(p))+'</small></div><button type="button" class="btn-secondary" data-original-cash-receipt="'+esc(p.id)+'">Original receipt</button>'+(student.archived?'':'<button type="button" class="btn-secondary" data-delete-cash-payment="'+esc(p.id)+'" style="color:#dc2626;border-color:#fecaca;">Delete</button>')+'</div>').join('')+'</div>':'<p>No actual payments received in this month.</p>')+'</div>';
+      return '<div class="option-card ledger-cash-history" style="padding:16px;margin-bottom:16px;"><h3>Actual payments received · '+money(sumMoney(rows))+'</h3><p>Each original payment appears once on its actual receipt date. Open its breakup to see the months adjusted.</p>'+
+        (rows.length?'<div class="ledger-cash-list">'+rows.map(g=>'<article class="ledger-original-payment"><div class="ledger-cash-line"><div><button type="button" class="ledger-original-toggle" data-toggle-cash-split="'+esc(g.id)+'" aria-expanded="false"><strong>'+money(g.amount)+' · '+esc(dateLabel(g.payment_date))+'</strong> ▾</button><small>'+esc(g.payment_time||'')+' · '+esc(g.modes.join(' / '))+'</small>'+(g.original_total&&Number(g.original_total)!==Number(g.amount)?'<small>Original amount '+money(g.original_total)+' · active amount '+money(g.amount)+'</small>':'')+'</div><button type="button" class="btn-secondary" data-original-cash-receipt="'+esc(g.id)+'">Original receipt</button>'+(student.archived?'':'<button type="button" class="btn-secondary" data-delete-cash-payment="'+esc(g.id)+'" style="color:#dc2626;border-color:#fecaca;">Delete full payment</button>')+'</div><details class="ledger-split-details" data-cash-split="'+esc(g.id)+'"><summary>View month-wise split · '+g.allocations.length+' allocation(s)</summary>'+g.allocations.map(a=>'<div class="ledger-split-row"><div><strong>'+esc(fullMonthLabel(a.month))+' · '+money(a.amount)+'</strong><small>'+esc(a.component==='late_fee'?'Late fee':'Regular fee')+(a.unallocated?' · Credit '+money(a.unallocated):'')+'</small></div>'+moveButton(a)+'</div>').join('')+'</details></article>').join('')+'</div>':'<p>No actual payments received in this month.</p>')+'</div>';
     }
     const fullMonthLabel=m=>m?new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}):'Not set';
     // Use the saved admission date and actual service schedule, never guess
@@ -402,6 +401,7 @@
         return '<div class="option-card" style="padding:14px;margin-bottom:14px"><h3>Transport route change history</h3><p style="color:var(--text-muted)">'+(y.billing_months?'First-day service changes use the new monthly fee immediately; mid-month changes start the next month. Disabled months have no transport charge. Month cards show the billed route and fee. Actual receipts stay on their original route.':'Annual or mixed-rate contract: session fee uses the configured annual arrangement. Actual receipts stay on their original route.')+'</p><ul style="padding-left:20px;margin:8px 0">'+changes+'</ul></div>';
     }
     function renderMonth({keepPayment=false,keepDiscount=false}={}) {
+        const expandedCash=new Set([...root.querySelectorAll('details[data-cash-split][open]')].map(d=>d.dataset.cashSplit));
         // A different transaction may refresh this month while the cashier
         // is typing another payment. Retain the actual form nodes (including
         // the chosen file, which must not be copied into local storage).
@@ -456,9 +456,9 @@
                         ? '<button class="btn-secondary" data-voucher="' + p.id + '">View</button>'
                         : '—') +
                     (student.archived?'':'<button type="button" class="btn-secondary" data-attach="'+p.id+'">'+(p.hasVoucher||p.voucher_data?'Replace':'Attach')+'</button>'+(p.hasVoucher||p.voucher_data?'<button class="btn-secondary" data-remove-file="'+p.id+'">Remove</button>':''))+
-                    '</td><td>'+(student.archived?'':'<button type="button" class="btn-secondary" data-correct="'+p.id+'">Edit amount</button>')+'<button type="button" class="btn-secondary" data-delete-payment="' +
+                    '</td><td>'+moveButton({id:p.id,month:p.allocated_month||p.billing_month,amount:p.amount,component:p.payment_component})+(student.archived?'':'<button type="button" class="btn-secondary" data-correct="'+p.id+'">Edit amount</button>')+'<button type="button" class="btn-secondary" data-delete-payment="' +
                     p.id +
-                    '" style="color:#dc2626;border-color:#fecaca;">'+(p.allocation_view?'Cancel original':'Cancel')+'</button><button type="button" class="btn-secondary" data-refund="'+p.id+'">Refund</button></td></tr>',
+                    '" style="color:#dc2626;border-color:#fecaca;">'+'Cancel original payment'+'</button><button type="button" class="btn-secondary" data-refund="'+p.id+'">Refund</button></td></tr>',
             )
             .join('');
         root.innerHTML =
@@ -509,8 +509,18 @@
             }catch(err){alert(err.message||'Unable to save late fee.');}finally{unlock();}
         };
 
-        root.querySelectorAll('[data-original-cash-receipt]').forEach(b=>b.onclick=()=>{const p=cashEntries(year,month).find(x=>String(x.id)===b.dataset.originalCashReceipt);if(p)printReceipt(p);});
-        root.querySelectorAll('[data-delete-cash-payment]').forEach(b=>b.onclick=()=>{const p=cashEntries(year,month).find(x=>String(x.id)===b.dataset.deleteCashPayment);if(p)void deletePayment(p.id);});
+        root.querySelectorAll('[data-original-cash-receipt]').forEach(b=>b.onclick=()=>{
+            const g=cashEntries(year,month).find(x=>String(x.id)===b.dataset.originalCashReceipt);
+            if(g)printReceipt(g.receipts.map(r=>data.payments.find(p=>String(p.id)===String(r.id))).filter(Boolean));
+        });
+        root.querySelectorAll('[data-delete-cash-payment]').forEach(b=>b.onclick=()=>{const g=cashEntries(year,month).find(x=>String(x.id)===b.dataset.deleteCashPayment);if(g)void deleteOriginal(g);});
+        root.querySelectorAll('[data-toggle-cash-split]').forEach(b=>{
+            const details=root.querySelector('[data-cash-split="'+b.dataset.toggleCashSplit+'"]');
+            b.onclick=()=>{if(details)details.open=!details.open;};
+            if(details){details.ontoggle=()=>b.setAttribute('aria-expanded',String(details.open));if(expandedCash.has(b.dataset.toggleCashSplit)){details.open=true;b.setAttribute('aria-expanded','true');}}
+        });
+        root.querySelectorAll('[data-move-allocation]').forEach(b=>b.onclick=()=>openMoveAllocation(b.dataset.moveAllocation,b.dataset.fromMonth,Number(b.dataset.allocationAmount)));
+
 
         if(student.archived){
             root.querySelector('#ledgerPaymentForm').closest('.option-card').classList.add('hidden');
@@ -616,7 +626,7 @@
         });
         root.querySelectorAll('[data-refund]').forEach(b=>{b.disabled=!!student.archived;b.onclick=()=>deletePayment(b.dataset.refund,'REFUNDED');});
         root.querySelectorAll('[data-delete-payment]').forEach(
-            (b) => (b.onclick = () => deletePayment(b.dataset.deletePayment)),
+            (b) => (b.onclick = () => {const g=(data.cash_groups||[]).find(x=>x.receipts.some(r=>String(r.id)===b.dataset.deletePayment));return g&&g.receipts.length>1?deleteOriginal(g):deletePayment(b.dataset.deletePayment);}),
         );
         root.querySelectorAll('[data-payment-mode-id]').forEach((el) =>
             el.addEventListener('change', () => updatePaymentMode(el.dataset.paymentModeId, el.value, el)),
@@ -674,6 +684,48 @@
             alert(err.message || 'Unable to update payment mode.');
         } finally {unlock();}
     }
+    async function deleteOriginal(g){
+        if(student.archived)return;
+        const label=money(g.amount)+' on '+dateLabel(g.payment_date);
+        const reason=prompt('Delete the original payment of '+label+'? Enter a reason. The original receipts and vouchers will be archived.')?.trim();
+        if(!reason||!confirm('Delete the entire payment of '+label+' and ALL its month allocations? This reduces actual collections.'))return;
+        const version=openVersion,type=ledgerType,unlock=lockLedgerWrite();if(!unlock)return;
+        ++loadVersion;
+        try{
+            await api(ledgerPath()+encodeURIComponent(student.id)+'/original-payments/'+encodeURIComponent(g.id),{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({reason,amount:g.amount,receipts:g.receipts.map(r=>String(r.id))})});
+            if(version===openVersion){
+                const ids=new Set(g.receipts.map(r=>String(r.id)));
+                data.payments=data.payments.filter(p=>!ids.has(String(p.id)));
+                data.cash_groups=(data.cash_groups||[]).filter(x=>String(x.id)!==String(g.id));
+                await refreshDerivedBalances();if(version===openVersion)renderMonth({keepPayment:true,keepDiscount:true});
+            }
+            notifyActivity();void refreshRegister(type);alert('Original payment and all month allocations deleted.');
+        }catch(e){alert(e.message||'Unable to delete original payment.');}finally{unlock();}
+    }
+    function openMoveAllocation(id,fromMonth,amount){
+        if(student.archived||document.getElementById('ledgerMoveDialog'))return;
+        const y=data.years.find(x=>x.academic_year===year),balances=ledgerType==='school'?y?.late_fee_months:y?.monthly_balances?.months;
+        const choices=(balances||[]).filter(m=>m.month!==fromMonth&&Number(ledgerType==='school'?m.regular_due:m.due)>=amount);
+        const version=openVersion,type=ledgerType,dialog=document.createElement('dialog');
+        dialog.id='ledgerMoveDialog';dialog.className='rf-portal-dialog';
+        dialog.innerHTML='<h2>Move fee allocation</h2><p>Remove '+money(amount)+' from '+esc(fullMonthLabel(fromMonth))+' and adjust it in another month. Actual cash received, receipt number and payment date will not change. Overdue balances and applicable late fees may recalculate.</p><form id="ledgerMoveForm"><div class="form-group"><label for="ledgerMoveMonth">Adjust to month</label><select id="ledgerMoveMonth" name="toMonth" required><option value="">Choose month</option>'+choices.map(m=>'<option value="'+esc(m.month)+'">'+esc(fullMonthLabel(m.month))+' · Due '+money(type==='school'?m.regular_due:m.due)+'</option>').join('')+'</select></div>'+(!choices.length?'<p>No other month has enough pending fee for this allocation.</p>':'')+'<div class="form-group"><label for="ledgerMoveReason">Reason</label><input id="ledgerMoveReason" name="reason" required maxlength="500" placeholder="Reason for moving allocation"></div><p role="status" id="ledgerMoveStatus"></p><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="submit" class="btn-primary" '+(!choices.length?'disabled':'')+'>Move allocation</button><button type="button" class="btn-secondary" id="ledgerMoveCancel">Cancel</button></div></form>';
+        document.body.append(dialog);
+        dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+        dialog.querySelector('#ledgerMoveCancel').onclick=()=>dialog.close();
+        dialog.querySelector('form').onsubmit=async e=>{
+            e.preventDefault();if(version!==openVersion)return dialog.close();
+            const form=e.currentTarget,toMonth=form.elements.toMonth.value,reason=form.elements.reason.value.trim(),button=form.querySelector('[type=submit]');
+            if(!toMonth||!reason)return;
+            const unlock=lockLedgerWrite();if(!unlock)return;
+            button.disabled=true;dialog.querySelector('#ledgerMoveCancel').disabled=true;const status=dialog.querySelector('#ledgerMoveStatus');status.textContent='Saving…';++loadVersion;
+            try{
+                await api(ledgerPath()+encodeURIComponent(student.id)+'/payments/'+encodeURIComponent(id)+'/allocation',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({fromMonth,toMonth,amount,reason})});
+                if(version===openVersion){await refreshDerivedBalances();if(version===openVersion)renderMonth({keepPayment:true,keepDiscount:true});}
+                notifyActivity();void refreshRegister(type);dialog.close();alert('Fee allocation moved. Actual payment is unchanged.');
+            }catch(err){status.textContent=err.message||'Unable to move allocation.';button.disabled=false;dialog.querySelector('#ledgerMoveCancel').disabled=false;}finally{unlock();}
+        };
+        dialog.showModal();
+    }
     async function deletePayment(paymentId,state='CANCELLED') {
         if(student.archived)return;
         const payment = data.payments.find((p) => String(p.id) === String(paymentId));
@@ -692,6 +744,7 @@
             );
             if(version===openVersion){
                 data.payments = data.payments.filter((p) => String(p.id) !== String(paymentId));
+                data.cash_groups=(data.cash_groups||[]).filter(g=>!g.receipts.some(r=>String(r.id)===String(paymentId)));
                 await refreshDerivedBalances();
                 if(version===openVersion)renderMonth({keepPayment:true,keepDiscount:true});
             }
@@ -797,6 +850,9 @@
                 for(const receipt of result.payments||[result.payment]){const {voucher_data,...record}=receipt;
                 record.hasVoucher=!!(record.hasVoucher||voucher_data);
                 data.payments=data.payments.filter(p=>String(p.id)!==String(record.id));data.payments.push(record);}
+                const received=result.payments||[result.payment],ids=new Set(received.map(p=>String(p.id)));
+                const provisional={id:String(received.at(-1).id),academic_year:year,payment_date:result.payment.payment_date,payment_time:result.payment.payment_time,amount:sumMoney(received),original_total:result.batch?.total||null,modes:[...new Set(received.map(p=>p.payment_mode))],receipts:received.map(p=>({id:String(p.id),amount:Number(p.amount),receipt_no:p.receipt_no})),allocations:received.flatMap(p=>p.payment_component==='late_fee'&&result.batch?.lateMonths?.length?result.batch.lateMonths.map(a=>({...a,id:String(p.id),component:'late_fee'})): [{id:String(p.id),month:p.billing_month||null,amount:Number(p.amount),component:p.payment_component||'regular'}])};
+                data.cash_groups=[provisional,...(data.cash_groups||[]).filter(g=>!g.receipts.some(r=>ids.has(String(r.id))))];
                 delete data.monthly_receipts;
                 // These balances are derived from all receipts; stale values
                 // must not be presented as fresh. Keep the confirmed cash row

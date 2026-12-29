@@ -11,7 +11,7 @@ const requestGroup = key => typeof key === 'string' ?
 function groupPayments(rows) {
     const result = [], groups = new Map();
     for (const row of rows) {
-        const { requestKey, billingMonth, batch, ...clean } = row;
+        const { requestKey, billingMonth, batch, manualAllocations, ...clean } = row;
         const kind = row.source === 'fee' && kindOf(row);
         if (!kind) { result.push(clean); continue; }
         const group = requestGroup(requestKey);
@@ -32,7 +32,7 @@ function groupPayments(rows) {
         const late = row.purpose === 'Late fee';
         const fine = late && Array.isArray(batch?.lateMonths) && batch.lateMonths.length &&
             batch.lateMonths.reduce((n,p)=>n+cents(p.amount),0) === cents(row.amount);
-        const parts = fine ? batch.lateMonths : [{month:billingMonth || null,amount:Number(row.amount)}];
+        const parts = fine ? batch.lateMonths : Array.isArray(manualAllocations)&&manualAllocations.length?manualAllocations:[{month:billingMonth || null,amount:Number(row.amount)}];
         for(const part of parts) item.allocations.push({month:part.month,amount:Number(part.amount),component:late?'late_fee':'regular',receipt:row.receipt});
         // Preserve search by every monthly receipt reference.
         if (item.receiptNumbers.length>1) item.receipt=item.receiptNumbers.join(' · ');

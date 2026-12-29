@@ -29,7 +29,7 @@ async function call(path,method='GET',body,auth=token){const r=await fetch(base+
   for(const [m,discount,cash,applied,due] of [['11','₹3,000','₹1,700','₹0','₹0'],['12','₹3,000','₹1,000','₹0','₹0'],['01','₹3,000','₹0','₹0','₹0'],['02','₹2,600','₹0','₹400','₹0'],['03','₹0','₹0','₹2,300','Upcoming ₹700']]){
    assert.equal(await metric(m,'discount'),discount);assert.equal(await metric(m,'received'),cash);assert.equal(await metric(m,'adjusted'),applied);assert.equal(await metric(m,'due'),due);
   }
-  await p.click('[data-month="12"]');const history=p.locator('.ledger-cash-history');assert((await history.innerText()).includes('Actual payments received · ₹1,000'));assert((await history.innerText()).includes('March'));assert.equal(await history.locator('[data-original-cash-receipt]').count(),1);assert.equal(await p.locator('[data-receipt]').count(),0);
+  await p.click('[data-month="12"]');const history=p.locator('.ledger-cash-history');assert((await history.innerText()).includes('Actual payments received · ₹1,000'));await history.locator('[data-toggle-cash-split]').click();assert((await history.innerText()).includes('March'));assert.equal(await history.locator('[data-original-cash-receipt]').count(),1);assert.equal(await p.locator('[data-receipt]').count(),0);
   const popup=p.waitForEvent('popup');await history.getByRole('button',{name:'Original receipt'}).click();const pop=await popup;await pop.waitForSelector('.receipt');assert((await pop.locator('.receipt').innerText()).includes('1,000'));await pop.close();assert.deepEqual(errors,[]);
   console.log('PASS actual month cards: ₹11,600 discount applied Nov–Feb, original ₹1,700 Nov and ₹1,000 Dec, Feb ₹400/March ₹2,300 adjusted, March ₹700 upcoming. Original receipt printable from Dec, no new payment.');
   const mobile=await browser.newContext({viewport:{width:390,height:844},userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.0.2'});await mobile.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());const q=await mobile.newPage();q.setDefaultTimeout(15000);q.on('pageerror',e=>console.log('STUDENT ERROR',e.message));q.on('console',m=>{if(m.type()==='error')console.log('STUDENT CONSOLE',m.text().slice(0,300));});
@@ -45,7 +45,7 @@ async function call(path,method='GET',body,auth=token){const r=await fetch(base+
   const deleteButton=history.locator('[data-delete-cash-payment="'+decPayment.id+'"]');
   assert.equal(await deleteButton.count(),1);await deleteButton.click();assert(confirmation);
   assert.equal((await call(path+'?compact=1')).payments.length,2,'dismissing confirmation keeps both receipts');
-  allowDelete=true;const reversed=p.waitForResponse(r=>r.request().method()==='DELETE'&&r.url().endsWith('/payments/'+decPayment.id));await deleteButton.click();assert((await reversed).ok());
+  allowDelete=true;const reversed=p.waitForResponse(r=>r.request().method()==='DELETE'&&r.url().endsWith('/original-payments/'+decPayment.id));await deleteButton.click();assert((await reversed).ok());
   await history.getByText('No actual payments received in this month.').waitFor();
   const remaining=await call(path+'?compact=1');assert.equal(remaining.payments.length,1);assert.equal(Number(remaining.payments[0].amount),1700);assert.equal(remaining.years[0].late_fee_months.find(m=>m.month===(year+1)+'-03').regular_due,1700);
   const overview=await call('fee-ledger/overview?year='+year);assert(overview.reversals.some(x=>x.student_id===sid&&x.state==='CANCELLED'&&Number(x.amount)===1000));

@@ -1149,3 +1149,15 @@
 .rf-attendance-edit-actions button{min-height:40px;padding:7px 10px!important;font-size:12px!important;white-space:normal!important}
 @media(max-width:480px){.rf-attendance-edit-actions{max-width:66%;gap:5px}.rf-attendance-edit-actions select{width:100%}.rf-attendance-edit-actions button{flex:0 1 auto}}
 }
+
+/* Original cash receipt and its separately expandable allocation breakdown. */
+.ledger-original-payment{border:1px solid var(--line,#d7e4ee);border-radius:11px;padding:8px 11px;margin:8px 0;min-width:0}
+.ledger-original-payment .ledger-cash-line{border-bottom:0;padding:6px 0}
+.ledger-split-details{border-top:1px solid var(--line,#d7e4ee);padding:8px 0 0}
+.ledger-split-details summary{cursor:pointer;font-weight:700;overflow-wrap:anywhere;padding:5px 0}
+.ledger-split-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:7px;padding:8px 0;border-top:1px solid var(--line,#d7e4ee);min-width:0}
+.ledger-split-row small{display:block;font-size:12px;color:var(--text-muted)}
+.ledger-split-row button{white-space:normal;max-width:100%}
+#ledgerMoveDialog{width:min(440px,calc(100vw - 24px));max-height:85vh;overflow:auto;box-sizing:border-box}
+#ledgerMoveDialog input,#ledgerMoveDialog select{width:100%;min-width:0}
+.ledger-original-toggle{background:transparent!important;border:0!important;color:inherit!important;padding:5px 0!important;box-shadow:none!important;text-align:left!important;min-height:30px!important;white-space:normal!important;cursor:pointer}

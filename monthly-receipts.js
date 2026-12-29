@@ -4,7 +4,7 @@ const {sessionMonths}=require('./transport-billing');
 const bad=message=>Object.assign(Error(message),{status:400});
 const hash=v=>crypto.createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0,32);
 const cents=v=>Math.round(Number(v||0)*100);
-const schema=table=>`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS billing_month TEXT CHECK(billing_month~'^[0-9]{4}-(0[1-9]|1[012])$');`;
+const schema=table=>`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS billing_month TEXT CHECK(billing_month~'^[0-9]{4}-(0[1-9]|1[012])$'); ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS manual_allocations jsonb;`;
 function monthFor(row,year){
  const value=row.billingMonth??row.billing_month;
  if(value==null||value==='')return null;

@@ -56,7 +56,7 @@ app.get('/pdf-reader/:asset',(req,res)=>{
 const appManifest=fs.readFileSync(path.join(__dirname,'android','AndroidManifest.xml'),'utf8');
 const apkVersion=appManifest.match(/android:versionName="([0-9.]+)"/)?.[1]||'1.0.0';
 const appRevision=crypto.createHash('sha256').update(process.env.RENDER_GIT_COMMIT||'local').update(
-    ['index.html','role-portal.html','role-portal.js','result-publication-ui.js','portal.css','premium.css','assets/campus-premium.webp','app-layout.js','app-layout.css','app-appearance.css','app-typography.css','app-update.js','android-app.js','session-startup.js','session-startup.css','platform-owner.js','mobile-keyboard.js','mobile-keyboard.css','platform-owner.html','server.js'].map(file=>fs.readFileSync(path.join(__dirname,file))).reduce((a,b)=>Buffer.concat([a,b]),Buffer.alloc(0))
+    ['index.html','role-portal.html','role-portal.js','result-publication-ui.js','portal.css','premium.css','assets/campus-premium.webp','app-layout.js','app-layout.css','app-appearance.css','app-typography.css','fee-ledger.js','professional-receipt.js','school.css','app-update.js','android-app.js','session-startup.js','session-startup.css','platform-owner.js','mobile-keyboard.js','mobile-keyboard.css','platform-owner.html','server.js'].map(file=>fs.readFileSync(path.join(__dirname,file))).reduce((a,b)=>Buffer.concat([a,b]),Buffer.alloc(0))
 ).digest('hex').slice(0,24);
 app.get('/api/app-builder-ready',(_req,res)=>res.set('Cache-Control','no-store').json({ready:apkBuilder.ready()}));
 app.get('/api/app-version',(req,res)=>{
@@ -1928,7 +1928,7 @@ app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
         const [owned, years, payments, discounts, profileResult, historiesResult, settingsResult] = await Promise.all([
             pool.query('SELECT id FROM students WHERE id = $1 AND user_email = $2 LIMIT 1', [studentId, email]),
             pool.query('SELECT academic_year, opening_balance, opening_balance_source, created_at FROM fee_ledger_years WHERE user_email = $1 AND student_id = $2 ORDER BY created_at DESC', [email, studentId]),
-            pool.query(`SELECT id, student_id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, ${voucherField}, receipt_no, student_snapshot, created_at,payment_component,billing_month,rf_fee_class(user_email,student_id,academic_year,student_snapshot->>'class') AS resolved_class FROM fee_ledger_payments WHERE user_email = $1 AND student_id = $2 ORDER BY payment_date DESC, payment_time DESC, id DESC`, [email, studentId]),
+            pool.query(`SELECT id, student_id, academic_year, payment_date, payment_time, amount, payment_mode, transaction_id, remarks, ${voucherField}, receipt_no, student_snapshot, created_at,payment_component,billing_month,manual_allocations,request_key,receipt_versions->0->'batch' AS original_batch,rf_fee_class(user_email,student_id,academic_year,student_snapshot->>'class') AS resolved_class FROM fee_ledger_payments WHERE user_email = $1 AND student_id = $2 ORDER BY payment_date DESC, payment_time DESC, id DESC`, [email, studentId]),
             pool.query('SELECT academic_year, month, amount, updated_at,approval FROM fee_ledger_month_discounts WHERE user_email = $1 AND student_id = $2 ORDER BY academic_year DESC, month', [email, studentId]),
             pool.query(`SELECT p.*,s."classSection",jsonb_build_object('feeAmount',s."resultData"::jsonb->'feeAmount','feeDiscount',s."resultData"::jsonb->'feeDiscount')::text AS "resultData" FROM student_session_profiles p JOIN students s ON s.user_email=p.user_email AND s.id=p.student_id WHERE p.user_email=$1 AND p.student_id=$2`,[email,studentId]),
             pool.query('SELECT * FROM student_session_history WHERE user_email=$1 AND student_id=$2 ORDER BY start_year DESC',[email,studentId]),
@@ -1973,7 +1973,8 @@ app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
             const calc=late.calculate({year:start,base:opening.automatic?y.base_fee:opening.amount,admission:opening.automatic?y.admission_fee:0,admissionFirst:opening.automatic&&!!y.admission_prorated,admissionDate,rules:opts,payments:pays.map(p=>({...p,date:new Date(p.payment_date).toISOString().slice(0,10)})),discounts:d,legacyDiscount:!d.length&&!pays.length&&!y.created_at?(h?.legacy_discount??JSON.parse(profile?.resultData||'{}').feeDiscount):0});
             y.late_fee=calc.total;y.late_fee_paid=calc.paid;y.late_fee_due=calc.due;y.late_fee_months=calc.months;y.late_fee_rules=calc.rules;
         }
-        res.json({ notices:await require('./fee-notices').list(pool,email,'school',studentId),years: years.rows, payments: payments.rows, monthly_receipts:require("./receipt-allocations").byYears(years.rows,payments.rows,"school"), discounts: discounts.rows,archived });
+        const monthly_receipts=require('./receipt-allocations').byYears(years.rows,payments.rows,'school');
+        res.json({ notices:await require('./fee-notices').list(pool,email,'school',studentId),years: years.rows, payments: payments.rows, monthly_receipts,cash_groups:require('./payment-history').groups(payments.rows,monthly_receipts), discounts: discounts.rows,archived });
     } catch (err) {
         console.error('Fee ledger fetch error:', err);
         res.status(500).json({ error: 'Unable to load fee history right now.' });
