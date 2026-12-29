@@ -687,8 +687,8 @@
     async function deleteOriginal(g){
         if(student.archived)return;
         const label=money(g.amount)+' on '+dateLabel(g.payment_date);
-        const reason=prompt('Delete the original payment of '+label+'? Enter a reason. The original receipts and vouchers will be archived.')?.trim();
-        if(!reason||!confirm('Delete the entire payment of '+label+' and ALL its month allocations? This reduces actual collections.'))return;
+        if(!confirm('Delete the entire payment of '+label+' and ALL its month allocations? This reduces actual collections. Original receipts and vouchers will be archived.'))return;
+        const reason='Payment cancelled from Payment History';
         const version=openVersion,type=ledgerType,unlock=lockLedgerWrite();if(!unlock)return;
         ++loadVersion;
         try{
@@ -732,8 +732,8 @@
         if (!payment) return;
         const label = money(payment.original_amount??payment.amount) + ' on ' + dateLabel(payment.payment_date);
         const action=state==='REFUNDED'?'Record a full refund for':'Cancel';
-        const reason=prompt(action+' '+label+'? Enter a reason. The original receipt and voucher will be archived.')?.trim();
-        if(!reason||!confirm(action+' the entire receipt of '+label+'? This will reduce collections and recalculate monthly fee adjustments.'))return;
+        const reason=state==='REFUNDED'?prompt(action+' '+label+'? Enter a reason. The original receipt and voucher will be archived.')?.trim():'Payment cancelled from Payment History';
+        if(!reason||!confirm(action+' the entire receipt of '+label+'? This will reduce collections and recalculate monthly fee adjustments. The original receipt and voucher will be archived.'))return;
         const version=openVersion,type=ledgerType,unlock=lockLedgerWrite();
         if(!unlock)return;
         ++loadVersion;

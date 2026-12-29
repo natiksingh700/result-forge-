@@ -46,8 +46,8 @@ async function call(path,method='GET',body,token=''){
   assert(w,'Receipt window should be reserved immediately, before any network acknowledgement');
   assert(!backEnabled,'Prevent changing folder while the current receipt is being saved');
   await w.waitForFunction(()=>document.body.innerText.includes('321')&&document.body.innerText.includes('RF-'));
-  await w.close();
-  await p.waitForFunction(()=>document.querySelector('#feeLedgerView').innerText.includes('321'));
+  await w.close();await p.bringToFront();
+  await p.waitForFunction(()=>document.querySelector('#feeLedgerView').innerText.includes('321'),null,{polling:100,timeout:15000});
   await p.click('#ledgerBackMonths');
   assert((await p.locator('[data-month="'+month+'"]').innerText()).includes('321'));
   assert.equal((await call('fee-ledger/'+sid,'GET',undefined,token)).payments.length,1);
@@ -96,10 +96,12 @@ async function call(path,method='GET',body,token=''){
   await p.fill('[name=discount]','100');await p.click('#ledgerDiscountForm button');
   await p.waitForFunction(()=>!document.querySelector('#ledgerDiscountForm button').disabled);
   await checkDraft();
+  p.removeAllListeners('dialog');let prompts=0;p.on('dialog',d=>{if(d.type()==='prompt'){prompts++;return d.dismiss();}return d.accept();});
   const deleted=p.waitForResponse(r=>r.request().method()==='DELETE'&&r.url().includes('/payments/'));
   await p.locator('[data-delete-payment]').first().click();await deleted;
   await p.waitForFunction(()=>document.querySelectorAll('[data-delete-payment]').length===1);
   await checkDraft();
-  console.log('PASS payment draft and attached voucher survive mode, discount and receipt deletion');
+  assert.equal(prompts,0,'single receipt deletion has no typing prompt');
+  console.log('PASS payment draft and attached voucher survive mode, discount and receipt deletion without typing');
  }finally{release?.();await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
