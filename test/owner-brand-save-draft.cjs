@@ -15,10 +15,10 @@ async function call(p,m='GET',body,own=false){const r=await fetch(base+p,{method
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/kHwAAAAASUVORK5CYII=','base64');
   await p.check('#brandEnabled');await p.fill('#brandName','Unsaved Beta School');await p.fill('#brandSlug','duplicate-link');await p.fill('#brandDomain','beta-draft.example.com');await p.locator('#brandLogo').setInputFiles({name:'school.png',mimeType:'image/png',buffer:png});await p.waitForFunction(()=>document.querySelector('#brandPreviewLogo').src.startsWith('data:image/png;'));
   for(const button of ['#saveBranding','#saveAndBuildAPK']){
-   p.once('dialog',d=>d.accept());await p.click(button);await p.waitForFunction(()=>document.querySelector('#status').textContent.includes('already assigned'));
+   p.once('dialog',d=>d.accept());await p.click(button);await p.waitForFunction(()=>document.querySelector('#status').textContent.includes('already assigned'));await p.locator('#ownerSaveFeedback[data-state=error] #ownerSaveDone').click();
    assert.equal(await p.inputValue('#brandName'),'Unsaved Beta School');assert.equal(await p.inputValue('#brandSlug'),'duplicate-link');assert.equal(await p.inputValue('#brandDomain'),'beta-draft.example.com');assert(await p.locator('#brandPreviewLogo').getAttribute('src').then(x=>x.startsWith('data:image/png;')));
   }
-  await p.fill('#brandSlug','unique-beta-link');p.once('dialog',d=>d.accept());await p.click('#saveBranding');await p.waitForFunction(()=>document.querySelector('#status').textContent.includes('School branding saved'));await p.waitForFunction(()=>document.querySelector('#brandPortalLink').textContent.includes('unique-beta-link'));
+  await p.fill('#brandSlug','unique-beta-link');p.once('dialog',d=>d.accept());await p.click('#saveBranding');await p.waitForFunction(()=>document.querySelector('#status').textContent.includes('School branding saved'));await p.waitForFunction(()=>document.querySelector('#brandPortalLink').textContent.includes('unique-beta-link'));await p.locator('#ownerSaveFeedback[data-state=success] #ownerSaveDone').click();
   const saved=(await call('/api/platform-control/schools','GET',undefined,true)).schools.find(s=>s.email===b).branding;assert.equal(saved.display_name,'Unsaved Beta School');assert.equal(saved.slug,'unique-beta-link');assert(saved.has_logo);
   console.log('PASS rejected save and save/build preserve all typed branding and uploaded logo; corrected slug saves successfully');
  }finally{await browser.close();}
