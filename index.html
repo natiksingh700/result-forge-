@@ -1213,6 +1213,11 @@
                         <label id="reportSchoolPartyLabel" hidden><span id="reportSchoolPartyTitle">To</span><input id="reportSchoolParty" readonly aria-label="School party" value="School"></label>
                     </div>
                     <p id="reportPersonFolderHint" class="mr-hint" hidden></p>
+                    <section id="reportFormerBalanceFields" hidden>
+                      <label>Former student balance<select id="reportFormerAccount"><option value="">New former student</option></select></label>
+                      <label>Total old fee / due (₹)<input id="reportFormerTotal" inputmode="decimal" pattern="[0-9]+([.][0-9]{1,2})?" maxlength="13" placeholder="e.g. 10000"></label>
+                      <p class="mr-hint" id="reportFormerBalanceHint" role="status"></p>
+                    </section>
                     <label id="reportStaffRefLabel"><span id="reportStaffRefText">Staff or item ID (optional, separates namesakes)</span><input name="staffRef" maxlength="60"></label>
                     <label id="reportPayKindLabel">Entry type<select name="payKind"><option value="">General</option><option value="advance">Advance</option><option value="salary">Salary payment</option><option value="advance-refund">Advance refund</option><option value="refund">Salary refund</option></select></label>
                     <label id="payPeriodModeLabel" hidden>Salary period type<select name="payPeriodMode"><option value="month">Whole month</option><option value="date">Specific work date</option></select></label>
@@ -1223,7 +1228,7 @@
                     <datalist id="expenseCategoryOptions"></datalist>
                     <label id="reportPurposeLabel">Purpose<input name="purpose" required maxlength="160" placeholder="What was this payment for?"></label>
                     <div class="mr-pair">
-                        <label>Amount (₹)<input name="amount" inputmode="decimal" required maxlength="13" pattern="[0-9]{1,10}([.][0-9]{1,2})?" placeholder="0.00"></label>
+                        <label><span id="reportAmountLabel">Amount (₹)</span><input name="amount" inputmode="decimal" required maxlength="13" pattern="[0-9]{1,10}([.][0-9]{1,2})?" placeholder="0.00"></label>
                         <label>Payment mode<select name="mode">
                             <option>Cash</option><option>UPI</option><option>PhonePe</option><option>Google Pay</option><option>Paytm</option><option>Bank Transfer</option>
                             <option>Cheque</option><option>Card</option><option>Other</option>
@@ -1603,11 +1608,11 @@
     <script src="student-merge-ui.js?v=1"></script>
     <script src="document.js?v=2.66.30"></script>
     <script src="fee-request.js?v=2"></script>
-    <script src="professional-receipt.js?v=6"></script><script src="fee-category-edit-ui.js?v=1"></script><script src="fee-ledger.js?v=1.42"></script><script defer src="fee-office-ui.js?v=7"></script><script defer src="fee-dashboard.js?v=2.4"></script>
+    <script src="professional-receipt.js?v=6"></script><script src="fee-category-edit-ui.js?v=1"></script><script src="fee-ledger.js?v=1.42"></script><script defer src="fee-office-ui.js?v=7"></script><script defer src="fee-dashboard.js?v=2.5"></script>
     <script src="transport-register.js?v=17"></script>
     <script src="supply-ui.js?v=14"></script><script src="extra-fee-register.js?v=22.4"></script>
     <script src="activity-history.js?v=1.4"></script>
-    <script src="money-report.js?v=41"></script>
+    <script src="money-report.js?v=42"></script>
     <script src="profit-loss.js?v=5"></script>
     <script src="transfer-preview.js?v=1"></script><script src="transfer-tools.js?v=1.33"></script>
     <script src="gate-pass.js?v=2"></script>
