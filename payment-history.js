@@ -4,7 +4,7 @@
 const cents=n=>Math.round(Number(n||0)*100);
 const prefix=k=>typeof k==='string'?k.match(/^((?:staff:)?monthly:[a-f0-9]{32}:[a-f0-9]{32}):\d+$/)?.[1]:null;
 const identity=p=>JSON.stringify([p.academic_year,String(p.payment_date).slice(0,10),p.payment_time,prefix(p.request_key)||'single:'+p.id]);
-function groups(rows,views){
+function groups(rows,views,type){
  const lookup=new Map();for(const v of views){const id=String(v.id);if(!lookup.has(id))lookup.set(id,[]);lookup.get(id).push(v);}
  const map=new Map();for(const p of rows){
   const key=identity(p);let g=map.get(key);
@@ -14,6 +14,7 @@ function groups(rows,views){
   g.receipts.push({id:String(p.id),amount:Number(p.amount),receipt_no:p.receipt_no});
   const originalBatch=p.original_batch||p.receipt_versions?.[0]?.batch;
   if(cents(originalBatch?.total)>0)g.original_total=Number(originalBatch.total);
+  if(type==='school'&&require('./school-calendar').annual(p.academic_year))continue;
   const v=lookup.get(String(p.id))||[],late=p.payment_component==='late_fee';
   const fine=late&&Array.isArray(originalBatch?.lateMonths)&&originalBatch.lateMonths.reduce((n,x)=>n+cents(x.amount),0)===cents(p.amount);
   const breakdown=fine?originalBatch.lateMonths:v[0]?.allocation_breakdown||[{month:p.billing_month||String(p.payment_date).slice(0,7),amount:Number(p.amount)}];
@@ -60,6 +61,7 @@ function install(route,audit){
    if(!p)throw fail('Payment not found. Refresh Payment History.',404);
    if(p.payment_component==='late_fee')throw fail('Late fees are allocated automatically to overdue penalties. Move regular fee allocations only.');
    const year=Number(p.academic_year.slice(0,4)),months=require('./transport-billing').sessionMonths(year);
+   if(kind==='school'&&require('./school-calendar').annual(year))throw fail('Annual receipts are never allocated to fee months.');
    if(!months.includes(fromMonth)||!months.includes(toMonth))throw fail('Choose a month in the same academic session.');
    await require('./school-data').validateFeeAllocation(c,email,sid,p.academic_year,toMonth.slice(5));
    const balances=await plan(c,email,sid,kind,p.academic_year),sessionRows=rows.filter(x=>x.academic_year===p.academic_year);

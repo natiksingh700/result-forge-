@@ -24,6 +24,7 @@ function byYears(years,payments,type){
  const result=[],seen=new Set();
  for(const y of years){
   const start=Number(y.academic_year.slice(0,4));if(seen.has(start))continue;seen.add(start);const rows=payments.filter(p=>Number(p.academic_year.slice(0,4))===start);
+  if(type==='school'&&require('./school-calendar').annual(start))continue;
   result.push(...views(start,type==='transport'?y.monthly_balances?.months:y.late_fee_months,rows));
  }
  return result;

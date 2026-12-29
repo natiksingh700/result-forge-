@@ -40,7 +40,7 @@ function assertPolicy(p){
 async function readAdminSession(db,email,sid,feature=null,sessionYear=null){
  // One database round trip, fresh on every request; never cache access or
  // session validity, so revocations and plan locks still take effect immediately.
- return (await db.query(`SELECT ${schoolColumns}, COALESCE(us.academic_start_month,4) AS academic_start_month, (SELECT l.feature FROM rf_school_feature_locks l
+ return (await db.query(`SELECT ${schoolColumns}, COALESCE(us.academic_start_month,4) AS academic_start_month, COALESCE(us.regular_fee_modes,'{}'::jsonb) AS regular_fee_modes, (SELECT l.feature FROM rf_school_feature_locks l
   WHERE l.user_email=s.user_email AND l.feature=$3 LIMIT 1) AS locked_feature,
   CASE WHEN $4::integer IS NULL THEN false ELSE EXISTS(SELECT 1 FROM students st
    LEFT JOIN student_session_profiles sp ON sp.user_email=st.user_email AND sp.student_id=st.id
@@ -54,7 +54,7 @@ async function assertAdminSession(db,email,sid){
  const r=await readAdminSession(db,email,sid);
  if(!r)throw fail('Session ended. Please sign in again.',401);
  const cal=require('./school-calendar');
- if(cal.active() && Number(r.academic_start_month)!==cal.month())throw fail('Academic session changed. Refresh and try again.',409);
+ if(cal.active() && (Number(r.academic_start_month)!==cal.month()||!require('node:util').isDeepStrictEqual(r.regular_fee_modes||{},cal.feeModes())))throw fail('Academic session changed. Refresh and try again.',409);
  return assertPolicy(r);
 }
 const validLimit=x=>x===null||Number.isSafeInteger(x)&&x>=0&&x<=1000000;

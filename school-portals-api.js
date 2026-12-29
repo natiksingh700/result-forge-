@@ -114,7 +114,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  };
  async function staffPhoto(email,id){const r=(await pool.query('SELECT encrypted_data FROM staff_attendance_faces WHERE user_email=$1 AND staff_id=$2',[email,id])).rows[0];if(!r)return null;try{const photo=biometric.open(r.encrypted_data,email+':'+id).photo;return typeof photo==='string'&&photo.startsWith('data:image/jpeg;base64,')?photo:null;}catch{return null;}}
  const calendar=require('./school-calendar');
- const rollSync=async email=>calendar.run(await calendar.read(pool,email),async()=>{if(!await academic.needsSync(pool,email))return false;await school.transaction(pool,async c=>{await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);await academic.ensure(c,email);});return true;});
+ const rollSync=async email=>calendar.runFor(pool,email,async()=>{if(!await academic.needsSync(pool,email))return false;await school.transaction(pool,async c=>{await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);await academic.ensure(c,email);});return true;});
  async function credential(c,email,role,id,reset=false){
   const member=await getMember(c,email,role,id);if(email==='demo@school.com'||!member)throw fail('Active member not found.',404);if(role==='student'&&!clean(member.father))throw fail('Add the father name in Student Database before issuing a login.');
   const existing=(await c.query('SELECT password_hash FROM portal_credentials WHERE user_email=$1 AND role=$2 AND member_id=$3',[email,role,id])).rows[0];
@@ -418,7 +418,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  async function identity(req,feature=null){
   const token=String(req.headers.authorization||'').replace(/^Bearer /,'');if(!/^[A-Za-z0-9_-]{43}$/.test(token))throw fail('Sign in again.',401);
   const tokenHash=sessionHash(token);
-  const r=(await pool.query(`SELECT s.user_email,s.role,s.member_id,c.must_change,c.password_hash,COALESCE(us.academic_start_month,4) AS academic_start_month,${platformAccess.schoolColumns},
+  const r=(await pool.query(`SELECT s.user_email,s.role,s.member_id,c.must_change,c.password_hash,COALESCE(us.academic_start_month,4) AS academic_start_month,COALESCE(us.regular_fee_modes,'{}'::jsonb) AS regular_fee_modes,${platformAccess.schoolColumns},
     ARRAY(SELECT l.feature FROM rf_school_feature_locks l WHERE l.user_email=s.user_email) AS locked
     FROM portal_sessions s JOIN portal_credentials c USING(user_email,role,member_id)
     LEFT JOIN rf_school_access_policy p ON p.user_email=s.user_email LEFT JOIN user_settings us ON us.email=s.user_email
@@ -429,7 +429,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   const member=await getMember(pool,r.user_email,r.role,r.member_id);if(!member)throw fail('Account is no longer active.',401);
   return {...r,member,tokenHash};
  }
- const memberRoute=(method,path,handler,allowChange=false)=>app[method]('/api/portal'+path,respond(async req=>{const i=await identity(req);if(i.must_change&&!allowChange)throw fail('Change your temporary password first.',403);const feature=platform.memberFeature(path);if(feature&&i.locked.includes(feature))throw platform.lockedError(feature);return calendar.run(i.academic_start_month,()=>handler(i,req));}));
+ const memberRoute=(method,path,handler,allowChange=false)=>app[method]('/api/portal'+path,respond(async req=>{const i=await identity(req);if(i.must_change&&!allowChange)throw fail('Change your temporary password first.',403);const feature=platform.memberFeature(path);if(feature&&i.locked.includes(feature))throw platform.lockedError(feature);return calendar.run(i.academic_start_month,()=>handler(i,req),i.regular_fee_modes);}));
  require('./fee-staff').install({admin,memberRoute,pool,platform,getMember});
  require('./staff-marks').install({pool,admin,memberRoute,classes,subjectsFor,rollSync});
  require('./school-supply').installMember({pool,memberRoute,service:app.locals.supplyRecords});
@@ -583,7 +583,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
    const openingRow=ledgerYears.rows.find(r=>r.session===y),opening=require('./regular-late-fee').openingAmount(openingRow?.opening_balance,openingRow?.manual,info);
    const late=require('./regular-late-fee').calculate({year:y,base:opening.automatic?info?.base:opening.amount,admission:opening.automatic?info?.admission:0,admissionFirst:opening.automatic&&!!info?.prorated,admissionDate:p?.admission_date?new Date(p.admission_date).toISOString().slice(0,10):null,rules:lateRules.filter(r=>r.start_year===y),payments:rows.filter(r=>start(r)===y).map(r=>({...r,date:new Date(r.payment_date).toISOString().slice(0,10),payment_component:r.item==='Late Fee'?'late_fee':'regular'})),discounts:monthDiscounts.rows.filter(r=>start(r)===y),legacyDiscount:hasLedger?0:info?.discount});
    const total=info||openingRow?cents(opening.amount)+cents(late.total):null,configured=total!==null&&total>0,net=configured?Math.max(0,total-discount):null;
-   out.push({academic_year:academic.yearLabel(y),opening_balance:opening.amount,opening_balance_automatic:opening.automatic,fee:configured?total/100:null,late_fee:late.total,late_fee_paid:late.paid,late_fee_due:late.due,late_fee_months:late.months,discount:discount/100,paid:paid/100,due:net==null?null:Math.max(0,total-cents(late.total)-discount-paid)/100+late.due});
+   out.push({academic_year:academic.yearLabel(y),fee_mode:calendar.feeMode(y),opening_balance:opening.amount,opening_balance_automatic:opening.automatic,fee:configured?total/100:null,late_fee:late.total,late_fee_paid:late.paid,late_fee_due:late.due,late_fee_months:late.months,discount:discount/100,paid:paid/100,due:net==null?null:Math.max(0,total-cents(late.total)-discount-paid)/100+late.due});
   }
   return out;
  }

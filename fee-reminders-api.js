@@ -44,7 +44,7 @@ const oneLine=s=>String(s||'').replace(/[\r\n\t]+/g,' ').replace(/\s+/g,' ').tri
 function summaryAmounts(regularYears,transportYears,extras,today,enabledLocks=new Set()){
  const month=today.slice(0,7),result={};
  const put=(key,n)=>{if(n>0)result[key]=n;};
- if(!enabledLocks.has('regular_fee')){let r=0,l=0;for(const year of regularYears)for(const m of year.months||[])if(m.month<=month){r+=cents(m.regular_due);l+=cents(m.late_due);}put('Regular fee',r);put('Late fee',l);}
+ if(!enabledLocks.has('regular_fee')){let r=0,l=0;for(const year of regularYears){if(year.annual)r+=cents(year.annual.due);else for(const m of year.months||[])if(m.month<=month){r+=cents(m.regular_due);l+=cents(m.late_due);}}put('Regular fee',r);put('Late fee',l);}
  if(!enabledLocks.has('transport_fee')){let t=0;for(const year of transportYears)for(const m of year.months||[])if(m.month<=month&&m.configured&&m.due!==null)t+=cents(m.due);put('Transport fee',t);}
  for(const {name,amount,lock,due} of extras)if(!enabledLocks.has(lock)&&due&&due<=today)put(name,(result[name]||0)+cents(amount));
  return result;
@@ -54,7 +54,7 @@ async function profileRow(c,email,sid){
  FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND s.id=$2 AND NOT p.completed AND (p.admission_date IS NULL OR p.admission_date <= (now() AT TIME ZONE 'Asia/Kolkata')::date)`,[email,sid]);return r.rows[0];
 }
 function metaFor(p){try{return JSON.parse(p.data||'{}');}catch{return {};}}
-async function dueFor(c,email,p,config,consent,today){return calendar.run(await calendar.read(c,email),()=>dueForCalendar(c,email,p,config,consent,today));}
+async function dueFor(c,email,p,config,consent,today){return calendar.runFor(c,email,()=>dueForCalendar(c,email,p,config,consent,today));}
 async function dueForCalendar(c,email,p,config,consent,today){
  const args=[email,p.id],current=academic.yearForDate(new Date(today+'T12:00:00+05:30')),meta=metaFor(p),lock=await platform.locks(c,email),yearStart=x=>Number(String(x).slice(0,4));
  const [history,settings,payments,discounts,ledgers,rules,transportYears,extraRows]=await Promise.all([
@@ -146,7 +146,7 @@ function install(app,{pool,dbReady,requireAuth}){
  const worker=(path,fn)=>app.post('/api/fee-reminders/worker/'+path,response(async req=>{
   const token=(req.get('authorization')||'').match(/^Bearer (rfwa_[A-Za-z0-9_-]{43})$/)?.[1];if(!token||req.schoolBrand)throw bad('Invalid worker credential.',401);
   const digest=hash(token),match=(await pool.query(configSelect+' WHERE token_hash=$1',[digest])).rows[0];if(!match)throw bad('Invalid worker credential.',401);
-  return tx(match.user_email,async c=>{const config=await readConfig(c,match.user_email);if(config.token_hash!==digest)throw bad('Invalid worker credential.',401);return calendar.run(await calendar.read(c,match.user_email),()=>fn(c,config,req));});
+  return tx(match.user_email,async c=>{const config=await readConfig(c,match.user_email);if(config.token_hash!==digest)throw bad('Invalid worker credential.',401);return calendar.runFor(c,match.user_email,()=>fn(c,config,req));});
  }));
  worker('candidates',async(c,config)=>{
   const email=config.user_email,today=billing.indiaDay(),slot=slotFor(today,config.end_offset),month=today.slice(0,7);

@@ -46,7 +46,7 @@ function transportOps(actor,email,c){
  return (method,path,body,params={})=>routes[method+' '+path](c,email,body,{user:{email},query:{compact:'1'},params});
 }
 async function regularLiability(c,email,action,id,year,body,actor,audit){
- const start=Number(year.slice(0,4)),amount=amountOf(body.amount),why=cleanReason(body.reason),month=String(body.month||'');
+ const start=Number(year.slice(0,4)),amount=amountOf(body.amount),why=cleanReason(body.reason),annual=calendar.annual(start),month=annual?calendar.months(start)[0].slice(5):String(body.month||'');
  const balance=await late.studentBalance(c,email,id,start,undefined,true), y=(await c.query('SELECT academic_year,opening_balance,opening_balance_source FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=$3',[email,id,String(start)])).rows[0];
  const current=balance.eligibleCents/100;
  const person=(await c.query('SELECT "studentName","classSection" FROM students WHERE user_email=$1 AND id=$2',[email,id])).rows[0];
@@ -60,7 +60,7 @@ async function regularLiability(c,email,action,id,year,body,actor,audit){
   return {before:current,amount,student:person.studentName,discount:explicit.amount};
  }
  if(!/^(0[1-9]|1[0-2])$/.test(month))throw fail('Choose a valid month.',400);
- await school.validateFeeAllocation(c,email,id,year,month);
+ await school.validateFeeAllocation(c,email,id,year,annual?null:month);
  const label=y?.academic_year||await school.ensureAcademicYear(c,email,id,year),prior=(await c.query('SELECT amount FROM fee_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 AND academic_year=$3 AND month=$4',[email,id,label,month])).rows[0];
  const other=(await c.query('SELECT COALESCE(sum(amount),0) AS total FROM fee_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 AND academic_year=$3 AND month<>$4',[email,id,label,month])).rows[0];
  if(accounts.cents(amount)+accounts.cents(other.total)>balance.eligibleCents)throw fail('Discounts cannot exceed the school opening balance.',400);
@@ -121,7 +121,7 @@ function install({admin,memberRoute,pool,platform,getMember}){
    const locked=new Set((await c.query("SELECT feature FROM rf_school_feature_locks WHERE user_email=$1 AND feature IN ('regular_fee','transport_fee')",[email])).rows.map(x=>x.feature));
    const grant={role:session.access_role,rights:(session.rights||[]).filter(x=>!locked.has(feature(x)))};
    const actor=session.name+' ('+session.staff_code+')';
-   return calendar.run(await calendar.read(c,email),()=>fn(c,email,grant,actor));
+   return calendar.runFor(c,email,()=>fn(c,email,grant,actor));
   });}catch(e){if(e.code==='P0001'&&e.message.includes('closed fee session'))throw fail('Reopen the closed fee session before making changes.',409);throw e;}
  };
  memberRoute('get','/fee-office',async i=>staff(i,async(c,email,g)=>{
@@ -133,7 +133,7 @@ function install({admin,memberRoute,pool,platform,getMember}){
   const students=rows.map(({id,name,class:cls,...r})=>({id,name,class:cls,transport:hasTransport&&activeTransport(r)}));
   const rates=g.rights.includes('route_fee')?(await c.query('SELECT route_key,route_name,basis,rate,months,auto_opening FROM transport_route_rates WHERE user_email=$1 AND start_year=$2',[email,academic.yearForDate()])).rows:[];
   const routeKey=require('./transport-data').routeKey,routes=g.rights.includes('route_fee')?[...new Map(rows.filter(r=>activeTransport(r)&&routeKey(r.address)).map(r=>[routeKey(r.address),rates.find(x=>x.route_key===routeKey(r.address))||{route_key:routeKey(r.address),route_name:r.address}])).values()]:[];
-  return {role:g.role,rights:g.rights,labels,academicYear:school.currentAcademicYear(),months:calendar.months(academic.yearForDate()),students,routes};
+  return {role:g.role,rights:g.rights,labels,academicYear:school.currentAcademicYear(),regularFeeMode:calendar.feeMode(academic.yearForDate()),months:calendar.months(academic.yearForDate()),students,routes};
  }));
  memberRoute('get','/fee-office/receipt',async(i,req)=>staff(i,async(c,email,g)=>{
   const type=req.query.type;

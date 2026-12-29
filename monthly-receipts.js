@@ -39,6 +39,7 @@ const groupPrefix=key=>typeof key==='string'?key.match(/^(?:(?:staff:)?monthly:)
 async function save(c,email,sid,body,type,add,balances,options={}){
  const school=require('./school-data'),year=body.academicYear??body.academic_year??school.academicYearForDate(body.paymentDate??body.payment_date);
  const component=body.paymentComponent??body.payment_component??'regular';
+ if(type==='school'&&require('./school-calendar').annual(year)){if(component!=='regular')throw bad('Annual fee mode has no monthly late fee.');return add({...body,academicYear:year,billingMonth:null,billing_month:null,autoBulk:false});}
  const automatic=(body.billingMonth??body.billing_month)==='auto',autoBulk=type==='school'&&body.autoBulk===true&&component==='regular';
  const month=automatic?'auto':monthFor(body,year);
  // View Report explicitly selected a fee month: pay that installment,

@@ -110,10 +110,27 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  app.get('/api/platform-control/schools',wrap(async(req,res)=>{await authorize(req);const r=await pool.query(`SELECT u.id AS id,lower(u.email) AS email,coalesce(nullif(s.school_name,''),u.email) AS name,
  rf_active_student_count(lower(u.email)) AS student_count,(SELECT student_limit FROM rf_school_student_limits WHERE user_email=lower(u.email)) AS student_limit,
  (SELECT staff_limit FROM rf_school_staff_limits WHERE user_email=lower(u.email)) AS staff_limit,
- ${platformActivity.sqlColumns},${platformAccess.schoolColumns},
+ ${platformActivity.sqlColumns},${platformAccess.schoolColumns},COALESCE(s.academic_start_month,4) AS academic_start_month,COALESCE(s.regular_fee_modes,'{}'::jsonb) AS regular_fee_modes,
  (SELECT jsonb_build_object('enabled',b.enabled,'slug',b.slug,'display_name',b.display_name,'primary_color',b.primary_color,'accent_color',b.accent_color,'custom_domain',b.custom_domain,'has_logo',b.logo IS NOT NULL,'apk_download_url',b.apk_download_url,'apk_version',b.apk_version,'generated_apk',${apkBuilder.metadataSQL('b')}) FROM rf_school_branding b WHERE b.user_email=lower(u.email)) AS branding,
  coalesce((SELECT jsonb_agg(jsonb_build_object('feature',l.feature,'locked_at',l.locked_at) ORDER BY l.feature) FROM rf_school_feature_locks l WHERE l.user_email=lower(u.email)),'[]'::jsonb) AS locked
  FROM users u LEFT JOIN user_settings s ON lower(s.email)=lower(u.email) LEFT JOIN rf_school_access_policy p ON p.user_email=lower(u.email) WHERE lower(u.email)<>'demo@school.com' ORDER BY name,email`);res.json({features,schools:r.rows.map(whiteLabel.ownerSummary),plans:await platformAccess.plans(pool)});}));
+ app.put('/api/platform-control/fee-mode',wrap(async(req,res)=>{await authorize(req);const {email,schoolId,mode,effective}=req.body||{};if(!['monthly','annual'].includes(mode)||!['current','next'].includes(effective))throw fail('Choose a fee mode and effective session.');
+  const result=await platformAccess.txn(pool,async c=>{const school=await platformAccess.target(c,email,schoolId),calendar=require('./school-calendar'),m=await calendar.read(c,school),current=calendar.startYear(require('./school-data').todayInIndia(),m),year=current+(effective==='next'?1:0),modes=await calendar.readModes(c,school),old=calendar.feeMode(year,modes);
+   if(old!==mode&&year===current){
+    // Never reinterpret an existing charge, allocation, discount, archive or late-fee policy.
+    const recorded=(await c.query(`SELECT EXISTS(SELECT 1 FROM fee_ledger_payments WHERE user_email=$1 AND left(academic_year,4)=$2::text)
+      OR EXISTS(SELECT 1 FROM fee_ledger_month_discounts WHERE user_email=$1 AND left(academic_year,4)=$2::text)
+      OR EXISTS(SELECT 1 FROM rf_receipt_archive WHERE user_email=$1 AND kind='school' AND left(academic_year,4)=$2::text)
+      OR EXISTS(SELECT 1 FROM regular_late_fee_rules WHERE user_email=$1 AND start_year=$2::int)
+      OR EXISTS(SELECT 1 FROM regular_class_late_fee_rules WHERE user_email=$1 AND start_year<=$2::int AND amount>0) AS recorded`,[school,year])).rows[0].recorded;
+    if(recorded)throw fail('This session already has fee records or late fee rules. Choose Next academic session to preserve every existing receipt and allocation.',409);
+   }
+   if(old!==mode){modes[String(year)]=mode;await c.query("INSERT INTO user_settings(email,regular_fee_modes) VALUES($1,$2::jsonb) ON CONFLICT(email) DO UPDATE SET regular_fee_modes=excluded.regular_fee_modes",[school,JSON.stringify(modes)]);await c.query("INSERT INTO rf_platform_lock_history(user_email,feature,locked) VALUES($1,$2,false)",[school,'regular_fee_'+mode+'_'+year]);}
+   // Selecting this mode explicitly unlocks Regular Fee, leaving other feature locks alone.
+   const unlocked=await c.query("DELETE FROM rf_school_feature_locks WHERE user_email=$1 AND feature='regular_fee'",[school]);if(unlocked.rowCount)await c.query("INSERT INTO rf_platform_lock_history(user_email,feature,locked) VALUES($1,'regular_fee',false)",[school]);
+   return {ok:true,mode,year,modes};
+  });res.json(result);
+ }));
  app.post('/api/platform-control/build-apk',wrap(async(req,res)=>{await authorize(req);res.status(202).json(await apkBuilder.start(pool,req.body));}));
  app.put('/api/platform-control/branding',wrap(async(req,res)=>{await authorize(req);const saved=await whiteLabel.save(pool,req.body);if(process.env.RF_DISPOSABLE!=='yes'&&!req.body?.deferAutomaticBuild)apkBuilder.startAutoUpdater(pool).kick();res.json(saved);}));
  app.put('/api/platform-control/lock',wrap(async(req,res)=>{await authorize(req);const {email,feature,locked}=req.body||{},school=normalize(email);
