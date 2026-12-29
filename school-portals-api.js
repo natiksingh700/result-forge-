@@ -247,7 +247,50 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   const students=classKey?await attendanceRows(email,classKey,date):[];
   const recordedTeachers=[...new Set(students.map(x=>x.teacher_name).filter(Boolean))];
   const teacher_name=recordedTeachers.join(', ')||(date===today?assigned.find(x=>x.class_key===classKey)?.teacher_name:'')||null;
-  return {date,today,classes:available,classKey,teacher_name,students};
+  return {date,today,classes:available,classKey,teacher_name,students,demo:email==='demo@school.com'};
+ });
+ // Admin corrections update the same day's canonical attendance row that both
+ // member portals read. A class teacher need not have been assigned.
+ admin('post','/student-attendance',async(email,req)=>{
+  const {date,studentId,status,expectedStatus,expectedUpdatedAt,editPast}=req.body||{},classKey=norm(req.body?.classKey);
+  const statuses=['Present','Absent','Not marked'];
+  if(!date||attendanceDate(date)!==date||!classKey||classKey.length>80||typeof studentId!=='string'||!studentId||studentId.length>256||!statuses.includes(status)||!(expectedStatus===null||statuses.includes(expectedStatus))||!(expectedUpdatedAt===null||typeof expectedUpdatedAt==='string'&&Number.isFinite(Date.parse(expectedUpdatedAt))))throw fail('Choose a valid class, student, date and attendance status.');
+  if(date!==school.todayInIndia()&&editPast!==true)throw fail('Choose Edit on the selected past date before saving.',403);
+  return school.transaction(pool,async c=>{
+   // Synchronize with roster, backup and feature-lock changes, then acquire the
+   // same attendance lock used by class teachers before reading the roster.
+   await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);
+   await platformAccess.assertAdminSession(c,email,req.user.sid);
+   await platform.assertUnlocked(c,email,'student_attendance');
+   await academic.ensure(c,email);
+   await classTeacherLock(c,email);
+   const roster=new Map((await attendanceRows(email,classKey,date,c)).map(row=>[row.id,row]));
+   const old=roster.get(studentId);
+   if(!old)throw fail('Student not found in this class on the selected date. Refresh and choose the correct student.',403);
+   // Concurrent edits must not silently overwrite a newer teacher/admin mark.
+   // Identical retries are successful and do not create a second audit record.
+   if(old.status===status)return {saved:0};
+   const previousTime=old.updated_at?new Date(old.updated_at).toISOString():null;
+   const expectedTime=expectedUpdatedAt===null?null:new Date(expectedUpdatedAt).toISOString();
+   if(old.status!==expectedStatus||previousTime!==expectedTime)throw fail('Attendance changed while you were editing. Refresh and try again.',409);
+   const existing=(await c.query('SELECT class_key FROM portal_student_attendance WHERE user_email=$1 AND student_id=$2 AND attendance_date=$3 FOR UPDATE',[email,studentId,date])).rows[0];
+   if(existing&&existing.class_key!==classKey)throw fail('Student attendance belongs to another class on this date. Refresh and try again.',409);
+   const current=(await c.query(`INSERT INTO portal_student_attendance(user_email,student_id,attendance_date,class_key,student_name,staff_id,teacher_name,status)
+    VALUES($1,$2,$3,$4,$5,'','School Admin',$6)
+    ON CONFLICT(user_email,student_id,attendance_date) DO UPDATE SET status=excluded.status,staff_id=excluded.staff_id,teacher_name=excluded.teacher_name,updated_at=now()
+    WHERE portal_student_attendance.class_key=excluded.class_key RETURNING status,teacher_name`,[email,studentId,date,classKey,old.name,status])).rows[0];
+   if(!current)throw fail('Attendance changed. Refresh and try again.',409);
+   // Preserve the daily roster for historical class transfers/removals without
+   // overriding another student's marks or creating a duplicate attendance row.
+   await c.query(`INSERT INTO portal_student_attendance(user_email,student_id,attendance_date,class_key,student_name,staff_id,teacher_name,status)
+    SELECT $1,x.id,$2,$3,x.name,'','','Not marked' FROM unnest($4::text[],$5::text[]) x(id,name)
+    ON CONFLICT(user_email,student_id,attendance_date) DO NOTHING`,[email,date,classKey,[...roster.keys()],[...roster.values()].map(x=>x.name)]);
+   await c.query(`INSERT INTO audit_events(user_email,actor_email,category,action,entity_type,entity_id,student_id,student_name,class_section,summary,before_data,after_data)
+    VALUES($1,$1,'student',$2,'student_attendance',$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb)`,
+    [email,existing?'edited':'added',studentId+':'+date,studentId,old.name,classKey,'Student attendance · '+old.name+' · '+date+' · '+(old.status||'Not marked')+' → '+status,
+     JSON.stringify({attendance_date:date,status:old.status,recorded_by:old.teacher_name}),JSON.stringify({attendance_date:date,status,recorded_by:current.teacher_name})]);
+   return {saved:1};
+  });
  });
  admin('get','',async email=>{
   await rollSync(email);await ensureExisting(email);

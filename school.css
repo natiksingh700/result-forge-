@@ -1141,3 +1141,11 @@
 
 /* Distinguish actual cash receipts from fee-month allocation. */
 .ledger-balance-cell.cash{background:#e2f2fd;color:#104f78}.ledger-balance-cell.discount{background:#f1eafd;color:#64429a}.ledger-month-explain{font-size:12px;line-height:1.5;margin:8px 0;color:var(--text-muted)}.ledger-cash-history p{font-size:13px;line-height:1.5;color:var(--text-muted)}.ledger-cash-line{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--line,#d7e4ee)}.ledger-cash-line small{display:block;font-size:12px;color:var(--text-muted);overflow-wrap:anywhere}.ledger-cash-line>div{min-width:0;flex:1 1 180px}.ledger-cash-line>button{flex:0 0 auto}
+
+/* Admin Student Attendance: the inline editor stays within its row on phones. */
+@media screen {
+.rf-attendance-edit-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:7px;max-width:100%}
+.rf-attendance-edit-actions select{box-sizing:border-box;min-height:40px;min-width:0;max-width:100%;padding:8px;border:1px solid var(--line,#c6d3e1);border-radius:9px;background:var(--paper,#fff);color:var(--ink,inherit);font:inherit}
+.rf-attendance-edit-actions button{min-height:40px;padding:7px 10px!important;font-size:12px!important;white-space:normal!important}
+@media(max-width:480px){.rf-attendance-edit-actions{max-width:66%;gap:5px}.rf-attendance-edit-actions select{width:100%}.rf-attendance-edit-actions button{flex:0 1 auto}}
+}

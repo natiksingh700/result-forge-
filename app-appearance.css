@@ -1,0 +1,179 @@
+/* Screen-only Android finish. No document, receipt, photo or QR is inverted.
+   The existing app and school data are unchanged; only its chrome is themed. */
+@media screen {
+html.rf-android-app {
+ --app-panel:var(--rf-app-surface);--app-soft:var(--rf-app-tint);--app-edge:var(--rf-app-border);
+ --app-fg:var(--rf-app-text);--app-muted:var(--rf-app-sub);--app-accent:var(--rf-app-blue);
+ --app-green:#11734e;--app-green-bg:#e4f6ed;--app-red:#a32439;--app-red-bg:#fcebed;
+ --app-amber:#8b5515;--app-amber-bg:#fff2dc;--app-purple:#6745ae;--app-purple-bg:#f0eaff;
+}
+html.rf-android-app[data-theme=dark] {
+ color-scheme:dark;
+ --rf-app-bg:#101927;--rf-app-surface:#192638;--rf-app-text:#edf3fd;--rf-app-sub:#afc1d7;
+ --rf-app-border:#34445a;--rf-app-blue:#a4c9ff;--rf-app-tint:#243b59;
+ --canvas:var(--rf-app-bg);--paper:var(--rf-app-surface);--wash:#213149;--ink:var(--rf-app-text);
+ --body-ink:#d3e0f2;--muted:var(--rf-app-sub);--line:var(--rf-app-border);--soft-blue:var(--rf-app-tint);
+ --panel:#213149;--card:var(--paper);--text:var(--ink);--surface:var(--paper);
+ --app-green:#80e2b6;--app-green-bg:#193a33;--app-red:#ffb1b9;--app-red-bg:#482a37;
+ --app-amber:#f6cb83;--app-amber-bg:#403425;--app-purple:#d6bbff;--app-purple-bg:#342e4c;
+}
+.rf-android-app .rf-app-ready {
+ --rf-app-bg:#f0f4fa;--rf-app-surface:#fff;--rf-app-text:#162a43;--rf-app-sub:#536c87;
+ --rf-app-border:#dce6f0;--rf-app-blue:#1856bc;--rf-app-tint:#e9f1fd;
+}
+.rf-android-app[data-theme=dark] .rf-app-ready {
+ --rf-app-bg:#101927;--rf-app-surface:#192638;--rf-app-text:#edf3fd;--rf-app-sub:#afc1d7;
+ --rf-app-border:#34445a;--rf-app-blue:#a4c9ff;--rf-app-tint:#243b59;
+}
+.rf-android-app :is(.rf-app-ready,.rf-member-body) button{touch-action:manipulation}
+.rf-android-app .rf-app-header {gap:8px}
+.rf-android-app .rf-app-header-copy strong{font-size:17px;line-height:1.25}
+.rf-android-app .rf-app-header-copy small{font-size:11px}
+.rf-android-app .rf-app-header :is(.rf-app-icon-btn,.rf-appearance-toggle){width:38px;height:38px;border-radius:12px!important}
+.rf-android-app .rf-appearance-toggle {
+ display:inline-flex!important;align-items:center;justify-content:center;gap:7px;flex:none;cursor:pointer;
+ padding:8px!important;min-width:38px;min-height:38px;border:1px solid var(--app-edge)!important;border-radius:12px!important;
+ color:var(--app-accent)!important;background:var(--app-soft)!important;box-shadow:none!important;font:700 12px/1.3 system-ui,sans-serif!important;
+}
+.rf-appearance-toggle svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.rf-android-app .rf-appearance-login{display:flex;justify-content:flex-end;margin:0 0 10px}
+.rf-android-app #rpTop .rf-appearance-toggle{margin:0;min-height:35px;min-width:35px}
+.rf-android-app #rpTop .rp-brand{min-width:0;flex:1;overflow:hidden}
+.rf-android-app #rpTop .rp-brand>span{min-width:0;overflow-wrap:anywhere}
+.rf-android-app #rpTop nav{flex:0 0 auto}
+.rf-android-app :is(#rfAppHub h1,#rfAppHub h2,#rpAppHome h2,#rpDashboardHeading){-webkit-text-fill-color:currentColor!important}
+.rf-android-app #rfAppHub .rf-app-section-title{color:var(--rf-app-text)!important;font-size:16px!important;margin:18px 0 9px!important}
+.rf-android-app #rfAppHub .rf-app-hero{min-height:185px;padding:18px 17px 70px;border-radius:20px}
+.rf-android-app #rfAppHub .rf-app-hero::after{height:104px;width:73%;opacity:.82;mask-image:linear-gradient(90deg,transparent,black 42%)}
+.rf-android-app #rfAppHub .rf-app-hero h1{font-size:clamp(21px,5.8vw,27px);max-width:100%}
+.rf-android-app #rfAppHub .rf-app-hero p{font-size:12.5px;max-width:100%}
+.rf-android-app #rfAppHub{padding-top:13px}
+.rf-android-app #rfAppHub .rf-app-stats{gap:7px;margin-top:10px}
+.rf-android-app #rfAppHub .rf-app-stats>div{padding:10px 9px;border-top-width:2px}
+.rf-android-app #rfAppHub .rf-app-quick-card{min-height:98px;gap:6px!important}
+.rf-android-app #rfAppHub :is(.rf-app-list-item,.rf-app-quick-card):active,.rf-android-app .rp-app-quick button:active{transform:scale(.98)!important;box-shadow:none!important;border-color:var(--app-accent)!important}
+.rf-android-app #rfAppHub :is(.rf-app-list-item,.rf-app-quick-card),.rf-android-app .rp-app-quick button{transition:transform .13s ease,background-color .15s,border-color .15s}
+.rf-android-app #rfAppHub [data-icon=staff] .rf-app-glyph,.rf-android-app #rfAppHub [data-icon=attendance] .rf-app-glyph{color:var(--app-green);background:var(--app-green-bg)}
+.rf-android-app #rfAppHub [data-icon=bus] .rf-app-glyph,.rf-android-app #rfAppHub [data-icon=accounts] .rf-app-glyph{color:var(--app-amber);background:var(--app-amber-bg)}
+.rf-android-app #rfAppHub [data-icon=doc] .rf-app-glyph,.rf-android-app #rfAppHub [data-icon=book] .rf-app-glyph{color:var(--app-purple);background:var(--app-purple-bg)}
+.rf-android-app .rf-app-tool-search{display:grid;gap:6px;margin:16px 0 4px}
+.rf-android-app .rf-app-search-label{font-size:12px;font-weight:750;color:var(--app-muted);margin:0}
+.rf-android-app .rf-app-search-field{display:flex;align-items:center;gap:9px;background:var(--app-panel);border:1px solid var(--app-edge);border-radius:13px;padding:0 11px;min-height:46px}
+.rf-android-app .rf-app-search-field:focus-within{outline:2px solid var(--app-accent);outline-offset:1px}
+.rf-android-app .rf-app-search-glyph{display:flex;flex:none;color:var(--app-muted)}
+.rf-android-app .rf-app-search-glyph svg{width:19px;height:19px}
+.rf-android-app #rfAppToolSearch{flex:1;min-width:0;width:100%;height:44px;margin:0!important;padding:6px 0!important;background:transparent!important;color:var(--app-fg)!important;border:0!important;outline:0!important;box-shadow:none!important;font:500 14px system-ui,sans-serif!important}
+.rf-android-app #rfAppToolSearch::placeholder{color:var(--app-muted)}
+.rf-android-app .rf-app-search-results{display:grid;gap:6px}
+.rf-android-app .rf-app-search-status{color:var(--app-muted);font-size:12px;margin:2px 0}
+.rf-android-app .rf-app-tool-search [hidden]{display:none!important}
+.rf-android-app .rf-app-bottom .rf-app-tab{gap:5px!important}
+.rf-android-app .rf-app-bottom .rf-app-tab.current{outline:1px solid var(--app-edge);outline-offset:-1px}
+.rf-android-app .rf-app-section-intro{margin:4px 0 14px}
+.rf-android-app .rf-app-section-intro h1{font-size:25px}
+.rf-android-app .rf-app-section-intro p{font-size:13px;line-height:1.5}
+.rf-android-app .rf-app-ready .form-section .page-title{gap:7px!important}
+.rf-android-app #mainAppWrapper #manageView .student-hero{min-height:160px;padding-bottom:60px!important}
+.rf-android-app #mainAppWrapper #manageView .student-hero::before{height:83px;opacity:.85;mask-image:linear-gradient(90deg,transparent,#000 45%)}
+.rf-android-app .rf-member-hero{min-height:185px!important;padding-bottom:76px!important}
+.rf-android-app .rf-member-hero::after{height:94px!important;opacity:.84;mask-image:linear-gradient(90deg,transparent,black 40%)}
+.rf-android-app .rp-app-quick button{min-height:94px;padding:12px}
+.rf-android-app #rpAppHome h2{letter-spacing:-.025em}
+.rf-android-app #rpAppNav button[aria-current=page]{outline:1px solid var(--app-edge);outline-offset:-1px}
+html.rf-android-app .rf-member-body #rpTop:not([hidden])~#rpMain:not([hidden]) #rpDashboard #rpAppNav:is([data-tab-count="7"],[data-tab-count="8"],[data-tab-count="9"],[data-tab-count="10"]){display:flex!important;overflow-x:auto;overflow-y:hidden;max-width:100%;gap:3px;padding-inline:5px;justify-content:flex-start!important;scrollbar-width:thin;scrollbar-color:var(--app-edge) transparent;overscroll-behavior-x:contain}
+html.rf-android-app #rpDashboard #rpAppNav:is([data-tab-count="7"],[data-tab-count="8"],[data-tab-count="9"],[data-tab-count="10"]) button{flex:1 0 62px;min-width:62px;font-size:10px;line-height:1.2;padding:5px 3px;overflow-wrap:normal}
+html.rf-android-app #rpDashboard #rpAppNav:is([data-tab-count="7"],[data-tab-count="8"],[data-tab-count="9"],[data-tab-count="10"]) svg{width:21px;height:21px}
+.rf-android-app .rf-supply-root .supply-folder-nav button{min-height:74px}
+.rf-android-app .rf-supply-root .supply-folder-nav button[aria-pressed=true]{outline:2px solid var(--app-accent);outline-offset:-2px}
+.rf-android-app .rf-app-ready .rf-app-record-table td:before{font-size:10.5px}
+@media(max-width:350px){.rf-android-app .rf-app-header{gap:6px}.rf-android-app .rf-app-header-copy strong{font-size:15px}.rf-android-app .rf-app-header :is(.rf-app-icon-btn,.rf-appearance-toggle){width:35px;height:35px;min-width:35px}.rf-android-app .rf-app-logo{width:32px;height:32px}.rf-android-app .rf-app-search-field{padding-inline:8px}}
+
+/* Dark palette. Preserve visual semantics: green paid/present, amber pending,
+   red due/absent, purple discount; no giant white panels or washed-out labels. */
+html.rf-android-app[data-theme=dark] body{background:var(--canvas)!important;color:var(--ink)}
+html.rf-android-app[data-theme=dark] #rfSessionSplash{background:var(--canvas);color:var(--ink)}
+html.rf-android-app[data-theme=dark] #rfSessionSplash small{color:var(--muted)}
+html.rf-android-app[data-theme=dark] #rfSessionSplash .rf-session-spinner{border-color:var(--line);border-top-color:var(--app-accent)}
+html.rf-android-app[data-theme=dark] #authWrapper .welcome-brands{background:#23364d!important;border-color:#3b506b!important;box-shadow:none!important}
+html.rf-android-app[data-theme=dark] #authWrapper .welcome-brands .rf-brand{color:var(--ink)!important;-webkit-text-fill-color:currentColor!important}
+html.rf-android-app[data-theme=dark] #authWrapper .welcome-brands .rf-brand span{color:var(--app-accent)!important}
+html.rf-android-app[data-theme=dark] :is(.rf-app-logo,.rp-brand img,.rf-brand img,#rfSessionSplash img,.hrn-logo){filter:none!important;box-shadow:none!important}
+html.rf-android-app[data-theme=dark] :is(.rf-app-logo,.rp-brand img,.rf-brand img,#rfSessionSplash img){background:#a0afc0;border-radius:9px;padding:2px;object-fit:contain;box-sizing:border-box}
+html.rf-android-app[data-theme=dark] :is(.rf-app-logo,.rp-brand img,.rf-brand img,#rfSessionSplash img)[src*="school-mark.svg"]{background:transparent;padding:0}
+html.rf-android-app[data-theme=dark] #authWrapper .welcome-brands .hrn-logo{background:transparent;padding:0;border-radius:0;box-sizing:border-box}
+html.rf-android-app[data-theme=dark] #authWrapper .welcome-panel::after,html.rf-android-app[data-theme=dark] #rfAppHub .rf-app-hero::after,html.rf-android-app[data-theme=dark] #mainAppWrapper #manageView .student-hero::before,html.rf-android-app[data-theme=dark] .rf-member-hero::after{filter:brightness(.6) saturate(.78)!important}
+html.rf-android-app[data-theme=dark] #authWrapper .signin-panel{background:var(--paper)!important;border-color:var(--line)!important;box-shadow:none!important}
+html.rf-android-app[data-theme=dark] #authWrapper .signin-panel .rf-role-pick{background:var(--wash)!important;border-color:var(--line)!important}
+html.rf-android-app[data-theme=dark] #authWrapper .rf-role-pick :is(a,span):not([aria-current=page]){color:var(--body-ink)!important;background:transparent!important;border-color:transparent!important}
+html.rf-android-app[data-theme=dark] #authWrapper :is(.rf-login-help,#rpClipboardFallback){background:var(--wash)!important;border-color:var(--line)!important;color:var(--body-ink)!important}
+html.rf-android-app[data-theme=dark] #authWrapper :is(.rf-login-help strong,.rf-login-help p,.rf-role-label,#rpWelcomeText,#rpClipboardStatus,.rf-credential-paste){color:var(--body-ink)!important}
+html.rf-android-app[data-theme=dark] #rfAppHub :is(.rf-app-section-title,.rf-app-section-intro h1){color:var(--app-fg)!important;-webkit-text-fill-color:currentColor!important}
+html.rf-android-app[data-theme=dark] :is(#rfAppHub .rf-app-hero,#mainAppWrapper #manageView .student-hero,.rf-member-hero){background:linear-gradient(125deg,#172f4b,#244b75)!important;box-shadow:none!important}
+html.rf-android-app[data-theme=dark] #mainAppWrapper #manageView .student-hero .btn-primary{background:#2b64b9!important;color:#fff!important}
+html.rf-android-app[data-theme=dark] #mainAppWrapper :is(.form-actions.sticky-actions,.rf-books,.rf-books-dialog){background:var(--paper)!important;color:var(--ink)!important;border-color:var(--line)!important}
+html.rf-android-app[data-theme=dark] .rf-books td[style*="color"]{color:var(--muted)!important}
+html.rf-android-app[data-theme=dark] .rf-books td[style*="rgb(21, 128, 61)"]{color:var(--app-green)!important}
+html.rf-android-app[data-theme=dark] .rf-books td[style*="rgb(220, 38, 38)"]{color:var(--app-red)!important}
+html.rf-android-app[data-theme=dark] .rf-books td[style*="rgb(180, 83, 9)"]{color:var(--app-amber)!important}
+html.rf-android-app[data-theme=dark] .rf-books td[style*="rgb(37, 99, 235)"]{color:var(--app-accent)!important}
+html.rf-android-app[data-theme=dark] #mainAppWrapper .stat-card .stat-icon{background:var(--app-soft)!important;color:var(--app-accent)!important}
+html.rf-android-app[data-theme=dark] #mainAppWrapper #manageView .stat-card:nth-child(2) .stat-icon{background:var(--app-green-bg)!important;color:var(--app-green)!important}
+html.rf-android-app[data-theme=dark] #mainAppWrapper #manageView .stat-card:nth-child(3) .stat-icon{background:var(--app-amber-bg)!important;color:var(--app-amber)!important}
+html.rf-android-app[data-theme=dark] :is(.tone-0,.fee-uid-badge,.rf-student-quota,.staffDirectoryCategoryLabel,.rf-account-count,.rf-portal-chip,.rp-count,.ledger-balance-cell.opening,.ledger-balance-cell.cash){background:var(--app-soft)!important;color:var(--app-accent)!important;border-color:var(--app-edge)!important}
+html.rf-android-app[data-theme=dark] :is(.tone-1,.tone-4,.ledger-balance-cell.discount){background:var(--app-purple-bg)!important;color:var(--app-purple)!important;border-color:var(--app-edge)!important}
+html.rf-android-app[data-theme=dark] :is(.tone-2,.result-tag.generated,.fee-pill-paid,.fee-payment-new-badge,.ledger-balance-cell.paid,.rf-student-attendance-badge[data-status=Present],.staffTag.good,.staffRuleFull,#staffMessage:not(.error),.rf-marks-done,.supply-stock-count,.rf-report-count.submitted,.rp-at-count.present,.rp-at-pill.present,.rp-calendar-day.present){background:var(--app-green-bg)!important;color:var(--app-green)!important;border-color:#35634f!important}
+html.rf-android-app[data-theme=dark] :is(.tone-3,.fee-pill-due,.rf-fee-due-pulse,.rf-student-attendance-badge[data-status=Absent],.staffTag.absent,#staffMessage.error,.staffInlineMessage.error,.staffDelete,.rf-quota-full,.rp-at-count.absent,.rp-at-pill.absent,.rp-calendar-day.absent,.rp-report-delete,.supply-panel .btn-danger){background:var(--app-red-bg)!important;color:var(--app-red)!important;border-color:#774554!important}
+html.rf-android-app[data-theme=dark] :is(.ledger-balance-cell.due,.staffTag.half,.staffTag.review,.staffRuleHalf,.staffLinkedRule output,.rp-due){background:var(--app-amber-bg)!important;color:var(--app-amber)!important;border-color:#745737!important}
+html.rf-android-app[data-theme=dark] .rf-fee-due-pulse{animation-name:rfAppDuePulse}
+@keyframes rfAppDuePulse{0%,100%{box-shadow:0 0 0 1px #774554}50%{box-shadow:0 0 0 3px #cf6d7a66}}
+html.rf-android-app[data-theme=dark] :is(.staffNotice,#staffDemo,#staffCutoffNotice,#staffLocationCurrent,#rfClassTeacherStatus,.staffInlineMessage:not(.error),.staffCalendarDay.selected,.staffCalendarDay:hover:not(:disabled),.staffWorkdayChoices button[aria-pressed=true]){background:var(--app-soft)!important;color:var(--body-ink)!important;border-color:var(--app-edge)!important}
+html.rf-android-app[data-theme=dark] #staffAttendanceView :is(.staffCalendarDay.off:not(.selected),th){background:var(--wash)!important;color:var(--body-ink)!important}
+html.rf-android-app[data-theme=dark] #staffAttendanceView :is(.staffP){color:var(--app-green)!important}
+html.rf-android-app[data-theme=dark] #staffAttendanceView :is(.staffA,.staffR){color:var(--app-red)!important}
+html.rf-android-app[data-theme=dark] #staffAttendanceView :is(.staffH,.staffL){color:var(--app-amber)!important}
+html.rf-android-app[data-theme=dark] #staffAttendanceView :is(.staffNoEntries,.staffDirectorySecondRole,.staffRecordDuties small){color:var(--app-muted)!important}
+html.rf-android-app[data-theme=dark] #staffAttendanceView :is(.staffCalendarDay.today .staffDayNumber,.staffRecordDuties legend){color:var(--app-accent)!important}
+html.rf-android-app[data-theme=dark] #staffAttendanceView #staffMarkHoliday[aria-pressed=true]{background:var(--app-amber-bg)!important;color:var(--app-amber)!important}
+html.rf-android-app[data-theme=dark] :is(.rf-portal-muted,.rf-report-toolbar p,.rf-account-eyebrow,.rf-marks-note,.rf-marks-row small,.rf-credential-copy-status){color:var(--app-muted)!important}
+html.rf-android-app[data-theme=dark] :is(.rf-account-tabs,.rf-account-bulk,.rf-marks-panel,.rf-marks-dialog,.rf-portal-dialog,.rf-report-dropdown,.rf-report-entry,.rf-marks-row,.rf-fee-office-section){background:var(--paper)!important;color:var(--ink)!important;border-color:var(--line)!important}
+html.rf-android-app[data-theme=dark] :is(.rf-account-bulk strong,.rf-account-bulk small,.rf-account-search,.rf-account-tabs button:not([aria-selected=true]),.rf-report-name small,.rf-report-entry small,.rf-fee-office-section summary,.rf-fee-office-section label){color:var(--body-ink)!important}
+html.rf-android-app[data-theme=dark] #moneyReportView :is(#reportSearch,#reportPeriod,#reportFilterToggle,#reportAdd){background:var(--wash)!important;color:var(--ink)!important;border-color:var(--line)!important}
+html.rf-android-app[data-theme=dark] #moneyReportView #reportAdd{background:#2c66bd!important;color:white!important}
+html.rf-android-app[data-theme=dark] #moneyReportView .mr-header input::placeholder{color:var(--muted)!important}
+/* All stock screens (Admin and assigned Staff). Contextual tint and status, not
+   white-on-white inventory totals or grey text against dark surfaces. */
+html.rf-android-app[data-theme=dark] .rf-supply-root :is(.supply-panel,.supply-panel details,.supply-history-folder,.supply-stock-group,.supply-stat,.supply-card,.supply-sale-check,[data-part=buyPreview]){background:var(--paper)!important;border-color:var(--line)!important;color:var(--ink)!important}
+html.rf-android-app[data-theme=dark] .rf-supply-root :is(.supply-stat,.supply-card,.supply-panel details,[data-part=buyPreview]){background:var(--wash)!important}
+html.rf-android-app[data-theme=dark] .rf-supply-root :is(.supply-heading p,.supply-panel p,.supply-stat small,.supply-card small,.supply-stock-subtitle){color:var(--muted)!important}
+html.rf-android-app[data-theme=dark] .rf-supply-root :is(summary,.supply-folder-nav button>span){color:var(--app-accent)!important}
+html.rf-android-app[data-theme=dark] .rf-supply-root .supply-folder-nav button:not([aria-pressed=true]){background:var(--paper)!important;color:var(--ink)!important;border-color:var(--line)!important}
+html.rf-android-app[data-theme=dark] .rf-supply-root .supply-folder-nav button[aria-pressed=true]>span{color:#fff!important}
+html.rf-android-app[data-theme=dark] .rf-supply-root :is(.supply-status,.supply-paid){color:var(--app-green)!important}
+html.rf-android-app[data-theme=dark] .rf-supply-root :is(.supply-status.error,.supply-stock-empty){color:var(--app-red)!important}
+html.rf-android-app[data-theme=dark] .rf-supply-root button.btn-secondary{background:var(--app-soft)!important;color:var(--app-accent)!important;border-color:var(--line)!important}
+html.rf-android-app[data-theme=dark] .rf-supply-root :is(.supply-form input,.supply-form select,.supply-form textarea,.supply-link-receipt select){background:var(--wash)!important;color:var(--ink)!important;border-color:var(--line)!important}
+
+/* Staff & student app dashboard and member-only cards. QR and signature/photo
+   images are intentionally not darkened or altered. */
+html.rf-android-app[data-theme=dark] .rf-member-body :is(.rf-member-card,.rp-app-quick button,#rpAppHome .rp-app-intro,.rf-profile-grid>div,.rf-portal-entry,.rp-subject-row,.rp-empty,.rp-fee-payment,.rp-fee-categories button,.rp-attendance-row,.rp-attendance-today,.rp-past-toggle,.rp-result-detail,.rp-result-table thead,#rpQrEmpty){background:var(--paper)!important;color:var(--ink)!important;border-color:var(--line)!important;box-shadow:none!important}
+html.rf-android-app[data-theme=dark] .rf-member-body .rf-member-hero{background:linear-gradient(125deg,#172f4b,#244b75)!important;color:#fff!important;border:0!important}
+html.rf-android-app[data-theme=dark] .rf-member-body :is(.rf-profile-grid>div,.rp-subject-row,.rp-empty,.rp-fee-payment,.rp-attendance-row,.rp-attendance-today,.rp-past-toggle,.rp-result-table thead,#rpQrEmpty){background:var(--wash)!important}
+html.rf-android-app[data-theme=dark] .rf-member-body :is(.rp-dashboard-title h1,.rp-section-heading h2,.rf-profile-grid strong,.rf-portal-entry h3,.rp-empty strong,.rp-fee-history h3,.rp-fee-payment strong,.rp-app-quick strong,#rpAppHome h2,.rp-attendance-person,.rp-result-detail summary,#rpStaffWork h3,#rpProfileForm h3,.rp-attendance-history h3,.rp-subject-row header){color:var(--ink)!important;-webkit-text-fill-color:currentColor!important}
+html.rf-android-app[data-theme=dark] .rf-member-body :is(.rp-dashboard-title p,.rp-section-heading p,.rf-profile-grid small,.rf-portal-entry p,.rf-portal-entry small,.rp-empty p,.rp-fee-toolbar label,.rp-fee-status,.rp-fee-note,.rp-fee-payment small,.rp-fee-categories button small,.rp-app-quick small,.rp-account-actions p,.rp-attendance-toolbar label,.rp-attendance-toolbar>div,.rp-attendance-toolbar>div small,.rp-attendance-person small,.rp-attendance-today small,.rp-calendar-weekday,.rp-result-detail summary small,.rp-profile-hint,.rp-past-toggle small,#rpPresetDetails,#rpQr .rp-qr-note,#rpHomeworkForm label,#rpProfileForm #rpMissingFields label,#rpProfileMessage,.rp-attendance-status){color:var(--muted)!important}
+html.rf-android-app[data-theme=dark] .rf-member-body :is(.rp-icon,.rp-app-quick svg,.rp-empty-icon,.rf-portal-status:not(:empty),.rp-at-count:not(.present):not(.absent),.rp-at-pill.unmarked,.rp-calendar-day.unmarked,.rp-calendar-day.future,.rp-calendar-day.before-admission,.rp-at-pill.before-admission){background:var(--app-soft)!important;color:var(--app-accent)!important;border-color:var(--line)!important}
+html.rf-android-app[data-theme=dark] .rf-member-body .rp-fee-categories button[aria-pressed=true]{background:var(--app-soft)!important;color:var(--app-accent)!important;border-color:#7195d0!important}
+html.rf-android-app[data-theme=dark] .rf-member-body :is(.rp-fee-payment .rp-fee-amount,#rpSelfAttendanceMessage){color:var(--app-green)!important}
+html.rf-android-app[data-theme=dark] .rf-member-body :is(.rf-self-error,.rf-marks-missing){color:var(--app-red)!important}
+html.rf-android-app[data-theme=dark] .rf-member-body :is(.rp-remove-subject,.rp-report-delete){color:var(--app-red)!important;background:var(--app-red-bg)!important;border-color:#774554!important}
+html.rf-android-app[data-theme=dark] .rf-member-body :is(.rp-refresh,.rp-attendance-choice:not([aria-pressed=true]),.rf-member-card button:not(.rf-primary):not([aria-pressed=true]):not(.rp-calendar-day):not(.btn-primary):not(.btn-danger):not(.rp-remove-subject):not(.rp-report-delete)){background:var(--app-soft)!important;color:var(--app-accent)!important;border-color:var(--line)!important}
+html.rf-android-app[data-theme=dark] .rf-member-body #rpTop:not([hidden])~#rpMain:not([hidden]) #rpAppNav{background:var(--paper)!important;border-color:var(--line)!important;box-shadow:none!important}
+html.rf-android-app[data-theme=dark] #rpAppNav button{color:var(--muted)!important}
+html.rf-android-app[data-theme=dark] #rpAppNav button[aria-current=page]{color:var(--app-accent)!important;background:var(--app-soft)!important}
+html.rf-android-app[data-theme=dark] .rp-calendar-day{border-color:var(--line)!important}
+html.rf-android-app[data-theme=dark] .rf-member-body .rp-kicker{color:var(--app-accent)!important}
+html.rf-android-app[data-theme=dark] :is(#mainAppWrapper,.rf-member-body,dialog,#authWrapper) :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),select,textarea):not(#reportSearch):not(#rfAppToolSearch){background-color:var(--wash)!important;color:var(--ink)!important;border-color:var(--line)!important}
+html.rf-android-app[data-theme=dark] :is(#mainAppWrapper,.rf-member-body,dialog,#authWrapper) :is(input,textarea)::placeholder{color:var(--muted)!important}
+html.rf-android-app[data-theme=dark] dialog:not(.rf-print-dialog){background-color:var(--paper)!important;color:var(--ink)!important;border-color:var(--line)!important}
+html.rf-android-app[data-theme=dark] :is(.rf-member-card,.rf-portal-dialog,.rf-books-dialog) :is(hr,.rp-post-heading,#rpProfileForm,.rp-account-actions,.rf-portal-admin-row,.rp-result-sheet,.rp-result-table td,.rp-result-table th){border-color:var(--line)!important}
+@media(prefers-reduced-motion:reduce){.rf-android-app :is(.rf-app-list-item,.rf-app-quick-card,.rp-app-quick button){transition:none!important}.rf-android-app[data-theme=dark] .rf-fee-due-pulse{animation:none!important}}
+}
