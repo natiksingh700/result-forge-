@@ -9,7 +9,6 @@ const clean=v=>String(v??'').trim(),norm=v=>clean(v).replace(/\s+/g,' ').toUpper
 const loginName=v=>typeof v==='string'?v.replace(/\s+/gu,'').toUpperCase():'';
 const roleOK=r=>r==='staff'||r==='student';
 const sessionHash=t=>crypto.createHash('sha256').update(t).digest('hex');
-const randomPass=()=>crypto.randomBytes(15).toString('base64url');
 const platform=require('./platform-control');
 const platformAccess=require('./platform-access'),platformActivity=require('./platform-activity');
 const schema=`
@@ -24,6 +23,13 @@ CREATE TABLE IF NOT EXISTS portal_credentials(
 CREATE TABLE IF NOT EXISTS portal_sessions(
  token_hash text PRIMARY KEY,user_email text NOT NULL,role text NOT NULL,member_id text NOT NULL,expires_at timestamptz NOT NULL,
  FOREIGN KEY(user_email,role,member_id) REFERENCES portal_credentials(user_email,role,member_id) ON DELETE CASCADE);
+-- Each confirmed bulk regeneration page is recorded atomically with its
+-- credential writes. Replays return counts only, never password material.
+CREATE TABLE IF NOT EXISTS portal_staff_password_runs(
+ user_email text NOT NULL,operation_id uuid NOT NULL,cursor text NOT NULL,
+ sequence bigserial NOT NULL,result jsonb NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(user_email,operation_id,cursor));
+CREATE INDEX IF NOT EXISTS portal_staff_password_run_latest ON portal_staff_password_runs(user_email,sequence DESC) WHERE cursor='';
 CREATE TABLE IF NOT EXISTS portal_school_config(user_email text PRIMARY KEY,qr_image text);
 CREATE TABLE IF NOT EXISTS portal_assignments(
  user_email text NOT NULL,id text NOT NULL,staff_id text NOT NULL,session_year integer NOT NULL,
@@ -106,6 +112,10 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  const aad=(email,role,id)=>email+'|'+role+'|'+id;
  function seal(pass,email,role,id){const iv=crypto.randomBytes(12),c=crypto.createCipheriv('aes-256-gcm',key,iv);c.setAAD(Buffer.from(aad(email,role,id)));return [iv,c.update(pass,'utf8'),c.final(),c.getAuthTag()].map(b=>b.toString('base64url')).join('.');}
  function open(payload,email,role,id){const [iv,a,b,tag]=payload.split('.').map(x=>Buffer.from(x,'base64url')),d=crypto.createDecipheriv('aes-256-gcm',key,iv);d.setAAD(Buffer.from(aad(email,role,id)));d.setAuthTag(tag);return Buffer.concat([d.update(Buffer.concat([a,b])),d.final()]).toString('utf8');}
+ // An unrevealed legacy random password may be converted only by an
+ // explicit credential action or bulk generation. Reading the roster never
+ // replaces existing staff passwords.
+ const isRollTemporary=(row,email,id,roll)=>{if(!row?.temporary_password||!row.must_change)return false;try{return open(row.temporary_password,email,'staff',id)===roll;}catch{return false;}};
  const getMember=async(db,email,role,id)=>{
   if(role==='staff')return (await db.query(`SELECT p.id,p.name,p.staff_code,p.role AS designation,p.secondary_role AS secondary_designation,p.record_modules,r.roll_number FROM staff_attendance_people p JOIN portal_roll_numbers r ON r.user_email=p.user_email AND r.role='staff' AND r.member_id=p.id WHERE p.user_email=$1 AND p.id=$2 AND NOT p.archived`,[email,id])).rows[0];
   return (await db.query(`SELECT s.id,s."studentName" AS name,s."fatherName" AS father,s."motherName" AS mother,s."classSection" AS class_section,s.dob,s.address,
@@ -119,11 +129,11 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   const member=await getMember(c,email,role,id);if(email==='demo@school.com'||!member)throw fail('Active member not found.',404);if(role==='student'&&!clean(member.father))throw fail('Add the father name in Student Database before issuing a login.');
   const existing=(await c.query('SELECT password_hash FROM portal_credentials WHERE user_email=$1 AND role=$2 AND member_id=$3',[email,role,id])).rows[0];
   if(existing&&!reset)return;
-  // The school admin explicitly issues or resets student access. Use the
-  // existing globally unique roll number; staff credentials remain random.
-  const roll=role==='student'?(await c.query("SELECT roll_number FROM portal_roll_numbers WHERE user_email=$1 AND role='student' AND member_id=$2",[email,id])).rows[0]?.roll_number:null;
-  if(role==='student'&&!/^\d{12}$/.test(roll||''))throw fail('Student roll number is unavailable. Refresh Student Database and try again.');
-  const pass=role==='student'?roll:randomPass(),hash=await bcrypt.hash(pass,10),finger=role==='student'?lookup(pass):null;
+  // Both roles use their existing globally unique roll number at issue/reset.
+  // Staff must still choose a private password before accessing their portal.
+  const roll=(await c.query('SELECT roll_number FROM portal_roll_numbers WHERE user_email=$1 AND role=$2 AND member_id=$3',[email,role,id])).rows[0]?.roll_number;
+  if(!/^\d{12}$/.test(roll||''))throw fail((role==='staff'?'Staff':'Student')+' roll number is unavailable. Refresh the database and try again.');
+  const pass=roll,hash=await bcrypt.hash(pass,10),finger=role==='student'?lookup(pass):null;
   await c.query(`INSERT INTO portal_credentials(user_email,role,member_id,password_hash,student_lookup,temporary_password,must_change)
    VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(user_email,role,member_id) ${reset?'DO UPDATE SET password_hash=excluded.password_hash,student_lookup=excluded.student_lookup,temporary_password=excluded.temporary_password,must_change=excluded.must_change,updated_at=now()':'DO NOTHING'}`,[email,role,id,hash,finger,seal(pass,email,role,id),role==='staff']);
   if(reset)await c.query('DELETE FROM portal_sessions WHERE user_email=$1 AND role=$2 AND member_id=$3',[email,role,id]);
@@ -320,12 +330,17 @@ function install(app,{pool,dbReady,requireAuth,secret}){
    if(!await getMember(c,email,role,memberId))throw fail('Active member not found.',404);
    if(action==='disable'){await c.query('UPDATE portal_roll_numbers SET login_disabled=true WHERE user_email=$1 AND role=$2 AND member_id=$3',[email,role,memberId]);await c.query('DELETE FROM portal_credentials WHERE user_email=$1 AND role=$2 AND member_id=$3',[email,role,memberId]);return {disabled:true};}
    if(action==='issue'||action==='reset'){await c.query('UPDATE portal_roll_numbers SET login_disabled=false WHERE user_email=$1 AND role=$2 AND member_id=$3',[email,role,memberId]);await credential(c,email,role,memberId,action==='reset');}
-   const r=(await c.query('SELECT temporary_password FROM portal_credentials WHERE user_email=$1 AND role=$2 AND member_id=$3 FOR UPDATE',[email,role,memberId])).rows[0];
-   if(!r?.temporary_password)throw fail('Initial password is unavailable. Reset to issue a new one.',409);
-   const password=open(r.temporary_password,email,role,memberId);
-   await c.query('UPDATE portal_credentials SET temporary_password=NULL WHERE user_email=$1 AND role=$2 AND member_id=$3',[email,role,memberId]);
+   const r=(await c.query('SELECT temporary_password,must_change FROM portal_credentials WHERE user_email=$1 AND role=$2 AND member_id=$3 FOR UPDATE',[email,role,memberId])).rows[0];
+   if(!r?.temporary_password||role==='staff'&&!r.must_change)throw fail('Initial password is unavailable. Reset to issue a new one.',409);
    const roll=(await c.query('SELECT roll_number FROM portal_roll_numbers WHERE user_email=$1 AND role=$2 AND member_id=$3',[email,role,memberId])).rows[0];
-   return {password,rollNumber:roll.roll_number,passwordIsRollNumber:role==='student'&&password===roll.roll_number};
+   let password;
+   if(role==='staff'&&!isRollTemporary(r,email,memberId,roll.roll_number)){
+    // A legacy, unrevealed random temporary password is replaced only when
+    // the admin explicitly requests its reveal; personal passwords are never read.
+    await credential(c,email,role,memberId,true);password=roll.roll_number;
+   }else password=open(r.temporary_password,email,role,memberId);
+   await c.query('UPDATE portal_credentials SET temporary_password=NULL WHERE user_email=$1 AND role=$2 AND member_id=$3',[email,role,memberId]);
+   return {password,rollNumber:roll.roll_number,passwordIsRollNumber:password===roll.roll_number};
   });
  });
  // Cursor batches finish within ordinary HTTP timeouts even for large schools.
@@ -366,17 +381,34 @@ function install(app,{pool,dbReady,requireAuth,secret}){
    return {...counts,next:rows.length>20?batch[batch.length-1].id:null};
   });
  });
- // Staff keep random, one-time temporary credentials. Do not reset a
- // password that is already waiting to be privately revealed by an admin.
+ // A normal bulk run preserves unrevealed roll-number credentials, converts
+ // legacy random passwords, and resets already revealed/private passwords. Only an
+ // explicitly confirmed regeneration rewrites already-ready roll credentials; every regeneration
+ // page is durable so a lost response never invalidates passwords twice.
  admin('post','/staff-passwords/bulk',async(email,req)=>{
   await platform.assertUnlocked(pool,email,'staff_portal');
-  const after=req.body?.after??'';if(typeof after!=='string'||after.length>256)throw fail('Invalid staff cursor.');
+  const after=req.body?.after??'',mode=req.body?.mode??'generate',regenerate=mode==='regenerate',operationId=req.body?.operationId;
+  if(typeof after!=='string'||after.length>256||after.includes('\0')||!['generate','regenerate'].includes(mode))throw fail('Invalid staff password request.');
+  if(regenerate&&(req.body?.confirm!==true||typeof operationId!=='string'||!/^([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/i.test(operationId)))throw fail('Confirm regeneration of all active staff passwords.');
   return school.transaction(pool,async c=>{
-   // Serialize staff archive/creation and portal credential management.
+   // Serialize school access, staff archive/creation and portal credential management.
+   await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);
    await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',['attendance:'+email]);
    await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',['portal:'+email]);
+   await platformAccess.assertAdminSession(c,email,req.user.sid);
    await platform.assertUnlocked(c,email,'staff_portal');
-   const rows=(await c.query(`SELECT p.id,r.login_disabled FROM staff_attendance_people p
+   if(regenerate){
+    const latest=(await c.query("SELECT operation_id FROM portal_staff_password_runs WHERE user_email=$1 AND cursor='' ORDER BY sequence DESC LIMIT 1",[email])).rows[0];
+    const started=(await c.query("SELECT 1 FROM portal_staff_password_runs WHERE user_email=$1 AND operation_id=$2 AND cursor=''",[email,operationId])).rowCount;
+    if(started){
+     if(latest?.operation_id!==operationId.toLowerCase())throw fail('This regeneration was superseded by a newer one. Refresh Staff Login Accounts.',409);
+     const previous=(await c.query('SELECT result FROM portal_staff_password_runs WHERE user_email=$1 AND operation_id=$2 AND cursor=$3',[email,operationId,after])).rows[0]?.result;
+     if(previous)return previous;
+     const last=(await c.query('SELECT result FROM portal_staff_password_runs WHERE user_email=$1 AND operation_id=$2 ORDER BY sequence DESC LIMIT 1',[email,operationId])).rows[0]?.result;
+     if(!last?.next||last.next!==after)throw fail('Invalid regeneration cursor. Resume the same operation from its beginning.',409);
+    }else if(after)throw fail('Regeneration has not started. Resume the same operation from its beginning.',409);
+   }
+   const rows=(await c.query(`SELECT p.id,r.login_disabled,r.roll_number FROM staff_attendance_people p
     JOIN portal_roll_numbers r ON r.user_email=p.user_email AND r.role='staff' AND r.member_id=p.id
     WHERE p.user_email=$1 AND NOT p.archived AND p.id>$2 ORDER BY p.id LIMIT 21 FOR UPDATE OF p,r`,[email,after])).rows;
    const batch=rows.slice(0,20),counts={generated:0,reset:0,pending:0,disabled:0,processed:batch.length};
@@ -386,8 +418,9 @@ function install(app,{pool,dbReady,requireAuth,secret}){
    for(const row of batch){
     if(row.login_disabled){counts.disabled++;continue;}
     const current=credentials.get(row.id);
-    if(current?.temporary_password&&current.must_change){counts.pending++;continue;}
-    changes.push({id:row.id,pass:randomPass(),existing:!!current});
+    if(!regenerate&&isRollTemporary(current,email,row.id,row.roll_number)){counts.pending++;continue;}
+    if(!/^\d{12}$/.test(row.roll_number||''))throw fail('Staff roll number is unavailable. Refresh Staff Database and try again.');
+    changes.push({id:row.id,pass:row.roll_number,existing:!!current});
    }
    if(changes.length){
     const hashes=await Promise.all(changes.map(row=>bcrypt.hash(row.pass,10)));
@@ -397,13 +430,15 @@ function install(app,{pool,dbReady,requireAuth,secret}){
      SELECT $1,'staff',x.id,x.hash,NULL,x.temporary,true FROM unnest($2::text[],$3::text[],$4::text[]) x(id,hash,temporary)
      ON CONFLICT(user_email,role,member_id) DO UPDATE SET password_hash=excluded.password_hash,student_lookup=NULL,
       temporary_password=excluded.temporary_password,must_change=true,updated_at=now()
-      WHERE portal_credentials.temporary_password IS NULL OR NOT portal_credentials.must_change
-     RETURNING member_id`,[email,changes.map(r=>r.id),hashes,changes.map(r=>seal(r.pass,email,'staff',r.id))])).rows;
+      WHERE $5::boolean OR portal_credentials.member_id=ANY($6::text[])
+     RETURNING member_id`,[email,changes.map(r=>r.id),hashes,changes.map(r=>seal(r.pass,email,'staff',r.id)),regenerate,changes.filter(r=>r.existing).map(r=>r.id)])).rows;
     const writtenIds=new Set(written.map(r=>r.member_id));
     for(const row of changes){if(!writtenIds.has(row.id))counts.pending++;else if(row.existing)counts.reset++;else counts.generated++;}
     if(writtenIds.size)await c.query("DELETE FROM portal_sessions WHERE user_email=$1 AND role='staff' AND member_id=ANY($2::text[])",[email,[...writtenIds]]);
    }
-   return {...counts,next:rows.length>20?batch[batch.length-1].id:null};
+   const result={...counts,next:rows.length>20?batch[batch.length-1].id:null};
+   if(regenerate)await c.query('INSERT INTO portal_staff_password_runs(user_email,operation_id,cursor,result) VALUES($1,$2,$3,$4::jsonb)',[email,operationId,after,JSON.stringify(result)]);
+   return result;
   });
  });
  function reportDate(value){const date=clean(value)||school.todayInIndia();if(!school.dateOK(date)||date>school.todayInIndia())throw fail('Choose a valid report date, not a future date.');return date;}

@@ -1,5 +1,5 @@
 'use strict';
-const assert=require('node:assert/strict'),{randomUUID}=require('node:crypto'),{Pool}=require('pg'),{chromium}=require('playwright-core');
+const assert=require('node:assert/strict'),{randomUUID,randomBytes,createHash,createCipheriv}=require('node:crypto'),bcrypt=require('bcrypt'),{Pool}=require('pg'),{chromium}=require('playwright-core');
 assert.equal(process.env.RF_DISPOSABLE,'yes');
 const origin='http://127.0.0.1:'+(process.env.PORT||5091)+'/',base=origin+'api/';
 async function call(path,method='GET',body,token='',status=200){
@@ -14,14 +14,14 @@ async function school(n){
  return {email,pass,token,api,staff,credential:(id,action)=>api('portal-admin/credential','POST',{role:'staff',memberId:id,action})};
 }
 (async()=>{
- const a=await school(25),b=await school(1);
- const [privateStaff,revealed,disabled,archived,pending,missing]=a.staff;
+ const a=await school(25),b=await school(2);
+ const [privateStaff,revealed,disabled,archived,pending,missing,legacy]=a.staff;
  const login=(s,password,status=200)=>call('portal/login','POST',{role:'staff',rollNumber:s.roll_number,password},'',status);
  const first=await a.credential(privateStaff.id,'reveal'),firstLogin=await login(privateStaff,first.password);
  assert(firstLogin.mustChange);
  await call('portal/password','POST',{password:'StaffPrivatePassword123!'},firstLogin.token);
  await call('portal/dashboard','GET',undefined,firstLogin.token);
- const consumed=await a.credential(revealed.id,'reveal'),disabledOld=await a.credential(disabled.id,'reveal');
+ const consumed=await a.credential(revealed.id,'reveal');assert.equal(consumed.password,revealed.roll_number);const disabledOld=await a.credential(disabled.id,'reveal');
  await a.credential(disabled.id,'disable');await a.api('staff-attendance/staff/'+archived.id,'PATCH',{archived:true});
  const other=await b.credential(b.staff[0].id,'reveal'),otherLogin=await login(b.staff[0],other.password);
  await call('portal/password','POST',{password:'IndependentPrivate123!'},otherLogin.token);
@@ -29,6 +29,13 @@ async function school(n){
  let browser;
  try{
   const row=async id=>(await db.query("SELECT password_hash,temporary_password,must_change FROM portal_credentials WHERE role='staff' AND member_id=$1",[id])).rows[0];
+  // Install authentic sealed legacy random temporary credentials in the
+  // isolated DB. Merely reading the roster must not change them.
+  const legacyPassword='LegacyStaffRandom123!',key=createHash('sha256').update('rf-portal-v1:'+process.env.AUTH_TOKEN_SECRET).digest();
+  async function installLegacy(s,item,password){const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv);cipher.setAAD(Buffer.from(s.email+'|staff|'+item.id));const encrypted=[iv,cipher.update(password,'utf8'),cipher.final(),cipher.getAuthTag()].map(b=>b.toString('base64url')).join('.');await db.query("UPDATE portal_credentials SET password_hash=$1,temporary_password=$2,must_change=true WHERE user_email=$3 AND role='staff' AND member_id=$4",[await bcrypt.hash(password,10),encrypted,s.email,item.id]);}
+  await installLegacy(a,legacy,legacyPassword);const oldLegacy=await row(legacy.id);await a.api('portal-admin');assert.deepEqual(await row(legacy.id),oldLegacy);
+  const oneLegacy='OtherLegacyStaff123!';await installLegacy(b,b.staff[1],oneLegacy);
+  const individual=await b.credential(b.staff[1].id,'reveal');assert.equal(individual.password,b.staff[1].roll_number);assert.equal(individual.passwordIsRollNumber,true);await login(b.staff[1],oneLegacy,401);assert((await login(b.staff[1],individual.password)).mustChange);
   const pendingBefore=await row(pending.id),privateBefore=await row(privateStaff.id),otherBefore=await row(b.staff[0].id);
   browser=await chromium.launch({executablePath:process.env.CHROME,args:[...(await import('@sparticuz/chromium')).default.args,'--no-sandbox']});
   for(const mobile of [false,true]){
@@ -55,7 +62,7 @@ async function school(n){
    await page.click('#rfBulkStaffPasswords');
    await page.waitForFunction(()=>document.querySelector('#rfPortalDialogBody').textContent.includes('Completed · 24 staff checked'),{},{timeout:60000});
    const summary=await page.locator('#rfPortalDialogBody').innerText();
-   const expected=mobile?[0,0,23,1]:[1,2,20,1];
+   const expected=mobile?[0,0,23,1]:[1,3,19,1];
    for(const [i,label] of ['New passwords','Passwords reset','Already ready (unchanged)','Disabled logins skipped'].entries())assert(new RegExp(label.replace(/[()]/g,'\\$&')+'\\s+'+expected[i]).test(summary),summary);
    assert(summary.includes('Reveal password'));
    await page.click('#rfPortalDialogClose');await page.waitForFunction(()=>rfPortalStaff.textContent.includes('Reveal password'));
@@ -67,12 +74,12 @@ async function school(n){
   assert.deepEqual(await row(pending.id),pendingBefore);assert.deepEqual(await row(b.staff[0].id),otherBefore);
   assert.equal(await row(disabled.id),undefined);assert.equal(await row(archived.id),undefined);
   await login(privateStaff,'StaffPrivatePassword123!',401);
-  await login(revealed,consumed.password,401);await login(disabled,disabledOld.password,401);
+  await login(legacy,legacyPassword,401);await login(disabled,disabledOld.password,401);
   await call('portal/dashboard','GET',undefined,firstLogin.token,401);
   await call('portal/dashboard','GET',undefined,otherLogin.token);
-  const credentials=await Promise.all([privateStaff,revealed,missing].map(s=>a.credential(s.id,'reveal')));
-  assert.equal(new Set(credentials.map(c=>c.password)).size,3);
-  for(const c of credentials)assert(c.password.length>=12&&!/^\d{12}$/.test(c.password));
+  const members=[privateStaff,revealed,missing,legacy],credentials=await Promise.all(members.map(s=>a.credential(s.id,'reveal')));
+  assert.equal(new Set(credentials.map(c=>c.password)).size,4);
+  for(const [i,c] of credentials.entries()){assert.equal(c.password,members[i].roll_number);assert.equal(c.passwordIsRollNumber,true);}
   const next=await login(privateStaff,credentials[0].password);assert(next.mustChange);
   await call('portal/dashboard','GET',undefined,next.token,403);
   await call('portal/password','POST',{password:'AnotherStaffPrivate123!'},next.token);
@@ -82,6 +89,6 @@ async function school(n){
   await a.api('portal-admin/staff-passwords/bulk','POST',{after:123},400);
   await db.query("INSERT INTO rf_school_feature_locks(user_email,feature) VALUES($1,'staff_portal')",[a.email]);
   await a.api('portal-admin/staff-passwords/bulk','POST',{after:''},423);
-  console.log('PASS distinct random temporary passwords, first-login change, revoked old sessions, disabled/archive preservation, tenant separation, feature lock and staff/unauthenticated denial');
+  console.log('PASS own distinct 12-digit roll numbers, legacy random conversion via bulk and explicit reveal, first-login change, revoked old sessions, disabled/archive preservation, tenant separation, feature lock and staff/unauthenticated denial');
  }finally{if(browser)await browser.close();await db.end();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

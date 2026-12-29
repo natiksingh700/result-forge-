@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="profit-loss.css?v=1">
     <link rel="stylesheet" href="app-layout.css?v=1">
     <link rel="stylesheet" href="payment-settings.css?v=3">
-    <link rel="stylesheet" href="portal.css?v=22"><link rel="stylesheet" href="/supply-ui.css?v=10">
+    <link rel="stylesheet" href="portal.css?v=23"><link rel="stylesheet" href="/supply-ui.css?v=10">
     <link rel="stylesheet" href="premium.css?v=1">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
@@ -262,7 +262,7 @@
         </div>
         <label class="rf-account-search">Search accounts<input type="search" id="rfPortalAccountSearch" placeholder="Search by student name, class or roll number" autocomplete="off"></label>
         <section id="rfStudentAccountsPanel" role="tabpanel" aria-labelledby="rfStudentAccountsTab"><div class="rf-account-bulk"><div><strong>Student passwords</strong><small>Use each student’s existing 12-digit roll number.</small></div><button type="button" id="rfBulkStudentPasswords" class="btn-primary"><i class="ph ph-key"></i>Bulk Generate Passwords</button></div><div id="rfPortalStudents"></div></section>
-        <section id="rfStaffAccountsPanel" role="tabpanel" aria-labelledby="rfStaffAccountsTab" hidden><div class="rf-account-bulk"><div><strong>Staff passwords</strong><small>Generate unique temporary passwords for active staff. Reveal and share each privately.</small></div><button type="button" id="rfBulkStaffPasswords" class="btn-primary"><i class="ph ph-key"></i> Bulk Generate Passwords</button></div><div id="rfPortalStaff"></div></section>
+        <section id="rfStaffAccountsPanel" role="tabpanel" aria-labelledby="rfStaffAccountsTab" hidden><div class="rf-account-bulk"><div><strong>Staff passwords</strong><small>Staff use their own 12-digit roll number as the temporary password and change it after first login. Bulk Generate converts old passwords, and Reveal password shows the initial credential. Regenerate only to reset all active staff passwords to their roll numbers.</small></div><div class="rf-staff-bulk-actions"><button type="button" id="rfBulkStaffPasswords" class="btn-primary"><i class="ph ph-key"></i> Bulk Generate Passwords</button><button type="button" id="rfRegenerateStaffPasswords" class="btn-secondary"><i class="ph ph-arrow-clockwise"></i> Regenerate All Passwords</button></div></div><div id="rfPortalStaff"></div></section>
        </section>
       </details>
     </section>
@@ -1390,9 +1390,9 @@
                             <small>Only new admissions in this session pay this fee.</small>
                         </div>
                         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                            <button type="button" class="btn-primary" id="saveFeeClassDefaultBtn"><i class="ph ph-floppy-disk"></i> Apply to students without overrides</button>
+                            <button type="button" class="btn-secondary" id="saveFeeClassDefaultBtn"><i class="ph ph-floppy-disk"></i> Save default only (keep individual fees)</button>
                             <span id="feeModeBanner" class="fee-folder-meta"></span><button type="button" class="btn-secondary" id="feeClassLateRuleBtn">Set Late Fee for Class</button>
-                            <button type="button" class="btn-secondary" id="applyFeeToClassBtn"><i class="ph ph-arrows-clockwise"></i> Apply to all students</button>
+                            <button type="button" class="btn-primary" id="applyFeeToClassBtn"><i class="ph ph-arrows-clockwise"></i> Save &amp; apply to all students</button>
                         </div>
                     </div>
                 </div>
@@ -1598,10 +1598,10 @@
         </div>
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-    <script src="result-publication-ui.js?v=2"></script><script src="staff-marks-ui.js?v=4"></script><script src="feature-access.js?v=9"></script><script src="school-state.js?v=3"></script><script src="results.js?v=4"></script>
+    <script src="result-publication-ui.js?v=2"></script><script src="staff-marks-ui.js?v=4"></script><script src="feature-access.js?v=9"></script><script src="school-state.js?v=4"></script><script src="results.js?v=4"></script>
     <script src="academic-calendar-ui.js?v=3"></script>
     <script src="student-merge-ui.js?v=1"></script>
-    <script src="document.js?v=2.66.28"></script>
+    <script src="document.js?v=2.66.29"></script>
     <script src="fee-request.js?v=2"></script>
     <script src="professional-receipt.js?v=5"></script><script src="fee-category-edit-ui.js?v=1"></script><script src="fee-ledger.js?v=1.42"></script><script defer src="fee-office-ui.js?v=7"></script><script defer src="fee-dashboard.js?v=2.3"></script>
     <script src="transport-register.js?v=17"></script>
@@ -1616,7 +1616,7 @@
     <script src="school.js?v=4"></script>
     <script src="payment-settings.js?v=4"></script>
     <script src="fee-reminders.js?v=1"></script>
-    <script defer src="portal-admin.js?v=15"></script>
+    <script defer src="portal-admin.js?v=16"></script>
     <script src="app-layout.js?v=12"></script>
     <script src="app-update.js?v=7"></script>
 <dialog id="rfPortalDialog" class="rf-portal-dialog"><header><h2 id="rfPortalDialogTitle"></h2><button type="button" id="rfPortalDialogClose" class="btn-secondary">Close</button></header><div id="rfPortalDialogBody"></div></dialog>

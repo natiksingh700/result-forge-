@@ -29,7 +29,8 @@ async function counts(db,email){const sql='SELECT '+del.order.map((t,i)=>'(SELEC
 (async()=>{
  const a=await makeSchool(),b=await makeSchool();const db=new Client({connectionString:process.env.DATABASE_URL});await db.connect();
  try{
-  await del.inventory(db);assert.equal(del.order.length,72);
+  await del.inventory(db);assert.equal(del.order.length,73);
+  for(const x of [a,b])await db.query("INSERT INTO portal_staff_password_runs(user_email,operation_id,cursor,result) VALUES($1,$2,'',$3::jsonb)",[x.email,randomUUID(),JSON.stringify({processed:1,next:null})]);
   if((await control('status')).setupRequired)await control('setup','POST',{email:owner,password,code:setup});else await control('login','POST',{email:owner,password});
   const list=await control('schools'),selected=list.schools.find(s=>s.email===a.email),second=list.schools.find(s=>s.email===b.email);
   assert.equal(selected.name,second.name);assert.notEqual(selected.id,second.id);
@@ -70,6 +71,6 @@ async function counts(db,email){const sql='SELECT '+del.order.map((t,i)=>'(SELEC
   // Future tenant tables cannot silently escape the purge allowlist.
   await db.query('CREATE TABLE qa_unknown_tenant(user_email text)');
   try{await control('school','DELETE',{email:b.email,schoolId:second.id,confirmEmail:b.email,password,permanent:true},503);assert.equal((await b.req('students')).length,1);}finally{await db.query('DROP TABLE qa_unknown_tenant');}
-  console.log('PASS permanent removal across 71 scoped tables, identical school names remain isolated, original credentials/sessions denied, re-registration and orphan writes blocked, unknown table fails closed, owner preserved');
+  console.log('PASS permanent removal across 73 scoped tables, identical school names remain isolated, original credentials/sessions denied, re-registration and orphan writes blocked, unknown table fails closed, owner preserved');
  }finally{await db.end();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -95,10 +95,14 @@ window.schoolState = (() => {
         request,
         flush,
         set,
-        setFeePlan(feeHeads,fees,admissionFees) {
+        async applyFeePlan(feeHeads,fees,admissionFees,feeApplication) {
             if(!ready)throw Error('School settings are still loading.');
-            data={...data,feeHeads,fees,admissionFees};
-            persist();
+            await flush();
+            const payload={...data,feeHeads,fees,admissionFees};
+            const saved=await request('school-records','PUT',{version,payload,feeApplication});
+            version=saved.version;
+            data=payload;
+            return saved.applied;
         },
         get data() {
             return data;

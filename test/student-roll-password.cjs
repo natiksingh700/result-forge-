@@ -24,7 +24,11 @@ async function makeSchool(){
   const reset=await cred(a,'reset');assert.equal(reset.password,a.roll);await login(legacy,401);await call('portal/dashboard','GET',undefined,old.token,401);assert.equal((await call('portal/dashboard','GET',undefined,(await login(a.roll)).token)).member.id,a.id);
   const photo='data:image/jpeg;base64,'+jpeg.encode({width:100,height:100,data:Buffer.alloc(40000,220)},80).data.toString('base64');
   const staff=await a.api('staff-attendance/staff','POST',{name:'Test Teacher',code:'01',role:'Teacher',photo,consent:true,embedding:Array(1024).fill(.5),model:'human-3.3.6-faceres'});
-  const sc=await a.api('portal-admin/credential','POST',{role:'staff',memberId:staff.id,action:'reveal'});assert.notEqual(sc.password,staff.roll_number);assert.equal(sc.passwordIsRollNumber,false);
+  const sc=await a.api('portal-admin/credential','POST',{role:'staff',memberId:staff.id,action:'reveal'});assert.equal(sc.password,staff.roll_number);assert.equal(sc.passwordIsRollNumber,true);
+  const staffLogin=(password,status=200)=>call('portal/login','POST',{role:'staff',rollNumber:staff.roll_number,password},'',status);
+  const firstStaff=await staffLogin(sc.password);assert(firstStaff.mustChange);await call('portal/dashboard','GET',undefined,firstStaff.token,403);await call('portal/password','POST',{password:'PrivateStaffPassword123!'},firstStaff.token);await staffLogin(sc.password,401);
+  await a.api('portal-admin/credential','POST',{role:'staff',memberId:staff.id,action:'reveal'},409);await call('portal/dashboard','GET',undefined,firstStaff.token);
+  const staffReset=await a.api('portal-admin/credential','POST',{role:'staff',memberId:staff.id,action:'reset'});assert.equal(staffReset.password,staff.roll_number);await staffLogin('PrivateStaffPassword123!',401);await call('portal/dashboard','GET',undefined,firstStaff.token,401);assert((await staffLogin(staff.roll_number)).mustChange);
  }finally{await db.end();}
- console.log('PASS student passwords equal their roll numbers on issue/reset; same-name school isolation, legacy login until reset, session revocation and unchanged staff random passwords');
+ console.log('PASS student passwords equal their roll numbers on issue/reset; same-name school isolation, legacy login until reset, session revocation and staff roll-number issue/reset with private first-login change and session revocation');
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -4704,9 +4704,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             return {};
         }
     }
-    function writeClassFeeDefaults(map) {
-        try { schoolState.setItem(feeClassDefaultsKey(), JSON.stringify(map)); } catch (_) {}
-    }
     const formatRupee = num => '₹' + (Number(num) || 0).toLocaleString('en-IN');
     const parseNonNegNum = val => {
         const n = Number(val);
@@ -4815,46 +4812,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         cell.innerHTML = !fee ? '<span>Fee not set</span>' : remVal === 0
             ? '<span class="fee-status-paid">₹0 · Paid</span>'
             : `<span class="fee-status-due rf-fee-due-pulse">DUE ${formatRupee(remVal)}</span>`;
-    }
-    // Sync ONLY the Fee (₹) across every student in clsKey; Discount & Paid remain untouched.
-    function applyClassWideFeeLive(clsKey, feeAmount, resetOverrides=false, sourceInput=null) {
-        if (!clsKey||historicalFeeView()) return;
-        const cleanFee = parseNonNegNum(feeAmount);
-        const defaults = readClassFeeDefaults();
-        defaults[clsKey] = cleanFee;
-        writeClassFeeDefaults(defaults);
-
-        const fullDb = getDb();
-        fullDb.forEach(s => {
-            if (!s.academicCompleted&&normalizeAdmitClass(s.classSection) === clsKey) {
-                if(resetOverrides)delete s.feeAmount;
-            }
-        });
-
-        const defaultInput = document.getElementById('feeClassDefaultInput');
-        if (defaultInput && defaultInput !== sourceInput) {
-            defaultInput.value = cleanFee;
-        }
-
-        const tbody = document.getElementById('feeTableBody');
-        if (tbody) {
-            tbody.querySelectorAll('tr[data-student-id]').forEach(tr => {
-                const sid = tr.dataset.studentId;
-                const st = fullDb.find(x => String(x.id) === String(sid));
-                const feeInput = tr.querySelector('input[data-fee-field="feeAmount"]');
-                if (feeInput && feeInput !== sourceInput) {
-                    feeInput.value = st?.feeAmount ?? cleanFee;
-                }
-                if (st) {
-                    const next = getStudentFeeValues(st, cleanFee);
-                    updateRemainingBadge(tr.querySelector('td[data-rem-cell]'), next.remaining,next.fee);
-                    if(tr.querySelector('[data-total-fee]'))tr.querySelector('[data-total-fee]').textContent=formatRupee(next.fee);
-                    if(feeLedgerPaidTotals.get(String(st.id))?.openingAutomatic&&tr.querySelector('[data-opening-balance]'))tr.querySelector('[data-opening-balance]').textContent=formatRupee(feeLedgerPaidTotals.get(String(st.id))?.openingBalance||0);
-                }
-            });
-        }
-        updateFeeClassSummary(clsKey);
-        scheduleFeeSave();
     }
     function renderFeeClassFolders(skipLedgerRefresh = false) {
         // A background school-fee refresh must never reveal the school register over transport.
@@ -5256,14 +5213,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         for(const id of ['feeOverviewTotal','feeOverviewPaid','feeOverviewPending'])document.getElementById(id).textContent='—';
         await refreshFeeRegisterLedgerTotals(true);
     });
-    function applyAdmissionFee(){
-        if(!activeFeeClassKey||historicalFeeView())return;
-        const field=document.getElementById('feeClassAdmissionInput');
-        if(!field.reportValidity()||Number(field.value)>9999999999.99)return setFeeSaveStatus('Enter a valid admission fee.',true);
-        const fees={...(schoolState.data.admissionFees||{}),[activeFeeClassKey]:parseNonNegNum(field.value)};
-        schoolState.set('admissionFees',fees);
-        renderFeeTable();
-    }
     document.getElementById('feeClassAdmissionInput').oninput=e=>{e.target.value=e.target.value.replaceAll(',','');};
     document.getElementById('feeStudentSearch')?.addEventListener('input', renderFeeTable);
     document.getElementById('feeClassDefaultInput')?.addEventListener('input', (e) => {
@@ -5293,20 +5242,24 @@ document.addEventListener('DOMContentLoaded', async () => {
             const heads=readHeads();
             if(heads.some(h=>!h.name||!/^\d{1,10}(?:\.\d{1,2})?$/.test(h.amount))||new Set(heads.map(h=>h.name.toLowerCase())).size!==heads.length)return alert('Enter unique fee heads and valid amounts.');
             const custom=members.filter(s=>s.feeAmount!=null&&s.feeAmount!=='').length;
-            if(!confirm([activeFeeClassKey+' · '+members.length+' students','Annual fee '+formatRupee(val),'New admission charge '+formatRupee(Number(admission.value)),(reset?'Replace ':'Keep ')+custom+' individual tuition overrides.','Manual opening balances stay unchanged. Continue?'].join('\n')))return;
-            const btn=e.currentTarget;btn.disabled=true;
+            const key=activeFeeClassKey,year=currentFeeYear;
+            if(!confirm([key+' · '+members.length+' students','Annual fee '+formatRupee(val),'New admission charge '+formatRupee(Number(admission.value)),(reset?'Replace ':'Keep ')+custom+' individual tuition overrides.',reset?'Legacy openings matching the previous class rate will follow the new rate. Explicit manual openings, discounts and receipts stay unchanged.':'All manually saved fees, discounts and receipts stay unchanged.','Continue?'].join('\n')))return;
+            const buttons=[document.getElementById('saveFeeClassDefaultBtn'),document.getElementById('applyFeeToClassBtn')];
+            buttons.forEach(b=>b.disabled=true);
             try{
+                if(feeSaveTimer)await flushFeeSave();
+                if(rosterWritePending)throw Error('Student records are saving. Wait and retry.');
                 const map={...schoolState.data.feeHeads};
-                if(heads.length)map[activeFeeClassKey]=heads;else delete map[activeFeeClassKey];
-                schoolState.setFeePlan(map,{...readClassFeeDefaults(),[activeFeeClassKey]:val},{...schoolState.data.admissionFees,[activeFeeClassKey]:parseNonNegNum(admission.value)});
-                await schoolState.flush();
-                applyClassWideFeeLive(activeFeeClassKey,val,reset);
-                applyAdmissionFee();
-                await flushFeeSave();
-                await schoolState.flush();
-                await refreshFeeRegisterLedgerTotals(true);
+                if(heads.length)map[key]=heads;else delete map[key];
+                const expected=members.map(s=>[String(s.id),s.feeAmount==null||s.feeAmount===''?null:Number(s.feeAmount)]).sort((a,b)=>a[0].localeCompare(b[0]));
+                setFeeSaveStatus('Saving class fee…');
+                const result=await schoolState.applyFeePlan(map,{...readClassFeeDefaults(),[key]:val},{...schoolState.data.admissionFees,[key]:parseNonNegNum(admission.value)},{classKey:key,mode:reset?'all':'keep',year,members:expected});
+                // Refresh the canonical roster and ledger only after the shared
+                // transaction commits; never show success from local guesses.
+                try{await fetchRoster();await refreshFeeRegisterLedgerTotals(true);setFeeSaveStatus('✓ Saved class fee · '+result.students+' students checked'+(result.retainedOverrides?' · '+result.retainedOverrides+' individual fees kept':''));}
+                catch(_){setFeeSaveStatus('✓ Class fee saved. Refresh to load updated balances.');}
                 window.dispatchEvent(new Event('resultForge:activity-updated'));
-            }catch(err){setFeeSaveStatus(err.message,true);}finally{btn.disabled=false;}
+            }catch(err){setFeeSaveStatus(err.message,true);}finally{buttons.forEach(b=>b.disabled=false);}
         };
     }
     document.getElementById('saveFeeChangesBtn')?.addEventListener('click', flushFeeSave);
