@@ -9,7 +9,7 @@
     const filters = ['reportSource', 'reportClass', 'reportFlow', 'reportSearch'];
     const pageSize = 75;
     let request, normalizeClass, controller, selected;
-    let studentRoster = [], pickerVersion = 0, directory=[], registeredStaff=[], activeAccount=null, archivedFolders=[], cashbookName='Expenses';
+    let studentRoster = [], oldDueData=null, pickerWasPrior=false, pickerVersion = 0, pickerLoading=false, directory=[], registeredStaff=[], activeAccount=null, archivedFolders=[], cashbookName='Expenses';
     let entries = [],
         filtered = [],
         visible = pageSize,
@@ -1029,7 +1029,7 @@
         $('reportStudentClass').value = '';
         $('reportStudent').replaceChildren(new Option('Select student',''));
         $('reportStudentHint').hidden=true;
-        pickerVersion++;
+        pickerVersion++;oldDueData=null;pickerWasPrior=false;pickerLoading=false;studentRoster=[];
         if(!row&&isStaff(folder)){form.elements.payKind.value='salary';syncDateToPeriod();}
         syncType();
         if(!row&&form.elements.payKind.value)syncDateToPeriod();
@@ -1061,39 +1061,57 @@
         $('reportStudentHint').hidden=false;
         $('reportStudentHint').textContent='Past transport only · Recorded sessions: '+years.map(y=>y+'-'+(y+1)).join(', ')+'. Choose an existing session; no new transport charge is created.';
     }
+    function priorDueMode(){return form.elements.partyType.value==='student'&&form.elements.feeType.value==='last-year-due';}
+    const dueFor=(s,kind)=>Number(kind==='school'?s?.schoolDue:kind==='transport'?s?.transportDue:0)||0;
+    function syncPriorDueSelection(){
+        const oldDue=priorDueMode(),el=$('reportPriorDueKind'),prior=el.value;
+        $('reportPriorDueKindLabel').hidden=!oldDue;
+        const s=oldDue?studentRoster.find(s=>String(s.id)===$('reportStudent').value):null;
+        const options=s?['school','transport'].filter(k=>dueFor(s,k)>0):[];
+        el.replaceChildren(new Option('Choose previous-year fee',''),...options.map(k=>new Option(feeTypes[k]+' · Due '+rupees(dueFor(s,k)),k)));
+        el.value=options.includes(prior)?prior:options.length===1?options[0]:'';
+        el.disabled=!oldDue||!s||!options.length||pickerLoading;
+        el.required=oldDue;
+        $('reportPriorDueAmount').textContent=el.value?'Outstanding '+rupees(dueFor(s,el.value))+' · only this old fee is reduced.':options.length?'Choose which outstanding fee to receive.':'Select a student with a verified old due.';
+    }
     function fillStudents() {
-        const cls=$('reportStudentClass').value, select=$('reportStudent'), previous=select.value, transport=form.elements.feeType.value==='transport';
+        const cls=$('reportStudentClass').value, select=$('reportStudent'), previous=select.value, transport=form.elements.feeType.value==='transport',oldDue=priorDueMode();
         select.replaceChildren(new Option('Select student',''));
         for(const student of studentRoster.filter(s=>(!cls||s.class===cls)&&(!transport||s.usesTransport===true||transportYears(s).length))){
-            const details=[student.name, student.class, student.admission?'ID '+student.admission:'', student.father?'Father: '+student.father:'',transport&&!student.usesTransport?'Past transport':''].filter(Boolean).join(' · ');
+            const details=[student.name, student.class, student.admission?'ID '+student.admission:'', student.father?'Father: '+student.father:'',transport&&!student.usesTransport?'Past transport':'',oldDue?'Due '+rupees(dueFor(student,'school')+dueFor(student,'transport')):''].filter(Boolean).join(' · ');
             select.add(new Option(details,String(student.id)));
         }
         select.value=[...select.options].some(o=>o.value===previous)?previous:'';
-        syncTransportHistorySelection(true);
+        syncTransportHistorySelection(true);syncPriorDueSelection();
     }
     async function loadStudents(){
-        const version=++pickerVersion;
+        const version=++pickerVersion,oldDue=priorDueMode(),token=sessionStorage.getItem('authToken');
+        pickerLoading=true;pickerWasPrior=oldDue;
         $('reportStudent').disabled=true;
         $('reportStudentHint').hidden=false;
-        $('reportStudentHint').textContent='Loading school students…';
+        $('reportStudentHint').textContent=oldDue?'Loading verified previous-year balances…':'Loading school students…';
+        $('reportStudent').replaceChildren(new Option('Select student',''));
+        studentRoster=[];oldDueData=null;syncPriorDueSelection();
         try {
-            const response=await request('/api/fee-ledger/student-picker',{cache:'no-store'});
+            const response=await request(oldDue?'/api/fee-ledger/last-year-due':'/api/fee-ledger/student-picker',{cache:'no-store'});
             const data=await response.json();
-            if(version!==pickerVersion) return;
+            if(version!==pickerVersion||token!==sessionStorage.getItem('authToken')||oldDue!==priorDueMode()) return;
             if(!response.ok||!Array.isArray(data.students)) throw Error(data.error||'Unable to load students.');
-            studentRoster=data.students;
-            const cls=$('reportStudentClass');
+            oldDueData=oldDue?data:null;
+            studentRoster=oldDue?(data.closed?[]:data.students.filter(s=>!s.archived&&!s.review&&(dueFor(s,'school')>0||dueFor(s,'transport')>0))):data.students;
+            const cls=$('reportStudentClass'),previousClass=cls.value;
             cls.replaceChildren(new Option('All classes',''),...[...new Set(studentRoster.map(s=>s.class))].map(x=>new Option(x,x)));
-            fillStudents();
-            $('reportStudent').disabled=false;
-            $('reportStudentHint').textContent=$('reportStudent').options.length>1?'Select the exact student to credit their fee ledger.':'No eligible students. Check Student Database and transport history.';
-            syncTransportHistorySelection(true);
+            if([...cls.options].some(o=>o.value===previousClass))cls.value=previousClass;
+            pickerLoading=false;fillStudents();
+            $('reportStudentHint').textContent=oldDue?(data.closed?'Previous session is closed; its balances are already carried forward. Reopen it in Fee Overview before collection.':studentRoster.length?'Select a student with an outstanding verified prior-session balance.':'No verified outstanding previous-year balances. Add or review old dues in Fee Management → Last Year Due.'):$('reportStudent').options.length>1?'Select the exact student to credit their fee ledger.':'No eligible students. Check Student Database and transport history.';
+            syncTransportHistorySelection(true);syncType();
         } catch(err){
-            if(version===pickerVersion) $('reportStudentHint').textContent=err.message || 'Unable to load students. Reopen this entry to retry.';
+            if(version===pickerVersion){pickerLoading=false;$('reportStudentHint').textContent=err.message || 'Unable to load students. Reopen this entry to retry.';syncType();}
         }
     }
-    $('reportStudentClass').onchange=fillStudents;
+    $('reportStudentClass').onchange=()=>{fillStudents();syncType();};
     $('reportStudent').addEventListener('change',()=>{syncTransportHistorySelection(true);syncType();});
+    $('reportPriorDueKind').onchange=syncType;
     let materialOptions=[{name:'Books',items:[]}],materialVersion=0;
     function syncReportMaterials(){
         const selected=$('reportMaterialCategory').value,custom=selected==='__custom__',material=form.elements.partyType.value==='student'&&form.elements.feeType.value==='material';
@@ -1115,7 +1133,7 @@
     }
     $('reportMaterialCategory').onchange=()=>{form.elements.materialItem.value='';syncReportMaterials();};
     form.elements.paymentComponent.onchange=syncType;
-    form.elements.feeType.onchange=()=>{syncType();fillStudents();if(form.elements.feeType.value==='material')loadMaterialOptions();};
+    form.elements.feeType.onchange=()=>{if(priorDueMode()||pickerWasPrior||pickerLoading){void loadStudents();}else{syncType();fillStudents();}if(form.elements.feeType.value==='material')loadMaterialOptions();};
     form.elements.partyType.onchange=()=>{
         if(form.elements.partyType.value==='staff'&&!form.elements.payKind.value&&viewDirection(form.elements.direction.value)==='out') {
             form.elements.payKind.value='salary';
@@ -1123,7 +1141,7 @@
         } else if(form.elements.partyType.value==='other') form.elements.payKind.value='';
         syncType();syncReportStaff(!selected?.source&&!isPersonFolder());
         if(form.elements.partyType.value==='student') loadStudents();
-        else pickerVersion++;
+        else{pickerVersion++;pickerLoading=false;oldDueData=null;studentRoster=[];}
     };
     $('reportStaffPicker').onchange=()=>{const p=registeredStaff.find(x=>x.id===$('reportStaffPicker').value&&!x.archived);if(!p){form.elements.name.value='';form.elements.staffRef.value='';}selectRegisteredStaff(form,$('reportStaffPicker'),p||null);syncType();};
     function saveStudentFee(values){
@@ -1131,25 +1149,26 @@
         if(!student||!values.studentId) return showError('Select a student from your school.');
         const converting=selected.source==='manual';
         if(!converting&&!(Number(values.amount)>0)) return showError('Enter an amount greater than zero.');
+        const oldDue=values.feeType==='last-year-due',type=oldDue?values.priorDueKind:values.feeType||'school';
+        if(oldDue&&(converting||!oldDueData||oldDueData.closed||!['school','transport'].includes(type)||Number(values.amount)>dueFor(student,type)||dueFor(student,type)<=0))return showError('Choose a verified previous-year fee and enter an amount not exceeding its outstanding balance.');
         if(converting&&!confirm('Convert this existing income entry into a fee receipt for '+student.name+'? The original amount, date and payment mode will be preserved. It will no longer appear as a manual entry.')) return;
         saving=true;
         const buttons=dialog.querySelectorAll('button');
         buttons.forEach(b=>b.disabled=true);
         const timeout=new AbortController(), timer=setTimeout(()=>timeout.abort(),20000);
-        const type=values.feeType||'school';
-        if(type==='transport'&&!student.usesTransport){
+        if(!oldDue&&type==='transport'&&!student.usesTransport){
             const allocated=values.feeAllocationStart?Number(values.feeAllocationStart):sessionForReceipt(values.date);
             if(!transportYears(student).includes(allocated)){saving=false;buttons.forEach(b=>b.disabled=false);clearTimeout(timer);return showError('Select a recorded transport session for this former transport student.');}
         }
         const path=type==='school'?'fee-ledger':type==='transport'?'transport-ledger':'extra-fees/'+type;
-        const url='/api/'+path+'/'+encodeURIComponent(values.studentId)+(converting?'/convert-report':'/payments');
+        const url=oldDue?'/api/fee-ledger/last-year-due/payment':'/api/'+path+'/'+encodeURIComponent(values.studentId)+(converting?'/convert-report':'/payments');
         const payYear=values.feeAllocationStart?Number(values.feeAllocationStart):null;
-        const academicYear=payYear?payYear+'-'+(payYear+1):undefined;
+        const academicYear=oldDue?oldDueData.academicYear:payYear?payYear+'-'+(payYear+1):undefined;
         const receiptWindow=!converting&&['school','transport'].includes(type)&&window.rfPrintFeeReceipts?window.open('','_blank','width=760,height=800'):null;
         if(receiptWindow)receiptWindow.document.body.textContent='Saving payment… Receipt will appear after confirmation.';
         let receiptCommitted=false;
         const payload=converting?{reportEntryId:selected.id,version:selected.version,academicYear,paymentComponent:values.paymentComponent}:{
-            requestId:selected.id,academicYear,billingMonth:values.billingMonth||undefined,...(type==='school'&&values.paymentComponent!=='late_fee'&&values.billingMonth?{autoBulk:true,...(values.billingMonth!=='auto'?{reportSelectedFirst:true}:{})}:{}),paymentComponent:values.paymentComponent,paymentDate:values.date,paymentTime:values.time,amount:values.amount,paymentMode:values.mode,transactionId:values.reference,remarks:values.notes,uniformSize:values.uniformSize,quantity:values.quantity,examTerm:values.examTerm,materialCategory:$('reportMaterialCategory').value==='__custom__'?values.materialCustomCategory:$('reportMaterialCategory').value,materialItem:values.materialItem
+            ...(oldDue?{studentId:values.studentId,kind:type}:{}),requestId:selected.id,academicYear,billingMonth:values.billingMonth||undefined,...(type==='school'&&values.paymentComponent!=='late_fee'&&values.billingMonth?{autoBulk:true,...(values.billingMonth!=='auto'?{reportSelectedFirst:true}:{})}:{}),paymentComponent:values.paymentComponent,paymentDate:values.date,paymentTime:values.time,amount:values.amount,paymentMode:values.mode,transactionId:values.reference,remarks:values.notes,uniformSize:values.uniformSize,quantity:values.quantity,examTerm:values.examTerm,materialCategory:$('reportMaterialCategory').value==='__custom__'?values.materialCustomCategory:$('reportMaterialCategory').value,materialItem:values.materialItem
         };
         return (async()=>{
             try {
@@ -1161,7 +1180,7 @@
                     result=await window.rfFeeRequest(url,{method:'POST',headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken'),'Content-Type':'application/json'},body:JSON.stringify(payload)},{idempotent:true,onRetry:()=>showError('Connection interrupted. Reconnecting without creating a duplicate…')});
                 }
                 if(!result.payment) return showError(result.error||'Could not save the student fee.');
-                receiptCommitted=true;if(receiptWindow&&!receiptWindow.closed)try{window.rfPrintFeeReceipts(result.payments||result.payment,receiptWindow,{type:type==='transport'?'transport':'school',student:{studentName:student.name,fatherName:student.fatherName,classSection:student.className},years:[]});}catch(_){}
+                receiptCommitted=true;if(receiptWindow&&!receiptWindow.closed)try{window.rfPrintFeeReceipts(result.payments||result.payment,receiptWindow,{type:type==='transport'?'transport':'school',student:{studentName:student.name,fatherName:student.fatherName||student.father,classSection:student.className||student.class},years:[]});}catch(_){}
                 dialog.close();
                 if(isModeFolder())folder=modeFolder(modeOf({mode:result.payment.payment_mode||values.mode||selected.mode}));
                 else if(!isExpenseFolder()&&!isFeeFolder())folder=null;
@@ -1171,11 +1190,11 @@
                 }
                 for(const id of filters) $(id).value='';
                 window.dispatchEvent(new Event('resultForge:activity-updated'));
-                if(type==='school')window.refreshFeeRegisterLedgerTotals?.(true);
+                if(type==='school')window.refreshFeeRegisterLedgerTotals?.(true);else if(type==='transport')window.refreshTransportRegister?.(true);
                 // The receipt is committed; confirmation does not wait on a
                 // second report request. Refresh the report immediately afterward.
                 const refresh=load();loadBillingReport();
-                alert('Student fee saved. '+(result.payments?.length||1)+' receipt(s) available in Fee Management.');
+                alert(oldDue?'Last Year Due payment saved for '+academicYear+'. Receipt available in Fee Management.':'Student fee saved. '+(result.payments?.length||1)+' receipt(s) available in Fee Management.');
                 await refresh;
             } catch(err){showError(err.message||'Could not confirm the fee receipt. Check its history before creating another payment.');}
             finally{if(receiptWindow&&!receiptCommitted&&!receiptWindow.closed)receiptWindow.close();clearTimeout(timer);buttons.forEach(b=>b.disabled=false);saving=false;}
@@ -1301,11 +1320,13 @@
         for(const [id,field,show] of [['reportUniformSizeLabel','uniformSize',uniform],['reportUniformQtyLabel','quantity',uniform||material],['reportMaterialItemLabel','materialItem',material],['reportExamTermLabel','examTerm',exam]]){
             $(id).hidden=!show;form.elements[field].disabled=!show;form.elements[field].required=show;
         }
+        const oldDue=priorDueMode();syncPriorDueSelection();
+        form.elements.date.min=oldDue&&oldDueData?window.rfCalendar.startDate(oldDueData.year):'1000-01-01';
         const regular=student&&form.elements.feeType.value==='school';
         $('reportRegularComponentLabel').hidden=!regular;form.elements.paymentComponent.disabled=!regular;
         const paymentMonth=student&&!converting&&(regular&&form.elements.paymentComponent.value!=='late_fee'||form.elements.feeType.value==='transport');
         $('reportFeeMonthLabel').hidden=!paymentMonth;form.elements.billingMonth.disabled=!paymentMonth;form.elements.billingMonth.required=paymentMonth;
-        const allocation=student&&!uniform&&!material;
+        const allocation=student&&!uniform&&!material&&!oldDue;
         $('reportFeeAllocationLabel').hidden=!allocation;
         form.elements.feeAllocationStart.disabled=!allocation;
         $('reportMaterialCategoryLabel').hidden=!material;
@@ -1329,7 +1350,7 @@
         for(const field of ['amount','mode','date','time','notes','reference']) form.elements[field].disabled=converting;
         syncModeForm();
         $('reportStudent').required=student;
-        $('reportStudent').disabled=!student||($('reportStudentHint').textContent==='Loading school students…');
+        $('reportStudent').disabled=!student||pickerLoading;
         if(student){
             syncReportStaff(false);form.elements.direction.value='in';
             form.elements.name.required=form.elements.purpose.required=false;
@@ -1342,6 +1363,7 @@
             const annual=(regular||form.elements.feeType.value==='transport')&&window.rfCalendar.feeMode(chosen,regular?'school':'transport')==='annual';
             if(annual){$('reportFeeMonthLabel').hidden=true;form.elements.billingMonth.disabled=true;form.elements.billingMonth.required=false;}
             if(paymentMonth&&!annual&&date&&Number.isInteger(chosen)){const select=form.elements.billingMonth,prior=select.value,options=window.rfCalendar.months(chosen);const sameSession=select.dataset.feeSession===String(chosen);select.replaceChildren(...(chosen<start?[new Option('Late Receipts (no specific fee month)','')]:[]),new Option('Auto allocate · oldest unpaid first for multiple months','auto'),...options.map(m=>new Option(new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}),m)));select.required=chosen>=start;select.value=sameSession&&(prior==='auto'||options.includes(prior)||chosen<start&&prior==='')?prior:chosen<start?'':'auto';select.dataset.feeSession=String(chosen);}
+            if(oldDue){$('reportStudentYear').textContent=oldDueData?'Previous academic session: '+oldDueData.academicYear+' · Actual payment date stays separate.':'Previous academic session loads automatically.';return;}
             $('reportStudentYear').textContent=date?(annual?'Annual fee session (no month split): ':'Fee allocation: ')+chosen+'-'+(chosen+1)+(chosen<start?' (late receipt; cash report uses actual payment date)':' (receipt session)'):'Choose a payment date';
             if(converting) $('reportStudentYear').textContent+=' · Convert original entry without changing its amount or date.';
             return;

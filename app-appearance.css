@@ -223,3 +223,34 @@ html[data-theme=dark] .rf-portal-dialog :is(input,textarea){
  color-scheme:dark;background:var(--wash)!important;color:var(--ink)!important;border-color:var(--line)!important;
 }
 }
+
+/* Staff register and directory: apply the same dark palette on the website
+   and Android. Only the on-screen attendance surfaces are themed. */
+@media screen {
+html[data-theme=dark] #staffAttendanceView .staffTable th{
+ background:var(--wash)!important;color:var(--ink)!important;border-color:var(--line)!important;
+}
+html[data-theme=dark] #staffAttendanceView :is(.staffTable,.staffTable td){border-color:var(--line)!important}
+html[data-theme=dark] #staffAttendanceView :is(.staffTag,.staffDirectoryCategoryLabel){
+ background:var(--soft-blue)!important;color:var(--action-ink)!important;border-color:var(--line)!important;
+}
+html[data-theme=dark] #staffAttendanceView :is(.staffTag.good,.staffRuleFull,#staffMessage:not(.error)){
+ background:#193a33!important;color:#80e2b6!important;border-color:#35634f!important;
+}
+html[data-theme=dark] #staffAttendanceView :is(.staffTag.absent,.staffDelete,#staffMessage.error,.staffInlineMessage.error){
+ background:#482a37!important;color:#ffb1b9!important;border-color:#774554!important;
+}
+html[data-theme=dark] #staffAttendanceView :is(.staffTag.half,.staffTag.review,.staffRuleHalf,.staffLinkedRule output,#staffMarkHoliday[aria-pressed=true]){
+ background:#403425!important;color:#f6cb83!important;border-color:#745737!important;
+}
+html[data-theme=dark] #staffAttendanceView :is(.staffNotice,#staffDemo,#staffCutoffNotice,#staffLocationCurrent,#rfClassTeacherStatus,.staffInlineMessage:not(.error),.staffCalendarDay.selected,.staffCalendarDay:hover:not(:disabled),.staffWorkdayChoices button[aria-pressed=true]:not(#staffMarkHoliday)){
+ background:var(--soft-blue)!important;color:var(--body-ink)!important;border-color:var(--action-ink)!important;
+}
+html[data-theme=dark] #staffAttendanceView .staffCalendarDay.off:not(.selected):not(:hover){background:var(--wash)!important;color:var(--muted)!important}
+html[data-theme=dark] #staffAttendanceView .staffCalendarDay.today .staffDayNumber{color:var(--action-ink)!important}
+html[data-theme=dark] #staffAttendanceView :is(.staffNoEntries,.staffDirectorySecondRole,.staffRecordDuties small){color:var(--muted)!important}
+html[data-theme=dark] #staffAttendanceView .staffP{color:#80e2b6!important}
+html[data-theme=dark] #staffAttendanceView :is(.staffA,.staffR){color:#ffb1b9!important}
+html[data-theme=dark] #staffAttendanceView :is(.staffH,.staffL){color:#f6cb83!important}
+html[data-theme=dark] #staffAttendanceView :is(input[type=date],input[type=month],input[type=time],select){color-scheme:dark}
+}

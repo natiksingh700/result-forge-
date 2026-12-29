@@ -379,7 +379,7 @@ function install(route,writeAuditEvent){
  };
  route('get','transport-ledger/register',register);
  require('./fee-session-close').install(route,register,writeAuditEvent);
- require('./last-year-due').install(route,register,writeAuditEvent);
+ require('./last-year-due').install(route,register,writeAuditEvent,(...args)=>recordPayment(...args));
  route('get','fee-ledger/overview',(c,email,body,req)=>require('./fee-accounts').overview(c,email,body,req,register));
  route('delete','fee-ledger/:studentId/payments/:paymentId',async(c,email,body,req)=>{
   const sid=req.params.studentId,id=req.params.paymentId;
