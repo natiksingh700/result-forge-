@@ -890,12 +890,25 @@ function readAdminBearer(req) {
     }catch{return null;}
 }
 
+// Store reviewers use a separate, synthetic tenant, never the real school owner.
+// Scope the exception to this immutable school identity and keep it read-only.
+const STORE_REVIEW_EMAIL='indus-review-school-1@example.invalid';
+function isStoreReviewBrand(req){
+    return req.schoolBrand?.slug==='school-1' && Number(req.schoolBrand.school_id)===3;
+}
+function assertAdminSchool(req,email){
+    if(email!==STORE_REVIEW_EMAIL)return whiteLabel.assertSchool(req,email);
+    if(!isStoreReviewBrand(req))throw Object.assign(Error('Use the S. Tagore Academy school portal for this review account.'),{status:401});
+}
+function storeReviewAlternate(req){return isStoreReviewBrand(req)?STORE_REVIEW_EMAIL:null;}
 async function requireAuth(req, res, next) {
     const payload=readAdminBearer(req);
     if(!payload)return res.status(401).json({error:'Session expired. Please log in again.'});
     try {
         req.user=payload;
-        whiteLabel.assertSchool(req,req.user.email);
+        assertAdminSchool(req,req.user.email);
+        if(req.user.email===STORE_REVIEW_EMAIL&&!['GET','HEAD'].includes(req.method))
+            return res.status(403).json({error:'App store review account is read-only. All displayed records are fictional.'});
         await dbReady;
         const feature=platform.adminFeature(decodeURIComponent(req.path),req.method);
         const rolloverRead=req.method==='GET'&&(req.path==='/api/students'||req.path.startsWith('/api/fee-ledger/')||req.path==='/api/school-backup');
@@ -999,7 +1012,7 @@ app.post('/api/auth/login', async (req, res) => {
     try {
         // Wait for first-start database setup and demo-account seeding to finish.
         await dbReady;
-        whiteLabel.assertSchool(req,email);
+        assertAdminSchool(req,email);
         let ownerRateError;
         if(!req.schoolBrand){
             try{if(await app.locals.tryPlatformOwnerLogin?.(req,res,email,pass))return;}
@@ -1045,7 +1058,7 @@ app.post('/api/auth/login', async (req, res) => {
                 await c.query('UPDATE password_resets SET used=TRUE WHERE LOWER(BTRIM(email))=$1',[account]);
                 await c.query('DELETE FROM admin_device_sessions WHERE user_email=$1',[account]);
             }
-            if(old)await c.query('DELETE FROM admin_device_sessions WHERE token_hash=$1',[devices.hash(old)]);
+            if(old)await c.query('DELETE FROM admin_device_sessions WHERE token_hash=$1 AND ($2::text IS NULL OR user_email=$2)',[devices.hash(old),account===STORE_REVIEW_EMAIL?account:null]);
             await c.query('DELETE FROM admin_device_sessions WHERE expires_at<=now()');
             await c.query("INSERT INTO admin_device_sessions(token_hash,user_email,password_hash,expires_at) VALUES($1,$2,$3,now()+interval '365 days')",[sid,account,newHash||user.password_hash]);
             await platformActivity.recordLogin(c,account,'admin');
@@ -1068,9 +1081,10 @@ app.post('/api/auth/resume',async(req,res)=>{
         const sid=devices.hash(device);
         const result=await pool.query(`UPDATE admin_device_sessions s SET expires_at=now()+interval '365 days'
             FROM users u WHERE s.token_hash=$1 AND s.user_email=LOWER(u.email) AND s.password_hash=u.password_hash
-            AND s.expires_at>now() AND ($2::text IS NULL OR s.user_email=$2) RETURNING s.user_email`,[sid,req.schoolBrand?.user_email||null]);
+            AND s.expires_at>now() AND ($2::text IS NULL OR s.user_email=$2 OR s.user_email=$3)
+            AND (s.user_email<>$4 OR $3::text=$4) RETURNING s.user_email`,[sid,req.schoolBrand?.user_email||null,storeReviewAlternate(req),STORE_REVIEW_EMAIL]);
         if(!result.rowCount){devices.clear(res,'admin');return res.status(401).json({error:'Session ended. Please sign in again.'});}
-        whiteLabel.assertSchool(req,result.rows[0].user_email);
+        assertAdminSchool(req,result.rows[0].user_email);
         await platformAccess.assertActive(pool,result.rows[0].user_email);
         devices.set(res,'admin',device);
         return res.json({email:result.rows[0].user_email,token:createAuthToken(result.rows[0].user_email,sid)});
@@ -1081,9 +1095,9 @@ app.post('/api/auth/logout',async(req,res)=>{
     const device=devices.read(req,'admin');
     try{
       await dbReady;
-      const bearer=readAdminBearer(req),scope=req.schoolBrand?.user_email||null;
-      if(device)await pool.query('DELETE FROM admin_device_sessions WHERE token_hash=$1 AND ($2::text IS NULL OR user_email=$2)',[devices.hash(device),scope]);
-      if(bearer&&(!scope||scope===bearer.email))await pool.query('DELETE FROM admin_device_sessions WHERE token_hash=$1 AND user_email=$2',[bearer.sid,bearer.email]);
+      const bearer=readAdminBearer(req),scope=req.schoolBrand?.user_email||null,alt=storeReviewAlternate(req);
+      if(device)await pool.query('DELETE FROM admin_device_sessions WHERE token_hash=$1 AND ($2::text IS NULL OR user_email=$2 OR user_email=$3)',[devices.hash(device),scope,alt]);
+      if(bearer&&(!scope||scope===bearer.email||alt===bearer.email))await pool.query('DELETE FROM admin_device_sessions WHERE token_hash=$1 AND user_email=$2',[bearer.sid,bearer.email]);
       devices.clear(res,'admin');res.json({ok:true});
     }
     catch(e){res.status(503).json({error:'Logout service temporarily unavailable.'});}
@@ -1102,6 +1116,7 @@ function passwordResetBaseURL(){
 
 app.post('/api/auth/forgot-password', async (req, res) => {
     const email = String(req.body?.email || '').trim().toLowerCase();
+    if(email===STORE_REVIEW_EMAIL)return res.status(400).json({error:'Contact the app developer for reviewer credentials.'});
     if(req.schoolBrand&&req.schoolBrand.user_email!==email)return res.status(400).json({error:'Enter your school account email.'});
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         return res.status(400).json({ error: 'Please enter a valid registered email address.' });
@@ -1192,6 +1207,7 @@ app.post('/api/auth/reset-password', async (req,res) => {
         const candidate=(await pool.query("SELECT email FROM password_resets WHERE token=$1 AND NOT used AND expires_at>now() ORDER BY id DESC LIMIT 1",[tokenHash])).rows[0];
         if(!candidate)return res.status(400).json({error:expired});
         const email=String(candidate.email).trim().toLowerCase();
+        if(email===STORE_REVIEW_EMAIL)return res.status(400).json({error:expired});
         whiteLabel.assertSchool(req,email);
         const passwordHash=await bcrypt.hash(newPassword,10);
         await school.transaction(pool,async c=>{
