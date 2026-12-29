@@ -28,6 +28,7 @@ async function roster(c,email,year){
 function admittedIn(r,year){return (r.admission_year==null||Number(r.admission_year)<=year)&&(!r.admission_date||calendar.startYear(r.admission_date)<=year);}
 function eligible(r,year){return !r.completed&&admittedIn(r,year);}
 function install(route,register,audit,recordTransport){
+ require('./former-due-accounts').install(route,audit);
  route('get','fee-ledger/last-year-due',async(c,email)=>{
   await academic.ensure(c,email);
   const year=academic.yearForDate()-1;
@@ -40,9 +41,9 @@ function install(route,register,audit,recordTransport){
   const candidates=data.closed?[]:people.filter(r=>eligible(r,year)).map(r=>({id:r.id,name:r.name,class:r.class,school:!r.schoolrecorded&&!carry.get(r.id)?.school,transport:!data.schoolOnly&&r.transport&&!r.transportrecorded&&!carry.get(r.id)?.transport})).filter(r=>r.school||r.transport);
   // Name-only former-student receipts represent actual cash, not an invented
   // liability or a student roster record. They remain a separate collection.
-  const formerCollections=(await c.query(`SELECT id,name,amount,to_char(entry_date,'YYYY-MM-DD') AS date,entry_time AS time,mode,reference,notes,former_due_year AS "formerDueYear",version,'LYD-'||upper(id::text) AS receipt
+  const formerCollections=(await c.query(`SELECT id,name,amount,to_char(entry_date,'YYYY-MM-DD') AS date,entry_time AS time,mode,reference,notes,former_due_year AS "formerDueYear",former_due_account_id AS "formerDueAccountId",version
     FROM report_entries WHERE user_email=$1 AND former_due_year=$2 ORDER BY entry_date DESC,entry_time DESC,created_at DESC`,[email,label(year)])).rows;
-  return {year,academicYear:label(year),closed:data.closed,schoolOnly:data.schoolOnly,students:rows,candidates,formerCollections};
+  return {year,academicYear:label(year),closed:data.closed,schoolOnly:data.schoolOnly,students:rows,candidates,formerCollections,formerAccounts:await require('./former-due-accounts').list(c,email,label(year))};
  });
  // Print a named former-student receipt directly from its school-scoped
  // cash record. No fake student ID, calculated due or current fee allocation.

@@ -22,14 +22,15 @@ const schema = `
         notes TEXT NOT NULL,
         staff_ref TEXT NOT NULL DEFAULT '', pay_kind TEXT NOT NULL DEFAULT '', period TEXT NOT NULL DEFAULT '',
         party_type TEXT, expense_category TEXT, salary_excluded BOOLEAN NOT NULL DEFAULT FALSE,
-        version INTEGER NOT NULL DEFAULT 1, former_due_year TEXT,
+        version INTEGER NOT NULL DEFAULT 1, former_due_year TEXT, former_due_account_id UUID,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         PRIMARY KEY (user_email, id)
     );
-    ALTER TABLE report_entries ADD COLUMN IF NOT EXISTS former_due_year TEXT`;
+    ALTER TABLE report_entries ADD COLUMN IF NOT EXISTS former_due_year TEXT;
+    ${require('./former-due-accounts').schema}`;
 const columns = `id, direction, name, purpose, amount,
     to_char(entry_date, 'YYYY-MM-DD') AS date, entry_time AS time,
-    mode, class_name AS "className", reference, notes, staff_ref AS "staffRef", pay_kind AS "payKind", period, version, party_type AS "partyType", expense_category AS "expenseCategory", salary_excluded AS "salaryExcluded", former_due_year AS "formerDueYear"`;
+    mode, class_name AS "className", reference, notes, staff_ref AS "staffRef", pay_kind AS "payKind", period, version, party_type AS "partyType", expense_category AS "expenseCategory", salary_excluded AS "salaryExcluded", former_due_year AS "formerDueYear", former_due_account_id AS "formerDueAccountId"`;
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const modes = ['Cash','UPI','PhonePe','Google Pay','Paytm', 'Bank Transfer', 'Cheque', 'Card', 'Other'];
@@ -232,7 +233,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                 SELECT 'manual' AS source, CAST(id AS TEXT) AS id, direction, name, purpose, amount,
                        to_char(entry_date, 'YYYY-MM-DD') AS date, entry_time AS time,
                        mode, class_name AS "className", reference, notes, staff_ref AS "staffRef", pay_kind AS "payKind", period, version, party_type AS "partyType", expense_category AS "expenseCategory", salary_excluded AS "salaryExcluded",
-                       CASE WHEN former_due_year IS NOT NULL THEN 'LYD-'||upper(id::text) ELSE '' END AS receipt, COALESCE(former_due_year,'') AS year, '' AS "studentId", '' AS admission, created_at, NULL::text AS "requestKey", NULL::text AS "billingMonth", NULL::jsonb AS batch, NULL::jsonb AS "manualAllocations", NULL::text AS "routeAtPayment", former_due_year AS "formerDueYear"
+                       '' AS receipt, COALESCE(former_due_year,'') AS year, '' AS "studentId", '' AS admission, created_at, NULL::text AS "requestKey", NULL::text AS "billingMonth", NULL::jsonb AS batch, NULL::jsonb AS "manualAllocations", NULL::text AS "routeAtPayment", former_due_year AS "formerDueYear", CAST(former_due_account_id AS TEXT) AS "formerDueAccountId"
                 FROM report_entries
                 WHERE user_email = $1 AND entry_date BETWEEN $2 AND $3
                 UNION ALL
@@ -241,7 +242,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                        CASE WHEN p.payment_component='late_fee' THEN 'Late fee' ELSE 'School fee' END, p.amount, to_char(p.payment_date, 'YYYY-MM-DD'), p.payment_time,
                        p.payment_mode, COALESCE(rf_fee_class(p.user_email,p.student_id,p.academic_year,p.student_snapshot->>'class'),'Unknown historical class'), COALESCE(p.transaction_id, ''),
                        COALESCE(p.remarks,''), '', '', '', NULL, NULL, NULL, FALSE, COALESCE(p.receipt_no, ''),
-                       p.academic_year, p.student_id, COALESCE(p.student_snapshot->>'admission',s."resultData"::jsonb->>'admitCardNo',''), p.created_at, p.request_key, p.billing_month, p.receipt_versions->0->'batch',p.manual_allocations,NULL::text,NULL::text
+                       p.academic_year, p.student_id, COALESCE(p.student_snapshot->>'admission',s."resultData"::jsonb->>'admitCardNo',''), p.created_at, p.request_key, p.billing_month, p.receipt_versions->0->'batch',p.manual_allocations,NULL::text,NULL::text,NULL::text
                 FROM fee_ledger_payments p
                 LEFT JOIN students s ON s.id = p.student_id AND s.user_email = p.user_email
                 WHERE p.user_email = $1 AND p.payment_date BETWEEN $2 AND $3
@@ -251,7 +252,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                        'Transportation fee', p.amount, to_char(p.payment_date, 'YYYY-MM-DD'), p.payment_time,
                        p.payment_mode, COALESCE(rf_fee_class(p.user_email,p.student_id,p.academic_year,p.student_snapshot->>'class'),'Unknown historical class'), COALESCE(p.transaction_id, ''),
                        COALESCE(p.remarks,''), '', '', '', NULL, NULL, NULL, FALSE, p.receipt_no,
-                       p.academic_year,p.student_id,COALESCE(p.student_snapshot->>'admission',s."resultData"::jsonb->>'admitCardNo',''),p.created_at, p.request_key, p.billing_month, p.receipt_versions->0->'batch',p.manual_allocations,p.student_snapshot->>'route',NULL::text
+                       p.academic_year,p.student_id,COALESCE(p.student_snapshot->>'admission',s."resultData"::jsonb->>'admitCardNo',''),p.created_at, p.request_key, p.billing_month, p.receipt_versions->0->'batch',p.manual_allocations,p.student_snapshot->>'route',NULL::text,NULL::text
                 FROM transport_ledger_payments p LEFT JOIN students s ON s.id=p.student_id AND s.user_email=p.user_email
                 WHERE p.user_email=$1 AND p.payment_date BETWEEN $2 AND $3
                 UNION ALL
@@ -260,7 +261,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                     CASE p.fee_type WHEN 'uniform' THEN 'Uniform fee' WHEN 'material' THEN 'Material fee' ELSE 'Examination fee' END,p.amount,to_char(p.payment_date,'YYYY-MM-DD'),p.payment_time,
                     p.payment_mode,COALESCE(rf_fee_class(p.user_email,p.student_id,p.academic_year,p.student_snapshot->>'class'),'Unknown historical class'),COALESCE(p.transaction_id,''),
                     concat_ws(' · ',CASE WHEN p.fee_type='uniform' THEN 'Size '||p.uniform_size||' × '||p.quantity WHEN p.fee_type='material' THEN p.material_category||' · '||p.material_item||' × '||p.quantity ELSE CASE WHEN p.exam_term='half-yearly' THEN 'Half Yearly' ELSE 'Yearly' END END,NULLIF(p.remarks,'')),
-                    '','','',NULL,NULL,NULL,FALSE,p.receipt_no,p.academic_year,p.student_id,COALESCE(p.student_snapshot->>'admission',''),p.created_at,NULL::text,NULL::text,NULL::jsonb,NULL::jsonb,NULL::text,NULL::text
+                    '','','',NULL,NULL,NULL,FALSE,p.receipt_no,p.academic_year,p.student_id,COALESCE(p.student_snapshot->>'admission',''),p.created_at,NULL::text,NULL::text,NULL::jsonb,NULL::jsonb,NULL::text,NULL::text,NULL::text
                 FROM extra_fee_payments p WHERE p.user_email=$1 AND p.payment_date BETWEEN $2 AND $3
                 ORDER BY date DESC, time DESC, created_at DESC, id DESC
             `,
@@ -364,6 +365,10 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                 if(!deleting&&!!before?.formerDueYear!==!!entry.formerDue&&!adding)
                     throw Object.assign(new Error('A former-student receipt cannot be changed into another entry type.'),{status:409});
                 formerYear=before?.formerDueYear||require('./academic-session').yearLabel(require('./academic-session').yearForDate()-1);
+                if(before?.formerDueAccountId&&!deleting){
+                    const a=await require('./former-due-accounts').cap(client,email,before.formerDueAccountId,entry.amount,id);
+                    if(entry.name!==a.name)throw Object.assign(new Error('This payment belongs to the selected former student account. Edit the payment amount, not its identity.'),{status:409});
+                }
                 if(entry&&entry.date<require('./school-calendar').startDate(Number(formerYear.slice(0,4))))
                     throw Object.assign(new Error('Actual payment date cannot precede the previous academic session.'),{status:400});
                 if(adding){

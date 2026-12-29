@@ -29,6 +29,7 @@ const tables = {
     material_fee_balances: ['student_id','academic_year'],
     extra_fee_payments: ['receipt_no'],
     exam_fee_amounts: ['student_id','academic_year','exam_term'],
+    former_due_accounts: ['id'],
     report_entries: ['id'],
     report_folder_archives: ['folder_key'],
     report_cashbook_names: ['user_email'],
@@ -210,7 +211,7 @@ module.exports = (route, secret, audit) => {
                 'transport_ledger_payments',
                 'audit_events',
             ].includes(t);
-            const rows = ['rf_student_merges','rf_session_closures','rf_receipt_assets','rf_receipt_archive','regular_class_late_fee_rules','regular_late_fee_rules','portal_roll_numbers','portal_school_config','portal_assignments','portal_homework','portal_exam_marks','portal_result_ptm','portal_daily_reports','portal_class_teachers','portal_student_attendance','portal_homework_batches','school_payment_preferences','transfer_certificates','report_folder_archives','report_cashbook_names','student_session_profiles','student_session_history','transport_route_rates','transport_route_changes','transport_ledger_years','transport_ledger_month_discounts','transport_ledger_month_charges','transport_ledger_payments','extra_fee_payments','exam_fee_amounts','material_fee_catalog','material_fee_balances','school_supply_stock_removals','school_supply_stock','school_supply_issues','staff_directory_categories','staff_attendance_people','staff_attendance_days','staff_attendance_rules','staff_attendance_schedules','staff_attendance_workdays'].includes(t) && !Object.hasOwn(archive.data,t) ? [] : archive.data[t];
+            const rows = ['former_due_accounts','rf_student_merges','rf_session_closures','rf_receipt_assets','rf_receipt_archive','regular_class_late_fee_rules','regular_late_fee_rules','portal_roll_numbers','portal_school_config','portal_assignments','portal_homework','portal_exam_marks','portal_result_ptm','portal_daily_reports','portal_class_teachers','portal_student_attendance','portal_homework_batches','school_payment_preferences','transfer_certificates','report_folder_archives','report_cashbook_names','student_session_profiles','student_session_history','transport_route_rates','transport_route_changes','transport_ledger_years','transport_ledger_month_discounts','transport_ledger_month_charges','transport_ledger_payments','extra_fee_payments','exam_fee_amounts','material_fee_catalog','material_fee_balances','school_supply_stock_removals','school_supply_stock','school_supply_issues','staff_directory_categories','staff_attendance_people','staff_attendance_days','staff_attendance_rules','staff_attendance_schedules','staff_attendance_workdays'].includes(t) && !Object.hasOwn(archive.data,t) ? [] : archive.data[t];
             if (!Array.isArray(rows)) throw invalid('Incomplete backup.');
             const cols = (await c.query('SELECT * FROM ' + t + ' LIMIT 0')).fields
                 .map((x) => x.name)
@@ -288,7 +289,7 @@ module.exports = (route, secret, audit) => {
                                 if(t==='school_supply_stock'&&['rate_pending','purchase_lots','archived_at'].includes(k)&&!Object.hasOwn(savedRow,k))return true;
                                 if(t==='staff_attendance_people'&&['secondary_role','directory_category','record_modules'].includes(k)&&!Object.hasOwn(savedRow,k))return true;
                                 if(t==='student_session_profiles'&&k==='admission_date_precision'&&!Object.hasOwn(savedRow,k))return item[k]==='day';
-                                if(t==='staff_attendance_people'&&k==='archived_at'||t==='student_session_profiles'&&k==='admission_date'||t==='report_entries' && ['party_type','expense_category','former_due_year'].includes(k))
+                                if(t==='staff_attendance_people'&&k==='archived_at'||t==='student_session_profiles'&&k==='admission_date'||t==='report_entries' && ['party_type','expense_category','former_due_year','former_due_account_id'].includes(k))
                                     return (item[k]??null)===(row[k]??null);
                                 return JSON.stringify(item[k]) === JSON.stringify(row[k]);
                             }),
@@ -314,6 +315,15 @@ module.exports = (route, secret, audit) => {
                         conflicts.push('school_salaries '+row.party+' / '+month+' (monthly / date-wise conflict)');
                         skipped++;
                         continue;
+                    }
+                }
+                if(t==='report_entries'&&row.former_due_account_id){
+                    try{
+                        const a=await require('./former-due-accounts').cap(c,email,row.former_due_account_id,row.amount,null);
+                        if(a.academicYear!==row.former_due_year||a.name!==row.name||row.direction!=='in'||row.purpose!=='Last Year Due')throw invalid('Former student payment identity differs.');
+                    }catch(e){
+                        if(!e.status)throw e;
+                        conflicts.push('Former student payment '+row.id+' (account missing, changed or remaining due exceeded)');skipped++;continue;
                     }
                 }
                 const inserted = await c.query(

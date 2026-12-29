@@ -200,7 +200,7 @@ root.innerHTML=`<header class="page-title"><h2>Last Year Due</h2><p>Previous aca
 <p id="rfPriorStatus" role="status"></p><div class="stats-grid" id="rfPriorStats"></div>
 <details id="rfPriorLegacy" class="option-card hidden" style="padding:14px;margin:14px 0"><summary>Add verified old due (missing historical record only)</summary><p>Enter only a confirmed unpaid amount from last year. This creates an old opening balance, not a receipt. Existing historical charges and receipts cannot be overwritten here.</p>
 <form id="rfPriorLegacyForm" class="form-row" style="align-items:end"><label>Student<select name="studentId" required></select></label><label>Fee type<select name="kind" required></select></label><label>Verified unpaid amount (₹)<input name="amount" type="number" min="0.01" max="100000000" step="0.01" required></label><button class="btn-primary" type="submit">Add Previous Due</button></form></details>
-<section class="option-card" id="rfFormerDueSection" style="padding:14px;margin:14px 0"><h3>Former students · payments by name</h3><p>Recorded collections only. No active student or unverified outstanding balance is created.</p><div id="rfFormerDueList"></div></section>
+<section class="option-card" id="rfFormerDueSection" style="padding:14px;margin:14px 0"><h3>Former students · Last Year Due</h3><p>Set verified total old fees and record actual payments by name. Due is calculated automatically; no current student account is created.</p><div id="rfFormerDueList"></div></section>
 <div id="rfPriorStudents" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px;margin:14px 0"></div>
 <section class="option-card hidden" id="rfPriorCollect" style="padding:16px;margin:14px 0"><h3 id="rfPriorCollectTitle"></h3><p id="rfPriorCollectInfo"></p>
 <form id="rfPriorPaymentForm" class="form-row"><label>Actual amount (₹)<input type="number" min="0.01" step="0.01" name="amount" required></label><label>Actual date<input type="date" name="paymentDate" required></label><label>Time<input type="time" name="paymentTime" required></label><label>Payment mode<select name="paymentMode">${['Cash','UPI','PhonePe','Google Pay','Paytm','Bank Transfer','Cheque','Card','Other'].map(x=>'<option>'+x+'</option>').join('')}</select></label><label>Reference (optional)<input name="transactionId" maxlength="120"></label><label>Remarks (optional)<input name="remarks" maxlength="500"></label><button type="submit" class="btn-primary">Save Payment &amp; Generate Receipt</button><button type="button" class="btn-secondary" id="rfPriorCancel">Cancel</button></form></section>`;
@@ -240,10 +240,38 @@ function render(){
   grid.append(tile);
  }
  if(!shown.length)grid.append(node('p',search?'No matching students.':'No students with outstanding recorded previous-year fees.'));
- const former=(data.formerCollections||[]).filter(r=>!search||[r.name,r.receipt,r.reference,r.notes].join(' ').toLowerCase().includes(search));
- const formerList=$('rfFormerDueList');formerList.replaceChildren();
- for(const r of former){const row=node('div',null,'form-row');row.style.alignItems='center';row.append(node('strong',r.name+' · '+fmt(r.amount)),node('small',r.date+' · '+r.mode+' · '+r.receipt,'mr-hint'));const b=node('button','Original receipt','btn-secondary');b.type='button';b.onclick=()=>window.rfPrintFormerDue(r.id);row.append(b);formerList.append(row);}
- if(!former.length)formerList.append(node('p',search?'No matching former-student receipts.':'No former-student receipts for this session. Add one from View Report → Add Entry → Last Year Due · Former student.'));
+ const former=(data.formerCollections||[]),formerAccounts=data.formerAccounts||[],formerList=$('rfFormerDueList');formerList.replaceChildren();
+ const matches=text=>!search||String(text||'').toLowerCase().includes(search);
+ const linked=new Set(formerAccounts.map(a=>String(a.id)));
+ const updateTotal=async(a,legacy=false)=>{
+  if(pending)return;
+  const start=legacy?String(Number(a.amount)):String(Number(a.total));
+  const amount=prompt('Enter the verified total old fee for '+a.name+' (₹). Amount already received stays unchanged.',start);
+  if(amount===null)return;
+  if(!/^\d{1,10}(?:\.\d{1,2})?$/.test(amount.trim())||Number(amount)<=0||Number(amount)<Number(legacy?a.amount:a.paid))return status('Total old fee cannot be below the amount already received.');
+  pending=true;
+  try{if(legacy)await request('/api/fee-ledger/last-year-due/former-account',{method:'POST',body:JSON.stringify({requestId:crypto.randomUUID(),legacyPaymentId:a.id,academicYear:data.academicYear,name:a.name,total:amount,amount:0})},true);
+   else await request('/api/fee-ledger/last-year-due/former-account/'+encodeURIComponent(a.id),{method:'PUT',body:JSON.stringify({total:amount,expectedTotal:a.total})});
+   window.dispatchEvent(new Event('resultForge:activity-updated'));await load();
+  }catch(e){status(e.message);}finally{pending=false;}
+ };
+ for(const a of formerAccounts.filter(a=>matches(a.name))){
+  const card=node('article',null,'option-card');card.style.padding='12px';card.style.margin='8px 0';card.dataset.formerAccount=a.id;
+  card.append(node('h4',a.name),node('p',a.academicYear+' · ID '+String(a.id).slice(0,6),'mr-hint'));
+  const amounts=node('div',null,'form-row');for(const [title,value,attr] of [['Total old fee',a.total,'total'],['Received',a.paid,'paid'],['Remaining due',a.remaining,'remaining']]){
+   const box=node('div',null,'stat-card');box.style.flex='1 1 120px';box.dataset.formerAmount=attr;box.append(node('span',title,'stat-label'),node('strong',fmt(value),'stat-value'));amounts.append(box);}
+  card.append(amounts);const b=node('button','Edit total','btn-secondary');b.type='button';b.onclick=()=>updateTotal(a);card.append(b);
+  const history=node('details');history.append(node('summary','Payment history'));
+  const payments=former.filter(r=>String(r.formerDueAccountId)===String(a.id));
+  for(const r of payments)history.append(node('p',fmt(r.amount)+' · '+r.date+' · '+r.mode+(r.reference?' · '+r.reference:'')));
+  if(!payments.length)history.append(node('p','No payment received yet.','mr-hint'));card.append(history);formerList.append(card);
+ }
+ // Preserve existing name-only cash entries that predate the total setting,
+ // and link an exact selected payment only when the user supplies its total.
+ for(const r of former.filter(r=>!linked.has(String(r.formerDueAccountId))&&matches([r.name,r.date,r.reference,r.notes].join(' ')))){
+  const row=node('div',null,'form-row');row.style.alignItems='center';row.append(node('strong',r.name+' · Received '+fmt(r.amount)),node('small',r.date+' · '+r.mode+' · Total not set; remaining unknown','mr-hint'));const b=node('button','Set total old fee','btn-secondary');b.type='button';b.onclick=()=>updateTotal(r,true);row.append(b);formerList.append(row);
+ }
+ if(!formerList.childElementCount)formerList.append(node('p',search?'No matching former students.':'No former-student balances for this session. Add one from View Report → Add Entry → Last Year Due · Former student.'));
  const candidates=data.candidates||[],old=legacyForm.elements.studentId.value;
  $('rfPriorLegacy').classList.toggle('hidden',!candidates.length||data.closed);
  legacyForm.elements.studentId.replaceChildren(new Option('Choose student',''),...candidates.map(s=>new Option(s.name+' · '+s.class+' · '+s.id,s.id)));
