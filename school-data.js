@@ -512,7 +512,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
                 payload: {},
             },
     );
-    route('put', 'school-records', async (c, email, { version, payload }, req) => {
+    route('put', 'school-records', async (c, email, { version, payload, feeApplication }, req) => {
         if (
             !payload ||
             !Array.isArray(payload.cards) ||
@@ -545,6 +545,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
             } catch (e) {
                 throw bad(e.message);
             }
+        if(feeApplication!==undefined)await require('./academic-session').ensure(c,email);
         const before = (await c.query('SELECT * FROM school_records WHERE user_email=$1 FOR UPDATE', [email]))
             .rows[0];
         if ((before?.version || 0) !== version)
@@ -559,8 +560,53 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
                 if(!require('node:util').isDeepStrictEqual(previous,next))await writeAuditEvent(req,{category:'fee',action:'edited',entityType:'class_fee',entityId:cls,classSection:cls,summary:'Class '+cls+' annual fee changed from ₹'+previous.tuition+' to ₹'+next.tuition+' · admission ₹'+next.admission,beforeData:previous,afterData:next},c);
             }
         }
+        // Class default and student inheritance changes commit together. Do not
+        // overwrite the entire roster or leave a new default with stale overrides
+        // when a second device changes records between saves.
+        let applied=null;
+        if(feeApplication!==undefined){
+            await require('./platform-control').assertUnlocked(c,email,'regular_fee');
+            const {classKey,mode,members,year}=feeApplication||{},academic=require('./academic-session');
+            if(typeof classKey!=='string'||!classKey||classKey.length>80||academic.normalizeClass(classKey)!==classKey||
+                !['all','keep'].includes(mode)||year!==academic.yearForDate()||!Array.isArray(members)||
+                !Object.hasOwn(payload.fees||{},classKey))throw bad('Choose a valid current-session class fee and review the students.');
+            if((await c.query('SELECT 1 FROM rf_session_closures WHERE user_email=$1 AND start_year=$2',[email,year])).rowCount)
+                throw Object.assign(bad('Reopen the closed fee session before changing its class fees.'),{status:409});
+            const current=(await c.query(`SELECT s.id,s."studentName" AS name,s."classSection" AS class,s."resultData"::jsonb AS data
+                FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id
+                WHERE s.user_email=$1 AND p.start_year=$2 AND NOT p.completed ORDER BY s.id FOR UPDATE OF s`,[email,year])).rows
+                .filter(r=>academic.normalizeClass(r.class)===classKey);
+            const val=x=>x===undefined||x===null||x===''?null:Number(x);
+            const snapshot=current.map(r=>[r.id,val(r.data.feeAmount)]).sort((a,b)=>a[0].localeCompare(b[0]));
+            if(!require('node:util').isDeepStrictEqual(snapshot,members))
+                throw Object.assign(bad('Class fee records changed. Refresh the student list and review before applying.'),{status:409});
+            const overrides=current.filter(r=>val(r.data.feeAmount)!==null);
+            let reset=0,legacy=0;
+            if(mode==='all'){
+                if(overrides.length){
+                    await c.query(`UPDATE students SET "resultData"=("resultData"::jsonb-'feeAmount')::text
+                        WHERE user_email=$1 AND id=ANY($2::text[])`,[email,overrides.map(r=>r.id)]);
+                    reset=overrides.length;
+                    for(const r of overrides)await writeAuditEvent(req,{category:'fee',action:'edited',entityType:'class_fee_sync',entityId:r.id,studentId:r.id,studentName:r.name,classSection:r.class,summary:'Student now follows saved class fee · '+classKey,beforeData:{feeAmount:r.data.feeAmount},afterData:{feeAmount:null,annualClassFee:payload.fees[classKey]}},c);
+                }
+                // A positive legacy opening without an explicit manual flag is
+                // eligible only if it equals the previous saved class tuition.
+                // Preserve all explicit manual amounts and other historical cash.
+                const old=Number(before?.payload?.fees?.[classKey]);
+                if(Number.isFinite(old)&&old>0&&current.length){
+                    const rows=(await c.query(`UPDATE fee_ledger_years SET opening_balance=0
+                      WHERE user_email=$1 AND student_id=ANY($2::text[]) AND left(academic_year,4)=$3
+                        AND opening_balance_source IS NULL AND opening_balance=$4
+                      RETURNING student_id,academic_year`,[email,current.map(r=>r.id),String(year),old])).rows;
+                    legacy=rows.length;
+                    const byId=new Map(current.map(r=>[r.id,r]));
+                    for(const r of rows){const pupil=byId.get(r.student_id);await writeAuditEvent(req,{category:'fee',action:'edited',entityType:'class_fee_sync',entityId:r.student_id,studentId:r.student_id,studentName:pupil.name,classSection:pupil.class,summary:'Legacy default opening now follows current class fee · '+classKey,beforeData:{openingBalance:old,academicYear:r.academic_year},afterData:{automatic:true,annualClassFee:payload.fees[classKey],academicYear:r.academic_year}},c);}
+                }
+            }
+            applied={students:current.length,resetOverrides:reset,legacyOpenings:legacy,retainedOverrides:overrides.length-reset};
+        }
         if (before && require('node:util').isDeepStrictEqual(before.payload, payload))
-            return { version: before.version };
+            return { version: before.version,...(applied?{applied}:{}) };
         const saved = await c.query(
             `INSERT INTO school_records(user_email,payload) VALUES($1,$2)
             ON CONFLICT(user_email) DO UPDATE SET payload=excluded.payload,version=school_records.version+1 RETURNING version`,
@@ -581,7 +627,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
             },
             c,
         );
-        return saved.rows[0];
+        return {...saved.rows[0],...(applied?{applied}:{})};
     });
     // Retain visibility/restore for historical archived folders; permanent deletion is a separate operation.
     route('put','report-folders/visibility',async(c,email,body,req)=>{

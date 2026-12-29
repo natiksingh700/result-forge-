@@ -267,3 +267,18 @@ html.rf-android-app #rpAppNav[data-tab-count="7"] button,html.rf-android-app #rp
 .rp-attendance-buttons .rp-attendance-unmarked,.rf-attendance-edit-actions .rf-attendance-clear{min-height:36px;border-radius:9px}
 .rp-attendance-buttons{align-items:center}
 @media(max-width:420px){.rp-attendance-check,.rf-attendance-check{min-height:44px}.rp-attendance-buttons{gap:12px}}
+
+/* Center the shared native dialog despite the site's global margin reset. */
+@media screen{
+ #rfPortalDialog[open]{position:fixed;inset:0;margin:auto;max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);overscroll-behavior:contain}
+ #rfPortalDialog header{align-items:flex-start;margin-bottom:14px}
+ #rfPortalDialog header h2{flex:1;min-width:0;overflow-wrap:anywhere;margin:0;font-size:clamp(18px,3.5vw,24px);line-height:1.25}
+ #rfPortalDialogClose{flex:none}
+ #rfPortalDialogBody.rf-staff-bulk-body{display:grid;gap:12px}
+ #rfPortalDialogBody .rf-profile-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px}
+ .rf-staff-bulk-actions,.rf-staff-bulk-result-actions{display:flex;gap:8px;flex-wrap:wrap}
+ .rf-staff-bulk-result-actions button{flex:1 1 180px}
+ @media(max-width:480px){#rfPortalDialog[open]{width:calc(100vw - 24px);padding:14px}.rf-staff-bulk-actions{width:100%}.rf-staff-bulk-actions button{flex:1 1 100%}}
+ html[data-theme=dark] #rfPortalDialog header h2{color:var(--ink)!important;-webkit-text-fill-color:currentColor!important}
+ html[data-theme=dark] #rfPortalDialogBody .rf-staff-bulk-note{color:var(--ink)!important}
+}
