@@ -298,6 +298,30 @@
             !!registeredPair(row)||directory.some(x=>key(x)===key(row)&&(x.partyType==='staff'||x.payKind))||
             salaries.some(x=>key(x)===key(row))||payroll.some(x=>key(x)===key(row)));
     }
+    // Use the same primary-designation fallback as Staff Database. A person's
+    // exact name + ID identifies the folder; never merge or guess by name alone.
+    const staffFolderLabels={teacher:'Teacher',driver:'Driver',peon:'Peon',receptionist:'Receptionist',other:'Other staff'};
+    function folderPartition(row,history=directory.filter(r=>key(r)===key(row))) {
+        if(isStaff(row)){
+            const staff=registeredPair(row);
+            if(!staff)return {id:'staff:unclassified',label:'Staff without a linked category',order:6};
+            const role=clean(staff.role).toLowerCase();
+            const category=clean(staff.directoryCategory).toLowerCase()||
+                (/\breceptionist\b/.test(role)?'receptionist':/\bdriver\b/.test(role)?'driver':/\bpeon\b/.test(role)?'peon':/\b(teacher|teaching|faculty|pgt|tgt|prt)\b/.test(role)?'teacher':'other');
+            return {id:'staff:'+category,label:(Object.hasOwn(staffFolderLabels,category)?staffFolderLabels[category]:staff.directoryCategoryLabel||category),order:Math.max(0,['teacher','driver','peon','receptionist'].indexOf(category)+1)||5};
+        }
+        // Use all-date directory rows, not the selected cash-date filter.
+        // One folder appears exactly once, even if its payments span categories.
+        const categories=new Map();
+        for(const r of history)if(r.direction==='out'){
+            const name=expenseName(r),id=categoryKey(name);
+            if(id!=='expenses')categories.set(id,name);
+        }
+        if(categories.size===1){const [id,label]=categories.entries().next().value;return {id:'expense:'+id,label,order:7};}
+        if(categories.size>1)return {id:'other:multiple',label:'Multiple expense categories',order:8};
+        if(history.some(r=>r.direction==='out'))return {id:'other:general',label:'General expenses',order:9};
+        return {id:'other:people',label:'Other people & items',order:10};
+    }
     const isExpenseFolder=()=>folder?.kind==='expense';
     const archiveKey=(kind,name,ref='')=>JSON.stringify([kind,clean(name).toLowerCase(),kind==='person'?clean(ref).toLowerCase():'']);
     const isArchived=(kind,name,ref='')=>archivedFolders.some(x=>x.key===archiveKey(kind,name,ref));
@@ -663,7 +687,7 @@
         const dueRows=datewiseDueRows();
         const group=(row)=>{
             const id=key(row);
-            if(!groups.has(id)) groups.set(id,{row:{...row,kind:'person'},items:[]});
+            if(!groups.has(id)) groups.set(id,{row:{...row,kind:'person'},items:[],history:[]});
             if(isStaff(row)) groups.get(id).row.partyType='staff';
             return groups.get(id);
         };
@@ -671,7 +695,7 @@
             if(expenseTransaction(row)) categories.set(categoryKey(expenseName(row)),expenseName(row));
         };
         // Directory stays visible across range changes. Only matching transactions contribute to the totals.
-        for(const r of directory){group(r);rememberCategory(r);}
+        for(const r of directory){group(r).history.push(r);rememberCategory(r);}
         for(const r of salaries) group({...r,partyType:'staff'});
         for(const e of filtered){
             if(e.source==='manual'){group(e).items.push(e);rememberCategory(e);}
@@ -685,7 +709,7 @@
         const kindLabel={overview:'School overview',mode:'Payment mode folder',fee:'Fee type folder',expense:'Expense folder',staff:'Staff folder',person:'Person / item folder'}[kind];
         view.dataset.folderView=kind;
         $('reportLocationKind').textContent=kindLabel;
-        $('reportLocationTrail').textContent=folder?'View Report / '+(kind==='mode'?'Payment modes':kind==='fee'?'Additional fees':kind==='expense'?'Expense categories':'People & items')+' / '+folderName:'View Report / All folders';
+        $('reportLocationTrail').textContent=folder?'View Report / '+(kind==='mode'?'Payment modes':kind==='fee'?'Additional fees':kind==='expense'?'Expense categories':'Staff, people & items / '+folderPartition(folder).label)+' / '+folderName:'View Report / All folders';
         $('reportFolderTitle').textContent=folderName;
         $('reportLocationDescription').textContent=folder?'Folder open':'Choose a folder below.';
         $('reportBackLabel').hidden=!folder;
@@ -756,7 +780,8 @@
                 catBox.append(btn);
             }
             const groupList=[...groups.values()].sort((a,b)=>caption(a.row).localeCompare(caption(b.row),'en',{sensitivity:'base'}));
-            for(const {row,items} of groupList){
+            const partitions=new Map();
+            for(const {row,items,history} of groupList){
                 if(isArchived('person',row.name,row.staffRef))continue;
                 // Search is applied to transactions as well as names; a date filter never removes a folder.
                 if(words.length&&!items.length&&!words.every(w=>caption(row).toLowerCase().includes(w)))continue;
@@ -765,8 +790,18 @@
                 btn.dataset.personKind=isStaff(row)?'staff':'other';
                 const due=dueRows.filter(r=>key(r)===key(row)).reduce((n,r)=>n+r.due,0);
                 if(due>0)btn.append(dueBadge(due));
-                box.append(btn);
+                const partition=folderPartition(row,history);
+                if(!partitions.has(partition.id))partitions.set(partition.id,{...partition,cards:[]});
+                partitions.get(partition.id).cards.push(btn);
             }
+            for(const group of [...partitions.values()].sort((a,b)=>a.order-b.order||a.label.localeCompare(b.label,'en',{sensitivity:'base'}))){
+                const section=element('section','','mr-person-category');section.dataset.folderCategory=group.id;
+                const heading=element('div','','mr-person-category-heading');
+                heading.append(element('h4',group.label),element('span',group.cards.length+' folder'+(group.cards.length===1?'':'s')));
+                const cards=element('div','','mr-person-category-grid');cards.append(...group.cards);
+                section.append(heading,cards);box.append(section);
+            }
+            if(loaded&&!partitions.size)box.append(element('p','No matching folders.','mr-hint'));
         }
         $('expenseCategoryOptions').replaceChildren(...['Expenses',...[...categories].filter(([k,name])=>k!=='expenses'&&!isArchived('expense',name)).map(([,name])=>name)].map(x=>new Option(x,x)));
         renderSalary(dueRows);

@@ -512,3 +512,18 @@ body:has(#reportDialog[open]) { overflow: hidden; }
 #reportSchoolParty { background: var(--soft, #eef4fa); cursor: default; }
 .mr-transfer-line { display: block; white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 480px) { #reportTransferFields { grid-template-columns: 1fr; } }
+
+
+/* Keep individual ledgers grouped; no inner scroll or duplicate cards. */
+#moneyReportView #ledgerFolders {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;max-height:none;overflow:visible}
+#moneyReportView .mr-person-category {min-width:0;border:1px solid var(--line);border-radius:12px;background:var(--wash);padding:12px}
+#moneyReportView .mr-person-category-heading {display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 10px;color:var(--ink)}
+#moneyReportView .mr-person-category-heading h4 {margin:0;font-size:15px;font-weight:800;color:var(--ink);overflow-wrap:anywhere}
+#moneyReportView .mr-person-category-heading span {font-size:11px;color:var(--muted);white-space:nowrap}
+#moneyReportView .mr-person-category-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(190px,100%),1fr));gap:9px}
+#moneyReportView .mr-person-category-grid button {min-width:0;align-content:start}
+@container money-report (max-width:560px) {
+    #moneyReportView .mr-person-category {padding:8px}
+    #moneyReportView .mr-person-category-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+    #moneyReportView .mr-person-category-grid button {padding:8px;font-size:12px}
+}
