@@ -262,7 +262,7 @@
         </div>
         <label class="rf-account-search">Search accounts<input type="search" id="rfPortalAccountSearch" placeholder="Search by student name, class or roll number" autocomplete="off"></label>
         <section id="rfStudentAccountsPanel" role="tabpanel" aria-labelledby="rfStudentAccountsTab"><div class="rf-account-bulk"><div><strong>Student passwords</strong><small>Use each student’s existing 12-digit roll number.</small></div><button type="button" id="rfBulkStudentPasswords" class="btn-primary"><i class="ph ph-key"></i>Bulk Generate Passwords</button></div><div id="rfPortalStudents"></div></section>
-        <section id="rfStaffAccountsPanel" role="tabpanel" aria-labelledby="rfStaffAccountsTab" hidden><div class="rf-account-bulk"><div><strong>Staff passwords</strong><small>Staff use their own 12-digit roll number as the temporary password and change it after first login. Bulk Generate converts old passwords, and Reveal password shows the initial credential. Regenerate only to reset all active staff passwords to their roll numbers.</small></div><div class="rf-staff-bulk-actions"><button type="button" id="rfBulkStaffPasswords" class="btn-primary"><i class="ph ph-key"></i> Bulk Generate Passwords</button><button type="button" id="rfRegenerateStaffPasswords" class="btn-secondary"><i class="ph ph-arrow-clockwise"></i> Regenerate All Passwords</button></div></div><div id="rfPortalStaff"></div></section>
+        <section id="rfStaffAccountsPanel" role="tabpanel" aria-labelledby="rfStaffAccountsTab" hidden><div class="rf-account-bulk"><div><strong>Staff passwords</strong><small>Staff use their own 12-digit roll number as their permanent password and cannot change it. Existing enabled staff can sign in directly. Bulk Generate synchronizes stored credentials; View password copies the assigned login. Regenerate only to reissue all active credentials and sign out staff sessions.</small></div><div class="rf-staff-bulk-actions"><button type="button" id="rfBulkStaffPasswords" class="btn-primary"><i class="ph ph-key"></i> Bulk Generate Passwords</button><button type="button" id="rfRegenerateStaffPasswords" class="btn-secondary"><i class="ph ph-arrow-clockwise"></i> Regenerate All Passwords</button></div></div><div id="rfPortalStaff"></div></section>
        </section>
       </details>
     </section>
@@ -1616,12 +1616,12 @@
     <script src="profit-loss.js?v=5"></script>
     <script src="transfer-preview.js?v=1"></script><script src="transfer-tools.js?v=1.33"></script>
     <script src="gate-pass.js?v=2"></script>
-    <script src="staff-attendance.js?v=27"></script>
+    <script src="staff-attendance.js?v=28"></script>
     <script src="transfer-certificate.js?v=6"></script>
     <script src="school.js?v=4"></script>
     <script src="payment-settings.js?v=4"></script>
     <script src="fee-reminders.js?v=1"></script>
-    <script defer src="portal-admin.js?v=17"></script>
+    <script defer src="portal-admin.js?v=18"></script>
     <script src="app-layout.js?v=12"></script>
     <script src="app-update.js?v=7"></script>
 <dialog id="rfPortalDialog" class="rf-portal-dialog"><header><h2 id="rfPortalDialogTitle"></h2><button type="button" id="rfPortalDialogClose" class="btn-secondary">Close</button></header><div id="rfPortalDialogBody"></div></dialog>

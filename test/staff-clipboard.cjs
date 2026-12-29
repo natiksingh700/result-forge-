@@ -13,7 +13,7 @@ async function call(path,method='GET',body,token,expected=200){const r=await fet
  try{
   const a=await ctx.newPage(),errors=[];a.on('pageerror',e=>errors.push(e.message));await a.goto(base);await a.fill('#loginEmail',email);await a.fill('#loginPassword',pass);await a.click('#loginForm button[type=submit]');await a.waitForSelector('#rfAppBottom');await a.locator('.rf-app-update-secondary').click({timeout:2000}).catch(()=>{});await a.click('#rfAppBottom [data-group=staff]');await a.click('[data-rf-route=navStaffDatabaseBtn]');await a.locator('[data-portal-member="'+staff.id+'"]').click();
   const d=a.locator('#rfPortalDialogBody');await d.getByRole('button',{name:'Copy both credentials'}).waitFor();
-  const roll=await d.getByRole('textbox',{name:'Roll number'}).inputValue(),secret=await d.getByRole('textbox',{name:'Temporary password'}).inputValue();assert.equal(roll,staff.roll_number);
+  const roll=await d.getByRole('textbox',{name:'Roll number'}).inputValue(),secret=await d.getByRole('textbox',{name:'Permanent password'}).inputValue();assert.equal(roll,staff.roll_number);
   const bundle='Staff Roll Number: '+roll+'\nPassword: '+secret;
   await d.getByRole('button',{name:'Copy roll number'}).click();assert.equal(await a.evaluate(()=>navigator.clipboard.readText()),roll);
   await d.getByRole('button',{name:'Copy password',exact:true}).click();assert.equal(await a.evaluate(()=>navigator.clipboard.readText()),secret);
@@ -35,7 +35,7 @@ async function call(path,method='GET',body,token,expected=200){const r=await fet
   await p.evaluate(raw=>{const dt=new DataTransfer();dt.setData('text/plain',raw);document.querySelector('#rpRollNumber').dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}));},bundle);
   assert.equal(await p.inputValue('#rpRollNumber'),roll);assert.equal(await p.inputValue('#rpPassword'),secret);
   await p.fill('#rpPassword','');await p.locator('[data-staff-paste=password]').click();await p.fill('#rpCredentialText',secret);await p.click('#rpClipboardApply');assert.equal(await p.inputValue('#rpPassword'),secret);
-  await p.click('#rpLoginForm button[type=submit]');await p.waitForSelector('#rpChange');await p.fill('#rpNewPassword','ClipboardPrivate123!');await p.fill('#rpConfirmPassword','ClipboardPrivate123!');await p.click('#rpChangeForm button[type=submit]');await p.waitForSelector('#rpDashboard');
+  await p.click('#rpLoginForm button[type=submit]');await p.waitForSelector('#rpDashboard');assert.equal(await p.locator('#rpChangeForm,#rpChangePassword').count(),0);
   console.log('PASS real clipboard copy-to-staff-login, Android-compatible manual fallback, labeled paste, separate password paste and actual staff sign-in');
   const s=await ctx.newPage();await s.goto(base+'role-portal.html?role=student');await s.waitForSelector('#rpLoginForm');assert(!await s.locator('#rpStaffClipboard').isVisible());assert(!await s.locator('[data-staff-paste=password]').isVisible());assert.deepEqual(errors,[]);
   console.log('PASS student login unchanged; no automatic sign-in or persistent clipboard field');
