@@ -21,6 +21,21 @@
     const party = (direction) => (direction === 'in' ? 'Received from' : 'Paid to');
     const feeTypes={school:'School Fee',transport:'Transportation Fee',uniform:'Uniform Fee',exam:'Examination Fee',material:'Material Fee'};
     const feeTypeOf=e=>e.source==='fee'?({'Transportation fee':'transport','Uniform fee':'uniform','Examination fee':'exam','Material fee':'material'})[e.purpose]||'school':'';
+    const feeMonthLabel = month => month ? new Date(month+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}) : 'See details for fee month';
+    function allocationText(row, allocations=row.allocations) {
+        if(!allocations?.length)return '';
+        const groups=new Map();
+        for(const part of allocations){
+            const key=JSON.stringify([part.component,part.month]),p=groups.get(key)||{...part,amount:0,unallocated:0};
+            p.amount+=Math.round(Number(part.amount||0)*100);p.unallocated+=Math.round(Number(part.unallocated||0)*100);groups.set(key,p);
+        }
+        return [...groups.values()].sort((a,b)=>(a.component==='late_fee'?0:1)-(b.component==='late_fee'?0:1)||String(a.month).localeCompare(String(b.month))).map(p=>
+            (p.component==='late_fee'?'Late fee'+(p.month?' ('+feeMonthLabel(p.month)+')':''):feeMonthLabel(p.month))+': '+rupees(p.amount/100)+(p.unallocated?' (credit '+rupees(p.unallocated/100)+')':'')).join(' · ');
+    }
+    const adjustmentLine=row=>allocationText(row)?'Fee month adjustment: '+allocationText(row):'';
+    const originalPaymentLine=row=>row.originalPaymentAmount&&Math.round(row.originalPaymentAmount*100)!==Math.round(Number(row.amount)*100)?
+        'Original payment '+rupees(row.originalPaymentAmount)+' · shown amount reflects active receipts in this payment mode':'';
+    const receiptLabel=row=>row.receiptNumbers?.length>1?row.receiptNumbers.length+' linked monthly receipts'+(row.batchReference?' · Payment ref '+row.batchReference:''):row.receipt;
     const sourceLabel=e=>e.source==='fee'?feeTypes[feeTypeOf(e)]+' receipt':'Manual entry';
     const join = (parts) => parts.filter(Boolean).join(' · ');
     const day = (date) =>
@@ -784,8 +799,10 @@
                 e.mode,
                 e.reference,
                 e.receipt,
+                e.batchReference,
                 e.year,
                 e.notes,
+                adjustmentLine(e),
                 e.source==='manual'?transferLine(e):'',
                 e.date,
                 e.time,
@@ -836,10 +853,12 @@
                 row.payKind?salaryPeriodLabel(row.period):row.period,
                 expenseTransaction(row)?expenseName(row):'',
                 row.mode,
-                row.receipt || row.reference,
+                receiptLabel(row) || row.reference,
                 row.notes,
             ]);
             if (metadata) info.append(element('small', metadata));
+            if(adjustmentLine(row))info.append(element('small',adjustmentLine(row),'mr-transfer-line'));
+            if(originalPaymentLine(row))info.append(element('small',originalPaymentLine(row)));
             const amount = rupees(row.amount);
             button.setAttribute(
                 'aria-label',
@@ -883,7 +902,9 @@
             ['Class', classLabel(row)],
             ['Date & time', join([dateLabel(row.date), timeLabel(row.time)])],
             ['Mode', row.mode],
-            ['Receipt', row.receipt],
+            ['Payment reference',row.batchReference],
+            ['Receipt(s)', row.receipt],
+            ['Original payment',originalPaymentLine(row)],
             ['Reference', row.reference],
             ['Academic year', row.year],
             ['Notes', row.notes],
@@ -896,13 +917,22 @@
             box.append(field);
         }
         if(row.source==='fee'&&['school','transport'].includes(feeTypeOf(row))&&row.studentId){
-            const trace=element('p','Loading month adjustment…','mr-hint');box.append(trace);
+            const trace=element('p',adjustmentLine(row)||'Loading month adjustment…','mr-hint');box.append(trace);
             const path=feeTypeOf(row)==='transport'?'transport-ledger':'fee-ledger';
             request('/api/'+path+'/'+encodeURIComponent(row.studentId)+'?compact=1',{cache:'no-store'}).then(r=>r.json()).then(d=>{
                 if(selected!==row)return;
-                const match=(d.monthly_receipts||[]).find(p=>p.receipt_no===row.receipt);
-                trace.textContent=match?'Fee month adjustment: '+match.allocation_breakdown.map(a=>a.month+' '+rupees(a.amount)+(a.unallocated?' (unallocated '+rupees(a.unallocated)+')':'')).join(' · '):'Original cash receipt; no monthly allocation recorded.';
-            }).catch(()=>{if(selected===row)trace.textContent='Unable to load month adjustment. Open Fee Management to check.';});
+                const referenceSet=new Set(row.receiptNumbers||[row.receipt]),seen=new Set(),parts=[];
+                for(const p of d.monthly_receipts||[]){
+                    if(!referenceSet.has(p.receipt_no)||seen.has(p.receipt_no))continue;
+                    seen.add(p.receipt_no);
+                    const original=row.allocations?.filter(a=>a.receipt===p.receipt_no&&a.component==='late_fee')||[];
+                    parts.push(...(original.length?original:(p.allocation_breakdown||[]).map(a=>({...a,component:'regular'}))));
+                }
+                // Archived or cancelled receipts are never counted again.
+                for(const a of row.allocations||[])if(!seen.has(a.receipt))parts.push(a);
+                trace.textContent=parts.length?'Fee month adjustment: '+allocationText(row,parts):'Original cash receipt; no monthly allocation recorded.';
+            }).catch(()=>{if(selected===row&&!adjustmentLine(row))trace.textContent='Unable to load month adjustment. Open Fee Management to check.';});
+
         }
         if (row.source === 'fee') {
             box.append(
@@ -1082,7 +1112,7 @@
         if(receiptWindow)receiptWindow.document.body.textContent='Saving payment… Receipt will appear after confirmation.';
         let receiptCommitted=false;
         const payload=converting?{reportEntryId:selected.id,version:selected.version,academicYear,paymentComponent:values.paymentComponent}:{
-            requestId:selected.id,academicYear,billingMonth:values.billingMonth||undefined,paymentComponent:values.paymentComponent,paymentDate:values.date,paymentTime:values.time,amount:values.amount,paymentMode:values.mode,transactionId:values.reference,remarks:values.notes,uniformSize:values.uniformSize,quantity:values.quantity,examTerm:values.examTerm,materialCategory:$('reportMaterialCategory').value==='__custom__'?values.materialCustomCategory:$('reportMaterialCategory').value,materialItem:values.materialItem
+            requestId:selected.id,academicYear,billingMonth:values.billingMonth||undefined,...(type==='school'&&values.paymentComponent!=='late_fee'&&values.billingMonth?{autoBulk:true,...(values.billingMonth!=='auto'?{reportSelectedFirst:true}:{})}:{}),paymentComponent:values.paymentComponent,paymentDate:values.date,paymentTime:values.time,amount:values.amount,paymentMode:values.mode,transactionId:values.reference,remarks:values.notes,uniformSize:values.uniformSize,quantity:values.quantity,examTerm:values.examTerm,materialCategory:$('reportMaterialCategory').value==='__custom__'?values.materialCustomCategory:$('reportMaterialCategory').value,materialItem:values.materialItem
         };
         return (async()=>{
             try {
@@ -1419,9 +1449,16 @@
             if(version!==billingReportVersion||account!==sessionStorage.getItem('currentUser'))return;
             if(!response.ok||!Array.isArray(data.entries))throw Error(data.error||'Could not load receipts.');
             const total=data.entries.reduce((n,r)=>n+Math.round(Number(r.amount)*100),0)/100;
-            $('reportBillingStatus').textContent=data.entries.length+' receipt(s) · '+rupees(total)+' allocated to this fee month';
+            const payments=data.cashEntries||[];
+            $('reportBillingStatus').textContent=payments.length+' payment(s) · '+rupees(total)+' allocated to this fee month (not extra cash)';
             const rows=document.createDocumentFragment();
-            for(const r of data.entries){const card=element('div',undefined,'mr-entry');const info=element('span');info.append(element('b',join([r.name,r.class,r.purpose])),element('small',join(['Paid '+dateLabel(r.date),r.payment_mode,r.receipt_no,r.allocation_view?'From '+rupees(r.original_amount)+' · '+r.allocation_breakdown.map(a=>a.month+' '+rupees(a.amount)).join(' / '):r.billing_month?'Fee month recorded':'Legacy receipt date'])));card.append(info,element('strong',rupees(r.amount),'mr-in'));rows.append(card);}
+            for(const r of payments){
+                const card=element('div',undefined,'mr-entry'),info=element('span');
+                info.append(element('b',join([r.name,r.className,r.purpose])),element('small',join(['Paid '+dateLabel(r.date),r.mode,receiptLabel(r)])),
+                    element('small',adjustmentLine(r)),element('small','Allocated to '+feeMonthLabel(month)+': '+rupees(r.monthAllocatedAmount)));
+                if(originalPaymentLine(r))info.append(element('small',originalPaymentLine(r)));
+                card.append(info,element('strong',rupees(r.amount),'mr-in'));rows.append(card);
+            }
             $('reportBillingRows').replaceChildren(rows);
         }catch(e){if(version===billingReportVersion)$('reportBillingStatus').textContent=e.message||'Could not load receipts.';}
     }
@@ -1483,6 +1520,7 @@
             'Expense category',
             'From',
             'To',
+            'Fee month adjustment',
         ];
         const rows = filtered.map((e) => [
             e.date,
@@ -1505,6 +1543,7 @@
             expenseTransaction(e)?expenseName(e):'',
             e.source==='manual'?transferParties(e).from:'',
             e.source==='manual'?transferParties(e).to:'',
+            [adjustmentLine(e),originalPaymentLine(e)].filter(Boolean).join(' · '),
         ]);
         const people = new Map();
         for (const e of filtered)
@@ -1625,11 +1664,13 @@
                         salaryPeriodLabel(e.period),
                         e.mode,
                         sourceLabel(e),
-                        e.receipt,
+                        receiptLabel(e),
                         e.reference,
                         e.year,
                         e.notes,
                     ]),
+                    adjustmentLine(e)?'\n'+adjustmentLine(e):'',
+                    originalPaymentLine(e)?'\n'+originalPaymentLine(e):'',
             );
             tr.append(
                 element('td', viewDirection(e.direction) === 'out' ? rupees(e.amount) : '', 'out'),

@@ -14,3 +14,10 @@ test('staff batch prefix preserves role and cannot be confused with admin batch'
  const a=batchPrefix('same-key'),b=batchPrefix('same-key',true);
  assert.notEqual(a,b);assert.equal(groupPrefix(a+'abc:0'),a);assert.equal(groupPrefix(b+'abc:0'),b);assert.equal(groupPrefix('staff:legacy'),null);
 });
+test('View Report selected month first, then oldest unpaid and future months only last',()=>{
+ const schedule=['04','05','06','07','08','09','10','11','12','01','02','03'].map((m,i)=>({month:(i<9?'2026-':'2027-')+m,due:2500}));
+ assert.deepEqual(split(10000,'2026-12',schedule,true),[{month:'2026-12',amount:2500},{month:'2026-04',amount:2500},{month:'2026-05',amount:2500},{month:'2026-06',amount:2500}]);
+ assert.deepEqual(split(2500,'2026-12',schedule,true),[{month:'2026-12',amount:2500}]);
+ assert.deepEqual(split(10000,'2026-12',schedule),[{month:'2026-12',amount:2500},{month:'2027-01',amount:2500},{month:'2027-02',amount:2500},{month:'2027-03',amount:2500}]);
+ assert.equal(split(30001.01,'2026-12',schedule,true).reduce((n,p)=>n+Math.round(p.amount*100),0),3000101);
+});
