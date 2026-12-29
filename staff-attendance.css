@@ -91,3 +91,17 @@
 .staffDirectoryCategoryBar{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}.staffDirectoryCategoryBar .staffCategoryTabs{flex:1;min-width:0;margin-bottom:10px}.staffDirectoryCategoryBar .staffCategoryTabs button{flex:0 1 auto;max-width:100%;overflow-wrap:anywhere}.staffDirectoryCategoryBar #staffCategoryCreateOpen{flex:none}.staffDirectoryCategoryForm{margin:0 0 12px}.staffDirectorySecondRole{display:block;color:#334e76;font-weight:650;overflow-wrap:anywhere}.staffDirectoryCategoryLabel{display:inline-block;margin-top:4px;padding:3px 7px;border-radius:8px;background:#e7effc;color:#315787;font-size:11px;overflow-wrap:anywhere}.staffDirectoryCategoryBar [aria-pressed=true]{font-weight:750}
 
 .staffRecordDuties{border:1px solid #d6e2f3;border-radius:10px;padding:10px;display:grid;gap:6px;min-width:0}.staffRecordDuties legend{font-weight:750;color:#274e80}.staffRecordDuties small{color:#516b88}.staffRecordDuties .staffCheck{display:flex;align-items:center;gap:8px}
+
+/* Class homework, shared by the branded web portal and Android WebView. */
+.rf-homework-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px;margin:16px 0}
+.rf-homework-filters label{display:grid;gap:6px;min-width:0;font-weight:700}
+.rf-homework-filters :is(input,select){box-sizing:border-box;width:100%;min-width:0}
+#staffHomeworkSummary{margin:12px 0;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr))}
+.rf-homework-subject .rf-report-name{min-width:0;overflow-wrap:anywhere}
+.rf-homework-subject .rf-report-entry h4{margin:8px 0 0;overflow-wrap:anywhere}
+.rf-homework-subject .rf-report-entry strong{overflow-wrap:anywhere}
+.rf-homework-subject .rf-report-count.rf-homework-pending{background:#fff0df;color:#954700}
+html[data-theme=dark] .rf-homework-subject .rf-report-count.rf-homework-pending{background:#54381e!important;color:#ffd49b!important}
+@media(max-width:420px){.rf-homework-filters{grid-template-columns:1fr;gap:8px}}
+html[data-theme=dark] #staffHomeworkPage .rf-homework-filters :is(input,select){color-scheme:dark;background:var(--wash)!important;color:var(--ink)!important;border-color:var(--line)!important}
+html[data-theme=dark] #staffHomeworkRefresh{background:var(--wash)!important;color:var(--ink)!important;border-color:var(--line)!important}

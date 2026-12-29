@@ -53,7 +53,8 @@
    ['navStaffRulesBtn','Attendance rules & school timings','Opening, closing and full/half-day rules','attendance'],
    ['navStaffDatabaseBtn','Staff database','Staff details and face enrollment','staff'],
    ['navStaffAttendanceBtn','Staff attendance','Camera attendance, calendar and history','attendance'],
-   ['navStaffReportsBtn','Staff reports','Daily class and subject teaching reports','doc']
+   ['navStaffReportsBtn','Staff reports','Daily class and subject teaching reports','doc'],
+   ['navClassHomeworkBtn','Class homework','Submitted and pending class subjects','doc']
   ]},
   more:{title:'More',icon:'more',description:'School account, documents and settings',items:[
    ['navShowActivityHistoryBtn','History & activity','Review edits and recorded events','history'],

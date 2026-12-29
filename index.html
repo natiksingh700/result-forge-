@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="money-report.css?v=14">
     <link rel="icon" href="school-mark.svg" type="image/svg+xml">
     <link rel="stylesheet" href="school.css?v=10.9">
-    <link rel="stylesheet" href="staff-attendance.css?v=17">
+    <link rel="stylesheet" href="staff-attendance.css?v=18">
     <link rel="stylesheet" href="profit-loss.css?v=1">
     <link rel="stylesheet" href="app-layout.css?v=1">
     <link rel="stylesheet" href="payment-settings.css?v=3">
@@ -152,6 +152,7 @@
                     <button type="button" class="btn-secondary tab-btn sidebar-item" id="navStaffDatabaseBtn"><i class="ph ph-users"></i><span>Staff Database</span></button>
                     <button type="button" class="btn-secondary tab-btn sidebar-item" id="navStaffAttendanceBtn"><i class="ph ph-calendar-check"></i><span>Staff Attendance</span></button>
                     <button type="button" class="btn-secondary tab-btn sidebar-item" id="navStaffReportsBtn"><i class="ph ph-notebook"></i><span>Staff Reports</span></button>
+                    <button type="button" class="btn-secondary tab-btn sidebar-item" id="navClassHomeworkBtn"><i class="ph ph-book-open"></i><span>Class Homework</span></button>
                 </div>
             </div>
             <div class="sidebar-nav-section">
@@ -309,6 +310,19 @@
    <div class="staffPanel rf-daily-report-panel">
     <div class="rf-report-toolbar"><div><h3>Daily teaching reports</h3><p>Choose a date, then expand a staff member to see what they taught.</p></div><label>Report date <input type="date" id="staffReportDate" aria-label="Staff report date"></label><button type="button" class="btn-secondary" id="staffReportRefresh">Refresh</button></div>
     <p id="staffReportStatus" role="status"></p><div id="staffReportList" class="rf-report-list"></div>
+   </div>
+  </section>
+  <section id="staffHomeworkPage" hidden>
+   <div class="staffPanel rf-daily-report-panel">
+    <div class="rf-report-toolbar"><div><h3>Class homework</h3><p>View what each teacher posted and which subjects are still pending.</p></div><button type="button" class="btn-secondary" id="staffHomeworkRefresh">Refresh</button></div>
+    <div class="rf-homework-filters">
+     <label>Class <select id="staffHomeworkClass"><option value="">Choose class</option></select></label>
+     <label>Publication date (IST) <input type="date" id="staffHomeworkDate"></label>
+     <label>Period <select id="staffHomeworkPeriod"><option value="day">Selected day</option><option value="session">Whole academic session</option></select></label>
+    </div>
+    <p id="staffHomeworkStatus" role="status" aria-live="polite"></p>
+    <div id="staffHomeworkSummary" class="staffSummary" hidden></div>
+    <div id="staffHomeworkList" class="rf-report-list"></div>
    </div>
   </section>
   <section class="staffPanel rf-attendance-switch-panel" id="staffAttendanceSwitchPanel" hidden>
@@ -1609,10 +1623,10 @@
         </div>
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-    <script src="result-publication-ui.js?v=2"></script><script src="staff-marks-ui.js?v=4"></script><script src="feature-access.js?v=9"></script><script src="school-state.js?v=4"></script><script src="results.js?v=4"></script>
+    <script src="result-publication-ui.js?v=2"></script><script src="staff-marks-ui.js?v=4"></script><script src="feature-access.js?v=10"></script><script src="school-state.js?v=4"></script><script src="results.js?v=4"></script>
     <script src="academic-calendar-ui.js?v=3"></script>
     <script src="student-merge-ui.js?v=1"></script>
-    <script src="document.js?v=2.66.30"></script>
+    <script src="document.js?v=2.66.31"></script>
     <script src="fee-request.js?v=2"></script>
     <script src="professional-receipt.js?v=6"></script><script src="fee-category-edit-ui.js?v=1"></script><script src="fee-ledger.js?v=1.42"></script><script defer src="fee-office-ui.js?v=7"></script><script defer src="fee-dashboard.js?v=2.5"></script>
     <script src="transport-register.js?v=17"></script>
@@ -1622,13 +1636,13 @@
     <script src="profit-loss.js?v=5"></script>
     <script src="transfer-preview.js?v=1"></script><script src="transfer-tools.js?v=1.33"></script>
     <script src="gate-pass.js?v=2"></script>
-    <script src="staff-attendance.js?v=28"></script>
+    <script src="staff-attendance.js?v=29"></script>
     <script src="transfer-certificate.js?v=6"></script>
     <script src="school.js?v=4"></script>
     <script src="payment-settings.js?v=4"></script>
     <script src="fee-reminders.js?v=1"></script>
     <script defer src="portal-admin.js?v=18"></script>
-    <script src="app-layout.js?v=12"></script>
+    <script src="app-layout.js?v=13"></script>
     <script src="app-update.js?v=7"></script>
 <dialog id="rfPortalDialog" class="rf-portal-dialog"><header><h2 id="rfPortalDialogTitle"></h2><button type="button" id="rfPortalDialogClose" class="btn-secondary">Close</button></header><div id="rfPortalDialogBody"></div></dialog>
 </body>

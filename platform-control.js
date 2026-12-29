@@ -38,7 +38,7 @@ function adminFeature(url,method){
  if(match('/api/portal-admin/student-attendance')||match('/api/portal-admin/class-teacher'))return 'student_attendance';
  if(match('/api/portal-admin/staff-marks'))return 'staff_marks';
  if(match('/api/portal-admin/daily-reports'))return 'staff_reports';
- if(match('/api/portal-admin/assignment'))return 'homework';
+ if(match('/api/portal-admin/assignment')||match('/api/portal-admin/class-homework'))return 'homework';
  if(match('/api/portal-admin/qr'))return 'fee_qr';
  if(match('/api/portal-admin/staff-view'))return 'staff_portal';
  if(match('/api/staff-attendance'))return 'staff_management';
