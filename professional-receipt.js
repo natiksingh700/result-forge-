@@ -1,7 +1,7 @@
 (()=>{
 'use strict';
 const currency=n=>Number(n).toLocaleString('en-IN',{style:'currency',currency:'INR',minimumFractionDigits:2,maximumFractionDigits:2});
-const titles={school:'School Fee',transport:'Transportation Fee',uniform:'Uniform Fee',exam:'Examination Fee',material:'Material Fee'};
+const titles={school:'School Fee',transport:'Transportation Fee',uniform:'Uniform Fee',exam:'Examination Fee',material:'Material Fee','former-due':'Last Year Due'};
 const words=value=>{
  const units='Zero One Two Three Four Five Six Seven Eight Nine Ten Eleven Twelve Thirteen Fourteen Fifteen Sixteen Seventeen Eighteen Nineteen'.split(' '),tens='- - Twenty Thirty Forty Fifty Sixty Seventy Eighty Ninety'.split(' ');
  function say(n){if(n<20)return units[n];for(const [size,label] of [[10000000,'Crore'],[100000,'Lakh'],[1000,'Thousand'],[100,'Hundred'],[10,'']])if(n>=size)return (label?say(Math.floor(n/size))+' '+label:tens[Math.floor(n/10)])+(n%size?' '+say(n%size):'');}
@@ -40,14 +40,14 @@ function render(doc,container,record,version,allocation,duplicate){
  else if(!current)container.append(text('p','This earlier version has been superseded by a correction.','note'));
  if(version.state==='LEGACY')container.append(text('p','Historical receipt. Details not originally recorded are intentionally omitted.','note'));
  const grid=text('div','','grid');
- grid.append(field('Receipt No.',derived?allocation.allocation_reference:f.receipt_no,true),field('Academic session',f.academic_year),field('Date & time (IST)',[fmtDate(f.payment_date),f.payment_time].filter(Boolean).join(' · ')),field('Student',s.name),field('Class',s.class),field('Father',s.father),field('Admission No.',s.admission),field(record.feeMode==='annual'?'Fee basis':'Fee month',record.feeMode==='annual'?'Annual session fee':fmtMonth(derived?allocation.allocated_month:Array.isArray(f.manual_allocations)?null:f.billing_month)||(Array.isArray(f.manual_allocations)?'See corrected allocation':'Not specified')),field('Payment mode',f.payment_mode),field('Transaction reference',f.transaction_id,true));
+ grid.append(field('Receipt No.',derived?allocation.allocation_reference:f.receipt_no,true),field('Academic session',f.academic_year),field('Date & time (IST)',[fmtDate(f.payment_date),f.payment_time].filter(Boolean).join(' · ')),field('Student',s.name),field('Class',s.class),field('Father',s.father),field('Admission No.',s.admission),field(record.type==='former-due'||record.feeMode==='annual'?'Fee basis':'Fee month',record.type==='former-due'?'Former student · previous-year collection':record.feeMode==='annual'?'Annual session fee':fmtMonth(derived?allocation.allocated_month:Array.isArray(f.manual_allocations)?null:f.billing_month)||(Array.isArray(f.manual_allocations)?'See corrected allocation':'Not specified')),field('Payment mode',f.payment_mode),field('Transaction reference',f.transaction_id,true));
  if(record.type==='transport')grid.append(field('Transport route',s.route,true));
  if(record.type==='uniform')grid.append(field('Uniform item',f.uniform_item),field('Size / quantity',[f.uniform_size!=null?'Size '+Number(f.uniform_size):'',f.quantity!=null?'Qty '+f.quantity:''].filter(Boolean).join(' · ')));
  if(record.type==='material')grid.append(field('Material item',[f.material_category,f.material_item].filter(Boolean).join(' · ')),field('Quantity',f.quantity));
  if(record.type==='exam')grid.append(field('Exam term',f.exam_term==='half-yearly'?'Half Yearly':f.exam_term==='yearly'?'Yearly':f.exam_term));
  if(f.remarks)grid.append(field('Remarks',f.remarks,true));
  if(version.balance)grid.append(field('Previous outstanding',currency(version.balance.previous)),field('Remaining balance',currency(version.balance.remaining)));
- else grid.append(field('Outstanding / remaining','Not recorded on original receipt',true));
+ else grid.append(field('Outstanding / remaining',record.type==='former-due'?'Not recorded · name-only payment':'Not recorded on original receipt',true));
  if(version.balance?.label)grid.append(field('Balance basis',version.balance.label+' at time of issue',true));
  if(Array.isArray(f.manual_allocations)&&f.manual_allocations.length)grid.append(field('Corrected month allocation',f.manual_allocations.map(a=>fmtMonth(a.month)+': '+currency(a.amount)).join(' · '),true));
  if(derived)grid.append(field('Original cash receipt',allocation.original_receipt_no+' · '+currency(allocation.original_amount),true),field('Current allocation',allocation.allocation_breakdown?.map(a=>fmtMonth(a.month)+': '+currency(a.amount)).join(' · '),true));
@@ -89,4 +89,5 @@ window.rfProfessionalReceipt=async function(receipts,options={}){
   });duplicate.onchange=()=>rerenders.forEach(f=>f());print.disabled=false;w.focus();
  }catch(e){if(!w.closed){msg.textContent=e.message||'Receipt could not be loaded. Return to the ledger and try again.';toolbar.hidden=true;}}
 };
+window.rfPrintFormerDue=function(id,w){return window.rfProfessionalReceipt({id,type:'former-due'},{window:w,load:async p=>{const r=await fetch('/api/fee-ledger/last-year-due/former-receipt/'+encodeURIComponent(p.id),{cache:'no-store',headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken')}});const j=await r.json();if(!r.ok)throw Error(j.error||'Unable to retrieve receipt.');return j;}});};
 })();

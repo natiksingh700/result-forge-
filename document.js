@@ -153,14 +153,16 @@ document.addEventListener('DOMContentLoaded', async () => {
             const expected=sessionStorage.getItem('currentUser');
             const r=await fetch('/api/auth/resume',{method:'POST',cache:'no-store'});
             if(r.status===401)return false;
-            if(r.status===423){const d=await r.json().catch(()=>({}));sessionStorage.removeItem('currentUser');sessionStorage.removeItem('authToken');if(localStorage.getItem(deviceKey('rfLastDeviceRole'))==='admin')localStorage.removeItem(deviceKey('rfLastDeviceRole'));if(d.error)sessionStorage.setItem('rfSchoolAccessMessage',d.error);return false;}
+            if(r.status===423){const d=await r.json().catch(()=>({}));if(sessionStorage.getItem('currentUser')!==expected)return false;sessionStorage.removeItem('currentUser');sessionStorage.removeItem('authToken');if(localStorage.getItem(deviceKey('rfLastDeviceRole'))==='admin')localStorage.removeItem(deviceKey('rfLastDeviceRole'));if(d.error)sessionStorage.setItem('rfSchoolAccessMessage',d.error);return false;}
             if(!r.ok)throw Error('Session service temporarily unavailable.');
             const d=await r.json();
-            if(localStorage.getItem(adminLogoutKey)||!d.email||!d.token||(expected&&expected!==d.email))return false;
+            if(localStorage.getItem(adminLogoutKey)||sessionStorage.getItem('currentUser')!==expected||!d.email||!d.token||(expected&&expected!==d.email))return false;
             sessionStorage.setItem('currentUser',d.email);sessionStorage.setItem('authToken',d.token);localStorage.setItem(deviceKey('rfLastDeviceRole'),'admin');return true;
         })().finally(()=>{adminResumePromise=null;});
         return adminResumePromise;
     }
+    // Credential bulk requests may renew a same-school bearer without restarting their operation.
+    window.rfResumeAdminSession=resumeAdmin;
     async function apiFetch(url, options = {}) {
         const request=()=>{const token=sessionStorage.getItem('authToken'),headers={...(options.headers||{})};if(token)headers.Authorization='Bearer '+token;return fetch(url,{...options,headers});};
         let response=await request();

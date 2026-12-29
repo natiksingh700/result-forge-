@@ -38,7 +38,20 @@ function install(route,register,audit,recordTransport){
   const rows=project(data,people,closedBalances);
   const carry=await require('./fee-session-close').previous(c,email,year);
   const candidates=data.closed?[]:people.filter(r=>eligible(r,year)).map(r=>({id:r.id,name:r.name,class:r.class,school:!r.schoolrecorded&&!carry.get(r.id)?.school,transport:!data.schoolOnly&&r.transport&&!r.transportrecorded&&!carry.get(r.id)?.transport})).filter(r=>r.school||r.transport);
-  return {year,academicYear:label(year),closed:data.closed,schoolOnly:data.schoolOnly,students:rows,candidates};
+  // Name-only former-student receipts represent actual cash, not an invented
+  // liability or a student roster record. They remain a separate collection.
+  const formerCollections=(await c.query(`SELECT id,name,amount,to_char(entry_date,'YYYY-MM-DD') AS date,entry_time AS time,mode,reference,notes,former_due_year AS "formerDueYear",version,'LYD-'||upper(id::text) AS receipt
+    FROM report_entries WHERE user_email=$1 AND former_due_year=$2 ORDER BY entry_date DESC,entry_time DESC,created_at DESC`,[email,label(year)])).rows;
+  return {year,academicYear:label(year),closed:data.closed,schoolOnly:data.schoolOnly,students:rows,candidates,formerCollections};
+ });
+ // Print a named former-student receipt directly from its school-scoped
+ // cash record. No fake student ID, calculated due or current fee allocation.
+ route('get','fee-ledger/last-year-due/former-receipt/:id',async(c,email,b,req)=>{
+  const id=String(req.params.id||'');if(!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(id))throw fail('Invalid receipt.');
+  const r=(await c.query(`SELECT id,name,amount,version,class_name,mode,reference,notes,former_due_year,to_char(entry_date,'YYYY-MM-DD') AS date,entry_time AS time FROM report_entries WHERE user_email=$1 AND id=$2 AND former_due_year IS NOT NULL`,[email,id])).rows[0];
+  if(!r)throw fail('Former-student receipt not found.',404);
+  const profile=(await c.query('SELECT school_name,school_address,school_phone,school_contact_email,logo_img FROM user_settings WHERE email=$1',[email])).rows[0]||{};
+  return {type:'former-due',state:'ACTIVE',assets:profile.logo_img?{logo:profile.logo_img}:{},versions:[{number:r.version||1,state:r.version>1?'CORRECTED':'ORIGINAL',logoKey:profile.logo_img?'logo':null,school:{name:profile.school_name,address:profile.school_address,phone:profile.school_phone,contact:profile.school_contact_email},student:{name:r.name,class:r.class_name},fields:{receipt_no:'LYD-'+String(r.id).toUpperCase(),academic_year:r.former_due_year,payment_date:r.date,payment_time:r.time,payment_mode:r.mode,transaction_id:r.reference,remarks:r.notes,amount:r.amount},receiver:'School office'}]};
  });
  // A View Report receipt settles the existing prior-session liability,
  // not a new opening balance or a second manual report entry. The route

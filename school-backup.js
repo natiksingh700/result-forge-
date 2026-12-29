@@ -288,7 +288,7 @@ module.exports = (route, secret, audit) => {
                                 if(t==='school_supply_stock'&&['rate_pending','purchase_lots','archived_at'].includes(k)&&!Object.hasOwn(savedRow,k))return true;
                                 if(t==='staff_attendance_people'&&['secondary_role','directory_category','record_modules'].includes(k)&&!Object.hasOwn(savedRow,k))return true;
                                 if(t==='student_session_profiles'&&k==='admission_date_precision'&&!Object.hasOwn(savedRow,k))return item[k]==='day';
-                                if(t==='staff_attendance_people'&&k==='archived_at'||t==='student_session_profiles'&&k==='admission_date'||t==='report_entries' && ['party_type','expense_category'].includes(k))
+                                if(t==='staff_attendance_people'&&k==='archived_at'||t==='student_session_profiles'&&k==='admission_date'||t==='report_entries' && ['party_type','expense_category','former_due_year'].includes(k))
                                     return (item[k]??null)===(row[k]??null);
                                 return JSON.stringify(item[k]) === JSON.stringify(row[k]);
                             }),

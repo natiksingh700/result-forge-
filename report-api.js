@@ -22,13 +22,14 @@ const schema = `
         notes TEXT NOT NULL,
         staff_ref TEXT NOT NULL DEFAULT '', pay_kind TEXT NOT NULL DEFAULT '', period TEXT NOT NULL DEFAULT '',
         party_type TEXT, expense_category TEXT, salary_excluded BOOLEAN NOT NULL DEFAULT FALSE,
-        version INTEGER NOT NULL DEFAULT 1,
+        version INTEGER NOT NULL DEFAULT 1, former_due_year TEXT,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         PRIMARY KEY (user_email, id)
-    )`;
+    );
+    ALTER TABLE report_entries ADD COLUMN IF NOT EXISTS former_due_year TEXT`;
 const columns = `id, direction, name, purpose, amount,
     to_char(entry_date, 'YYYY-MM-DD') AS date, entry_time AS time,
-    mode, class_name AS "className", reference, notes, staff_ref AS "staffRef", pay_kind AS "payKind", period, version, party_type AS "partyType", expense_category AS "expenseCategory", salary_excluded AS "salaryExcluded"`;
+    mode, class_name AS "className", reference, notes, staff_ref AS "staffRef", pay_kind AS "payKind", period, version, party_type AS "partyType", expense_category AS "expenseCategory", salary_excluded AS "salaryExcluded", former_due_year AS "formerDueYear"`;
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const modes = ['Cash','UPI','PhonePe','Google Pay','Paytm', 'Bank Transfer', 'Cheque', 'Card', 'Other'];
@@ -39,7 +40,7 @@ const validDate = (value) =>
     new Date(value).toISOString().slice(0, 10) === value;
 
 function parseEntry(body) {
-    if (body.partyType != null && !['staff','other'].includes(body.partyType)) return null; // Student fees must use the fee receipt endpoint.
+    if (body.partyType != null && !['staff','other','former-due'].includes(body.partyType)) return null; // Student fees must use the fee receipt endpoint.
     const { direction, date, time, mode } = body;
     const amount = String(body.amount ?? '').trim();
     if (
@@ -80,7 +81,9 @@ function parseEntry(body) {
     if(typeof category!=='string'||category.length>160||category.includes('\0')) return null;
     if(body.salaryExcluded!=null&&typeof body.salaryExcluded!=='boolean')return null;
     row.salaryExcluded=!row.payKind&&direction==='out'&&body.salaryExcluded===true;
-    row.partyType=row.payKind?'staff':body.partyType||null;
+    row.formerDue=body.partyType==='former-due';
+    if(row.formerDue&&(row.direction!=='in'||row.payKind||row.staffRef||row.purpose!=='Last Year Due'))return null;
+    row.partyType=row.payKind?'staff':row.formerDue?'other':body.partyType||null;
     row.expenseCategory=direction==='out'||row.payKind ? (row.payKind&&(!tidy(category)||tidy(category).toLowerCase()==='expenses')?null:tidy(category)||'Expenses') : null;
     return row.name && row.purpose ? row : null;
 }
@@ -229,7 +232,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                 SELECT 'manual' AS source, CAST(id AS TEXT) AS id, direction, name, purpose, amount,
                        to_char(entry_date, 'YYYY-MM-DD') AS date, entry_time AS time,
                        mode, class_name AS "className", reference, notes, staff_ref AS "staffRef", pay_kind AS "payKind", period, version, party_type AS "partyType", expense_category AS "expenseCategory", salary_excluded AS "salaryExcluded",
-                       '' AS receipt, '' AS year, '' AS "studentId", '' AS admission, created_at, NULL::text AS "requestKey", NULL::text AS "billingMonth", NULL::jsonb AS batch, NULL::jsonb AS "manualAllocations", NULL::text AS "routeAtPayment"
+                       CASE WHEN former_due_year IS NOT NULL THEN 'LYD-'||upper(id::text) ELSE '' END AS receipt, COALESCE(former_due_year,'') AS year, '' AS "studentId", '' AS admission, created_at, NULL::text AS "requestKey", NULL::text AS "billingMonth", NULL::jsonb AS batch, NULL::jsonb AS "manualAllocations", NULL::text AS "routeAtPayment", former_due_year AS "formerDueYear"
                 FROM report_entries
                 WHERE user_email = $1 AND entry_date BETWEEN $2 AND $3
                 UNION ALL
@@ -238,7 +241,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                        CASE WHEN p.payment_component='late_fee' THEN 'Late fee' ELSE 'School fee' END, p.amount, to_char(p.payment_date, 'YYYY-MM-DD'), p.payment_time,
                        p.payment_mode, COALESCE(rf_fee_class(p.user_email,p.student_id,p.academic_year,p.student_snapshot->>'class'),'Unknown historical class'), COALESCE(p.transaction_id, ''),
                        COALESCE(p.remarks,''), '', '', '', NULL, NULL, NULL, FALSE, COALESCE(p.receipt_no, ''),
-                       p.academic_year, p.student_id, COALESCE(p.student_snapshot->>'admission',s."resultData"::jsonb->>'admitCardNo',''), p.created_at, p.request_key, p.billing_month, p.receipt_versions->0->'batch',p.manual_allocations,NULL::text
+                       p.academic_year, p.student_id, COALESCE(p.student_snapshot->>'admission',s."resultData"::jsonb->>'admitCardNo',''), p.created_at, p.request_key, p.billing_month, p.receipt_versions->0->'batch',p.manual_allocations,NULL::text,NULL::text
                 FROM fee_ledger_payments p
                 LEFT JOIN students s ON s.id = p.student_id AND s.user_email = p.user_email
                 WHERE p.user_email = $1 AND p.payment_date BETWEEN $2 AND $3
@@ -248,7 +251,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                        'Transportation fee', p.amount, to_char(p.payment_date, 'YYYY-MM-DD'), p.payment_time,
                        p.payment_mode, COALESCE(rf_fee_class(p.user_email,p.student_id,p.academic_year,p.student_snapshot->>'class'),'Unknown historical class'), COALESCE(p.transaction_id, ''),
                        COALESCE(p.remarks,''), '', '', '', NULL, NULL, NULL, FALSE, p.receipt_no,
-                       p.academic_year,p.student_id,COALESCE(p.student_snapshot->>'admission',s."resultData"::jsonb->>'admitCardNo',''),p.created_at, p.request_key, p.billing_month, p.receipt_versions->0->'batch',p.manual_allocations,p.student_snapshot->>'route'
+                       p.academic_year,p.student_id,COALESCE(p.student_snapshot->>'admission',s."resultData"::jsonb->>'admitCardNo',''),p.created_at, p.request_key, p.billing_month, p.receipt_versions->0->'batch',p.manual_allocations,p.student_snapshot->>'route',NULL::text
                 FROM transport_ledger_payments p LEFT JOIN students s ON s.id=p.student_id AND s.user_email=p.user_email
                 WHERE p.user_email=$1 AND p.payment_date BETWEEN $2 AND $3
                 UNION ALL
@@ -257,7 +260,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                     CASE p.fee_type WHEN 'uniform' THEN 'Uniform fee' WHEN 'material' THEN 'Material fee' ELSE 'Examination fee' END,p.amount,to_char(p.payment_date,'YYYY-MM-DD'),p.payment_time,
                     p.payment_mode,COALESCE(rf_fee_class(p.user_email,p.student_id,p.academic_year,p.student_snapshot->>'class'),'Unknown historical class'),COALESCE(p.transaction_id,''),
                     concat_ws(' · ',CASE WHEN p.fee_type='uniform' THEN 'Size '||p.uniform_size||' × '||p.quantity WHEN p.fee_type='material' THEN p.material_category||' · '||p.material_item||' × '||p.quantity ELSE CASE WHEN p.exam_term='half-yearly' THEN 'Half Yearly' ELSE 'Yearly' END END,NULLIF(p.remarks,'')),
-                    '','','',NULL,NULL,NULL,FALSE,p.receipt_no,p.academic_year,p.student_id,COALESCE(p.student_snapshot->>'admission',''),p.created_at,NULL::text,NULL::text,NULL::jsonb,NULL::jsonb,NULL::text
+                    '','','',NULL,NULL,NULL,FALSE,p.receipt_no,p.academic_year,p.student_id,COALESCE(p.student_snapshot->>'admission',''),p.created_at,NULL::text,NULL::text,NULL::jsonb,NULL::jsonb,NULL::text,NULL::text
                 FROM extra_fee_payments p WHERE p.user_email=$1 AND p.payment_date BETWEEN $2 AND $3
                 ORDER BY date DESC, time DESC, created_at DESC, id DESC
             `,
@@ -284,7 +287,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
             // Directory is independent of the cash-report date filter. Only manual entries create person/item folders.
             const directory=await client.query(
                 `SELECT DISTINCT name,staff_ref AS "staffRef",party_type AS "partyType",pay_kind AS "payKind",direction,expense_category AS "expenseCategory"
-                 FROM report_entries WHERE user_email=$1`,[req.user.email]
+                 FROM report_entries WHERE user_email=$1 AND former_due_year IS NULL`,[req.user.email]
             );
             const archives=await client.query('SELECT folder_key AS key,kind,name,staff_ref AS "staffRef" FROM report_folder_archives WHERE user_email=$1 ORDER BY archived_at DESC',[req.user.email]);
             const cashbookResult=await client.query('SELECT name FROM report_cashbook_names WHERE user_email=$1',[req.user.email]);
@@ -354,6 +357,27 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                         });
                 }
             }
+            const former=!!entry?.formerDue||!!before?.formerDueYear;
+            let formerYear=null;
+            if(former){
+                await require('./platform-control').assertUnlocked(client,email,'accounting','regular_fee');
+                if(!deleting&&!!before?.formerDueYear!==!!entry.formerDue&&!adding)
+                    throw Object.assign(new Error('A former-student receipt cannot be changed into another entry type.'),{status:409});
+                formerYear=before?.formerDueYear||require('./academic-session').yearLabel(require('./academic-session').yearForDate()-1);
+                if(entry&&entry.date<require('./school-calendar').startDate(Number(formerYear.slice(0,4))))
+                    throw Object.assign(new Error('Actual payment date cannot precede the previous academic session.'),{status:400});
+                if(adding){
+                    const existing=(await client.query(`SELECT ${columns} FROM report_entries WHERE user_email=$1 AND id=$2 FOR UPDATE`,[email,id])).rows[0];
+                    if(existing){
+                        if(existing.formerDueYear&&existing.name===entry.name&&existing.date===entry.date&&existing.time===entry.time&&existing.mode===entry.mode&&Number(existing.amount)===Number(entry.amount)&&existing.reference===entry.reference&&existing.notes===entry.notes&&existing.className===entry.className){
+                            await client.query('COMMIT');return res.status(200).json({success:true,entry:existing,skipped:true});
+                        }
+                        throw Object.assign(new Error('This entry request was already saved with different details. Refresh the report.'),{status:409});
+                    }
+                    if((await client.query("SELECT 1 FROM audit_events WHERE user_email=$1 AND entity_type='report_entry' AND entity_id=$2 AND action='deleted' LIMIT 1",[email,id])).rowCount)
+                        throw Object.assign(new Error('This receipt was deleted. Create a new payment only if cash was actually received.'),{status:409});
+                }
+            }
             if(entry?.expenseCategory && reportFolderKey('expense',entry.expenseCategory)!==reportFolderKey('expense','Expenses')
                 && (!before || reportFolderKey('expense',before.expenseCategory)!==reportFolderKey('expense',entry.expenseCategory))){
                 const cashbook=(await client.query('SELECT name FROM report_cashbook_names WHERE user_email=$1',[email])).rows[0]?.name||'Expenses';
@@ -389,17 +413,18 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                     entry.partyType,
                     entry.expenseCategory,
                     entry.salaryExcluded?1:0,
+                    formerYear,
                 ];
                 const saved = await client.query(
                     adding
                         ? `
                     INSERT INTO report_entries (user_email, id, direction, name, purpose, amount,
-                        entry_date, entry_time, mode, class_name, reference, notes,staff_ref,pay_kind,period,party_type,expense_category,salary_excluded)
-                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+                        entry_date, entry_time, mode, class_name, reference, notes,staff_ref,pay_kind,period,party_type,expense_category,salary_excluded,former_due_year)
+                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
                     ON CONFLICT (user_email, id) DO NOTHING RETURNING ${columns}`
                         : `
                     UPDATE report_entries SET direction=$3, name=$4, purpose=$5, amount=$6,
-                        entry_date=$7, entry_time=$8, mode=$9, class_name=$10, reference=$11, notes=$12,staff_ref=$13,pay_kind=$14,period=$15,party_type=$16,expense_category=$17,salary_excluded=$18,
+                        entry_date=$7, entry_time=$8, mode=$9, class_name=$10, reference=$11, notes=$12,staff_ref=$13,pay_kind=$14,period=$15,party_type=$16,expense_category=$17,salary_excluded=$18,former_due_year=$19,
                         version=version+1 WHERE user_email=$1 AND id=$2 RETURNING ${columns}`,
                     values,
                 );
@@ -414,7 +439,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                 }
             }
             checkEntryChange(refundState,id,after);
-            if(after){
+            if(after&&!after.formerDueYear){
                 const person=reportFolderKey('person',after.name,after.staffRef);
                 const oldPerson=before&&reportFolderKey('person',before.name,before.staffRef);
                 if(adding||person!==oldPerson)

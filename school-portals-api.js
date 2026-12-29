@@ -320,7 +320,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
    pool.query(`SELECT s.id,s."studentName" AS name,s."fatherName" AS father,s."classSection" AS class_section,r.roll_number,(c.member_id IS NOT NULL) AS enabled,(c.temporary_password IS NOT NULL) AS initial_available FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id JOIN portal_roll_numbers r ON r.user_email=s.user_email AND r.role='student' AND r.member_id=s.id LEFT JOIN portal_credentials c ON c.user_email=s.user_email AND c.role='student' AND c.member_id=s.id WHERE s.user_email=$1 AND NOT p.completed ORDER BY s."classSection",s."studentName"`,[email]),
    pool.query(`SELECT a.*,p.name AS teacher_name FROM portal_assignments a JOIN staff_attendance_people p ON p.user_email=a.user_email AND p.id=a.staff_id AND NOT p.archived WHERE a.user_email=$1 AND a.session_year=$2 ORDER BY a.class_key,a.subject_name`,[email,academic.yearForDate()]),
    pool.query('SELECT qr_image FROM portal_school_config WHERE user_email=$1',[email]),classes(email),classTeacherList(email)]);
-  const l=await platform.locks(pool,email);return {staff:staff.rows,students:students.rows,assignments:l.has('homework')?[]:assignments.rows,classTeachers:l.has('student_attendance')?[]:classTeachers,qr:l.has('fee_qr')?null:qr.rows[0]?.qr_image||null,classes:cls,locked:[...l],demo:email==='demo@school.com',year:academic.yearLabel(academic.yearForDate())};
+  const l=await platform.locks(pool,email);return {schoolEmail:email,staff:staff.rows,students:students.rows,assignments:l.has('homework')?[]:assignments.rows,classTeachers:l.has('student_attendance')?[]:classTeachers,qr:l.has('fee_qr')?null:qr.rows[0]?.qr_image||null,classes:cls,locked:[...l],demo:email==='demo@school.com',year:academic.yearLabel(academic.yearForDate())};
  });
  admin('post','/credential',async(email,req)=>{
   const {role,memberId,action}=req.body||{};if(!roleOK(role)||!memberId||!['issue','reveal','reset','disable'].includes(action))throw fail('Choose a member and credential action.');
@@ -387,6 +387,9 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  // page is durable so a lost response never invalidates passwords twice.
  admin('post','/staff-passwords/bulk',async(email,req)=>{
   await platform.assertUnlocked(pool,email,'staff_portal');
+  // A browser may renew its bearer during a multi-page reset. The
+  // requested school must still match the authenticated account on every page.
+  if(req.body?.expectedSchool!==undefined&&req.body.expectedSchool!==email)throw fail('The school account changed. Return to the original school to resume this operation.',409);
   const after=req.body?.after??'',mode=req.body?.mode??'generate',regenerate=mode==='regenerate',operationId=req.body?.operationId;
   if(typeof after!=='string'||after.length>256||after.includes('\0')||!['generate','regenerate'].includes(mode))throw fail('Invalid staff password request.');
   if(regenerate&&(req.body?.confirm!==true||typeof operationId!=='string'||!/^([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/i.test(operationId)))throw fail('Confirm regeneration of all active staff passwords.');

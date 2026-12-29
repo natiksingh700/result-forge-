@@ -495,7 +495,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
         }
         const old=(await c.query('SELECT * FROM report_entries WHERE user_email=$1 AND id=$2 FOR UPDATE',[email,id])).rows[0];
         if(!old || old.version!==body.version) throw Object.assign(bad('This manual entry changed. Refresh the report.'),{status:409});
-        if(old.direction!=='in'||old.pay_kind) throw bad('Only general received entries can be converted into student fees.');
+        if(old.direction!=='in'||old.pay_kind||old.former_due_year) throw bad('Only general received entries can be converted into student fees. Former-student receipts stay in Last Year Due.');
         const remarks=[old.purpose,old.notes].filter(Boolean).join(' · ');
         if(remarks.length>500) throw bad('The original purpose and notes exceed the fee remarks limit. Shorten them before converting.');
         const payment=await addPayment(c,email,sid,{requestId, academicYear:body.academicYear, paymentDate:String(old.entry_date).slice(0,10),paymentTime:old.entry_time,amount:old.amount,paymentMode:old.mode,transactionId:old.reference,remarks,paymentComponent:body.paymentComponent},false);
@@ -639,7 +639,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
         let changed;
         if(body.archived){
             const directory=kind==='person'?
-                (await c.query(`SELECT DISTINCT name,staff_ref FROM report_entries WHERE user_email=$1
+                (await c.query(`SELECT DISTINCT name,staff_ref FROM report_entries WHERE user_email=$1 AND former_due_year IS NULL
                    UNION SELECT DISTINCT name,staff_ref FROM school_salaries WHERE user_email=$1`,[email])).rows:
                 (await c.query(`SELECT DISTINCT expense_category AS name,'' AS staff_ref FROM report_entries
                    WHERE user_email=$1 AND (direction='out' OR pay_kind<>'') AND expense_category IS NOT NULL`,[email])).rows;
@@ -664,7 +664,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
         if(!['person','expense'].includes(kind)||!name||name.length>160||ref.length>60||[name,ref].some(x=>x.includes('\0'))||
             (kind==='expense'&&name.toLowerCase()==='expenses'))throw bad('Choose a custom folder. The main cash book and payment modes cannot be deleted.');
         const folderKey=reportFolderKey(kind,name,ref);
-        const entryMeta=(await c.query('SELECT id,name,staff_ref,expense_category,direction,pay_kind,amount,version FROM report_entries WHERE user_email=$1 ORDER BY id',[email])).rows;
+        const entryMeta=(await c.query('SELECT id,name,staff_ref,expense_category,direction,pay_kind,amount,version FROM report_entries WHERE user_email=$1 AND former_due_year IS NULL ORDER BY id',[email])).rows;
         const rows=entryMeta.filter(r=>kind==='person'?reportFolderKey(kind,r.name,r.staff_ref)===folderKey:
             (r.direction==='out'||r.pay_kind)&&r.expense_category&&reportFolderKey(kind,r.expense_category)===folderKey);
         const settings=kind==='person'?(await c.query('SELECT * FROM school_salaries WHERE user_email=$1 AND party=$2 ORDER BY period',[email,JSON.stringify([name.toLowerCase(),ref.toLowerCase()])])).rows:[];
@@ -717,7 +717,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
             if(tidy(cashbook).toLowerCase()===newName.toLowerCase())throw Object.assign(bad('A folder with this name already exists. Choose another name.'),{status:409});
         }
         const rows=(await c.query(kind==='person'?
-            'SELECT DISTINCT name,staff_ref FROM report_entries WHERE user_email=$1 UNION SELECT DISTINCT name,staff_ref FROM school_salaries WHERE user_email=$1':
+            'SELECT DISTINCT name,staff_ref FROM report_entries WHERE user_email=$1 AND former_due_year IS NULL UNION SELECT DISTINCT name,staff_ref FROM school_salaries WHERE user_email=$1':
             "SELECT DISTINCT expense_category AS name,'' AS staff_ref FROM report_entries WHERE user_email=$1 AND expense_category IS NOT NULL AND (direction='out' OR pay_kind<>'')",[email])).rows;
         const matching=rows.filter(row=>reportFolderKey(kind,row.name,row.staff_ref)===oldKey);
         const archives=(await c.query('SELECT folder_key FROM report_folder_archives WHERE user_email=$1 AND folder_key IN ($2,$3)',[email,oldKey,newKey])).rows;
@@ -727,7 +727,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
         if(kind==='person'){
             const updatedParty=JSON.stringify([newName.toLowerCase(),ref.toLowerCase()]);
             for(const row of matching){
-                await c.query('UPDATE report_entries SET name=$4,version=version+1 WHERE user_email=$1 AND name=$2 AND staff_ref=$3 AND name<>$4',[email,row.name,row.staff_ref,newName]);
+                await c.query('UPDATE report_entries SET name=$4,version=version+1 WHERE user_email=$1 AND name=$2 AND staff_ref=$3 AND former_due_year IS NULL AND name<>$4',[email,row.name,row.staff_ref,newName]);
             }
             // Salary primary keys use normalized names; preserve every period and amount.
             await c.query('UPDATE school_salaries SET party=$3,name=$4,former_parties=CASE WHEN party=$3 OR party=ANY(former_parties) THEN former_parties ELSE array_append(former_parties,party) END WHERE user_email=$1 AND party=$2',[email,JSON.stringify([name.toLowerCase(),ref.toLowerCase()]),updatedParty,newName]);
@@ -750,10 +750,10 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
         if(source.staffRef&&registry.some(p=>staffFinance.norm(p.staffRef)===staffFinance.norm(source.staffRef)&&p.id!==target.id))throw bad('This ID belongs to a different registered staff member.');
         const oldParty=JSON.stringify([staffFinance.norm(source.name),staffFinance.norm(source.staffRef)]),newParty=JSON.stringify([staffFinance.norm(target.name),staffFinance.norm(target.staffRef)]),oldKey=reportFolderKey('person',source.name,source.staffRef),newKey=reportFolderKey('person',target.name,target.staffRef);
         if(await staffFinance.ledgerExists(c,email,target)||(await c.query('SELECT 1 FROM report_folder_archives WHERE user_email=$1 AND folder_key=$2',[email,newKey])).rowCount)throw staffFinance.error('The registered staff already has a separate finance folder. Review both ledgers before linking; no records were changed.',409);
-        const rows=(await c.query('SELECT DISTINCT name,staff_ref AS "staffRef" FROM report_entries WHERE user_email=$1',[email])).rows.filter(r=>staffFinance.same(r,source));
+        const rows=(await c.query('SELECT DISTINCT name,staff_ref AS "staffRef" FROM report_entries WHERE user_email=$1 AND former_due_year IS NULL',[email])).rows.filter(r=>staffFinance.same(r,source));
         const salaryCount=(await c.query('SELECT count(*)::int AS n FROM school_salaries WHERE user_email=$1 AND party=$2',[email,oldParty])).rows[0].n;
         if(!rows.length&&!salaryCount)throw staffFinance.error('The existing folder was not found.',404);
-        let changed=0;for(const row of rows)changed+=(await c.query("UPDATE report_entries SET name=$4,staff_ref=$5,party_type='staff',version=version+1 WHERE user_email=$1 AND name=$2 AND staff_ref=$3",[email,row.name,row.staffRef,target.name,target.staffRef])).rowCount;
+        let changed=0;for(const row of rows)changed+=(await c.query("UPDATE report_entries SET name=$4,staff_ref=$5,party_type='staff',version=version+1 WHERE user_email=$1 AND name=$2 AND staff_ref=$3 AND former_due_year IS NULL",[email,row.name,row.staffRef,target.name,target.staffRef])).rowCount;
         await c.query('UPDATE school_salaries SET party=$3,name=$4,staff_ref=$5,former_parties=CASE WHEN party=$3 OR party=ANY(former_parties) THEN former_parties ELSE array_append(former_parties,party) END WHERE user_email=$1 AND party=$2',[email,oldParty,newParty,target.name,target.staffRef]);
         await c.query('UPDATE report_folder_archives SET folder_key=$3,name=$4,staff_ref=$5 WHERE user_email=$1 AND folder_key=$2',[email,oldKey,newKey,target.name,target.staffRef]);
         await writeAuditEvent(req,{category:'report',action:'edited',entityType:'report_folder',entityId:newKey,summary:'Staff folder linked to registered ID '+target.staffRef,beforeData:source,afterData:{name:target.name,staffRef:target.staffRef,entries:changed,salaries:salaryCount}},c);

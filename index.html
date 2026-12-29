@@ -1183,10 +1183,10 @@
                 </div>
                 <div id="reportDetails" hidden></div>
                 <form id="reportForm">
-                    <label>Entry for<select name="partyType" id="reportPartyType"><option value="other">Other person / item</option><option value="staff">Staff</option><option value="student">Student fee</option></select></label>
+                    <label>Entry for<select name="partyType" id="reportPartyType"><option value="other">Other person / item</option><option value="staff">Staff</option><option value="student">Student fee</option><option value="former-due">Last Year Due · Former student (name only)</option></select></label>
                     <div id="reportStudentPicker" hidden>
                         <p class="mr-hint">Student fees are saved in Fee Management and appear here as income. No separate student folder is created.</p>
-                        <label>Fee type<select name="feeType" id="reportFeeType"><option value="school">School Fee</option><option value="transport">Transportation Fee</option><option value="uniform">Uniform Fee</option><option value="exam">Examination Fee</option><option value="material">Material Fee</option><option value="last-year-due">Last Year Due</option></select></label>
+                        <label>Fee type<select name="feeType" id="reportFeeType"><option value="school">School Fee</option><option value="transport">Transportation Fee</option><option value="uniform">Uniform Fee</option><option value="exam">Examination Fee</option><option value="material">Material Fee</option><option value="last-year-due">Last Year Due</option><option value="former-due">Last Year Due · Former student (name only)</option></select></label>
                         <label id="reportRegularComponentLabel" hidden>School fee payment type<select name="paymentComponent"><option value="regular">School Fee (Auto includes late fee)</option><option value="late_fee">Late Fee only</option></select></label>
                         <label id="reportUniformSizeLabel" hidden>Clothing size (numeric)<input name="uniformSize" type="number" min=".01" max="9999.99" step=".01" placeholder="28, 30, 32…"></label>
                         <label id="reportMaterialCategoryLabel" hidden>Material category<select id="reportMaterialCategory"><option>Books</option></select></label>
@@ -1601,13 +1601,13 @@
     <script src="result-publication-ui.js?v=2"></script><script src="staff-marks-ui.js?v=4"></script><script src="feature-access.js?v=9"></script><script src="school-state.js?v=4"></script><script src="results.js?v=4"></script>
     <script src="academic-calendar-ui.js?v=3"></script>
     <script src="student-merge-ui.js?v=1"></script>
-    <script src="document.js?v=2.66.29"></script>
+    <script src="document.js?v=2.66.30"></script>
     <script src="fee-request.js?v=2"></script>
-    <script src="professional-receipt.js?v=5"></script><script src="fee-category-edit-ui.js?v=1"></script><script src="fee-ledger.js?v=1.42"></script><script defer src="fee-office-ui.js?v=7"></script><script defer src="fee-dashboard.js?v=2.3"></script>
+    <script src="professional-receipt.js?v=6"></script><script src="fee-category-edit-ui.js?v=1"></script><script src="fee-ledger.js?v=1.42"></script><script defer src="fee-office-ui.js?v=7"></script><script defer src="fee-dashboard.js?v=2.4"></script>
     <script src="transport-register.js?v=17"></script>
     <script src="supply-ui.js?v=14"></script><script src="extra-fee-register.js?v=22.4"></script>
     <script src="activity-history.js?v=1.4"></script>
-    <script src="money-report.js?v=40"></script>
+    <script src="money-report.js?v=41"></script>
     <script src="profit-loss.js?v=5"></script>
     <script src="transfer-preview.js?v=1"></script><script src="transfer-tools.js?v=1.33"></script>
     <script src="gate-pass.js?v=2"></script>
@@ -1616,7 +1616,7 @@
     <script src="school.js?v=4"></script>
     <script src="payment-settings.js?v=4"></script>
     <script src="fee-reminders.js?v=1"></script>
-    <script defer src="portal-admin.js?v=16"></script>
+    <script defer src="portal-admin.js?v=17"></script>
     <script src="app-layout.js?v=12"></script>
     <script src="app-update.js?v=7"></script>
 <dialog id="rfPortalDialog" class="rf-portal-dialog"><header><h2 id="rfPortalDialogTitle"></h2><button type="button" id="rfPortalDialogClose" class="btn-secondary">Close</button></header><div id="rfPortalDialogBody"></div></dialog>

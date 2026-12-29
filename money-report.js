@@ -36,7 +36,7 @@
     const originalPaymentLine=row=>row.originalPaymentAmount&&Math.round(row.originalPaymentAmount*100)!==Math.round(Number(row.amount)*100)?
         'Original payment '+rupees(row.originalPaymentAmount)+' · shown amount reflects active receipts in this payment mode':'';
     const receiptLabel=row=>row.receiptNumbers?.length>1?row.receiptNumbers.length+(row.feeMode==='annual'?' linked original receipts':' linked monthly receipts')+(row.batchReference?' · Payment ref '+row.batchReference:''):row.receipt;
-    const sourceLabel=e=>e.source==='fee'?feeTypes[feeTypeOf(e)]+' receipt':'Manual entry';
+    const sourceLabel=e=>e.formerDueYear?'Former student · Last Year Due receipt':e.source==='fee'?feeTypes[feeTypeOf(e)]+' receipt':'Manual entry';
     const join = (parts) => parts.filter(Boolean).join(' · ');
     const day = (date) =>
         [date.getFullYear(), date.getMonth() + 1, date.getDate()]
@@ -698,7 +698,7 @@
         for(const r of directory){group(r).history.push(r);rememberCategory(r);}
         for(const r of salaries) group({...r,partyType:'staff'});
         for(const e of filtered){
-            if(e.source==='manual'){group(e).items.push(e);rememberCategory(e);}
+            if(e.source==='manual'&&!e.formerDueYear){group(e).items.push(e);rememberCategory(e);}
             const category=e.source==='fee'?(feeTypes[feeTypeOf(e)]+' receipts'):payLabels[e.payKind]||(normalExpense(e)?expenseName(e):clean(e.purpose));
             const label=(viewDirection(e.direction)==='out'?'Paid · ':'Received · ')+category;
             breakdown.set(label,(breakdown.get(label)||0)+Math.round(Number(e.amount)*100));
@@ -814,7 +814,7 @@
             if (isModeFolder() && modeOf(e)!==folder.mode) return false;
             if (isFeeFolder() && feeTypeOf(e)!==folder.feeType) return false;
             if (isExpenseFolder() && !byCategory(e,folder.category)) return false;
-            if (isPersonFolder() && (e.source!=='manual'||key(e)!==key(folder))) return false;
+            if (isPersonFolder() && (e.source!=='manual'||e.formerDueYear||key(e)!==key(folder))) return false;
             if (
                 (source && (source.endsWith('-fee')?feeTypeOf(e)!==source.slice(0,-4):e.source!==source)) ||
                 (cls && classLabel(e) !== cls) ||
@@ -970,6 +970,10 @@
             }).catch(()=>{if(selected===row&&!adjustmentLine(row))trace.textContent='Unable to load month adjustment. Open Fee Management to check.';});
 
         }
+        if(row.formerDueYear){
+            box.append(element('p','Former student, name-only previous-year payment. Current student fees and outstanding balances are not changed.','mr-hint'));
+            const print=element('button','Original receipt','mr-primary');print.type='button';print.onclick=()=>window.rfPrintFormerDue(row.id);box.append(print);
+        }
         if (row.source === 'fee') {
             box.append(
                 element('p', 'This receipt updates automatically. Manage it in Fee Management → '+feeTypes[feeTypeOf(row)]+'.', 'mr-hint'),
@@ -1020,11 +1024,12 @@
             periodModeManual=true;
         }
         // A salary folder or an existing payroll entry defaults to Staff. Student fees always use a roster ID.
-        form.elements.partyType.value = isFeeFolder()&&!row?'student':(selected.partyType==='staff'||selected.payKind||isStaff(folder)) ? 'staff':'other';
+        form.elements.partyType.value = selected.formerDueYear?'former-due':isFeeFolder()&&!row?'student':(selected.partyType==='staff'||selected.payKind||isStaff(folder)) ? 'staff':'other';
         form.elements.feeType.value=isFeeFolder()?folder.feeType:'school';
         form.elements.feeAllocationStart.value='';form.elements.billingMonth.value='';delete form.elements.billingMonth.dataset.feeSession;
-        form.elements.partyType.disabled=isFeeFolder()&&!row;
+        form.elements.partyType.disabled=!!selected.formerDueYear||isFeeFolder()&&!row;
         $('reportMaterialCategory').replaceChildren(new Option('Books','Books'));materialOptions=[{name:'Books',items:[]}];materialVersion++;
+        form.elements.partyType.querySelector('option[value="former-due"]').disabled=!!row&&!row.formerDueYear||isPersonFolder()||isExpenseFolder()&&!!folder.category;
         form.elements.partyType.querySelector('option[value="student"]').disabled = (isPersonFolder()||(isExpenseFolder()&&!!folder.category))||!!(row && (row.direction !== 'in' || row.payKind));
         $('reportStudentClass').value = '';
         $('reportStudent').replaceChildren(new Option('Select student',''));
@@ -1133,12 +1138,14 @@
     }
     $('reportMaterialCategory').onchange=()=>{form.elements.materialItem.value='';syncReportMaterials();};
     form.elements.paymentComponent.onchange=syncType;
-    form.elements.feeType.onchange=()=>{if(priorDueMode()||pickerWasPrior||pickerLoading){void loadStudents();}else{syncType();fillStudents();}if(form.elements.feeType.value==='material')loadMaterialOptions();};
+    form.elements.feeType.onchange=()=>{if(form.elements.feeType.value==='former-due'){form.elements.partyType.value='former-due';pickerVersion++;pickerLoading=false;syncType();return;}if(priorDueMode()||pickerWasPrior||pickerLoading){void loadStudents();}else{syncType();fillStudents();}if(form.elements.feeType.value==='material')loadMaterialOptions();};
     form.elements.partyType.onchange=()=>{
         if(form.elements.partyType.value==='staff'&&!form.elements.payKind.value&&viewDirection(form.elements.direction.value)==='out') {
             form.elements.payKind.value='salary';
             if(!selected?.source) syncDateToPeriod();
         } else if(form.elements.partyType.value==='other') form.elements.payKind.value='';
+        if(form.elements.partyType.value!=='former-due'&&!selected?.formerDueYear&&form.elements.purpose.value==='Last Year Due')form.elements.purpose.value='';
+        if(form.elements.feeType.value==='former-due'&&form.elements.partyType.value==='student')form.elements.feeType.value='last-year-due';
         syncType();syncReportStaff(!selected?.source&&!isPersonFolder());
         if(form.elements.partyType.value==='student') loadStudents();
         else{pickerVersion++;pickerLoading=false;oldDueData=null;studentRoster=[];}
@@ -1200,8 +1207,29 @@
             finally{if(receiptWindow&&!receiptCommitted&&!receiptWindow.closed)receiptWindow.close();clearTimeout(timer);buttons.forEach(b=>b.disabled=false);saving=false;}
         })();
     }
+    async function saveFormerDue(){
+        if(saving)return;
+        const f=form.elements,existing=!!selected.formerDueYear;
+        const values={partyType:'former-due',direction:'in',purpose:'Last Year Due',name:f.name.value.trim(),amount:f.amount.value,date:f.date.value,time:f.time.value,mode:f.mode.value,reference:f.reference.value,notes:f.notes.value,className:existing?selected.className||'':'',id:selected.id,version:selected.version};
+        if(!values.name||!(Number(values.amount)>0))return showError('Enter the former student’s name and amount received.');
+        if(!existing&&entries.some(r=>r.formerDueYear&&clean(r.name).toLowerCase()===clean(values.name).toLowerCase()&&r.date===values.date&&Number(r.amount)===Number(values.amount))&&!confirm('A similar previous-year payment already exists. Record a separate actual payment?'))return;
+        saving=true;const buttons=dialog.querySelectorAll('button');buttons.forEach(b=>b.disabled=true);$('reportError').hidden=true;
+        const receiptWindow=window.open('','_blank','width=760,height=800');if(receiptWindow)receiptWindow.document.body.textContent='Saving payment…';
+        let committed=false;
+        try{
+            const data=await window.rfFeeRequest(endpoint+(existing?'/'+selected.id:''),{method:existing?'PUT':'POST',headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken'),'Content-Type':'application/json'},body:JSON.stringify(values)},{idempotent:!existing,onRetry:()=>showError('Reconnecting without creating a duplicate receipt…')});
+            if(!data.success||!data.entry)throw Error('Could not confirm the receipt. Refresh and check View Report.');
+            committed=true;dialog.close();if(receiptWindow)window.rfPrintFormerDue(data.entry.id,receiptWindow);
+            folder=null;for(const id of filters)$(id).value='';
+            if($('reportPeriod').value!=='all'&&(values.date<$('reportFrom').value||values.date>$('reportTo').value)){$('reportPeriod').value='custom';$('reportFrom').value=$('reportTo').value=values.date;}
+            window.dispatchEvent(new Event('resultForge:activity-updated'));await load();
+            alert('Former student Last Year Due payment saved for '+data.entry.formerDueYear+'.');
+        }catch(err){showError(err.message||'Could not confirm this receipt. Refresh before retrying.');}
+        finally{if(receiptWindow&&!committed&&!receiptWindow.closed)receiptWindow.close();buttons.forEach(b=>b.disabled=false);saving=false;}
+    }
     async function save(remove) {
         if (saving || selected.source === 'fee') return;
+        if(!remove&&form.elements.partyType.value==='former-due')return saveFormerDue();
         const values = remove ? {} : Object.fromEntries(new FormData(form));if(!remove)values.legacyFolder=legacyStaffFolder()&&!values.registeredStaffId;
         if(!remove&&form.elements.partyType.value==='student') return saveStudentFee({...values,partyType:'student',feeType:form.elements.feeType.value});
         if(!remove) {
@@ -1309,6 +1337,7 @@
     $('reportCancel').onclick = () => details(selected);
     $('reportRemove').onclick = () => save(true);
     function syncType() {
+        const former=form.elements.partyType.value==='former-due';
         const student=form.elements.partyType.value==='student';
         const expenseFolder=isExpenseFolder();
         const categoryFolder=expenseFolder&&!!folder.category;
@@ -1351,6 +1380,18 @@
         syncModeForm();
         $('reportStudent').required=student;
         $('reportStudent').disabled=!student||pickerLoading;
+        if(former){
+            $('reportStudentPicker').hidden=true;form.elements.direction.value='in';form.elements.payKind.value='';form.elements.staffRef.value='';syncPayPeriod(false);syncReportStaff(false);syncOtherFolder();
+            for(const id of ['reportDirectionFields','reportPayKindLabel','reportPurposeLabel','reportClassLabel','reportStaffRefLabel','reportStaffPickerLabel','reportStaffHint','reportExistingPersonLabel','reportSchoolPartyLabel','reportPersonFolderHint','payPeriodLabel','payPeriodModeLabel'])$(id).hidden=true;
+            for(const field of ['purpose','className','staffRef','payKind','period','payPeriodMode','payWorkDate'])form.elements[field].required=false;
+            form.elements.name.required=true;form.elements.name.disabled=false;
+            form.elements.purpose.value='Last Year Due';form.elements.purpose.disabled=true;
+            form.elements.period.disabled=true;form.elements.staffRef.disabled=true;form.elements.payKind.disabled=true;
+            $('reportTransferFields').hidden=false;$('reportNameLabel').hidden=false;$('reportParty').textContent='Former student name';
+            $('reportManualHint').hidden=false;const year=selected?.formerDueYear||((window.rfCalendar.startYear()-1)+'-'+window.rfCalendar.startYear());
+            $('reportManualHint').textContent='Previous session '+year+' · Enter the name and actual payment. No new student or outstanding balance is created.';
+            form.elements.date.min=window.rfCalendar.startDate(Number(year.slice(0,4)));return;
+        }
         if(student){
             syncReportStaff(false);form.elements.direction.value='in';
             form.elements.name.required=form.elements.purpose.required=false;
@@ -1464,7 +1505,7 @@
     // Match known staff automatically, while keeping an explicit General entry available for reimbursements.
     form.elements.name.addEventListener('change',()=>{
         if(form.elements.partyType.value==='other'){syncOtherFolder({apply:true});return;}
-        if(selected?.source||isPersonFolder()||form.elements.partyType.value==='student')return;
+        if(selected?.source||isPersonFolder()||['student','former-due'].includes(form.elements.partyType.value))return;
         const current={name:form.elements.name.value,staffRef:form.elements.staffRef.value};const matches=activeNameMatches(current.name);
         if((isStaff(current)||matches.length===1)&&form.elements.partyType.value!=='staff'){
             form.elements.partyType.value='staff';

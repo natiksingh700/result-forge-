@@ -1,7 +1,7 @@
 (() => {
 'use strict';
 const $=id=>document.getElementById(id),panel=$('rfPortalAdmin'),dialog=$('rfPortalDialog'),body=$('rfPortalDialogBody');
-let snapshot=null,requesting=false,accountRole="student",assignmentSnapshot=null,assignmentSerial=0;
+let snapshot=null,snapshotAccount='',requesting=false,accountRole="student",assignmentSnapshot=null,assignmentSerial=0;
 const element=(tag,value,cls)=>{const e=document.createElement(tag);if(value!==undefined)e.textContent=value;if(cls)e.className=cls;return e;};
 function button(label,handler){const e=element('button',label,'btn-secondary');e.type='button';e.onclick=handler;return e;}
 async function api(path='',method='GET',payload){const token=sessionStorage.getItem('authToken');const r=await fetch('/api/portal-admin'+path,{method,cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:payload===undefined?undefined:JSON.stringify(payload)});const result=await r.json();if(!r.ok)throw Object.assign(Error(result.error||'Portal operation failed.'),{status:r.status});return result;}
@@ -21,7 +21,9 @@ async function copyCredential(value,feedback,source=null){
  }catch{if(temp)temp.remove();feedback.textContent='Copy manually: touch and hold the credential text.';}
 }
 function message(t){$('rfPortalAdminStatus').textContent=t;}
-async function refresh(){if(!panel.open)return;message('Loading school portal settings…');try{snapshot=await api();render();message(snapshot.demo?'Shared demo is read-only.':'School portal settings · '+snapshot.year);}catch(e){message(e.message);}}
+const schoolAccount=()=>String(sessionStorage.getItem('currentUser')||'').trim().toLowerCase();
+let snapshotSerial=0;
+async function refresh(){if(!panel.open)return;const account=schoolAccount(),serial=++snapshotSerial;message('Loading school portal settings…');try{const fresh=await api();if(serial!==snapshotSerial||account!==schoolAccount()||fresh.schoolEmail!==account)return;snapshot=fresh;snapshotAccount=account;render();message(snapshot.demo?'Shared demo is read-only.':'School portal settings · '+snapshot.year);}catch(e){if(serial===snapshotSerial&&schoolAccount()===account)message(e.message);}}
 function refreshRows(role){if(role==='staff'&&window.switchStaffSection){/* staff directory refreshes on navigation and background sync */}if(panel.open)refresh();}
 window.RFPortalCredential=async(role,id,action,name)=>{
  if(requesting)return;if(action==='reset'&&!confirm('Reset '+name+'’s password? Existing password and sessions will stop working.'))return;
@@ -70,13 +72,40 @@ const regenStorageKey=()=> 'rf.staff.regenerate.'+String(sessionStorage.currentU
 const pendingRegeneration=()=>{try{return sessionStorage.getItem(regenStorageKey())||'';}catch{return '';}};
 function storeRegeneration(value){try{if(value)sessionStorage.setItem(regenStorageKey(),value);else sessionStorage.removeItem(regenStorageKey());}catch{}}
 function syncStaffBulkButtons(){
- const locked=!snapshot||!!snapshot.demo||requesting||(snapshot.locked||[]).includes('staff_portal');
+ const locked=!snapshot||snapshotAccount!==schoolAccount()||!!snapshot.demo||requesting||(snapshot.locked||[]).includes('staff_portal');
  const resume=!!pendingRegeneration();bulkStaffButton.disabled=locked||resume;regenerateStaffButton.disabled=locked;
  regenerateStaffButton.textContent=resume?'Resume Password Regeneration':'Regenerate All Passwords';
 }
 function viewReadyPasswords(){dialog.close();chooseAccounts('staff');accountSearch.value='';renderAccounts();const ready=$('rfPortalStaff').querySelector('button');ready?.focus();}
+function assertStaffAccount(expected){
+ const current=schoolAccount();
+ if(!current||current!==expected)throw Object.assign(Error(current?'School account changed. Return to the original school to continue.':'School session ended. Sign back in to the same school to continue.'),{accountChanged:true});
+}
+async function staffBatch(expected,payload){
+ assertStaffAccount(expected);
+ const request={...payload,expectedSchool:expected},sentToken=sessionStorage.getItem('authToken');
+ let result;
+ try{result=await api('/staff-passwords/bulk','POST',request);}
+ catch(e){
+  if(e.status!==401)throw e;
+  assertStaffAccount(expected);
+  // A normal bearer refresh is not a school change. Retry the exact same
+  // cursor/operation after a refresh, only if still authenticated to this school.
+  const latest=sessionStorage.getItem('authToken');
+  if(!latest||latest===sentToken){
+   let renewed=false;try{renewed=await window.rfResumeAdminSession?.();}catch{}
+   assertStaffAccount(expected);
+   if(!renewed)throw Error('School session expired. Sign back in to the same school to continue.');
+  }
+  assertStaffAccount(expected);
+  result=await api('/staff-passwords/bulk','POST',request);
+ }
+ assertStaffAccount(expected);return result;
+}
 async function bulkStaff(regenerate=false){
+ const account=schoolAccount();
  if(requesting||!snapshot||snapshot.demo||(snapshot.locked||[]).includes('staff_portal'))return;
+ if(!account||snapshotAccount!==account){void refresh();return;}
  let operationId=regenerate?pendingRegeneration():'';
  if(!regenerate&&pendingRegeneration())return;
  // Resuming the exact operation is safe. A new regeneration always requires
@@ -90,19 +119,18 @@ async function bulkStaff(regenerate=false){
  modalBody.classList.add('rf-staff-bulk-body');progress.setAttribute('role','status');modalBody.append(progress,note);$('rfPortalDialogClose').disabled=true;
  const onCancel=e=>e.preventDefault();dialog.addEventListener('cancel',onCancel);
  const totals={generated:0,reset:0,pending:0,disabled:0,processed:0};
- const token=sessionStorage.getItem('authToken'),storageKey=regenStorageKey();
- let after='',failed=false,superseded=false;
+ const storageKey=regenStorageKey();
+ let after='',failed=false,superseded=false,accountChanged=false;
  try{
   do{
-   if(token!==sessionStorage.getItem('authToken'))throw Error('School login changed. Sign back in to continue.');
-   const result=await api('/staff-passwords/bulk','POST',regenerate?{after,mode:'regenerate',operationId,confirm:true}:{after});
+   const result=await staffBatch(account,regenerate?{after,mode:'regenerate',operationId,confirm:true}:{after});
    for(const k of Object.keys(totals))totals[k]+=Number(result[k])||0;
    progress.textContent='Processed '+totals.processed+' staff · '+(totals.generated+totals.reset)+' passwords updated';
    after=result.next;
   }while(after);
  }catch(e){
-  failed=true;superseded=regenerate&&e.status===409&&/superseded/i.test(e.message);
-  note.textContent=e.message+(regenerate?(superseded?' Review Staff Login Accounts before starting a fresh operation.':' Choose Resume Password Regeneration to safely finish this operation without regenerating completed batches again.'):' Refresh before trying again. Unrevealed temporary passwords will be preserved.');
+  failed=true;superseded=regenerate&&e.status===409&&/superseded/i.test(e.message);accountChanged=!!e.accountChanged||schoolAccount()!==account||e.status===409&&/school account changed/i.test(e.message);
+  note.textContent=e.message+(regenerate?(accountChanged?' Return to the same school and use Resume Password Regeneration. Saved batches will not be repeated.':superseded?' Review Staff Login Accounts before starting a fresh operation.':' Choose Resume Password Regeneration to safely finish this operation without regenerating completed batches again.'):' Refresh before trying again. Unrevealed temporary passwords will be preserved.');
  }finally{
   if(regenerate&&(!failed||superseded))try{if(sessionStorage.getItem(storageKey)===operationId)sessionStorage.removeItem(storageKey);}catch{}
   progress.textContent=(failed?'Partially completed':'Completed')+' · '+totals.processed+' staff checked';
@@ -113,7 +141,7 @@ async function bulkStaff(regenerate=false){
    const ready=totals.generated+totals.reset+totals.pending;
    note.textContent=ready?(totals.generated+totals.reset===0?'Success: '+ready+' active staff password(s) are already ready. Nothing needed to change. ':ready+' staff roll-number temporary password(s) ready. ')+'The temporary password is the staff member’s own 12-digit roll number. Use Reveal password next to each staff member to copy it and share privately. Staff must change it at first sign-in.':'No active staff passwords needed generation. Disabled logins were left unchanged.';
    actions.append(button('View Staff Passwords',viewReadyPasswords));
-  }else if(regenerate&&!superseded)actions.append(button('Resume Password Regeneration',()=>bulkStaff(true)));
+  }else if(regenerate&&!superseded&&!accountChanged)actions.append(button('Resume Password Regeneration',()=>bulkStaff(true)));
   if(actions.childElementCount)modalBody.append(actions);
   dialog.removeEventListener('cancel',onCancel);$('rfPortalDialogClose').disabled=false;requesting=false;syncStaffBulkButtons();
   refreshRows('staff');
