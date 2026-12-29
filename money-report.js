@@ -32,10 +32,10 @@
         return [...groups.values()].sort((a,b)=>(a.component==='late_fee'?0:1)-(b.component==='late_fee'?0:1)||String(a.month).localeCompare(String(b.month))).map(p=>
             (p.component==='late_fee'?'Late fee'+(p.month?' ('+feeMonthLabel(p.month)+')':''):feeMonthLabel(p.month))+': '+rupees(p.amount/100)+(p.unallocated?' (credit '+rupees(p.unallocated/100)+')':'')).join(' · ');
     }
-    const adjustmentLine=row=>allocationText(row)?'Fee month adjustment: '+allocationText(row):'';
+    const adjustmentLine=row=>row.feeMode==='annual'&&row.annualBreakdown?'Annual fee: '+rupees(row.annualBreakdown.regular)+' · Late fee: '+rupees(row.annualBreakdown.late):allocationText(row)?'Fee month adjustment: '+allocationText(row):'';
     const originalPaymentLine=row=>row.originalPaymentAmount&&Math.round(row.originalPaymentAmount*100)!==Math.round(Number(row.amount)*100)?
         'Original payment '+rupees(row.originalPaymentAmount)+' · shown amount reflects active receipts in this payment mode':'';
-    const receiptLabel=row=>row.receiptNumbers?.length>1?row.receiptNumbers.length+' linked monthly receipts'+(row.batchReference?' · Payment ref '+row.batchReference:''):row.receipt;
+    const receiptLabel=row=>row.receiptNumbers?.length>1?row.receiptNumbers.length+(row.feeMode==='annual'?' linked original receipts':' linked monthly receipts')+(row.batchReference?' · Payment ref '+row.batchReference:''):row.receipt;
     const sourceLabel=e=>e.source==='fee'?feeTypes[feeTypeOf(e)]+' receipt':'Manual entry';
     const join = (parts) => parts.filter(Boolean).join(' · ');
     const day = (date) =>
@@ -1338,7 +1338,7 @@
             form.elements.feeAllocationStart.max=String(start);
             const chosen=allocation&&form.elements.feeAllocationStart.value?Number(form.elements.feeAllocationStart.value):start;
             const annual=regular&&window.rfCalendar.feeMode(chosen)==='annual';
-            if(annual){$('reportRegularComponentLabel').hidden=true;form.elements.paymentComponent.value='regular';form.elements.paymentComponent.disabled=true;$('reportFeeMonthLabel').hidden=true;form.elements.billingMonth.disabled=true;form.elements.billingMonth.required=false;}
+            if(annual){$('reportFeeMonthLabel').hidden=true;form.elements.billingMonth.disabled=true;form.elements.billingMonth.required=false;}
             if(paymentMonth&&!annual&&date&&Number.isInteger(chosen)){const select=form.elements.billingMonth,prior=select.value,options=window.rfCalendar.months(chosen);const sameSession=select.dataset.feeSession===String(chosen);select.replaceChildren(...(chosen<start?[new Option('Late Receipts (no specific fee month)','')]:[]),new Option('Auto allocate · oldest unpaid first for multiple months','auto'),...options.map(m=>new Option(new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}),m)));select.required=chosen>=start;select.value=sameSession&&(prior==='auto'||options.includes(prior)||chosen<start&&prior==='')?prior:chosen<start?'':'auto';select.dataset.feeSession=String(chosen);}
             $('reportStudentYear').textContent=date?(annual?'Annual fee session (no month split): ':'Fee allocation: ')+chosen+'-'+(chosen+1)+(chosen<start?' (late receipt; cash report uses actual payment date)':' (receipt session)'):'Choose a payment date';
             if(converting) $('reportStudentYear').textContent+=' · Convert original entry without changing its amount or date.';
@@ -1493,7 +1493,7 @@
             for(const r of payments){
                 const card=element('div',undefined,'mr-entry'),info=element('span');
                 info.append(element('b',join([r.name,r.className,r.purpose])),element('small',join(['Paid '+dateLabel(r.date),r.mode,receiptLabel(r)])),
-                    element('small',r.feeMode==='annual'?'Annual fee · no split':adjustmentLine(r)),element('small',r.feeMode==='annual'?'Received in '+feeMonthLabel(month)+': '+rupees(r.amount):'Allocated to '+feeMonthLabel(month)+': '+rupees(r.monthAllocatedAmount)));
+                    element('small',adjustmentLine(r)),element('small',r.feeMode==='annual'?'Received in '+feeMonthLabel(month)+': '+rupees(r.amount):'Allocated to '+feeMonthLabel(month)+': '+rupees(r.monthAllocatedAmount)));
                 if(originalPaymentLine(r))info.append(element('small',originalPaymentLine(r)));
                 card.append(info,element('strong',rupees(r.amount),'mr-in'));rows.append(card);
             }

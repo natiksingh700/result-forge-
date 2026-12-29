@@ -27,9 +27,27 @@ CREATE TABLE IF NOT EXISTS regular_class_late_fee_rules(
 `;
 function calculate({year,base,admission=0,admissionDate,admissionFirst=false,rules=[],payments=[],discounts=[],legacyDiscount=0,today=indiaDay()}){
  if(require('./school-calendar').annual(year)){
-  const gross=cents(base)+cents(admission),discount=Math.min(gross,Math.max(0,cents(legacyDiscount)+discounts.reduce((n,d)=>n+cents(d.amount),0)));
-  const paid=payments.filter(p=>(p.payment_component||p.paymentComponent)!=='late_fee'&&String(p.date||p.payment_date).slice(0,10)<=today).reduce((n,p)=>n+cents(p.amount),0);
-  return {total:0,paid:0,due:0,months:[],rules:[],annual:{fee:gross/100,discount:discount/100,net:(gross-discount)/100,paid:paid/100,due:Math.max(0,gross-discount-paid)/100,credit:Math.max(0,paid-gross+discount)/100}};
+  const gross=cents(base)+cents(admission),eligible=sessionMonths(year).filter(m=>!admissionDate||m>=String(admissionDate).slice(0,7)),calendarMonths=sessionMonths(year);
+  const valid=payments.map(p=>({date:String(p.date||p.payment_date||'').slice(0,10),amount:cents(p.amount),late:(p.payment_component||p.paymentComponent)==='late_fee'||p.item==='Late Fee'})).filter(p=>p.date<=today&&p.amount>0);
+  const sum=(list,late)=>list.filter(p=>p.late===late).reduce((n,p)=>n+p.amount,0);
+  const discountAt=month=>Math.min(gross,Math.max(0,cents(legacyDiscount)+discounts.filter(d=>!month||calendarMonths.find(m=>m.slice(5)===String(d.month).slice(-2))<=month).reduce((n,d)=>n+cents(d.amount),0)));
+  const discount=discountAt(),paid=sum(valid,false),latePaid=sum(valid,true),net=gross-discount,sorted=[...rules].sort((a,b)=>a.effective_month.localeCompare(b.effective_month));
+  let penalty=0;
+  const months=eligible.map(month=>{
+   const [y,m]=month.split('-').map(Number),cutoff=month+'-'+String(new Date(Date.UTC(y,m,0)).getUTCDate()).padStart(2,'0');
+   const rule=sorted.find(r=>r.scope==='month'&&r.effective_month===month)||[...sorted].reverse().find(r=>r.scope!=='month'&&r.effective_month<=month);
+   const at=valid.filter(p=>p.date<=cutoff),received=at.filter(p=>p.date.slice(0,7)===month).reduce((n,p)=>n+p.amount,0);
+   const dueAt=Math.max(0,gross-discountAt(month)-sum(at,false)-Math.max(0,sum(at,true)-penalty));
+   // ANY actual school-fee receipt in the month satisfies that month's
+   // payment requirement, whatever its amount or original allocation.
+   const charge=rule&&today>cutoff&&dueAt>0&&received===0?cents(rule.amount):0;
+   penalty+=charge;
+   return {month,due_date:cutoff,configured:!!rule,rate:rule?Number(rule.amount):0,rule_scope:rule?.scope,late_fee:charge/100,unpaid_at_cutoff:dueAt/100,regular_received:received/100,annual:true};
+  });
+  let penaltyCredit=latePaid+Math.max(0,paid-net);
+  for(const m of months){const used=Math.min(penaltyCredit,cents(m.late_fee));penaltyCredit-=used;m.late_paid=used/100;m.late_due=(cents(m.late_fee)-used)/100;}
+  const lateCredit=Math.max(0,latePaid-penalty),due=Math.max(0,net-paid-lateCredit),lateDue=Math.max(0,penalty-latePaid-Math.max(0,paid-net));
+  return {total:penalty/100,paid:latePaid/100,due:lateDue/100,months,rules,annual:{fee:gross/100,discount:discount/100,net:net/100,paid:paid/100,due:due/100,late_credit_applied:Math.min(lateCredit,Math.max(0,net-paid))/100,credit:Math.max(0,paid+latePaid-net-penalty)/100,total_due:(due+lateDue)/100}};
  }
  const latePaid=payments.filter(p=>(p.payment_component||p.paymentComponent)==='late_fee'&&String(p.date||p.payment_date).slice(0,10)<=today).reduce((n,p)=>n+cents(p.amount),0);
  if(cents(base)+cents(admission)<=0)return {total:0,paid:latePaid/100,due:0,months:[],rules};
@@ -92,7 +110,6 @@ async function rulesFor(c,email,sid=null,year=null){
 }
 async function classData(c,email,year,students){
  if(year==null)return;
- const annual=require('./school-calendar').annual(year);
  const [rules,policies]=await Promise.all([rulesFor(c,email,null,year),classPolicies(c,email,year)]);
  const ids=[...new Set(rules.map(r=>r.student_id))],discountIds=[...new Set([...ids,...students.filter(s=>s.admission_date&&year===s.start_year).map(s=>s.student_id)])];
  const [receipts,discounts,settings]=await Promise.all([
@@ -107,12 +124,10 @@ async function classData(c,email,year,students){
   const info=year===s.start_year&&!s.completed?academic.feeForProfile(s.current_class,JSON.parse(s.fee_data||'{}'),settings.rows[0]?.payload||{},s.admission_year===s.start_year,{year,admissionDate:s.admission_date,recordedDiscount:(dm.get(s.student_id)||[]).reduce((n,d)=>n+cents(d.amount),0)/100,hasLedger:s.has_ledger}):h;
   const opening=openingAmount(s.opening_balance_total,s.opening_balance_manual,info);s.opening_balance_total=opening.amount;s.opening_balance_automatic=opening.automatic;s.admission_proration=opening.automatic&&info?.eligibleMonths!=null?info:null;
   s.legacy_applied=!s.has_ledger?Number(info?.discount||0):0;
-  if(annual){s.late_fee=0;s.late_fee_due=0;s.late_fee_months=[];s.late_fee_rules=[];continue;}
   if(!rm.has(s.student_id))continue;
   const calc=calculate({year,base:opening.automatic?info?.base:opening.amount,admission:opening.automatic?info?.admission:0,admissionFirst:opening.automatic&&!!info?.prorated,admissionDate:s.admission_date,rules:rm.get(s.student_id),payments:pm.get(s.student_id),discounts:dm.get(s.student_id),legacyDiscount:s.has_ledger?0:info?.discount});
   s.late_fee=calc.total;s.late_fee_paid=calc.paid;s.late_fee_due=calc.due;s.late_fee_months=calc.months;s.late_fee_rules=calc.rules;
  }
- if(annual)return [];
  return [...new Set(policies.map(p=>p.class_key))].flatMap(key=>policiesForYear(policies,key,year));
 }
 // Cash paid for the penalty must not count as tuition or prevent another
@@ -145,7 +160,6 @@ function install(route,audit){
  route('put','fee-ledger/late-fee-rules',async(c,email,body,req)=>{
   const school=require('./school-data'),bad=(message,status=400)=>Object.assign(new Error(message),{status});
   const year=Number(body.year),due=31,amount=Number(body.amount),classKey=body.classKey==null?null:academic.normalizeClass(body.classKey),fullSession=body.fullSession===true;
-  if(require('./school-calendar').annual(year))throw bad('Annual fee mode has no monthly late fee.');
   const month=fullSession&&Number.isInteger(year)?sessionMonths(year)[0]:String(body.effectiveMonth||'');
   const monthOnly=body.monthOnly===true;
   let ids=body.studentIds;

@@ -90,7 +90,7 @@ window.rfStaffFees=async(api,member)=>{
    q.oninput=show;show();
   }
   if(canAct('receive')){
-   const receive=details('Receive payment'),{wrap,student}=studentChooser(t==='transport'),amount=input('Amount in rupees',{inputMode:'decimal'}),mode=modes(),component=select(config.regularFeeMode==='annual'?[['Annual school fee','regular']]:[['School fee (automatic allocation)','regular'],['Late fee','late_fee']]);
+   const receive=details('Receive payment'),{wrap,student}=studentChooser(t==='transport'),amount=input('Amount in rupees',{inputMode:'decimal'}),mode=modes(),component=select(config.regularFeeMode==='annual'?[['Annual school fee (late fee deducted first)','regular'],['Late fee only','late_fee']]:[['School fee (automatic allocation)','regular'],['Late fee','late_fee']]);
    let key=crypto.randomUUID();
    const submit=button('Record payment',async()=>{
     if(!student.value||!(Number(amount.value)>0)||!confirm('Record '+money(amount.value)+' for '+student.selectedOptions[0].text+' · '+mode.value+'?'))return;
@@ -98,7 +98,7 @@ window.rfStaffFees=async(api,member)=>{
     try{const r=await run(pre+'receive',{id:student.value,amount:amount.value,mode:mode.value,key,component:t==='transport'?'regular':component.value});
      key=crypto.randomUUID();amount.value='';alert(r.name+' · '+money(r.amount)+' received · '+(r.receipts?.length||1)+' receipt(s). View history for late fee and month allocations.');if(list.childElementCount)await history();
     }catch(e){alert(e.message);}finally{submit.disabled=false;}
-   });receive.append(wrap,field('Amount',amount),field('Payment mode',mode));if(t==='school'&&config.regularFeeMode!=='annual')receive.append(field('Fee category',component));receive.append(submit);section.append(receive);
+   });receive.append(wrap,field('Amount',amount),field('Payment mode',mode));if(t==='school')receive.append(field('Fee category',component));receive.append(submit);section.append(receive);
   }
   for(const action of ['discount'])if(canAct(action)){
    const form=details(config.labels[pre+action]),{wrap,student}=studentChooser(t==='transport'),amount=input('Amount in rupees',{inputMode:'decimal'}),reason=input('Required explanation'),month=select((t==='school'&&config.regularFeeMode==='annual'?config.months.slice(0,1):config.months).map(m=>[new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}),m.slice(5)]));

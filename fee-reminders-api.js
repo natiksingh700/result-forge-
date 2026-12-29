@@ -44,7 +44,7 @@ const oneLine=s=>String(s||'').replace(/[\r\n\t]+/g,' ').replace(/\s+/g,' ').tri
 function summaryAmounts(regularYears,transportYears,extras,today,enabledLocks=new Set()){
  const month=today.slice(0,7),result={};
  const put=(key,n)=>{if(n>0)result[key]=n;};
- if(!enabledLocks.has('regular_fee')){let r=0,l=0;for(const year of regularYears){if(year.annual)r+=cents(year.annual.due);else for(const m of year.months||[])if(m.month<=month){r+=cents(m.regular_due);l+=cents(m.late_due);}}put('Regular fee',r);put('Late fee',l);}
+ if(!enabledLocks.has('regular_fee')){let r=0,l=0;for(const year of regularYears){if(year.annual){r+=cents(year.annual.due);l+=cents(year.due);}else for(const m of year.months||[])if(m.month<=month){r+=cents(m.regular_due);l+=cents(m.late_due);}}put('Regular fee',r);put('Late fee',l);}
  if(!enabledLocks.has('transport_fee')){let t=0;for(const year of transportYears)for(const m of year.months||[])if(m.month<=month&&m.configured&&m.due!==null)t+=cents(m.due);put('Transport fee',t);}
  for(const {name,amount,lock,due} of extras)if(!enabledLocks.has(lock)&&due&&due<=today)put(name,(result[name]||0)+cents(amount));
  return result;

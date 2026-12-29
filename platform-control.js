@@ -116,15 +116,8 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  FROM users u LEFT JOIN user_settings s ON lower(s.email)=lower(u.email) LEFT JOIN rf_school_access_policy p ON p.user_email=lower(u.email) WHERE lower(u.email)<>'demo@school.com' ORDER BY name,email`);res.json({features,schools:r.rows.map(whiteLabel.ownerSummary),plans:await platformAccess.plans(pool)});}));
  app.put('/api/platform-control/fee-mode',wrap(async(req,res)=>{await authorize(req);const {email,schoolId,mode,effective}=req.body||{};if(!['monthly','annual'].includes(mode)||!['current','next'].includes(effective))throw fail('Choose a fee mode and effective session.');
   const result=await platformAccess.txn(pool,async c=>{const school=await platformAccess.target(c,email,schoolId),calendar=require('./school-calendar'),m=await calendar.read(c,school),current=calendar.startYear(require('./school-data').todayInIndia(),m),year=current+(effective==='next'?1:0),modes=await calendar.readModes(c,school),old=calendar.feeMode(year,modes);
-   if(old!==mode&&year===current){
-    // Never reinterpret an existing charge, allocation, discount, archive or late-fee policy.
-    const recorded=(await c.query(`SELECT EXISTS(SELECT 1 FROM fee_ledger_payments WHERE user_email=$1 AND left(academic_year,4)=$2::text)
-      OR EXISTS(SELECT 1 FROM fee_ledger_month_discounts WHERE user_email=$1 AND left(academic_year,4)=$2::text)
-      OR EXISTS(SELECT 1 FROM rf_receipt_archive WHERE user_email=$1 AND kind='school' AND left(academic_year,4)=$2::text)
-      OR EXISTS(SELECT 1 FROM regular_late_fee_rules WHERE user_email=$1 AND start_year=$2::int)
-      OR EXISTS(SELECT 1 FROM regular_class_late_fee_rules WHERE user_email=$1 AND start_year<=$2::int AND amount>0) AS recorded`,[school,year])).rows[0].recorded;
-    if(recorded)throw fail('This session already has fee records or late fee rules. Choose Next academic session to preserve every existing receipt and allocation.',409);
-   }
+   // Mode is a calculation/display policy. Keep all canonical receipt, discount
+   // and prior allocation records intact, even when the current session changes.
    if(old!==mode){modes[String(year)]=mode;await c.query("INSERT INTO user_settings(email,regular_fee_modes) VALUES($1,$2::jsonb) ON CONFLICT(email) DO UPDATE SET regular_fee_modes=excluded.regular_fee_modes",[school,JSON.stringify(modes)]);await c.query("INSERT INTO rf_platform_lock_history(user_email,feature,locked) VALUES($1,$2,false)",[school,'regular_fee_'+mode+'_'+year]);}
    // Selecting this mode explicitly unlocks Regular Fee, leaving other feature locks alone.
    const unlocked=await c.query("DELETE FROM rf_school_feature_locks WHERE user_email=$1 AND feature='regular_fee'",[school]);if(unlocked.rowCount)await c.query("INSERT INTO rf_platform_lock_history(user_email,feature,locked) VALUES($1,'regular_fee',false)",[school]);
@@ -202,6 +195,6 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   res.json(await schoolDeletion.purge(pool,target,schoolId));
  }));
  app.get('/api/platform-control/history',wrap(async(req,res)=>{await authorize(req);res.json({history:(await pool.query('SELECT user_email,feature,locked,changed_at FROM rf_platform_lock_history ORDER BY id DESC LIMIT 200')).rows,limitHistory:(await pool.query('SELECT user_email,previous_limit,student_limit,changed_at FROM rf_school_student_limit_history ORDER BY id DESC LIMIT 200')).rows,staffLimitHistory:(await pool.query('SELECT user_email,previous_limit,staff_limit,changed_at FROM rf_school_staff_limit_history ORDER BY id DESC LIMIT 200')).rows,accessHistory:(await pool.query('SELECT user_email,action,details,changed_at FROM rf_school_access_history ORDER BY id DESC LIMIT 200')).rows});}));
- app.get('/api/feature-access',requireAuth,async(req,res)=>{try{await dbReady;res.set('Cache-Control','no-store').json({locked:[...await locks(pool,req.user.email)],quota:await studentQuota.usage(pool,req.user.email),staffQuota:await staffQuota.usage(pool,req.user.email),access:await platformAccess.status(pool,req.user.email)});}catch(e){res.status(503).json({error:'Feature access could not be checked.'});}});
+ app.get('/api/feature-access',requireAuth,async(req,res)=>{try{await dbReady;res.set('Cache-Control','no-store').json({locked:[...await locks(pool,req.user.email)],feeModes:require('./school-calendar').feeModes(),quota:await studentQuota.usage(pool,req.user.email),staffQuota:await staffQuota.usage(pool,req.user.email),access:await platformAccess.status(pool,req.user.email)});}catch(e){res.status(503).json({error:'Feature access could not be checked.'});}});
 }
 module.exports={features,feeFeatures,schema,locks,assertUnlocked,adminFeature,memberFeature,roleFeature,lockedError,checkSchoolRecordChange,install};

@@ -29,7 +29,7 @@ function groupPayments(rows) {
             if (!item.originalPaymentAmount && batch && cents(batch.total)>0) item.originalPaymentAmount=Number(batch.total);
         }
         if (row.receipt) item.receiptNumbers.push(row.receipt);
-        if(kind==='school'&&require('./school-calendar').annual(row.year)){item.feeMode='annual';continue;}
+        if(kind==='school'&&require('./school-calendar').annual(row.year)){item.feeMode='annual';item.annualBreakdown||={regular:0,late:0};const key=row.purpose==='Late fee'?'late':'regular';item.annualBreakdown[key]=(cents(item.annualBreakdown[key])+cents(row.amount))/100;continue;}
         const late = row.purpose === 'Late fee';
         const fine = late && Array.isArray(batch?.lateMonths) && batch.lateMonths.length &&
             batch.lateMonths.reduce((n,p)=>n+cents(p.amount),0) === cents(row.amount);

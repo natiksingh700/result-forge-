@@ -58,7 +58,7 @@ function render(doc,container,record,version,allocation,duplicate){
   summary.append(text('strong','Original payment total: '+currency(batch.total)+' · '+fmtDate(batch.date)),text('p','One payment · Reference '+batch.reference+' · '+(batch.time||'')+' IST'));
   if(Number(batch.lateFee)>0)summary.append(text('p','Late fee deducted: '+currency(batch.lateFee)+(batch.lateMonths?.length?' ('+batch.lateMonths.map(x=>fmtMonth(x.month)+': '+currency(x.amount)).join(' · ')+')':'')));
   const regular=batch.parts.filter(x=>x.component!=='late_fee');
-  if(regular.length)summary.append(text('p','Regular fee split: '+regular.map(x=>(fmtMonth(x.month)||'Session credit')+': '+currency(x.amount)).join(' · ')));
+  if(regular.length)summary.append(text('p',(record.feeMode==='annual'?'Annual fee amount: ':'Regular fee split: ')+regular.map(x=>(fmtMonth(x.month)||(record.feeMode==='annual'?'Annual session':'Session credit'))+': '+currency(x.amount)).join(' · ')));
   summary.append(text('p','This breakup shows the original payment, not additional cash. Corrections or cancellations are shown on their individual receipts.'));
   container.append(summary);
  }

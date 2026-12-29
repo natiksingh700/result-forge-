@@ -39,15 +39,16 @@ const groupPrefix=key=>typeof key==='string'?key.match(/^(?:(?:staff:)?monthly:)
 async function save(c,email,sid,body,type,add,balances,options={}){
  const school=require('./school-data'),year=body.academicYear??body.academic_year??school.academicYearForDate(body.paymentDate??body.payment_date);
  const component=body.paymentComponent??body.payment_component??'regular';
- if(type==='school'&&require('./school-calendar').annual(year)){if(component!=='regular')throw bad('Annual fee mode has no monthly late fee.');return add({...body,academicYear:year,billingMonth:null,billing_month:null,autoBulk:false});}
- const automatic=(body.billingMonth??body.billing_month)==='auto',autoBulk=type==='school'&&body.autoBulk===true&&component==='regular';
- const month=automatic?'auto':monthFor(body,year);
+ const annual=type==='school'&&require('./school-calendar').annual(year);
+ if(annual)body={...body,academicYear:year,billingMonth:null,billing_month:null};
+ const automatic=!annual&&(body.billingMonth??body.billing_month)==='auto',autoBulk=type==='school'&&(annual||body.autoBulk===true)&&component==='regular';
+ const month=annual?null:automatic?'auto':monthFor(body,year);
  // View Report explicitly selected a fee month: pay that installment,
  // then older arrears before advancing. Other fee entry workflows are unchanged.
  const reportSelectedFirst=autoBulk&&!automatic&&!!month&&body.reportSelectedFirst===true;
  if((!month&&!autoBulk)||type==='school'&&component==='late_fee')return add(body);
  const values=school.normalizeFeePayment({...body,academicYear:year});
- await school.validateStudentReceipt(c,email,sid,values[1],year,true);
+ await school.validateStudentReceipt(c,email,sid,values[1],year,!annual);
  await school.validateFeeAllocation(c,email,sid,year,automatic||!month?null:month.slice(5));
  require('./payment-datetime').assertActualPaymentTime(values[1],values[2]);
  const key=body.requestId;
@@ -62,8 +63,8 @@ async function save(c,email,sid,body,type,add,balances,options={}){
   if(previous.some(p=>!p.request_key.startsWith(prefix+fingerprint+':')))throw bad('That payment request already exists with different details.');
   return {payment:previous[0],payments:previous,skipped:true};
  }
- if((await c.query(`SELECT 1 FROM ${table} WHERE user_email=$1 AND student_id=$2 AND request_key=$3`,[email,sid,key])).rowCount)throw bad('That payment request already exists. Check Payment History.');
- const schedule=(await balances(Number(year.slice(0,4))))||[],cash=values[1].slice(0,7),eligible=sessionMonths(Number(year.slice(0,4)));
+ if((await c.query(`SELECT 1 FROM ${table} WHERE user_email=$1 AND student_id=$2 AND request_key=$3`,[email,sid,key])).rowCount){if(annual)return add(body);throw bad('That payment request already exists. Check Payment History.');}
+ const schedule=annual?[]:(await balances(Number(year.slice(0,4))))||[],cash=values[1].slice(0,7),eligible=sessionMonths(Number(year.slice(0,4)));
  const selected=month&&month!=='auto'?month:cash,selectedSchedule=schedule.find(m=>m.month===selected);
  // In the ordinary monthly-folder flow, a payment larger than the selected
  // outstanding month is bulk; when an older month is due, start there.
@@ -72,7 +73,7 @@ async function save(c,email,sid,body,type,add,balances,options={}){
  const shouldDeduct=type==='school'&&component==='regular'&&(automatic||bulk);
  const fine=shouldDeduct?lateParts(values[3],await require('./regular-late-fee').studentBalance(c,email,sid,Number(year.slice(0,4)),values[1])):{late:0,regular:values[3],items:[]};
  let start=month;
- if(auto){
+ if(auto&&!annual){
   const same=schedule.find(m=>m.month===cash);
   // Use full incoming amount, not the reduced principal, to recognize bulk.
   start=!bulk&&same&&same.due!=null&&cents(values[3])<=cents(same.due)?cash:

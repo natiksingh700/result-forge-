@@ -47,7 +47,7 @@ BEGIN
   b:=COALESCE(NULLIF(current_setting('app.rf_receipt_balance',true),''),'null')::jsonb;
   IF b IS NOT NULL AND jsonb_typeof(b)='object' THEN b:=b||jsonb_build_object('remaining',GREATEST((b->>'previous')::numeric-NEW.amount,0)); END IF;
   NEW.receipt_versions:=jsonb_build_array(jsonb_build_object('number',1,'recordedAt',now(),'state','ISSUED','fields',n,'student',s,'school',brand,
-    'logoKey',rf_receipt_asset(NEW.user_email,logo),'signatureKey',rf_receipt_asset(NEW.user_email,sig),'receiver',actor,'balance',b,'batch',COALESCE(NULLIF(current_setting('app.rf_receipt_batch',true),''),'null')::jsonb));
+    'logoKey',rf_receipt_asset(NEW.user_email,logo),'signatureKey',rf_receipt_asset(NEW.user_email,sig),'receiver',actor,'feeMode',NULLIF(current_setting('app.rf_receipt_fee_mode',true),''),'balance',b,'batch',COALESCE(NULLIF(current_setting('app.rf_receipt_batch',true),''),'null')::jsonb));
   RETURN NEW;
  END IF;
  old_fields:=rf_receipt_print_fields(to_jsonb(OLD));
@@ -101,7 +101,7 @@ async function markIssue(c,email,sid,year,type,opts={}){
   const x=(await c.query("SELECT GREATEST(i.amount-COALESCE((SELECT sum(p.amount) FROM extra_fee_payments p WHERE p.user_email=i.user_email AND p.student_id=i.student_id AND p.academic_year=i.academic_year AND p.fee_type='uniform' AND (p.supply_issue_id=i.id OR (p.supply_issue_id IS NULL AND p.request_key='supply-issue:'||i.id::text))),0),0) AS due FROM school_supply_issues i WHERE i.user_email=$1 AND i.student_id=$2 AND i.academic_year=$3 AND i.id=$4",[email,sid,year,opts.issueId])).rows[0];
   previous=x?Number(x.due):null;label='Purchase outstanding';
  }
- await c.query("SELECT set_config('app.rf_receipt_issue','yes',true),set_config('app.rf_receipt_balance',$1,true),set_config('app.rf_receipt_actor',$2,true)",[JSON.stringify(previous==null?null:{previous,label}),opts.actor||'']);
+ await c.query("SELECT set_config('app.rf_receipt_issue','yes',true),set_config('app.rf_receipt_balance',$1,true),set_config('app.rf_receipt_actor',$2,true),set_config('app.rf_receipt_fee_mode',$3,true)",[JSON.stringify(previous==null?null:{previous,label}),opts.actor||'',type==='school'?require('./school-calendar').feeMode(year):'']);
 }
 function legacy(row){
  const fields=Object.fromEntries(['receipt_no','academic_year','payment_date','payment_time','amount','payment_mode','transaction_id','remarks','billing_month','manual_allocations','payment_component','uniform_size','quantity','exam_term','uniform_item','material_category','material_item'].map(x=>[x,row[x]??null]));
@@ -134,7 +134,17 @@ async function get(c,email,type,id,receipt,studentId=null){
  const assets=keys.length?Object.fromEntries((await c.query('SELECT asset_key,image_data FROM rf_receipt_assets WHERE user_email=$1 AND asset_key=ANY($2::text[])',[email,keys])).rows.map(x=>[x.asset_key,x.image_data])):{};
  // Receiver e-mail for an administrator is a login identifier, not a public cashier name.
  const safe=versions.map(v=>({...v,receiver:v.receiver===email?'School office':v.receiver,correctedBy:v.correctedBy===email?'School office':v.correctedBy}));
- return {type,feeMode:type==='school'?require('./school-calendar').feeMode(safe[0]?.fields?.academic_year):null,versions:safe,assets,state:found.state||'ACTIVE',cancellation:found.state?{reason:found.reason,actor:found.actor===email?'School office':found.actor,date:found.recorded_at}:null};
+ let feeMode=null;
+ if(type==='school'){feeMode=safe[0]?.feeMode;
+  if(!feeMode){
+   const explicit=safe[0]?.fields?.billing_month||safe[0]?.fields?.manual_allocations?.length||safe[0]?.batch?.parts?.some(p=>p.month);
+   if(explicit)feeMode='monthly';else{
+    const history=(await c.query("SELECT feature FROM rf_platform_lock_history WHERE user_email=$1 AND feature~'^regular_fee_(annual|monthly)_[0-9]{4}$' AND changed_at<=$2::timestamptz AND right(feature,4)<=$3 ORDER BY right(feature,4) DESC,changed_at DESC,id DESC LIMIT 1",[email,r.created_at||safe[0]?.recordedAt||'1970-01-01',String(r.academic_year).slice(0,4)])).rows[0];
+    feeMode=history?.feature.split('_')[2]||'monthly';
+   }
+  }
+ }
+ return {type,feeMode,versions:safe,assets,state:found.state||'ACTIVE',cancellation:found.state?{reason:found.reason,actor:found.actor===email?'School office':found.actor,date:found.recorded_at}:null};
 }
 function install(route){
  route('get','receipt-document',async(c,email,b,req)=>{

@@ -5004,7 +5004,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const amount=field('Late fee per overdue month (₹)','rfLateFeeAmount','number',latest?.amount??0);amount.min='0';amount.max='1000000';amount.step='0.01';
         const firstMonth=window.rfCalendar.months(selectedFeeYear)[0];
         const starts=classKey?null:field('Apply from month','rfLateFeeStart','month',today);if(starts){starts.min=firstMonth;starts.max=window.rfCalendar.months(selectedFeeYear).at(-1);}
-        form.append(make('p',classKey?'One common rate for the entire current academic session. The late fee applies once after each unpaid month ends, starting at the student’s admission month. Existing individual overrides remain. Set ₹0 to waive the common late fee.':'One late charge is added after each unpaid month ends. Set ₹0 to stop new charges.'));
+        form.append(make('p',window.rfCalendar.feeMode(selectedFeeYear)==='annual'?'Annual mode: one late charge after an eligible month ends with no actual school fee payment, provided the annual balance is still outstanding. Any payment amount prevents a charge for that month. Set ₹0 to waive.':classKey?'One common rate for the entire current academic session. The late fee applies once after each unpaid month ends, starting at the student’s admission month. Existing individual overrides remain. Set ₹0 to waive the common late fee.':'One late charge is added after each unpaid month ends. Set ₹0 to stop new charges.'));
         if(classKey)form.append(make('p','This common class rule also applies automatically to newly admitted students and follows this class in future sessions.'));
         if(rules.length)form.append(make('p','Existing rules: '+rules.map(r=>r.effective_month+' · '+formatRupee(r.amount)+' · month end').join('; ')));
         const status=make('p');status.setAttribute('role','status');const save=make('button','Save Late Fee Rule'),cancel=make('button','Cancel');save.type='submit';save.className='btn-primary';cancel.type='button';cancel.className='btn-secondary';form.append(status,save,cancel);dialog.append(form);document.body.append(dialog);
@@ -5024,7 +5024,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     function renderFeeTable() {
         const tbody = document.getElementById('feeTableBody');
         if (!tbody || !activeFeeClassKey) return;
-        document.getElementById('feeClassLateRuleBtn').hidden=window.rfCalendar.feeMode(selectedFeeYear)==='annual';
+        document.getElementById('feeClassLateRuleBtn').hidden=historicalFeeView();
         document.getElementById('feeModeBanner').textContent=window.rfCalendar.feeMode(selectedFeeYear)==='annual'?'Annual fee · payments against the full session, no monthly split':'Monthly fee · installments and monthly dues';
         if(activeFeeClassKey===archivedFeeKey){
             const query=(document.getElementById('feeStudentSearch').value||'').trim().toLowerCase();
@@ -5157,7 +5157,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 nameCell,
                 vals.unknownFee?Object.assign(document.createElement('td'),{textContent:'Not recorded'}):makeNumInput(vals.base, 'feeAmount'),
                 (()=>{const td=document.createElement('td');td.textContent=vals.unknownFee?'Not recorded':formatRupee(vals.admission);const note=document.createElement('small');note.style.cssText='display:block;color:var(--text-muted);font-size:11px;';note.textContent=vals.unknownFee?'No saved fee settings':isNewAdmission(student)?'New admission':'Continuing';td.append(note);return td;})(),
-                (()=>{const td=document.createElement('td'),val=document.createElement('strong');val.dataset.lateFee='1';val.textContent=window.rfCalendar.feeMode(selectedFeeYear)==='annual'?'Not applicable':formatRupee(vals.late||0);td.append(val);
+                (()=>{const td=document.createElement('td'),val=document.createElement('strong');val.dataset.lateFee='1';val.textContent=formatRupee(vals.late||0);td.append(val);
                     if(ledgerNotice?.latePaid||ledgerNotice?.lateDue){const line=document.createElement('small');line.style.display='block';line.textContent='Late paid: '+formatRupee(ledgerNotice.latePaid)+' · Late due: '+formatRupee(ledgerNotice.lateDue);if(ledgerNotice.lateDue)line.classList.add('rf-fee-due-pulse');td.append(line);}
                     const accrued=(ledgerNotice?.lateMonths||[]).filter(m=>m.late_fee>0);
                     if(accrued.length){const line=document.createElement('small');line.style.display='block';line.textContent=accrued.map(m=>m.month+' '+formatRupee(m.late_fee)).join(' · ');td.append(line);}
