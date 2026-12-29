@@ -158,18 +158,20 @@ function setAttendanceDate(date,today=schoolToday()){
 function setAttendanceEditControls(){
  const locked=!!attendanceEditing||attendanceSaving;
  for(const b of [attendanceClass,attendanceDate,attendanceMonth,$('rfStudentAttendanceToday'),$('rfStudentAttendanceRefresh')])b.disabled=locked;
+ for(const b of $('rfStudentAttendanceRows').querySelectorAll('.rf-attendance-edit-button'))b.disabled=locked;
+ for(const tick of $('rfStudentAttendanceRows').querySelectorAll('.rf-attendance-display-tick'))tick.disabled=locked||tick.dataset.editable!=='true';
 }
 function resetAttendanceEdit(){
  attendanceEditing=null;attendanceSaving=false;setAttendanceEditControls();
 }
-function editAttendance(student,r){
+function editAttendance(student,r,desired){
  if(attendanceSaving||attendanceEditing||r.demo||!attendanceFetch)return;
  // A past correction is explicit: the row's edit button activates its
  // editor for that exact date, never changes the teacher portal's opt-in.
  attendanceRequest?.abort();attendanceRequest=null;attendanceSerial++;
- attendanceEditing={studentId:student.id,date:r.date,classKey:r.classKey,status:student.status,updatedAt:student.updated_at};
+ attendanceEditing={studentId:student.id,date:r.date,classKey:r.classKey,status:student.status,updatedAt:student.updated_at,draft:desired||student.status||'Not marked'};
  renderAttendance(r);setAttendanceEditControls();
- attendanceStatus.textContent='Editing '+student.name+' · '+r.date+'. Choose a status and save, or cancel.';
+ attendanceStatus.textContent='Editing '+student.name+' · '+r.date+'. Tick for Present, untick for Absent, then save or cancel.';
  $('rfStudentAttendanceEditor')?.focus();
 }
 async function saveAttendance(){
@@ -177,7 +179,7 @@ async function saveAttendance(){
  if(!edit||!select||attendanceSaving||!fetcher)return;
  // Retain the chosen status through a failed save; also pause background
  // refresh and prevent the selected date/class changing during the request.
- const desired=select.value;edit.draft=desired;attendanceSaving=true;
+ const desired=edit.draft;attendanceSaving=true;
  renderAttendance(attendanceSnapshot);setAttendanceEditControls();attendanceStatus.textContent='Saving attendance…';
  try{
   const response=await fetcher('/api/portal-admin/student-attendance',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({
@@ -187,12 +189,18 @@ async function saveAttendance(){
   const result=await response.json();
   if(!response.ok)throw Object.assign(Error(result.error||'Unable to save attendance.'),{status:response.status});
   if(attendanceFetch!==fetcher||attendanceAccount!==account||attendanceEditing!==edit)return;
-  resetAttendanceEdit();attendanceSignature='';await loadStudentAttendance();
-  if(attendanceFetch===fetcher&&attendanceAccount===account&&!attendanceView.classList.contains('hidden')&&attendanceDate.value===edit.date&&attendanceClass.value===edit.classKey)attendanceStatus.textContent='Attendance saved. Staff and student portals will sync automatically.';
+  const changed=new Map((result.updates||[]).map(r=>[String(r.id),r]));
+  const students=attendanceSnapshot.students.map(r=>changed.has(String(r.id))?{...r,...changed.get(String(r.id))}:r);
+  const recordedTeachers=[...new Set(students.map(r=>r.teacher_name).filter(Boolean))];
+  attendanceSnapshot={...attendanceSnapshot,students,teacher_name:recordedTeachers.join(', ')||attendanceSnapshot.teacher_name};
+  resetAttendanceEdit();
+  attendanceSignature=JSON.stringify([attendanceSnapshot.classKey,attendanceSnapshot.date,attendanceSnapshot.today,attendanceSnapshot.teacher_name,students,attendanceSnapshot.demo]);
+  renderAttendance(attendanceSnapshot);
+  attendanceStatus.textContent='Attendance saved. Staff and student portals will sync automatically.';
  }catch(err){
   if(attendanceFetch!==fetcher||attendanceAccount!==account||attendanceEditing!==edit)return;
   attendanceSaving=false;
-  if(err.status===409){resetAttendanceEdit();await loadStudentAttendance();attendanceStatus.textContent=err.message;}
+  if(err.status===409){resetAttendanceEdit();renderAttendance(attendanceSnapshot);await loadStudentAttendance({preserve:true});attendanceStatus.textContent=err.message;}
   else{renderAttendance(attendanceSnapshot);setAttendanceEditControls();attendanceStatus.textContent=err.message;}
  }
 }
@@ -202,31 +210,50 @@ function renderAttendance(r){
  $('rfStudentAttendanceCaption').textContent=r.classKey+' · '+r.date;
  $('rfStudentAttendanceTeacher').textContent=r.teacher_name?(rows.some(x=>x.teacher_name)?'Recorded by for this date: ':'Assigned class teacher: ')+r.teacher_name:(r.date===r.today?'No currently assigned class teacher for this class.':'No teacher recorded for this date.');
  $('rfStudentAttendanceTotal').textContent=String(total);$('rfStudentAttendancePresent').textContent=String(present);$('rfStudentAttendanceAbsent').textContent=String(absent);$('rfStudentAttendanceUnmarked').textContent=String(total-present-absent);
- const tbody=$('rfStudentAttendanceRows');tbody.replaceChildren();
- if(!total){const row=element('tr'),cell=element('td','No students found for this class and date.');cell.colSpan=4;row.append(cell);tbody.append(row);}
+ const tbody=$('rfStudentAttendanceRows'),key=r.classKey+'|'+r.date;
+ if(tbody.dataset.attendanceKey!==key){tbody.replaceChildren();tbody.dataset.attendanceKey=key;}
+ const existing=new Map([...tbody.children].map(row=>[row.dataset.studentId,row]));
+ if(!total){
+  tbody.replaceChildren();const row=element('tr'),cell=element('td','No students found for this class and date.');cell.colSpan=4;row.append(cell);tbody.append(row);
+ }
  for(const student of rows){
-  const status=student.status==='Present'||student.status==='Absent'?student.status:'Not marked',row=element('tr');
+  const id=String(student.id),status=student.status==='Present'||student.status==='Absent'?student.status:'Not marked';
+  let row=existing.get(id);if(!row){row=element('tr');row.dataset.studentId=id;tbody.append(row);}
+  existing.delete(id);
+  const editing=attendanceEditing?.studentId===student.id;
+  const signature=JSON.stringify([student.name,status,student.teacher_name,student.updated_at,r.demo,r.today,editing,editing?attendanceSaving:null]);
+  if(row.dataset.attendanceSignature===signature)continue;
+  row.dataset.attendanceSignature=signature;row.replaceChildren();
   const fields=[['Student',student.name||'Unnamed student'],['Attendance',status],['Recorded by',student.teacher_name||'—'],['Last updated',attendanceText(student.updated_at)]];
   for(const [label,text] of fields){const cell=element('td');cell.dataset.attendanceLabel=label;
    if(label==='Attendance'){
     const controls=element('div',undefined,'rf-attendance-edit-actions');
-    if(attendanceEditing?.studentId===student.id){
-     const select=element('select');select.id='rfStudentAttendanceEditor';select.setAttribute('aria-label','Attendance for '+student.name);
-     select.replaceChildren(...['Present','Absent','Not marked'].map(value=>new Option(value,value)));
-     select.value=attendanceEditing.draft||status;select.disabled=attendanceSaving;
-     select.onchange=()=>{if(attendanceEditing)attendanceEditing.draft=select.value;};
-     const save=button('Save',saveAttendance),cancel=button('Cancel',()=>{resetAttendanceEdit();renderAttendance(r);attendanceStatus.textContent='';loadStudentAttendance({preserve:true});});
+    if(editing){
+     const tickLabel=element('label',undefined,'rf-attendance-check'),tick=element('input');tick.type='checkbox';tick.id='rfStudentAttendanceEditor';tick.className='rf-attendance-tick';tick.setAttribute('aria-label','Present — '+student.name);
+     const indicator=element('span',''),clear=button('Not marked',()=>{if(attendanceEditing){attendanceEditing.draft='Not marked';sync();}});
+     clear.classList.add('rf-attendance-clear');clear.setAttribute('aria-label','Not marked — '+student.name);
+     const sync=()=>{const selected=attendanceEditing?.draft||'Not marked';tick.checked=selected==='Present';tick.indeterminate=selected==='Not marked';tick.setAttribute('aria-checked',tick.indeterminate?'mixed':String(tick.checked));indicator.textContent=selected;clear.setAttribute('aria-pressed',String(selected==='Not marked'));};
+     tick.onchange=()=>{if(attendanceEditing){attendanceEditing.draft=tick.checked?'Present':'Absent';sync();}};tick.disabled=clear.disabled=attendanceSaving;sync();tickLabel.append(tick,indicator);
+     const save=button('Save',saveAttendance),cancel=button('Cancel',()=>{resetAttendanceEdit();renderAttendance(r);attendanceStatus.textContent='';});
      save.className='btn-primary';save.id='rfStudentAttendanceSave';cancel.id='rfStudentAttendanceCancel';save.disabled=cancel.disabled=attendanceSaving;
-     controls.append(select,save,cancel);
+     controls.append(tickLabel,clear,save,cancel);
     }else{
-     const badge=element('span',text,'rf-student-attendance-badge');badge.dataset.status=status;controls.append(badge);
-     if(!r.demo){const b=button('Edit',()=>editAttendance(student,r));b.classList.add('rf-attendance-edit-button');b.setAttribute('aria-label','Edit attendance — '+student.name);b.disabled=!!attendanceEditing||attendanceSaving;controls.append(b);}
+     const badge=element('span',text,'rf-student-attendance-badge');badge.dataset.status=status;
+     const tickLabel=element('label',undefined,'rf-attendance-check'),tick=element('input');tick.type='checkbox';tick.className='rf-attendance-tick rf-attendance-display-tick';
+     tick.checked=status==='Present';tick.indeterminate=status==='Not marked';tick.setAttribute('aria-checked',tick.indeterminate?'mixed':String(tick.checked));
+     tick.setAttribute('aria-label','Quick attendance — '+student.name);tick.dataset.editable=String(!r.demo&&r.date===r.today);
+     tick.disabled=!!attendanceEditing||attendanceSaving||tick.dataset.editable!=='true';
+     tick.onchange=()=>editAttendance(student,attendanceSnapshot||r,tick.checked?'Present':'Absent');
+     tickLabel.append(tick,badge);controls.append(tickLabel);
+     if(!r.demo){const b=button('Edit',()=>editAttendance(student,attendanceSnapshot||r));b.classList.add('rf-attendance-edit-button');b.setAttribute('aria-label','Edit attendance — '+student.name);b.disabled=!!attendanceEditing||attendanceSaving;controls.append(b);}
     }
     cell.append(controls);
    }else cell.textContent=text;
    row.append(cell);
-  }tbody.append(row);
+  }
  }
+ if(total)for(const row of existing.values())row.remove();
+ setAttendanceEditControls();
  attendanceContent.hidden=false;
 }
 async function loadStudentAttendance({preserve=false}={}){
@@ -256,7 +283,7 @@ async function loadStudentAttendance({preserve=false}={}){
    if(!cls&&options.length){attendanceClass.value=options[0];return loadStudentAttendance();}
    attendanceStatus.textContent=options.length?'Choose a class to view attendance.':'No classes found.';return;
   }
-  attendanceSnapshot=r;const sig=JSON.stringify([r.classKey,r.date,r.teacher_name,r.students,r.demo]);
+  attendanceSnapshot=r;const sig=JSON.stringify([r.classKey,r.date,r.today,r.teacher_name,r.students,r.demo]);
   if(sig!==attendanceSignature||attendanceContent.hidden){renderAttendance(r);attendanceSignature=sig;}
   attendanceStatus.textContent=r.demo?'Shared demo is read-only. Sign in to your school to edit attendance.':'';
  }catch(e){if(seq===attendanceSerial&&e.name!=='AbortError'){
@@ -268,7 +295,7 @@ async function loadStudentAttendance({preserve=false}={}){
 window.openStudentAttendance=fetcher=>{
  resetAttendanceEdit();attendanceFetch=fetcher;
  const account=sessionStorage.getItem('currentUser');
- if(account!==attendanceAccount){attendanceAccount=account;attendanceSignature='';attendanceSnapshot=null;attendanceClass.replaceChildren(new Option('Choose class',''));setAttendanceDate(schoolToday());}
+ if(account!==attendanceAccount){attendanceAccount=account;attendanceSignature='';attendanceSnapshot=null;$('rfStudentAttendanceRows').replaceChildren();delete $('rfStudentAttendanceRows').dataset.attendanceKey;attendanceClass.replaceChildren(new Option('Choose class',''));setAttendanceDate(schoolToday());}
  if(!attendanceDate.value)setAttendanceDate(schoolToday());
  loadStudentAttendance();
  clearInterval(attendanceTimer);attendanceTimer=setInterval(()=>{

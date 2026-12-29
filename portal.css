@@ -254,3 +254,16 @@ html.rf-android-app #rpAppNav[data-tab-count="7"] button,html.rf-android-app #rp
 .rf-fee-office-receipt{padding:10px;border-top:1px solid #d7e4f5;overflow-wrap:anywhere}
 .rf-fee-office-receipt p{margin:5px 0}.rf-fee-access-dialog label{overflow-wrap:anywhere}
 .rf-android-app #rpDashboard[data-role=staff][data-rp-view=feeOffice] #rpFeeOffice:not([hidden]){display:block!important;margin-bottom:14px}
+
+/* Compact, accessible roll-call dots. Check=present, empty=absent, dash=unmarked. */
+.rp-attendance-check,.rf-attendance-check{display:inline-flex!important;align-items:center;gap:8px;min-height:42px;cursor:pointer;font-size:13px;font-weight:700;white-space:nowrap}
+.rp-attendance-tick,.rf-attendance-tick{appearance:none;-webkit-appearance:none;display:inline-grid!important;place-content:center;flex:0 0 28px;width:28px!important;height:28px!important;min-width:28px!important;min-height:28px!important;padding:0!important;margin:0!important;border:2px solid #b54c57!important;border-radius:50%!important;background:transparent!important;box-sizing:border-box;cursor:pointer}
+.rp-attendance-tick:checked,.rf-attendance-tick:checked{background:#168653!important;border-color:#168653!important}
+.rp-attendance-tick:checked::before,.rf-attendance-tick:checked::before{content:"";width:11px;height:6px;border-left:2px solid white;border-bottom:2px solid white;transform:rotate(-45deg) translateY(-1px)}
+.rp-attendance-tick:indeterminate,.rf-attendance-tick:indeterminate{border-color:#8596aa!important;background:transparent!important}
+.rp-attendance-tick:indeterminate::before,.rf-attendance-tick:indeterminate::before{content:"";width:11px;height:2px;background:#8596aa}
+.rp-attendance-tick:focus-visible,.rf-attendance-tick:focus-visible{outline:3px solid #6ca3ee;outline-offset:3px}
+.rp-attendance-tick:disabled,.rf-attendance-tick:disabled{opacity:.65;cursor:not-allowed}
+.rp-attendance-buttons .rp-attendance-unmarked,.rf-attendance-edit-actions .rf-attendance-clear{min-height:36px;border-radius:9px}
+.rp-attendance-buttons{align-items:center}
+@media(max-width:420px){.rp-attendance-check,.rf-attendance-check{min-height:44px}.rp-attendance-buttons{gap:12px}}
