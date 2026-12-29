@@ -6,7 +6,7 @@ const features=Object.freeze({
  academics:'Student database, results & gate pass',admit_cards:'Admit cards',transfer_certificates:'Transfer certificates',
  student_attendance:'Student attendance',staff_management:'Staff database & staff attendance',staff_reports:'Staff daily reports',staff_marks:'Staff Marks & Results',
  homework:'Homework',regular_fee:'Regular school fee',transport_fee:'Transportation fee',uniform_fee:'Uniform fee',
- exam_fee:'Examination fee',material_fee:'Material fee',accounting:'Account section / View Report',profit_loss:'Loss & Profit',
+ exam_fee:'Examination fee',material_fee:'Material fee',accounting:'Account section / Daily Reports & Entry',profit_loss:'Loss & Profit',
  activity_history:'History & Activity',fee_qr:'School fee QR',student_portal:'Student login',staff_portal:'Staff login'
 });
 const feeFeatures={regular:'regular_fee',transport:'transport_fee',uniform:'uniform_fee',exam:'exam_fee',material:'material_fee'};

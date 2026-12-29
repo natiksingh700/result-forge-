@@ -71,7 +71,7 @@ async function conversionConflict(c,email,table,row){
         const source=conversionSource(row);
         if(!source)return null;
         if((await c.query('SELECT 1 FROM report_entries WHERE user_email=$1 AND id=$2',[email,source])).rowCount)
-            return 'fee_ledger_payments '+row.receipt_no+' (original manual income still exists; convert it from View Report instead)';
+            return 'fee_ledger_payments '+row.receipt_no+' (original manual income still exists; convert it from Daily Reports & Entry instead)';
         const prior=await c.query(
             'SELECT receipt_no FROM fee_ledger_payments WHERE user_email=$1 AND lower(request_key)=$2 LIMIT 1',
             [email,'report-conversion:'+source]);

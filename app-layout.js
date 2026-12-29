@@ -46,7 +46,7 @@
    ['navShowMaterialBtn','Material fee','Books and other materials','book']
   ]},
   accounts:{title:'Accounts',icon:'accounts',description:'School money and financial reports',items:[
-   ['navShowReportBtn','View report','Income, expenses, salary and ledgers','fees'],
+   ['navShowReportBtn','Daily Reports & Entry','Income, expenses, salary and ledgers','fees'],
    ['navShowProfitLossBtn','Loss & profit','Monthly and yearly financial performance','accounts']
   ]},
   staff:{title:'Staff',icon:'staff',description:'Manage staff and attendance',items:[
@@ -137,10 +137,10 @@
   addToolSearch();
   hub.append(node('h2','rf-app-section-title','Quick actions'));
   const quick=node('div','rf-app-quick');
-  for(const [id,label,desc,ico] of [['newStudent','Add student','Admissions','plus'],['navShowFeeManagerBtn','Collect fees','School fees','fees'],['navStaffAttendanceBtn','Attendance','Mark staff','attendance'],['navShowReportBtn','View report','Money ledger','accounts']]){const b=card(label,desc,ico,()=>open(id),'rf-app-quick-card');b.dataset.rfRoute=id;quick.append(b);}
+  for(const [id,label,desc,ico] of [['newStudent','Add student','Admissions','plus'],['navShowFeeManagerBtn','Collect fees','School fees','fees'],['navStaffAttendanceBtn','Attendance','Mark staff','attendance'],['navShowReportBtn','Daily Reports & Entry','Money ledger','accounts']]){const b=card(label,desc,ico,()=>open(id),'rf-app-quick-card');b.dataset.rfRoute=id;quick.append(b);}
   hub.append(quick,node('h2','rf-app-section-title','School sections'));
   const list=node('div','rf-app-list');
-  for(const [key,label,desc] of [['students','Students & academics','Student records, results, admit cards'],['fees','Fee management','School, transport, uniform and other fees'],['accounts','Account section','View report, expenses and profit'],['staff','Staff management','Staff database and attendance'],['more','More tools','Documents, history and account']]){
+  for(const [key,label,desc] of [['students','Students & academics','Student records, results, admit cards'],['fees','Fee management','School, transport, uniform and other fees'],['accounts','Account section','Daily Reports & Entry, expenses and profit'],['staff','Staff management','Staff database and attendance'],['more','More tools','Documents, history and account']]){
    list.append(card(label,desc,groups[key].icon,()=>showHub(key)));
   }hub.append(list);
  }

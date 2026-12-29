@@ -195,7 +195,7 @@ const label=k=>k==='transport'?'Transport fee':'School fee';
 const active=()=>!$('feeManagerView').classList.contains('hidden')&&!root.classList.contains('hidden')&&$('navLastYearDueBtn').getAttribute('aria-current')==='page';
 const request=(path,opts={},idempotent=false)=>window.rfFeeRequest(path,{...opts,headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken'),'Content-Type':'application/json',...opts.headers}},{idempotent});
 let data,sequence=0,pending=false,account='';
-root.innerHTML=`<header class="page-title"><h2>Last Year Due</h2><p>Previous academic session only. Collect old dues using the actual receipt date. Payments appear in View Report automatically.</p></header>
+root.innerHTML=`<header class="page-title"><h2>Last Year Due</h2><p>Previous academic session only. Collect old dues using the actual receipt date. Payments appear in Daily Reports &amp; Entry automatically.</p></header>
 <div class="form-row" style="align-items:end"><label>Search student <input id="rfPriorSearch" type="search" placeholder="Name, class, parent or ID"></label><button type="button" class="btn-secondary" id="rfPriorRefresh">Refresh</button></div>
 <p id="rfPriorStatus" role="status"></p><div class="stats-grid" id="rfPriorStats"></div>
 <details id="rfPriorLegacy" class="option-card hidden" style="padding:14px;margin:14px 0"><summary>Add verified old due (missing historical record only)</summary><p>Enter only a confirmed unpaid amount from last year. This creates an old opening balance, not a receipt. Existing historical charges and receipts cannot be overwritten here.</p>
@@ -271,7 +271,7 @@ function render(){
  for(const r of former.filter(r=>!linked.has(String(r.formerDueAccountId))&&matches([r.name,r.date,r.reference,r.notes].join(' ')))){
   const row=node('div',null,'form-row');row.style.alignItems='center';row.append(node('strong',r.name+' · Received '+fmt(r.amount)),node('small',r.date+' · '+r.mode+' · Total not set; remaining unknown','mr-hint'));const b=node('button','Set total old fee','btn-secondary');b.type='button';b.onclick=()=>updateTotal(r,true);row.append(b);formerList.append(row);
  }
- if(!formerList.childElementCount)formerList.append(node('p',search?'No matching former students.':'No former-student balances for this session. Add one from View Report → Add Entry → Last Year Due · Former student.'));
+ if(!formerList.childElementCount)formerList.append(node('p',search?'No matching former students.':'No former-student balances for this session. Add one from Daily Reports & Entry → Add Entry → Last Year Due · Former student.'));
  const candidates=data.candidates||[],old=legacyForm.elements.studentId.value;
  $('rfPriorLegacy').classList.toggle('hidden',!candidates.length||data.closed);
  legacyForm.elements.studentId.replaceChildren(new Option('Choose student',''),...candidates.map(s=>new Option(s.name+' · '+s.class+' · '+s.id,s.id)));

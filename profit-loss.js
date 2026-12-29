@@ -63,7 +63,7 @@
     }
     function ideas(data){
         const list=[];
-        if(!data.inCount&&!data.outCount)return [{title:'Start with recorded cash flow',text:'No transactions in this period. Add receipts in Fee Management and payments in View Report to get meaningful suggestions.'}];
+        if(!data.inCount&&!data.outCount)return [{title:'Start with recorded cash flow',text:'No transactions in this period. Add receipts in Fee Management and payments in Daily Reports & Entry to get meaningful suggestions.'}];
         if(data.net<0)list.push({title:'Close the cash shortfall',text:'Payments exceed receipts by '+rupees(-data.net)+'. To break even, collect that much extra or reduce future spending by that amount in combination. Review unpaid fee balances in Fee Management; avoid recording receipts twice.'});
         else if(data.net>0)list.push({title:'Preserve the current surplus',text:'You have a cash surplus of '+rupees(data.net)+'. Keep a portion for upcoming salaries, bills and refunds before committing to extra expenses.'});
         else list.push({title:'Build a small cash cushion',text:'Receipts and payments are equal. Plan for upcoming wages and essential bills before discretionary purchases.'});
@@ -75,7 +75,7 @@
         if(fees)list.push({title:'Keep fee collections on schedule',text:'Student fees contributed '+rupees(fees.amount)+' ('+amountText(percent(fees.amount,data.income))+' of receipts). Review actual outstanding balances and send timely reminders; do not treat unpaid amounts as cash already received.'});
         else list.push({title:'Check fee collection records',text:'No student fee receipts are recorded in the selected period. Verify whether fees have actually been received and entered in Fee Management.'});
         const transport=data.incomeSectors.find(x=>x.key==='transport');
-        if(transport)list.push({title:'Review transport collections by route',text:'Transportation receipts total '+rupees(transport.amount)+'. Compare actual route collections and vehicle costs in Transportation Fee and View Report; follow up on genuine outstanding balances.'});
+        if(transport)list.push({title:'Review transport collections by route',text:'Transportation receipts total '+rupees(transport.amount)+'. Compare actual route collections and vehicle costs in Transportation Fee and Daily Reports & Entry; follow up on genuine outstanding balances.'});
         const negative=data.trend.filter(b=>b.net<0).sort((a,b)=>a.net-b.net)[0];
         if(negative&&data.trend.length>1)list.push({title:'Inspect the largest shortfall period',text:negative.full+' had a net outflow of '+rupees(-negative.net)+'. Select that bar to see the expense sectors and review unusual payments.'});
         return list;

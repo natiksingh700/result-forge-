@@ -85,7 +85,7 @@ async function save(c,email,sid,body,type,add,balances,options={}){
   const forward=schedule.filter(m=>m.month>=start&&m.due!=null).reduce((n,m)=>n+cents(m.due),0);
   const earlier=schedule.filter(m=>m.month<start&&m.due!=null).reduce((n,m)=>n+cents(m.due),0);
   if(schedule.some(m=>m.month===start&&m.due!=null)&&earlier>0&&cents(fine.regular)>forward)
-   throw bad('Only ₹'+(forward/100)+' is due from the selected month onward. Choose an earlier fee month or Auto allocate in View Report to avoid skipping months.');
+   throw bad('Only ₹'+(forward/100)+' is due from the selected month onward. Choose an earlier fee month or Auto allocate in Daily Reports & Entry to avoid skipping months.');
  }
  if(start&&fine.regular>0)await school.validateFeeAllocation(c,email,sid,year,start.slice(5));
  const parts=[...(fine.late>0?[{month:null,amount:fine.late,component:'late_fee'}]:[]),...(fine.regular>0?(start?split(fine.regular,start,schedule,reportSelectedFirst&&bulk):[{month:null,amount:fine.regular}]).map(p=>({...p,component:'regular'})):[])],payments=[];
