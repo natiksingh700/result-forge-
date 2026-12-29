@@ -4,8 +4,8 @@ const context=new AsyncLocalStorage();
 const active=()=>context.getStore()!==undefined;
 const month=()=>context.getStore()?.month||4;
 const feeModes=()=>context.getStore()?.feeModes||{};
-function feeMode(year,modes=feeModes()){const key=Object.keys(modes||{}).filter(y=>/^\d{4}$/.test(y)&&Number(y)<=Number(String(year).slice(0,4))).sort().at(-1);return key&&modes[key]==='annual'?'annual':'monthly';}
-const annual=year=>feeMode(year)==='annual';
+function feeMode(year,modes=feeModes(),kind='school'){const pattern=kind==='transport'?/^transport:\d{4}$/:/^\d{4}$/;const key=Object.keys(modes||{}).filter(y=>pattern.test(y)&&Number(y.slice(-4))<=Number(String(year).slice(0,4))).sort().at(-1);return key&&modes[key]==='annual'?'annual':'monthly';}
+const annual=(year,kind='school')=>feeMode(year,feeModes(),kind)==='annual';
 const pad=n=>String(n).padStart(2,'0');
 function startYear(date,m=month()){return Number(date.slice(0,4))-(Number(date.slice(5,7))<m?1:0);}
 function months(year,m=month()){return Array.from({length:12},(_,i)=>(Number(year)+Math.floor((i+m-1)/12))+'-'+pad((i+m-1)%12+1));}

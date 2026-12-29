@@ -78,3 +78,17 @@ test('a waiver exceeding the selected month reduces other configured installment
  const extreme=monthlyBalances(2026,plan,[],[{month:'12',amount:13000}]).months;
  assert(extreme.every(m=>m.due===0&&m.paid===0));
 });
+
+test('annual transport timeline is independent from regular fee and preserves exact annual cash',()=>{
+ const calendar=require('../school-calendar'),billing=require('../transport-billing');
+ const modes={'2026':'annual','transport:2026':'monthly','transport:2027':'annual'};
+ calendar.run(7,()=>{
+  assert.equal(calendar.feeMode(2026),'annual');
+  assert.equal(calendar.annual(2026,'transport'),false);
+  assert.equal(calendar.annual(2027,'transport'),true);
+  assert.equal(calendar.annual(2025,'transport'),false);
+  assert.deepEqual(billing.annualBalance(12000,[{amount:2500},{amount:3000}],[{amount:500}]),{fee:12000,discount:500,net:11500,paid:5500,due:6000,total_due:6000,credit:0,configured:true});
+  assert.equal(billing.annualBalance(0,[],[],false).due,null);
+  assert.equal(billing.annualBalance(100,[{amount:125}],[]).credit,25);
+ },modes);
+});

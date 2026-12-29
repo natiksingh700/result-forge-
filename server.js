@@ -1284,7 +1284,7 @@ app.put('/api/school-calendar',requireAuth,async(req,res)=>{
         // a mode. Preserve the current/next-session selection relative to
         // the new session start, without changing any recorded fee year.
         const shift=calendar.startYear(school.todayInIndia(),startMonth)-calendar.startYear(school.todayInIndia(),state.startMonth);
-        if(shift)state.feeModes=Object.fromEntries(Object.entries(state.feeModes).map(([y,mode])=>[String(Number(y)+shift),mode]));
+        if(shift)state.feeModes=Object.fromEntries(Object.entries(state.feeModes).map(([y,mode])=>[(y.startsWith("transport:")?"transport:":"")+String(Number(y.slice(-4))+shift),mode]));
         await c.query('INSERT INTO user_settings(email,academic_start_month,regular_fee_modes) VALUES($1,$2,$3::jsonb) ON CONFLICT(email) DO UPDATE SET academic_start_month=excluded.academic_start_month,regular_fee_modes=excluded.regular_fee_modes',[email,startMonth,JSON.stringify(state.feeModes)]);
       }
       return {...state,startMonth};

@@ -101,14 +101,14 @@ window.rfStaffFees=async(api,member)=>{
    });receive.append(wrap,field('Amount',amount),field('Payment mode',mode));if(t==='school')receive.append(field('Fee category',component));receive.append(submit);section.append(receive);
   }
   for(const action of ['discount'])if(canAct(action)){
-   const form=details(config.labels[pre+action]),{wrap,student}=studentChooser(t==='transport'),amount=input('Amount in rupees',{inputMode:'decimal'}),reason=input('Required explanation'),month=select((t==='school'&&config.regularFeeMode==='annual'?config.months.slice(0,1):config.months).map(m=>[new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}),m.slice(5)]));
+   const form=details(config.labels[pre+action]),{wrap,student}=studentChooser(t==='transport'),amount=input('Amount in rupees',{inputMode:'decimal'}),reason=input('Required explanation'),month=select(((t==='school'?config.regularFeeMode:config.transportFeeMode)==='annual'?config.months.slice(0,1):config.months).map(m=>[new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}),m.slice(5)]));
    const submit=button('Preview change',async()=>{
     if(!student.value||!amount.value.trim()||!reason.value.trim())return alert('Choose a student, amount and reason.');
     const body={id:student.value,amount:amount.value,reason:reason.value,category:'General',...(action==='discount'?{month:month.value}:{})};
     submit.disabled=true;try{const r=await run(pre+action,{...body,preview:true}),p=r.preview;
      if(confirm(p.student+' · '+config.labels[pre+action]+'\nPrevious: '+(p.oldAmount==null?'Not configured':money(p.oldAmount))+'\nNew: '+money(p.newAmount)+'\nSave this change?')){await run(pre+action,{...body,confirm:r.revision});alert('Saved.');}
     }catch(e){alert(e.message);}finally{submit.disabled=false;}
-   });form.append(wrap,field('New amount',amount));if(action==='discount'&&(t!=='school'||config.regularFeeMode!=='annual'))form.append(field('Fee month',month));form.append(field('Reason',reason),submit);section.append(form);
+   });form.append(wrap,field('New amount',amount));if(action==='discount'&&(t==='school'?config.regularFeeMode:config.transportFeeMode)!=='annual')form.append(field('Fee month',month));form.append(field('Reason',reason),submit);section.append(form);
   }
   if(canAct('history'))section.append(button('View receipts',()=>history().catch(e=>alert(e.message))));
   if(canAct('export'))section.append(button('Export JSON',async()=>{try{const data=await run(pre+'export'),a=node('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data.rows,null,2)],{type:'application/json'}));a.download=t+'-fee-history-'+config.academicYear+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}catch(e){alert(e.message);}}));

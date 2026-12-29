@@ -32,7 +32,7 @@
         return [...groups.values()].sort((a,b)=>(a.component==='late_fee'?0:1)-(b.component==='late_fee'?0:1)||String(a.month).localeCompare(String(b.month))).map(p=>
             (p.component==='late_fee'?'Late fee'+(p.month?' ('+feeMonthLabel(p.month)+')':''):feeMonthLabel(p.month))+': '+rupees(p.amount/100)+(p.unallocated?' (credit '+rupees(p.unallocated/100)+')':'')).join(' · ');
     }
-    const adjustmentLine=row=>row.feeMode==='annual'&&row.annualBreakdown?'Annual fee: '+rupees(row.annualBreakdown.regular)+' · Late fee: '+rupees(row.annualBreakdown.late):allocationText(row)?'Fee month adjustment: '+allocationText(row):'';
+    const adjustmentLine=row=>row.feeMode==='annual'&&row.annualBreakdown?'Annual fee: '+rupees(row.annualBreakdown.regular)+(row.purpose==='Transportation fee'?'':' · Late fee: '+rupees(row.annualBreakdown.late)):allocationText(row)?'Fee month adjustment: '+allocationText(row):'';
     const originalPaymentLine=row=>row.originalPaymentAmount&&Math.round(row.originalPaymentAmount*100)!==Math.round(Number(row.amount)*100)?
         'Original payment '+rupees(row.originalPaymentAmount)+' · shown amount reflects active receipts in this payment mode':'';
     const receiptLabel=row=>row.receiptNumbers?.length>1?row.receiptNumbers.length+(row.feeMode==='annual'?' linked original receipts':' linked monthly receipts')+(row.batchReference?' · Payment ref '+row.batchReference:''):row.receipt;
@@ -1337,7 +1337,7 @@
             const start=window.rfCalendar.startYear(date);
             form.elements.feeAllocationStart.max=String(start);
             const chosen=allocation&&form.elements.feeAllocationStart.value?Number(form.elements.feeAllocationStart.value):start;
-            const annual=regular&&window.rfCalendar.feeMode(chosen)==='annual';
+            const annual=(regular||form.elements.feeType.value==='transport')&&window.rfCalendar.feeMode(chosen,regular?'school':'transport')==='annual';
             if(annual){$('reportFeeMonthLabel').hidden=true;form.elements.billingMonth.disabled=true;form.elements.billingMonth.required=false;}
             if(paymentMonth&&!annual&&date&&Number.isInteger(chosen)){const select=form.elements.billingMonth,prior=select.value,options=window.rfCalendar.months(chosen);const sameSession=select.dataset.feeSession===String(chosen);select.replaceChildren(...(chosen<start?[new Option('Late Receipts (no specific fee month)','')]:[]),new Option('Auto allocate · oldest unpaid first for multiple months','auto'),...options.map(m=>new Option(new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}),m)));select.required=chosen>=start;select.value=sameSession&&(prior==='auto'||options.includes(prior)||chosen<start&&prior==='')?prior:chosen<start?'':'auto';select.dataset.feeSession=String(chosen);}
             $('reportStudentYear').textContent=date?(annual?'Annual fee session (no month split): ':'Fee allocation: ')+chosen+'-'+(chosen+1)+(chosen<start?' (late receipt; cash report uses actual payment date)':' (receipt session)'):'Choose a payment date';

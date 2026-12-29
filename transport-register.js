@@ -19,9 +19,9 @@
  const sums=rows=>rows.reduce((s,r)=>{const b=balance(r);s.net+=b.net;s.paid+=b.paid;s.due+=b.due;s.unknown+=b.configured?0:1;return s;},{net:0,paid:0,due:0,unknown:0});
  const amountText=(v,unknown)=>money(v/100)+(unknown?' (known)':'');
  function renderMonthPicker(reset=false){
-  const opts=months(year);
+  const opts=months(year),annual=data.year===year?data.feeMode==='annual':window.rfCalendar.feeMode(year,'transport')==='annual';
   if(reset||billingMonth&&!opts.includes(billingMonth))billingMonth=year===currentYear()?currentMonth():opts[0];
-  $('transportRegisterMonth').replaceChildren(...opts.map(m=>new Option(monthLabel(m),m)),new Option('Whole session (annual contracts)',''));
+  if(annual)billingMonth='';$('transportRegisterMonth').disabled=annual;$('transportRegisterMonth').replaceChildren(...(annual?[]:opts.map(m=>new Option(monthLabel(m),m))),new Option(annual?'Annual session':'Whole session (annual contracts)',''));
   $('transportRegisterMonth').value=billingMonth;
   const monthly=!!billingMonth;
   set('transportMonthHint',monthly?'Monthly fee, paid and due for '+monthLabel(billingMonth)+'. Payments first cover the recorded month; excess and late payments settle other unpaid months.':'Whole-session balances are retained for schools with existing annual transport contracts.');

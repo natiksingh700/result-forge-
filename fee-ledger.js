@@ -83,7 +83,7 @@
     function forYear(y) {
         return data.payments.filter((p) => p.academic_year === y);
     }
-    const annualYear=y=>ledgerType==='school'&&data.years.find(r=>r.academic_year===y)?.fee_mode==='annual';
+    const annualYear=y=>data.years.find(r=>r.academic_year===y)?.fee_mode==='annual';
     function monthEntries(y){if(annualYear(y))return forYear(y);return Array.isArray(data.monthly_receipts)?data.monthly_receipts.filter(p=>p.academic_year===y):forYear(y);}
     function total(y) {
         return forYear(y).reduce((s, p) => s + Number(p.amount || 0), 0);
@@ -132,11 +132,12 @@
     function annualSummary(y){
         const paid=sumMoney(forYear(y.academic_year).filter(p=>p.payment_component!=='late_fee')),fee=Number(y.opening_balance||0),discount=sumMoney(data.discounts.filter(d=>d.academic_year===y.academic_year)),effective=y.annual_balance?.discount??discount,net=Math.max(0,Math.round((fee-effective)*100)/100),due=Math.max(0,Math.round((net-paid)*100)/100);
         const cell=(label,v,kind='')=>'<span class="ledger-balance-cell '+kind+'"><small>'+esc(label)+'</small><strong>'+money(v)+'</strong></span>';
+        if(ledgerType==='transport')return '<div class="ledger-balance-grid" data-annual-balance="1">'+cell('Annual transport fee',fee)+cell('Discount',effective,'discount')+cell('Actual payments received',paid,'cash')+(y.annual_balance?.configured===false?'<span class="ledger-balance-cell"><small>Session remaining</small><strong>Fee not set</strong></span>':cell('Session remaining',y.annual_balance?.due??due,due?'due':'paid'))+(paid>net?cell('Credit',paid-net,'paid'):'')+'</div>';
         const latePaid=sumMoney(forYear(y.academic_year).filter(p=>p.payment_component==='late_fee')),lateFee=Number(y.late_fee||0),lateDue=Number(y.late_fee_due||0),outstanding=y.annual_balance?.total_due??Math.max(0,net+lateFee-paid-latePaid);
         return '<div class="ledger-balance-grid" data-annual-balance="1">'+cell('Session fee',fee)+cell('Discount',effective,'discount')+cell('Regular fee paid',paid,'paid')+cell('Late fee charged',lateFee)+cell('Late fee paid',latePaid,'paid')+cell('Late fee due',lateDue,lateDue?'due':'paid')+cell('Actual payments received',paid+latePaid,'cash')+cell('Session remaining (incl. late fee)',outstanding,outstanding?'due':'paid')+(y.annual_balance?.late_credit_applied?cell('Late fee credit applied to annual fee',y.annual_balance.late_credit_applied,'paid'):'')+(paid+latePaid>net+lateFee?cell('Credit',paid+latePaid-net-lateFee,'paid'):'')+'</div>';
     }
     function monthSummary(yearRecord,monthCode=null){
-        if(yearRecord.fee_mode==='annual'&&ledgerType==='school'){const charge=yearRecord.late_fee_months?.find(m=>m.month.slice(5)===monthCode);return monthCode?'<span class="fee-folder-meta">Received: '+money(sumMoney(cashEntries(yearRecord.academic_year,monthCode)))+'</span>'+(charge?'<span class="fee-folder-meta">Late fee: '+money(charge.late_fee)+(charge.late_due?' · Due '+money(charge.late_due):'')+'</span>':''):annualSummary(yearRecord);}
+        if(yearRecord.fee_mode==='annual'){const charge=yearRecord.late_fee_months?.find(m=>m.month.slice(5)===monthCode);return monthCode?'<span class="fee-folder-meta">Received: '+money(sumMoney(cashEntries(yearRecord.academic_year,monthCode)))+'</span>'+(charge?'<span class="fee-folder-meta">Late fee: '+money(charge.late_fee)+(charge.late_due?' · Due '+money(charge.late_due):'')+'</span>':''):annualSummary(yearRecord);}
         const entries=ledgerType==='transport'?(yearRecord.monthly_balances?.months||[]):(yearRecord.late_fee_months||[]);
         const m=monthCode?entries.find(x=>x.month.slice(5)===monthCode):entries.find(x=>x.month===receiptToday().slice(0,7))||entries.find(x=>(ledgerType==='transport'?x.configured:x.installment!=null));
         const configured=ledgerType==='transport'?!!m?.configured:m?.installment!=null;
@@ -411,7 +412,7 @@
     function bindAnnualDiscount(){
         const form=root.querySelector('#ledgerAnnualDiscount');if(!form)return;
         form.onsubmit=async e=>{e.preventDefault();const f=new FormData(form),unlock=lockLedgerWrite(),version=openVersion;if(!unlock)return;
-            try{await api(ledgerPath()+encodeURIComponent(student.id)+'/discounts/'+encodeURIComponent(year)+'/'+window.rfCalendar.months(year)[0].slice(5),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({amount:Number(f.get('amount')),category:f.get('category'),reason:f.get('reason')})});notifyActivity();await refreshDerivedBalances();if(version===openVersion)renderMonth({keepPayment:true,keepDiscount:false});void refreshRegister('school');}
+            try{await api(ledgerPath()+encodeURIComponent(student.id)+'/discounts/'+encodeURIComponent(year)+'/'+window.rfCalendar.months(year)[0].slice(5),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({amount:Number(f.get('amount')),category:f.get('category'),reason:f.get('reason')})});notifyActivity();await refreshDerivedBalances();if(version===openVersion)renderMonth({keepPayment:true,keepDiscount:false});void refreshRegister(ledgerType);}
             catch(err){alert(err.message);}finally{unlock();}
         };
     }
@@ -461,7 +462,7 @@
         const ledgerYear=data.years.find(y=>y.academic_year===year),lateDue=Number(ledgerYear?.late_fee_due||0);
         const paymentComponent=ledgerType==='school'&&ledgerYear?.late_fee_rules?.length?'<div class="form-group"><label>Payment type</label><select name="paymentComponent"><option value="regular" selected>'+(annualYear(year)?'Annual Fee (pending late fee deducted first)':'School Fee (auto split bulk payment)')+'</option><option value="late_fee">Late Fee only</option></select><small>'+(lateDue?'Pending late fee '+money(lateDue)+(annualYear(year)?' is deducted first from incoming payment.':' is deducted first for bulk payments.')+' Choose Late Fee only if paying just the penalty.':(annualYear(year)?'No pending late fee. The amount reduces the annual balance.':'No pending late fee. Larger payments cover older unpaid installments first.'))+'</small></div>':'';
         const approved=data.discounts.find(x=>x.academic_year===year&&x.month===month);
-        const annual=annualYear(year);const balanceMarkup=annual?annualSummary(ledgerYear)+annualLatePanel(ledgerYear)+annualDiscountForm(ledgerYear):!late&&ledgerYear?monthSummary(ledgerYear,month)+monthlyLateCard(ledgerYear,lateCharge):'';
+        const annual=annualYear(year);const balanceMarkup=annual?annualSummary(ledgerYear)+(ledgerType==='school'?annualLatePanel(ledgerYear):'')+annualDiscountForm(ledgerYear):!late&&ledgerYear?monthSummary(ledgerYear,month)+monthlyLateCard(ledgerYear,lateCharge):'';
         const m = annual?['Annual Fee','annual']:late?['Late Receipts','late']:months.find((x) => x[1] === month),
             entries = monthEntries(year)
                 .filter((p) => annual||receiptMonth(p) === month)

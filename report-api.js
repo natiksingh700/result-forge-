@@ -178,7 +178,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                     }
                 }
                 // Bounded parallel reads for route-specific historical transport charges.
-                for(let i=0;i<transportGroups.length;i+=6)await Promise.all(transportGroups.slice(i,i+6).map(async rows=>{
+                for(let i=0;!require('./school-calendar').annual(year,'transport')&&i<transportGroups.length;i+=6)await Promise.all(transportGroups.slice(i,i+6).map(async rows=>{
                     const p=rows[0],balances=(await require('./transport-data').studentMonthlyBalances(pool,req.user.email,p.student_id)).find(y=>Number(y.academic_year.slice(0,4))===year)?.months;
                     append(rows,balances,'Transportation fee');
                 }));
@@ -206,7 +206,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                     });
                     // A regular receipt can have several recorded parts only
                     // in the derived view; replace it once, not once per month.
-                    if(kind==='school'&&p.feeMode==='annual')return {...p,allocations:[],monthAllocatedAmount:0,annualReceiptInMonth:p.date.slice(0,7)===feeMonth};
+                    if(p.feeMode==='annual')return {...p,allocations:[],monthAllocatedAmount:0,annualReceiptInMonth:p.date.slice(0,7)===feeMonth};
                     return {...p,allocations,monthAllocatedAmount};
                 }).filter(p=>p.monthAllocatedAmount>0||p.annualReceiptInMonth);
                 return res.set('Cache-Control','no-store').json({feeMonth,entries,cashEntries:payments});

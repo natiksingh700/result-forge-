@@ -133,7 +133,7 @@ function install({admin,memberRoute,pool,platform,getMember}){
   const students=rows.map(({id,name,class:cls,...r})=>({id,name,class:cls,transport:hasTransport&&activeTransport(r)}));
   const rates=g.rights.includes('route_fee')?(await c.query('SELECT route_key,route_name,basis,rate,months,auto_opening FROM transport_route_rates WHERE user_email=$1 AND start_year=$2',[email,academic.yearForDate()])).rows:[];
   const routeKey=require('./transport-data').routeKey,routes=g.rights.includes('route_fee')?[...new Map(rows.filter(r=>activeTransport(r)&&routeKey(r.address)).map(r=>[routeKey(r.address),rates.find(x=>x.route_key===routeKey(r.address))||{route_key:routeKey(r.address),route_name:r.address}])).values()]:[];
-  return {role:g.role,rights:g.rights,labels,academicYear:school.currentAcademicYear(),regularFeeMode:calendar.feeMode(academic.yearForDate()),months:calendar.months(academic.yearForDate()),students,routes};
+  return {role:g.role,rights:g.rights,labels,academicYear:school.currentAcademicYear(),regularFeeMode:calendar.feeMode(academic.yearForDate()),transportFeeMode:calendar.feeMode(academic.yearForDate(),calendar.feeModes(),'transport'),months:calendar.months(academic.yearForDate()),students,routes};
  }));
  memberRoute('get','/fee-office/receipt',async(i,req)=>staff(i,async(c,email,g)=>{
   const type=req.query.type;

@@ -90,7 +90,7 @@ async function markIssue(c,email,sid,year,type,opts={}){
   else if(b?.months.length)previous=b.months.reduce((n,m)=>n+cents(m.regular_due??0),0)/100;
  }else if(type==='transport'){
   const b=(await require('./transport-data').studentMonthlyBalances(c,email,sid)).find(y=>String(y.academic_year).slice(0,4)===year.slice(0,4));
-  if(b?.configured&&b.months.some(m=>m.configured))previous=b.months.reduce((n,m)=>n+cents(m.due??0),0)/100;
+  if(b?.annual_balance)previous=b.annual_balance.due;else if(b?.configured&&b.months.some(m=>m.configured))previous=b.months.reduce((n,m)=>n+cents(m.due??0),0)/100;
  }else if(type==='exam'||type==='material'){
   const exam=type==='exam',args=exam?[email,sid,year,opts.term]:[email,sid,year];
   const x=(await c.query(exam?
@@ -101,7 +101,7 @@ async function markIssue(c,email,sid,year,type,opts={}){
   const x=(await c.query("SELECT GREATEST(i.amount-COALESCE((SELECT sum(p.amount) FROM extra_fee_payments p WHERE p.user_email=i.user_email AND p.student_id=i.student_id AND p.academic_year=i.academic_year AND p.fee_type='uniform' AND (p.supply_issue_id=i.id OR (p.supply_issue_id IS NULL AND p.request_key='supply-issue:'||i.id::text))),0),0) AS due FROM school_supply_issues i WHERE i.user_email=$1 AND i.student_id=$2 AND i.academic_year=$3 AND i.id=$4",[email,sid,year,opts.issueId])).rows[0];
   previous=x?Number(x.due):null;label='Purchase outstanding';
  }
- await c.query("SELECT set_config('app.rf_receipt_issue','yes',true),set_config('app.rf_receipt_balance',$1,true),set_config('app.rf_receipt_actor',$2,true),set_config('app.rf_receipt_fee_mode',$3,true)",[JSON.stringify(previous==null?null:{previous,label}),opts.actor||'',type==='school'?require('./school-calendar').feeMode(year):'']);
+ await c.query("SELECT set_config('app.rf_receipt_issue','yes',true),set_config('app.rf_receipt_balance',$1,true),set_config('app.rf_receipt_actor',$2,true),set_config('app.rf_receipt_fee_mode',$3,true)",[JSON.stringify(previous==null?null:{previous,label}),opts.actor||'',['school','transport'].includes(type)?require('./school-calendar').feeMode(year,require('./school-calendar').feeModes(),type):'']);
 }
 function legacy(row){
  const fields=Object.fromEntries(['receipt_no','academic_year','payment_date','payment_time','amount','payment_mode','transaction_id','remarks','billing_month','manual_allocations','payment_component','uniform_size','quantity','exam_term','uniform_item','material_category','material_item'].map(x=>[x,row[x]??null]));
@@ -135,11 +135,11 @@ async function get(c,email,type,id,receipt,studentId=null){
  // Receiver e-mail for an administrator is a login identifier, not a public cashier name.
  const safe=versions.map(v=>({...v,receiver:v.receiver===email?'School office':v.receiver,correctedBy:v.correctedBy===email?'School office':v.correctedBy}));
  let feeMode=null;
- if(type==='school'){feeMode=safe[0]?.feeMode;
+ if(['school','transport'].includes(type)){feeMode=safe[0]?.feeMode;
   if(!feeMode){
    const explicit=safe[0]?.fields?.billing_month||safe[0]?.fields?.manual_allocations?.length||safe[0]?.batch?.parts?.some(p=>p.month);
    if(explicit)feeMode='monthly';else{
-    const history=(await c.query("SELECT feature FROM rf_platform_lock_history WHERE user_email=$1 AND feature~'^regular_fee_(annual|monthly)_[0-9]{4}$' AND changed_at<=$2::timestamptz AND right(feature,4)<=$3 ORDER BY right(feature,4) DESC,changed_at DESC,id DESC LIMIT 1",[email,r.created_at||safe[0]?.recordedAt||'1970-01-01',String(r.academic_year).slice(0,4)])).rows[0];
+    const history=(await c.query("SELECT feature FROM rf_platform_lock_history WHERE user_email=$1 AND feature~$4 AND changed_at<=$2::timestamptz AND right(feature,4)<=$3 ORDER BY right(feature,4) DESC,changed_at DESC,id DESC LIMIT 1",[email,r.created_at||safe[0]?.recordedAt||'1970-01-01',String(r.academic_year).slice(0,4),'^'+(type==='transport'?'transport_fee':'regular_fee')+'_(annual|monthly)_[0-9]{4}$'])).rows[0];
     feeMode=history?.feature.split('_')[2]||'monthly';
    }
   }
