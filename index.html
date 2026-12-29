@@ -6,11 +6,11 @@
     <title>VidyaAxis | School Portal</title>
     <meta name="rf-app-release" content="__RF_APP_RELEASE__">
     <link rel="stylesheet" href="/session-startup.css?v=1"><script src="session-startup.js?v=5"></script>
-    <script src="android-app.js?v=1"></script>
+    <script src="android-app.js?v=1"></script><script src="/app-appearance.js?v=1"></script>
     <link rel="stylesheet" href="jk.caa.css?v=13">
     <link rel="stylesheet" href="money-report.css?v=12">
     <link rel="icon" href="school-mark.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="school.css?v=10.6">
+    <link rel="stylesheet" href="school.css?v=10.7">
     <link rel="stylesheet" href="staff-attendance.css?v=17">
     <link rel="stylesheet" href="profit-loss.css?v=1">
     <link rel="stylesheet" href="app-layout.css?v=1">
@@ -20,7 +20,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-<link rel="stylesheet" href="/mobile-keyboard.css?v=1"><script defer src="/mobile-keyboard.js?v=1"></script></head>
+<link rel="stylesheet" href="/mobile-keyboard.css?v=1"><script defer src="/mobile-keyboard.js?v=1"></script><link rel="stylesheet" href="/app-appearance.css?v=1"></head>
 <body>
     <div id="rfSessionSplash" role="status" aria-live="polite"><div class="rf-session-panel"><img src="/school-mark.svg" alt="" width="68" height="68"><strong>VidyaAxis</strong><span class="rf-session-spinner" aria-hidden="true"></span><small id="rfSessionMessage">Opening your school workspace…</small><button type="button" id="rfSessionRetry" hidden>Try again</button></div></div>
     <div id="authWrapper">
@@ -266,7 +266,7 @@
       </details>
     </section>
             <section id="studentAttendanceView" class="hidden no-print">
-                <header class="page-title"><h2>Student Attendance</h2><p>Review attendance by class and date. Class teachers mark attendance from their staff portal.</p></header>
+                <header class="page-title"><h2>Student Attendance</h2><p>Review or correct attendance by class and date. Changes sync with the staff and student portals.</p></header>
                 <div class="rf-account-card rf-student-attendance-card">
                     <div class="rf-student-attendance-toolbar">
                         <label>Class<select id="rfStudentAttendanceClass" aria-label="Attendance class"><option value="">Choose class</option></select></label>
@@ -1604,8 +1604,8 @@
     <script src="school.js?v=4"></script>
     <script src="payment-settings.js?v=4"></script>
     <script src="fee-reminders.js?v=1"></script>
-    <script defer src="portal-admin.js?v=11"></script>
-    <script src="app-layout.js?v=10"></script>
+    <script defer src="portal-admin.js?v=12"></script>
+    <script src="app-layout.js?v=11"></script>
     <script src="app-update.js?v=7"></script>
 <dialog id="rfPortalDialog" class="rf-portal-dialog"><header><h2 id="rfPortalDialogTitle"></h2><button type="button" id="rfPortalDialogClose" class="btn-secondary">Close</button></header><div id="rfPortalDialogBody"></div></dialog>
 </body>

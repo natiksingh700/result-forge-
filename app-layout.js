@@ -75,7 +75,7 @@
   const b=node('button',cls);b.type='button';b.setAttribute('aria-label',text);b.innerHTML=icon(ico);b.addEventListener('click',fn);return b;
  }
  function card(label,desc,ico,fn,cls='rf-app-list-item'){
-  const b=node('button',cls);b.type='button';
+  const b=node('button',cls);b.type='button';b.dataset.icon=ico;
   const glyph=node('span','rf-app-glyph');glyph.innerHTML=icon(ico);
   const copy=node('span','rf-app-card-copy');copy.append(node('strong','',label),node('small','',desc));
   const arrow=node('span','rf-app-chevron');arrow.innerHTML=icon('arrow');
@@ -109,6 +109,21 @@
   else trigger(id);
   updateHeader();if(id!=='instName')window.scrollTo(0,0);scheduleTables();
  }
+ function addToolSearch(){
+  const wrap=node('section','rf-app-tool-search');const label=node('label','rf-app-search-label','Find a tool');label.htmlFor='rfAppToolSearch';
+  const field=node('div','rf-app-search-field'),glyph=node('span','rf-app-search-glyph');glyph.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>';
+  const input=node('input');input.id='rfAppToolSearch';input.type='search';input.placeholder='Search fees, receipts, attendance…';input.autocomplete='off';input.setAttribute('aria-controls','rfAppToolResults');
+  const results=node('div','rf-app-search-results');results.id='rfAppToolResults';results.hidden=true;const status=node('p','rf-app-search-status');status.setAttribute('role','status');status.hidden=true;
+  const all=[...new Map(Object.values(groups).flatMap(g=>g.items||[]).map(i=>[i[0],i])).values()].filter(i=>i[0]!=='logoutBtn');
+  const sorted=()=>{
+   const q=input.value.trim().toLowerCase(),tokens=q.split(/\s+/).filter(Boolean);results.replaceChildren();results.hidden=!q;status.hidden=!q;if(!q){status.textContent='';return;}
+   const found=all.filter(([id,title,desc])=>tokens.every(t=>(title+' '+desc+' '+(lookup.get(id)?.group||'')).toLowerCase().includes(t)));
+   status.textContent=found.length?found.length+' matching tool'+(found.length===1?'':'s'):'No tools found. Try a different word.';
+   for(const [id,title,desc,ico] of found){const b=card(title,desc,ico,()=>open(id));b.dataset.rfRoute=id;results.append(b);}
+  };
+  input.addEventListener('input',sorted);input.addEventListener('search',sorted);
+  field.append(glyph,input);wrap.append(label,field,status,results);hub.append(wrap);
+ }
  function home(){
   const hero=node('section','rf-app-hero');
   hero.append(node('span','rf-app-eyebrow','SCHOOL ADMIN • WORKSPACE'),node('h1','rf-app-home-school',$('schoolName').textContent.trim()||'Your school'),node('p','','Everything you need to run your school, in one place.'),node('span','rf-app-date',$('schoolDate').textContent||''));
@@ -117,6 +132,7 @@
   for(const [id,label] of [['statTotalStudents','Students'],['statTotalClasses','Classes'],['statTotalResults','Results']]){
    const stat=node('div');const value=node('strong','rf-app-stat-value',$(id)?.textContent||'—');value.dataset.rfStat=id;stat.append(value,node('span','',label));stats.append(stat);
   }hub.append(stats);
+  addToolSearch();
   hub.append(node('h2','rf-app-section-title','Quick actions'));
   const quick=node('div','rf-app-quick');
   for(const [id,label,desc,ico] of [['newStudent','Add student','Admissions','plus'],['navShowFeeManagerBtn','Collect fees','School fees','fees'],['navStaffAttendanceBtn','Attendance','Mark staff','attendance'],['navShowReportBtn','View report','Money ledger','accounts']]){const b=card(label,desc,ico,()=>open(id),'rf-app-quick-card');b.dataset.rfRoute=id;quick.append(b);}
@@ -210,7 +226,7 @@
   const top=node('div','rf-app-header');back=control('Back','back',backAction);avatar=node('img','rf-app-logo');avatar.src=window.rfBrand?.logo||'school-mark.svg';avatar.alt='';
   const text=node('div','rf-app-header-copy');title=node('strong','',window.rfBrand?.name||'VidyaAxis');school=node('small','','School workspace');text.append(title,school);
   const more=control('More tools','more',()=>showHub('more'));
-  top.append(back,avatar,text,more);header.prepend(top);
+  top.append(back,avatar,text);if(window.RFAppTheme)top.append(window.RFAppTheme.makeButton());top.append(more);header.prepend(top);
   app.classList.add('rf-app-ready');
   window.RFAndroidBack=backAction;
   window.RFOpenAccountSettings=()=>open('userProfileWidget');
