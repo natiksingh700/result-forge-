@@ -1161,3 +1161,14 @@
 #ledgerMoveDialog{width:min(440px,calc(100vw - 24px));max-height:85vh;overflow:auto;box-sizing:border-box}
 #ledgerMoveDialog input,#ledgerMoveDialog select{width:100%;min-width:0}
 .ledger-original-toggle{background:transparent!important;border:0!important;color:inherit!important;padding:5px 0!important;box-shadow:none!important;text-align:left!important;min-height:30px!important;white-space:normal!important;cursor:pointer}
+
+/* One class-wide attendance save below the roster, without per-pupil saves. */
+.rf-student-attendance-batch-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0}
+.rf-student-attendance-batch-tools[hidden],.rf-student-attendance-savebar[hidden],.rf-student-attendance-batch-tools label[hidden]{display:none!important}
+#rfStudentAttendanceHint{width:100%;margin:0;font-size:12px;color:var(--text-muted);line-height:1.4}
+.rf-student-attendance-savebar{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;padding:14px 0 2px}
+.rf-student-attendance-savebar button{min-height:44px;max-width:100%}
+.rf-student-attendance-table .rf-attendance-clear[aria-pressed=true]{border-color:#8193ac}
+@media(max-width:600px){.rf-student-attendance-savebar{display:grid;grid-template-columns:1fr 1fr}.rf-student-attendance-savebar button{width:100%;white-space:normal}}
+/* Leave the class footer above the installed Android app's fixed bottom tabs. */
+@media screen{html.rf-android-app #studentAttendanceView .rf-student-attendance-savebar{padding-bottom:calc(var(--rf-app-nav,72px) + 10px)}html.rf-android-app #studentAttendanceView .rf-student-attendance-savebar button{scroll-margin-block-end:calc(var(--rf-app-nav,72px) + 12px)}}

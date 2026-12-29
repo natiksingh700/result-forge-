@@ -251,45 +251,56 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  });
  // Admin corrections update the same day's canonical attendance row that both
  // member portals read. A class teacher need not have been assigned.
+ // Accept a whole class in one atomic transaction. The prior single-row
+ // request stays compatible with older installed clients and API tests.
  admin('post','/student-attendance',async(email,req)=>{
-  const {date,studentId,status,expectedStatus,expectedUpdatedAt,editPast}=req.body||{},classKey=norm(req.body?.classKey);
-  const statuses=['Present','Absent','Not marked'];
-  if(!date||attendanceDate(date)!==date||!classKey||classKey.length>80||typeof studentId!=='string'||!studentId||studentId.length>256||!statuses.includes(status)||!(expectedStatus===null||statuses.includes(expectedStatus))||!(expectedUpdatedAt===null||typeof expectedUpdatedAt==='string'&&Number.isFinite(Date.parse(expectedUpdatedAt))))throw fail('Choose a valid class, student, date and attendance status.');
-  if(date!==school.todayInIndia()&&editPast!==true)throw fail('Choose Edit on the selected past date before saving.',403);
+  const body=req.body||{},{date,editPast}=body,classKey=norm(body.classKey);
+  const statuses=['Present','Absent','Not marked'],entries=Object.hasOwn(body,'entries')?body.entries:[{studentId:body.studentId,status:body.status,expectedStatus:body.expectedStatus,expectedUpdatedAt:body.expectedUpdatedAt}];
+  if(!date||attendanceDate(date)!==date||!classKey||classKey.length>80||!Array.isArray(entries)||entries.length<1||entries.length>1000)throw fail('Choose a valid class, date and attendance entries.');
+  const seen=new Set();
+  for(const e of entries){
+   if(!e||typeof e.studentId!=='string'||!e.studentId||e.studentId.length>256||seen.has(e.studentId)||!statuses.includes(e.status)||!(e.expectedStatus===null||statuses.includes(e.expectedStatus))||!(e.expectedUpdatedAt===null||typeof e.expectedUpdatedAt==='string'&&Number.isFinite(Date.parse(e.expectedUpdatedAt))))throw fail('Choose a valid student and attendance status. Duplicate students are not allowed.');
+   seen.add(e.studentId);
+  }
+  if(date!==school.todayInIndia()&&editPast!==true)throw fail('Enable Past Attendance Changes before saving a previous date.',403);
   return school.transaction(pool,async c=>{
-   // Synchronize with roster, backup and feature-lock changes, then acquire the
-   // same attendance lock used by class teachers before reading the roster.
    await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);
    await platformAccess.assertAdminSession(c,email,req.user.sid);
    await platform.assertUnlocked(c,email,'student_attendance');
    await academic.ensure(c,email);
    await classTeacherLock(c,email);
    const roster=new Map((await attendanceRows(email,classKey,date,c)).map(row=>[row.id,row]));
-   const old=roster.get(studentId);
-   if(!old)throw fail('Student not found in this class on the selected date. Refresh and choose the correct student.',403);
-   // Concurrent edits must not silently overwrite a newer teacher/admin mark.
-   // Identical retries are successful and do not create a second audit record.
-   if(old.status===status)return {saved:0,updates:[old]};
-   const previousTime=old.updated_at?new Date(old.updated_at).toISOString():null;
-   const expectedTime=expectedUpdatedAt===null?null:new Date(expectedUpdatedAt).toISOString();
-   if(old.status!==expectedStatus||previousTime!==expectedTime)throw fail('Attendance changed while you were editing. Refresh and try again.',409);
-   const existing=(await c.query('SELECT class_key FROM portal_student_attendance WHERE user_email=$1 AND student_id=$2 AND attendance_date=$3 FOR UPDATE',[email,studentId,date])).rows[0];
-   if(existing&&existing.class_key!==classKey)throw fail('Student attendance belongs to another class on this date. Refresh and try again.',409);
-   const current=(await c.query(`INSERT INTO portal_student_attendance(user_email,student_id,attendance_date,class_key,student_name,staff_id,teacher_name,status)
-    VALUES($1,$2,$3,$4,$5,'','School Admin',$6)
+   const changed=[],unchanged=[];
+   // Validate every selected row before writing any. A stale or wrong-class
+   // entry rejects the entire batch; identical retries never duplicate audits.
+   for(const e of entries){
+    const old=roster.get(e.studentId);
+    if(!old)throw fail('Student not found in this class on the selected date. Refresh and choose the correct student.',403);
+    if(old.status===e.status){unchanged.push(old);continue;}
+    const previousTime=old.updated_at?new Date(old.updated_at).toISOString():null;
+    const expectedTime=e.expectedUpdatedAt===null?null:new Date(e.expectedUpdatedAt).toISOString();
+    if(old.status!==e.expectedStatus||previousTime!==expectedTime)throw fail('Attendance changed while you were editing. Refresh and try again.',409);
+    changed.push({old,status:e.status});
+   }
+   if(!changed.length)return {saved:0,updates:unchanged};
+   const studentIds=changed.map(x=>x.old.id);
+   const existing=(await c.query('SELECT student_id,class_key FROM portal_student_attendance WHERE user_email=$1 AND attendance_date=$2 AND student_id=ANY($3::text[]) FOR UPDATE',[email,date,studentIds])).rows;
+   if(existing.some(r=>r.class_key!==classKey))throw fail('Student attendance belongs to another class on this date. Refresh and try again.',409);
+   const priorIds=new Set(existing.map(r=>r.student_id));
+   const current=await c.query(`INSERT INTO portal_student_attendance(user_email,student_id,attendance_date,class_key,student_name,staff_id,teacher_name,status)
+    SELECT $1,x.id,$2,$3,x.name,'','School Admin',x.status FROM unnest($4::text[],$5::text[],$6::text[]) x(id,name,status)
     ON CONFLICT(user_email,student_id,attendance_date) DO UPDATE SET status=excluded.status,staff_id=excluded.staff_id,teacher_name=excluded.teacher_name,updated_at=now()
-    WHERE portal_student_attendance.class_key=excluded.class_key RETURNING ${attendanceColumns}`,[email,studentId,date,classKey,old.name,status])).rows[0];
-   if(!current)throw fail('Attendance changed. Refresh and try again.',409);
-   // Preserve the daily roster for historical class transfers/removals without
-   // overriding another student's marks or creating a duplicate attendance row.
+    WHERE portal_student_attendance.class_key=excluded.class_key RETURNING ${attendanceColumns}`,[email,date,classKey,studentIds,changed.map(x=>x.old.name),changed.map(x=>x.status)]);
+   if(current.rowCount!==changed.length)throw fail('Attendance changed. Refresh and try again.',409);
    const snapshot=await c.query(`INSERT INTO portal_student_attendance(user_email,student_id,attendance_date,class_key,student_name,staff_id,teacher_name,status)
     SELECT $1,x.id,$2,$3,x.name,'','','Not marked' FROM unnest($4::text[],$5::text[]) x(id,name)
     ON CONFLICT(user_email,student_id,attendance_date) DO NOTHING RETURNING ${attendanceColumns}`,[email,date,classKey,[...roster.keys()],[...roster.values()].map(x=>x.name)]);
+   const audit=changed.map(({old,status})=>({action:priorIds.has(old.id)?'edited':'added',entity_id:old.id+':'+date,student_id:old.id,student_name:old.name,summary:'Student attendance · '+old.name+' · '+date+' · '+(old.status||'Not marked')+' → '+status,
+    before_data:{attendance_date:date,status:old.status,recorded_by:old.teacher_name},after_data:{attendance_date:date,status,recorded_by:'School Admin'}}));
    await c.query(`INSERT INTO audit_events(user_email,actor_email,category,action,entity_type,entity_id,student_id,student_name,class_section,summary,before_data,after_data)
-    VALUES($1,$1,'student',$2,'student_attendance',$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb)`,
-    [email,existing?'edited':'added',studentId+':'+date,studentId,old.name,classKey,'Student attendance · '+old.name+' · '+date+' · '+(old.status||'Not marked')+' → '+status,
-     JSON.stringify({attendance_date:date,status:old.status,recorded_by:old.teacher_name}),JSON.stringify({attendance_date:date,status,recorded_by:current.teacher_name})]);
-   return {saved:1,updates:[current,...snapshot.rows]};
+    SELECT $1,$1,'student',x.action,'student_attendance',x.entity_id,x.student_id,x.student_name,$2,x.summary,x.before_data,x.after_data
+    FROM jsonb_to_recordset($3::jsonb) x(action text,entity_id text,student_id text,student_name text,summary text,before_data jsonb,after_data jsonb)`,[email,classKey,JSON.stringify(audit)]);
+   return {saved:current.rowCount,updates:[...current.rows,...snapshot.rows,...unchanged]};
   });
  });
  admin('get','',async email=>{

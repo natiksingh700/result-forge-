@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="jk.caa.css?v=13">
     <link rel="stylesheet" href="money-report.css?v=13">
     <link rel="icon" href="school-mark.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="school.css?v=10.8">
+    <link rel="stylesheet" href="school.css?v=10.9">
     <link rel="stylesheet" href="staff-attendance.css?v=17">
     <link rel="stylesheet" href="profit-loss.css?v=1">
     <link rel="stylesheet" href="app-layout.css?v=1">
@@ -278,6 +278,11 @@
                     <p id="rfStudentAttendanceStatus" role="status" aria-live="polite"></p>
                     <div id="rfStudentAttendanceContent" hidden>
                         <div class="rf-student-attendance-caption"><strong id="rfStudentAttendanceCaption"></strong><small id="rfStudentAttendanceTeacher"></small></div>
+                        <div class="rf-student-attendance-batch-tools" id="rfStudentAttendanceBatchTools">
+                            <label class="rp-past-toggle"><input type="checkbox" id="rfStudentAttendancePastEdit" role="switch"><span>Past Attendance Changes</span><small>Turn on to edit a previous date.</small></label>
+                            <button type="button" class="btn-secondary" id="rfStudentAttendanceMarkAll">Mark all present</button>
+                            <p id="rfStudentAttendanceHint"></p>
+                        </div>
                         <div class="rf-student-attendance-stats">
                             <div><span>Total students</span><strong id="rfStudentAttendanceTotal">0</strong></div>
                             <div><span>Present</span><strong id="rfStudentAttendancePresent">0</strong></div>
@@ -286,6 +291,10 @@
                         </div>
                         <div class="rf-student-attendance-table" role="region" aria-label="Student attendance records" tabindex="0">
                             <table class="fee-table"><thead><tr><th>Student</th><th>Attendance</th><th>Recorded by</th><th>Last updated</th></tr></thead><tbody id="rfStudentAttendanceRows"></tbody></table>
+                        </div>
+                        <div class="rf-student-attendance-savebar" id="rfStudentAttendanceSavebar">
+                            <button type="button" class="btn-secondary" id="rfStudentAttendanceCancel" disabled>Discard changes</button>
+                            <button type="button" class="btn-primary" id="rfStudentAttendanceSave" disabled>Save Attendance</button>
                         </div>
                     </div>
                 </div>
@@ -1604,7 +1613,7 @@
     <script src="school.js?v=4"></script>
     <script src="payment-settings.js?v=4"></script>
     <script src="fee-reminders.js?v=1"></script>
-    <script defer src="portal-admin.js?v=13"></script>
+    <script defer src="portal-admin.js?v=14"></script>
     <script src="app-layout.js?v=11"></script>
     <script src="app-update.js?v=7"></script>
 <dialog id="rfPortalDialog" class="rf-portal-dialog"><header><h2 id="rfPortalDialogTitle"></h2><button type="button" id="rfPortalDialogClose" class="btn-secondary">Close</button></header><div id="rfPortalDialogBody"></div></dialog>
