@@ -38,8 +38,9 @@ async function counts(c,email,kind,records,year){
 function install(route){
  for(const [path,kind] of [['fee-ledger','school'],['transport-ledger','transport']]){
   route('put',path+'/:studentId/seen',async(c,email,b,req)=>{
-   if(!/^\d+$/.test(b.version))throw Object.assign(Error('Invalid update.'),{status:400});
-   await c.query('DELETE FROM rf_fee_notices WHERE user_email=$1 AND kind=$2 AND student_id=$3 AND version=$4',[email,kind,req.params.studentId,b.version]);
+   const versions=Array.isArray(b.versions)?b.versions:[b.version];
+   if(!versions.length||versions.length>50||versions.some(v=>!/^\d{1,19}$/.test(String(v))||BigInt(v)>9223372036854775807n))throw Object.assign(Error('Invalid update.'),{status:400});
+   await c.query('DELETE FROM rf_fee_notices WHERE user_email=$1 AND kind=$2 AND student_id=$3 AND version=ANY($4::bigint[])',[email,kind,req.params.studentId,versions.map(String)]);
    return {success:true};
   });
  }
