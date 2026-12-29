@@ -20,7 +20,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-<link rel="stylesheet" href="/mobile-keyboard.css?v=1"><script defer src="/mobile-keyboard.js?v=1"></script><link rel="stylesheet" href="/app-appearance.css?v=2"><link rel="stylesheet" href="/app-typography.css?v=1"></head>
+<link rel="stylesheet" href="/mobile-keyboard.css?v=1"><script defer src="/mobile-keyboard.js?v=1"></script><link rel="stylesheet" href="/app-appearance.css?v=3"><link rel="stylesheet" href="/app-typography.css?v=1"></head>
 <body>
     <div id="rfSessionSplash" role="status" aria-live="polite"><div class="rf-session-panel"><img src="/school-mark.svg" alt="" width="68" height="68"><strong>VidyaAxis</strong><span class="rf-session-spinner" aria-hidden="true"></span><small id="rfSessionMessage">Opening your school workspace…</small><button type="button" id="rfSessionRetry" hidden>Try again</button></div></div>
     <div id="authWrapper">
@@ -1186,7 +1186,7 @@
                     <label>Entry for<select name="partyType" id="reportPartyType"><option value="other">Other person / item</option><option value="staff">Staff</option><option value="student">Student fee</option></select></label>
                     <div id="reportStudentPicker" hidden>
                         <p class="mr-hint">Student fees are saved in Fee Management and appear here as income. No separate student folder is created.</p>
-                        <label>Fee type<select name="feeType" id="reportFeeType"><option value="school">School Fee</option><option value="transport">Transportation Fee</option><option value="uniform">Uniform Fee</option><option value="exam">Examination Fee</option><option value="material">Material Fee</option></select></label>
+                        <label>Fee type<select name="feeType" id="reportFeeType"><option value="school">School Fee</option><option value="transport">Transportation Fee</option><option value="uniform">Uniform Fee</option><option value="exam">Examination Fee</option><option value="material">Material Fee</option><option value="last-year-due">Last Year Due</option></select></label>
                         <label id="reportRegularComponentLabel" hidden>School fee payment type<select name="paymentComponent"><option value="regular">School Fee (Auto includes late fee)</option><option value="late_fee">Late Fee only</option></select></label>
                         <label id="reportUniformSizeLabel" hidden>Clothing size (numeric)<input name="uniformSize" type="number" min=".01" max="9999.99" step=".01" placeholder="28, 30, 32…"></label>
                         <label id="reportMaterialCategoryLabel" hidden>Material category<select id="reportMaterialCategory"><option>Books</option></select></label>
@@ -1196,6 +1196,7 @@
                         <label id="reportExamTermLabel" hidden>Exam term<select name="examTerm"><option value="half-yearly">Half Yearly</option><option value="yearly">Yearly</option></select></label>
                         <label>Class<select id="reportStudentClass"><option value="">All classes</option></select></label>
                         <label>Student<select name="studentId" id="reportStudent"><option value="">Select student</option></select></label>
+                        <label id="reportPriorDueKindLabel" hidden>Previous-year fee<select name="priorDueKind" id="reportPriorDueKind" disabled><option value="">Choose fee type</option></select><small id="reportPriorDueAmount" class="mr-hint"></small></label>
                         <label id="reportFeeAllocationLabel" hidden>Earlier academic session start year (optional)<input name="feeAllocationStart" type="number" min="1000" max="9998" step="1" placeholder="Leave blank for receipt session"></label>
                         <label id="reportFeeMonthLabel" hidden>Fee Month<select name="billingMonth"><option value="">Select fee month</option></select><small class="mr-hint">School fee: Auto clears overdue late fees and oldest unpaid months. When you choose a month, a larger payment clears late fees, then that month, then oldest pending months before future months.</small></label><small id="reportStudentYear"></small>
                         <p id="reportStudentHint" class="mr-hint" hidden></p>
@@ -1606,7 +1607,7 @@
     <script src="transport-register.js?v=17"></script>
     <script src="supply-ui.js?v=14"></script><script src="extra-fee-register.js?v=22.4"></script>
     <script src="activity-history.js?v=1.4"></script>
-    <script src="money-report.js?v=39"></script>
+    <script src="money-report.js?v=40"></script>
     <script src="profit-loss.js?v=5"></script>
     <script src="transfer-preview.js?v=1"></script><script src="transfer-tools.js?v=1.33"></script>
     <script src="gate-pass.js?v=2"></script>
