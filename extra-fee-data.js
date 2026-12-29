@@ -306,7 +306,7 @@ function install(route,audit){
  route('put','extra-fees/exam/:studentId/amounts',async(c,email,b,req)=>({fees:await saveExaminationAmounts(c,email,b,req,b.amounts)}));
  const recordPayment=async(c,email,b,req)=>{
   const type=validType(req.params.type);receiptIdentity.assertFeeType(b,type);await academic.ensure(c,email);const s=await owned(c,email,req.params.studentId);
-  const year=validateYear(type==='exam'&&b.academicYear?b.academicYear:school.academicYearForDate(b.paymentDate));
+  const year=validateYear((type==='exam'||req.feeCategoryCorrection===true)&&b.academicYear?b.academicYear:school.academicYearForDate(b.paymentDate));
   const v=school.normalizeFeePayment({...b,academicYear:year}),rawQty=b.quantity===undefined?1:b.quantity,size=type==='uniform'?Number(b.uniformSize):null,qty=type==='uniform'||type==='material'?Number(rawQty):null,term=type==='exam'?validTerm(b.examTerm):null;
   if(type==='uniform'&&(!validSize(b.uniformSize)||!validQuantity(rawQty)))throw bad('Enter a positive numerical clothing size and quantity.');
   if(type==='material'&&!validQuantity(rawQty))throw bad('Enter a valid material quantity.');

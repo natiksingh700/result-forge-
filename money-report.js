@@ -973,6 +973,7 @@
             box.append(
                 element('p', 'This receipt updates automatically. Manage it in Fee Management → '+feeTypes[feeTypeOf(row)]+'.', 'mr-hint'),
             );
+            if(row.studentId&&row.receipt){const edit=element('button','Edit fee category','mr-primary');edit.type='button';edit.dataset.editFeeCategory='report';edit.onclick=()=>window.rfEditFeeCategory({studentId:row.studentId,from:feeTypeOf(row),amount:row.amount,date:row.date,year:row.year,receipts:row.receiptNumbers||[row.receipt]},async()=>{dialog.close();await load(true);void window.refreshTransportRegister?.(true);void window.refreshFeeRegisterLedgerTotals?.(true);});box.append(edit);}
         }
         showDialog(viewDirection(row.direction) === 'in' ? 'You Got' : 'You Gave', false);
     }
