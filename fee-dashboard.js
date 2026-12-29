@@ -183,3 +183,96 @@ window.addEventListener('focus',()=>load());
 setInterval(()=>{if(!document.hidden)load();},30000);
 sync();
 })();
+
+// Dedicated previous-session due register. Payments use the existing receipt
+// endpoints; reporting therefore reads the same payment, not a second entry.
+(()=>{
+'use strict';
+const root=document.getElementById('lastYearDueView');if(!root)return;
+const $=id=>document.getElementById(id),node=(tag,text,cls)=>{const el=document.createElement(tag);if(text!=null)el.textContent=text;if(cls)el.className=cls;return el;};
+const fmt=n=>'₹'+Number(n||0).toLocaleString('en-IN',{maximumFractionDigits:2});
+const label=k=>k==='transport'?'Transport fee':'School fee';
+const active=()=>!$('feeManagerView').classList.contains('hidden')&&!root.classList.contains('hidden')&&$('navLastYearDueBtn').getAttribute('aria-current')==='page';
+const request=(path,opts={},idempotent=false)=>window.rfFeeRequest(path,{...opts,headers:{Authorization:'Bearer '+sessionStorage.getItem('authToken'),'Content-Type':'application/json',...opts.headers}},{idempotent});
+let data,sequence=0,pending=false,account='';
+root.innerHTML=`<header class="page-title"><h2>Last Year Due</h2><p>Previous academic session only. Collect old dues using the actual receipt date. Payments appear in View Report automatically.</p></header>
+<div class="form-row" style="align-items:end"><label>Search student <input id="rfPriorSearch" type="search" placeholder="Name, class, parent or ID"></label><button type="button" class="btn-secondary" id="rfPriorRefresh">Refresh</button></div>
+<p id="rfPriorStatus" role="status"></p><div class="stats-grid" id="rfPriorStats"></div>
+<details id="rfPriorLegacy" class="option-card hidden" style="padding:14px;margin:14px 0"><summary>Add verified old due (missing historical record only)</summary><p>Enter only a confirmed unpaid amount from last year. This creates an old opening balance, not a receipt. Existing historical charges and receipts cannot be overwritten here.</p>
+<form id="rfPriorLegacyForm" class="form-row" style="align-items:end"><label>Student<select name="studentId" required></select></label><label>Fee type<select name="kind" required></select></label><label>Verified unpaid amount (₹)<input name="amount" type="number" min="0.01" max="100000000" step="0.01" required></label><button class="btn-primary" type="submit">Add Previous Due</button></form></details>
+<div id="rfPriorStudents" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px;margin:14px 0"></div>
+<section class="option-card hidden" id="rfPriorCollect" style="padding:16px;margin:14px 0"><h3 id="rfPriorCollectTitle"></h3><p id="rfPriorCollectInfo"></p>
+<form id="rfPriorPaymentForm" class="form-row"><label>Actual amount (₹)<input type="number" min="0.01" step="0.01" name="amount" required></label><label>Actual date<input type="date" name="paymentDate" required></label><label>Time<input type="time" name="paymentTime" required></label><label>Payment mode<select name="paymentMode">${['Cash','UPI','PhonePe','Google Pay','Paytm','Bank Transfer','Cheque','Card','Other'].map(x=>'<option>'+x+'</option>').join('')}</select></label><label>Reference (optional)<input name="transactionId" maxlength="120"></label><label>Remarks (optional)<input name="remarks" maxlength="500"></label><button type="submit" class="btn-primary">Save Payment &amp; Generate Receipt</button><button type="button" class="btn-secondary" id="rfPriorCancel">Cancel</button></form></section>`;
+let selected=null;
+const paymentForm=$('rfPriorPaymentForm'),legacyForm=$('rfPriorLegacyForm');
+function status(text){$('rfPriorStatus').textContent=text;}
+function card(label,value){const c=node('div',null,'stat-card'),d=node('div',null,'stat-details');d.append(node('span',label,'stat-label'),node('strong',value,'stat-value'));c.append(d);return c;}
+function closeForm(){$('rfPriorCollect').classList.add('hidden');selected=null;paymentForm.reset();delete paymentForm.dataset.requestId;}
+function showCollect(s,k){
+ if(pending||!data||data.closed||s.archived)return;
+ const due=k==='school'?s.schoolDue:s.transportDue;if(due<=0)return;
+ selected={id:s.id,kind:k,due,year:data.academicYear,name:s.name};
+ $('rfPriorCollectTitle').textContent=s.name+' · '+label(k);$('rfPriorCollectInfo').textContent='Session '+selected.year+' · Previous due '+fmt(due)+' · Receipt date is today by default.';
+ paymentForm.reset();const clock=window.rfReceiptClock();paymentForm.elements.amount.value=due;paymentForm.elements.amount.max=due;paymentForm.elements.paymentDate.value=clock.date;paymentForm.elements.paymentDate.min=window.rfCalendar.startDate(data.year);paymentForm.elements.paymentDate.max=clock.date;paymentForm.elements.paymentTime.value=clock.time;paymentForm.dataset.requestId=crypto.randomUUID();
+ $('rfPriorCollect').classList.remove('hidden');$('rfPriorCollect').scrollIntoView({block:'nearest'});
+}
+function kinds(){
+ const s=data?.candidates.find(r=>r.id===legacyForm.elements.studentId.value);
+ legacyForm.elements.kind.replaceChildren(...(!s?[]:['school','transport'].filter(k=>s[k]).map(k=>new Option(label(k),k))));
+}
+function render(){
+ if(!data)return;
+ const rows=data.students,search=$('rfPriorSearch').value.toLowerCase().trim(),shown=rows.filter(r=>[r.name,r.class,r.father,r.id,r.admission].join(' ').toLowerCase().includes(search));
+ const total=rows.reduce((n,r)=>n+Math.round((r.schoolDue+r.transportDue)*100),0)/100;
+ $('rfPriorStats').replaceChildren(card('Session',data.academicYear),card(data.closed?'Original carried balance (not additional due)':'Previous dues',fmt(total)),card('Students',String(rows.length)));
+ if(data.closed)status('This session was closed and its balance is carried forward. It is already included in the following session; do not collect it twice. Reopen the old session in School Fee → Fee Overview before receiving a historical payment.');
+ else status('Dues are calculated automatically from recorded previous-year liabilities, receipts and discounts.'+(data.schoolOnly?' Transportation is locked.':''));
+ const grid=$('rfPriorStudents');grid.replaceChildren();
+ for(const r of shown){
+  const tile=node('article',null,'option-card');tile.style.padding='14px';tile.append(node('h3',r.name),node('p',[r.class,r.father&&'Father: '+r.father,r.admission&&'Admission: '+r.admission].filter(Boolean).join(' · '),'mr-hint'));
+  for(const k of ['school','transport']){
+   const amt=k==='school'?r.schoolDue:r.transportDue;if(!amt)continue;
+   const line=node('div',null,'form-row');line.style.alignItems='center';line.append(node('strong',label(k)+' · '+fmt(amt)));
+   const b=node('button',data.closed?'Carried forward':r.archived?'Archived':r.review?'Review balance':'Receive '+label(k),'btn-primary');b.type='button';b.dataset.priorReceive=k;b.dataset.studentId=r.id;b.disabled=data.closed||r.archived||r.review;b.onclick=()=>showCollect(r,k);line.append(b);tile.append(line);
+  }
+  if(r.review)tile.append(node('p','Historical balance needs review. Check original records before collecting.','mr-hint'));
+  grid.append(tile);
+ }
+ if(!shown.length)grid.append(node('p',search?'No matching students.':'No students with outstanding recorded previous-year fees.'));
+ const candidates=data.candidates||[],old=legacyForm.elements.studentId.value;
+ $('rfPriorLegacy').classList.toggle('hidden',!candidates.length||data.closed);
+ legacyForm.elements.studentId.replaceChildren(new Option('Choose student',''),...candidates.map(s=>new Option(s.name+' · '+s.class+' · '+s.id,s.id)));
+ legacyForm.elements.studentId.value=candidates.some(s=>s.id===old)?old:'';kinds();
+}
+async function load(){
+ if(!active())return;
+ const token=sessionStorage.getItem('authToken'),user=sessionStorage.currentUser,seq=++sequence;
+ if(account!==user){data=null;account=user;closeForm();$('rfPriorSearch').value='';}
+ try{if(!data)status('Loading previous session…');const fresh=await request('/api/fee-ledger/last-year-due');if(seq!==sequence||token!==sessionStorage.getItem('authToken')||!active())return;
+  data=fresh;render();if(selected&&!pending){const r=data.students.find(x=>x.id===selected.id),due=selected.kind==='school'?r?.schoolDue:r?.transportDue;if(!due||data.closed||!r||r.archived)closeForm();}
+ }catch(e){if(seq===sequence){data=null;$('rfPriorStudents').replaceChildren();$('rfPriorStats').replaceChildren();$('rfPriorLegacy').classList.add('hidden');closeForm();status(e.message);}}
+}
+window.openLastYearDue=()=>{closeForm();data=null;return load();};
+$('rfPriorRefresh').onclick=load;$('rfPriorSearch').oninput=render;$('rfPriorCancel').onclick=()=>{if(!pending)closeForm();};legacyForm.elements.studentId.onchange=kinds;
+legacyForm.onsubmit=async e=>{
+ e.preventDefault();if(pending||!data||data.closed)return;
+ const values=Object.fromEntries(new FormData(legacyForm));if(!confirm('Record '+fmt(values.amount)+' verified old due in '+data.academicYear+'? This is not a cash receipt and cannot overwrite existing historical records.'))return;
+ pending=true;const b=e.submitter;b.disabled=true;
+ try{await request('/api/fee-ledger/last-year-due',{method:'POST',body:JSON.stringify({...values,academicYear:data.academicYear})});legacyForm.reset();$('rfPriorLegacy').open=false;window.dispatchEvent(new Event('resultForge:activity-updated'));await load();}catch(err){status(err.message);}finally{pending=false;b.disabled=false;}
+};
+paymentForm.onsubmit=async e=>{
+ e.preventDefault();if(pending||!selected||!active())return;
+ const context={...selected},v=Object.fromEntries(new FormData(paymentForm)),amount=Number(v.amount);
+ if(!Number.isFinite(amount)||amount<=0||amount>context.due)return status('Enter an amount not exceeding the outstanding fee.');
+ if(!confirm('Receive '+fmt(amount)+' for '+context.name+' against '+context.year+' '+label(context.kind)+'?'))return;
+ pending=true;const b=e.submitter;b.disabled=true;const receiptWindow=window.open('','_blank','width=760,height=800');if(receiptWindow)receiptWindow.document.body.textContent='Saving payment…';
+ try{
+  const type=context.kind,path=type==='school'?'fee-ledger':'transport-ledger',payload={...v,amount,academicYear:context.year,requestId:paymentForm.dataset.requestId,billingMonth:'auto',...(type==='school'?{paymentComponent:'regular',autoBulk:true}:{})};
+  const result=await request('/api/'+path+'/'+encodeURIComponent(context.id)+'/payments?compact=1',{method:'POST',body:JSON.stringify(payload)},true);
+  const receipts=(result.payments||[result.payment]).map(p=>({...p,type}));
+  closeForm();window.dispatchEvent(new Event('resultForge:activity-updated'));await load();
+  if(receiptWindow)window.rfProfessionalReceipt(receipts,{window:receiptWindow});else status('Payment saved. Open the previous session Payment History for the receipt.');
+ }catch(err){receiptWindow?.close();status(err.message);}finally{pending=false;b.disabled=false;}
+};
+window.addEventListener('resultForge:activity-updated',()=>{if(active()&&!pending)void load();});window.addEventListener('focus',()=>{if(active()&&!pending)void load();});
+})();
