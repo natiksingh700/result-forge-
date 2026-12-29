@@ -11,7 +11,7 @@ const requestGroup = key => typeof key === 'string' ?
 function groupPayments(rows) {
     const result = [], groups = new Map();
     for (const row of rows) {
-        const { requestKey, billingMonth, batch, manualAllocations, ...clean } = row;
+        const { requestKey, billingMonth, batch, manualAllocations, routeAtPayment, ...clean } = row;
         const kind = row.source === 'fee' && kindOf(row);
         if (!kind) { result.push(clean); continue; }
         const group = requestGroup(requestKey);
@@ -27,6 +27,14 @@ function groupPayments(rows) {
             item.amount = ((cents(item.amount)+cents(row.amount))/100).toFixed(2);
             if (row.purpose === 'School fee') item.purpose = row.purpose;
             if (!item.originalPaymentAmount && batch && cents(batch.total)>0) item.originalPaymentAmount=Number(batch.total);
+        }
+        if (kind === 'transport') {
+            // Route is the receipt-time snapshot, not the student's current address.
+            // Preserve every distinct route (including missing legacy snapshots)
+            // without splitting or reclassifying the actual cash-payment group.
+            item.transportRoutes ||= [];
+            const route = typeof routeAtPayment === 'string' ? routeAtPayment.trim() : '';
+            if (!item.transportRoutes.includes(route)) item.transportRoutes.push(route);
         }
         if (row.receipt) item.receiptNumbers.push(row.receipt);
         if(require('./school-calendar').annual(row.year,kind)){item.feeMode='annual';item.annualBreakdown||={regular:0,late:0};const key=row.purpose==='Late fee'?'late':'regular';item.annualBreakdown[key]=(cents(item.annualBreakdown[key])+cents(row.amount))/100;continue;}

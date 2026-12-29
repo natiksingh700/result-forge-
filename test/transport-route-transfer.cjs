@@ -22,7 +22,11 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
  const imported=await a.api(path+'/import','POST',{payments:[first]});assert.equal(imported.added,1);
  v=await reg();assert.equal(v.routeCollections.find(r=>r.routeKey==='north route').paid,1200);assert.equal(v.routeCollections.find(r=>r.routeKey==='south route').paid,500);
  assert.equal(v.students.find(s=>s.id===id).paid,1700);
- assert.equal((await a.api('money-report')).entries.filter(p=>p.purpose==='Transportation fee').reduce((n,p)=>n+Number(p.amount),0),1700);
+ const money=(await a.api('money-report')).entries.filter(p=>p.purpose==='Transportation fee');
+ assert.equal(money.reduce((n,p)=>n+Number(p.amount),0),1700);
+ assert.deepEqual(money.find(p=>Number(p.amount)===1200).transportRoutes,['North Route']);
+ assert.deepEqual(money.find(p=>Number(p.amount)===500).transportRoutes,['South Route']);
+ assert.equal((await b.api('money-report')).entries.length,0);
  console.log('PASS original route collections, no duplicate cash, moving student session credit, deleted and restored receipt attribution, account isolation');
  if(!process.env.CHROME)return;
  const {chromium}=require('playwright-core'),browser=await chromium.launch({executablePath:process.env.CHROME,args:[...(await import('@sparticuz/chromium')).default.args,'--no-sandbox']});
@@ -33,6 +37,17 @@ async function account(){const email=randomUUID()+'@example.invalid',pass=random
   await p.click('#navFeeSectionBtn');await p.click('#navShowTransportBtn');await p.waitForSelector('#transportRegisterMonth option',{state:'attached'});await p.selectOption('#transportRegisterMonth','');await p.waitForFunction(()=>transportTotalPaid.textContent==='₹1,700');
   await p.click('[data-transport-route="history:north route"]');assert.equal(await p.locator('#transportRoutePaid').innerText(),'₹1,200');assert((await p.locator('#transportCollectionRows').innerText()).includes('Route Transfer QA'));assert((await p.locator('#transportCollectionRows').innerText()).includes('Current roster: South Route'));
   await p.click('#backTransportRoutes');await p.click('[data-transport-route="route:south route"]');assert.equal(await p.locator('#transportRoutePaid').innerText(),'₹500');assert((await p.locator('#transportTableBody').innerText()).includes('₹1,700'));
+  await p.click('#navAccountSectionBtn');await p.click('#navShowReportBtn');
+  await p.waitForFunction(()=>document.querySelector('#reportRows')?.textContent.includes('1,200'));
+  for(const [amount,route] of [['₹1,200','North Route'],['₹500','South Route']]){
+   await p.locator('#reportRows .mr-entry').filter({hasText:amount}).click();
+   await p.waitForSelector('#reportDialog[open]');
+   const field=p.locator('#reportDetails>div').filter({has:p.locator('span').getByText('Route',{exact:true})});
+   assert.equal(await field.locator('b').innerText(),route);
+   assert.equal(await p.locator('#reportDetails>strong').innerText(),amount);
+   await p.keyboard.press('Escape');await p.waitForSelector('#reportDialog',{state:'hidden'});
+  }
+  console.log('PASS View Report payment detail shows exact original route after student transfer, both actual cash totals intact');
   console.log('PASS browser original route remains accessible even with no current students; new route cash and student session balances shown separately');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -21,3 +21,10 @@ test('late fee is contained in original payment, correction and cancellation nev
  assert.equal(groupPayments([paid[0],{...paid[1],studentId:'other'}]).length,2);
  assert.equal(groupPayments([paid[0],{...paid[1],purpose:'Transportation fee'}]).length,2);
 });
+test('transport report preserves all historical receipt routes without changing cash groups',()=>{
+ const make=(i,route)=>row(i,500,'2026-12',{purpose:'Transportation fee',routeAtPayment:route});
+ const result=groupPayments([make(1,'North'),make(2,'North'),make(3,'South'),make(4,null)]);
+ assert.equal(result.length,1);assert.equal(Number(result[0].amount),2000);
+ assert.deepEqual(result[0].transportRoutes,['North','South','']);assert.equal(result[0].receiptNumbers.length,4);
+ assert.equal(groupPayments([row(0,500,'2026-12',{routeAtPayment:'North'})])[0].transportRoutes,undefined);
+});
