@@ -5,10 +5,10 @@ const base='http://127.0.0.1:'+(process.env.PORT||5091)+'/',year=academic.yearFo
 let token='';
 async function call(path,method='GET',body){const r=await fetch(base+'api/'+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const j=await r.json();assert(r.ok,path+' '+r.status+' '+JSON.stringify(j));return j;}
 (async()=>{
- const email=randomUUID()+'@example.invalid',pass=randomUUID(),id=randomUUID();
+ const email=randomUUID()+'@example.invalid',pass=randomUUID(),id=randomUUID(),fineId=randomUUID();
  await call('auth/signup','POST',{email,pass,inviteCode:process.env.SIGNUP_CODE});token=(await call('auth/login','POST',{email,pass})).token;
  await call('school-records','PUT',{version:0,payload:{classes:['9TH'],cards:[],templates:{},fees:{'9TH':30000}}});
- await call('students','POST',{students:[{id,studentName:'Oldest First QA',fatherName:'Parent',classSection:'9TH',newAdmission:false,feeAmount:30000}]});
+ await call('students','POST',{students:[{id,studentName:'Oldest First QA',fatherName:'Parent',classSection:'9TH',newAdmission:false,feeAmount:30000},{id:fineId,studentName:'Late Fee Oldest QA',fatherName:'Parent',classSection:'9TH',newAdmission:false,feeAmount:30000}]});
  const browser=await chromium.launch({executablePath:process.env.CHROME,args:[...(await import('@sparticuz/chromium')).default.args,'--no-sandbox']});
  try{
  const ctx=await browser.newContext({viewport:{width:1366,height:900}});await ctx.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());const p=await ctx.newPage();p.setDefaultTimeout(25000);p.on('dialog',d=>d.accept());
@@ -27,8 +27,6 @@ async function call(path,method='GET',body){const r=await fetch(base+'api/'+path
  await pay(2500,1);
  ledger=await call('fee-ledger/'+id+'?compact=1');assert.equal(ledger.payments.length,5);assert.equal(ledger.payments.filter(r=>r.billing_month===dec).length,1);assert.equal(Number(ledger.payments.find(r=>r.billing_month===months[3]).amount),2500);
  data=await call('money-report?from='+today+'&to='+today);assert.deepEqual(data.entries.map(r=>Number(r.amount)).sort((a,b)=>a-b),[2500,10000]);
- const fineId=randomUUID();
- await call('students','POST',{students:[{id:fineId,studentName:'Late Fee Oldest QA',fatherName:'Parent',classSection:'9TH',newAdmission:false,feeAmount:30000}]});
  await call('fee-ledger/late-fee-rules','PUT',{year,effectiveMonth:year+'-10',amount:100,classKey:'9TH',studentIds:[]});
  const payload={academicYear:ay,paymentDate:today,paymentTime:'00:01',paymentMode:'UPI',amount:10200,requestId:randomUUID(),paymentComponent:'regular',billingMonth:dec,autoBulk:true,reportSelectedFirst:true};
  const late=await call('fee-ledger/'+fineId+'/payments','POST',payload);
