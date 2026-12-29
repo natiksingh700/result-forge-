@@ -149,11 +149,11 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                 const records=await pool.query(`SELECT 'school' AS kind,id::text,student_id,academic_year,receipt_no,billing_month,
                     to_char(payment_date,'YYYY-MM-DD') AS payment_date,payment_time,payment_mode,amount,
                     COALESCE(student_snapshot->>'name','Student '||student_id) AS name,rf_fee_class(user_email,student_id,academic_year,student_snapshot->>'class') AS class,
-                    payment_component,request_key,receipt_versions->0->'batch' AS batch,transaction_id,remarks,manual_allocations
+                    payment_component,request_key,receipt_versions->0->'batch' AS batch,transaction_id,remarks,manual_allocations,NULL::text AS route_at_payment
                     FROM fee_ledger_payments WHERE user_email=$1 AND left(academic_year,4)=$2
                     UNION ALL SELECT 'transport',id::text,student_id,academic_year,receipt_no,billing_month,to_char(payment_date,'YYYY-MM-DD'),payment_time,payment_mode,amount,
                     COALESCE(student_snapshot->>'name','Student '||student_id),rf_fee_class(user_email,student_id,academic_year,student_snapshot->>'class'),
-                    'regular',request_key,receipt_versions->0->'batch',transaction_id,remarks,manual_allocations
+                    'regular',request_key,receipt_versions->0->'batch',transaction_id,remarks,manual_allocations,student_snapshot->>'route'
                     FROM transport_ledger_payments WHERE user_email=$1 AND left(academic_year,4)=$2
                     ORDER BY class,name,payment_date,receipt_no`,[req.user.email,String(year)]);
                 const grouped=new Map();for(const row of records.rows.filter(r=>r.payment_component!=='late_fee')){const key=row.kind+'|'+row.student_id;if(!grouped.has(key))grouped.set(key,[]);grouped.get(key).push(row);}
@@ -196,7 +196,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                     source:'fee',id:r.id,studentId:r.student_id,year:r.academic_year,
                     name:r.name,className:r.class,purpose:r.kind==='transport'?'Transportation fee':r.payment_component==='late_fee'?'Late fee':'School fee',
                     date:r.payment_date,time:r.payment_time,mode:r.payment_mode,amount:r.amount,receipt:r.receipt_no,reference:r.transaction_id||'',notes:r.remarks||'',
-                    requestKey:r.request_key,billingMonth:r.billing_month,batch:r.batch
+                    requestKey:r.request_key,billingMonth:r.billing_month,batch:r.batch,routeAtPayment:r.route_at_payment
                 }))).map(p=>{
                     const kind=p.purpose==='Transportation fee'?'transport':'school';
                     const monthAllocatedAmount=p.receiptNumbers.reduce((n,r)=>n+(allocated.get(kind+'|'+p.studentId+'|'+r)||0),0)/100;
@@ -229,7 +229,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                 SELECT 'manual' AS source, CAST(id AS TEXT) AS id, direction, name, purpose, amount,
                        to_char(entry_date, 'YYYY-MM-DD') AS date, entry_time AS time,
                        mode, class_name AS "className", reference, notes, staff_ref AS "staffRef", pay_kind AS "payKind", period, version, party_type AS "partyType", expense_category AS "expenseCategory", salary_excluded AS "salaryExcluded",
-                       '' AS receipt, '' AS year, '' AS "studentId", '' AS admission, created_at, NULL::text AS "requestKey", NULL::text AS "billingMonth", NULL::jsonb AS batch, NULL::jsonb AS "manualAllocations"
+                       '' AS receipt, '' AS year, '' AS "studentId", '' AS admission, created_at, NULL::text AS "requestKey", NULL::text AS "billingMonth", NULL::jsonb AS batch, NULL::jsonb AS "manualAllocations", NULL::text AS "routeAtPayment"
                 FROM report_entries
                 WHERE user_email = $1 AND entry_date BETWEEN $2 AND $3
                 UNION ALL
@@ -238,7 +238,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                        CASE WHEN p.payment_component='late_fee' THEN 'Late fee' ELSE 'School fee' END, p.amount, to_char(p.payment_date, 'YYYY-MM-DD'), p.payment_time,
                        p.payment_mode, COALESCE(rf_fee_class(p.user_email,p.student_id,p.academic_year,p.student_snapshot->>'class'),'Unknown historical class'), COALESCE(p.transaction_id, ''),
                        COALESCE(p.remarks,''), '', '', '', NULL, NULL, NULL, FALSE, COALESCE(p.receipt_no, ''),
-                       p.academic_year, p.student_id, COALESCE(p.student_snapshot->>'admission',s."resultData"::jsonb->>'admitCardNo',''), p.created_at, p.request_key, p.billing_month, p.receipt_versions->0->'batch',p.manual_allocations
+                       p.academic_year, p.student_id, COALESCE(p.student_snapshot->>'admission',s."resultData"::jsonb->>'admitCardNo',''), p.created_at, p.request_key, p.billing_month, p.receipt_versions->0->'batch',p.manual_allocations,NULL::text
                 FROM fee_ledger_payments p
                 LEFT JOIN students s ON s.id = p.student_id AND s.user_email = p.user_email
                 WHERE p.user_email = $1 AND p.payment_date BETWEEN $2 AND $3
@@ -248,7 +248,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                        'Transportation fee', p.amount, to_char(p.payment_date, 'YYYY-MM-DD'), p.payment_time,
                        p.payment_mode, COALESCE(rf_fee_class(p.user_email,p.student_id,p.academic_year,p.student_snapshot->>'class'),'Unknown historical class'), COALESCE(p.transaction_id, ''),
                        COALESCE(p.remarks,''), '', '', '', NULL, NULL, NULL, FALSE, p.receipt_no,
-                       p.academic_year,p.student_id,COALESCE(p.student_snapshot->>'admission',s."resultData"::jsonb->>'admitCardNo',''),p.created_at, p.request_key, p.billing_month, p.receipt_versions->0->'batch',p.manual_allocations
+                       p.academic_year,p.student_id,COALESCE(p.student_snapshot->>'admission',s."resultData"::jsonb->>'admitCardNo',''),p.created_at, p.request_key, p.billing_month, p.receipt_versions->0->'batch',p.manual_allocations,p.student_snapshot->>'route'
                 FROM transport_ledger_payments p LEFT JOIN students s ON s.id=p.student_id AND s.user_email=p.user_email
                 WHERE p.user_email=$1 AND p.payment_date BETWEEN $2 AND $3
                 UNION ALL
@@ -257,7 +257,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                     CASE p.fee_type WHEN 'uniform' THEN 'Uniform fee' WHEN 'material' THEN 'Material fee' ELSE 'Examination fee' END,p.amount,to_char(p.payment_date,'YYYY-MM-DD'),p.payment_time,
                     p.payment_mode,COALESCE(rf_fee_class(p.user_email,p.student_id,p.academic_year,p.student_snapshot->>'class'),'Unknown historical class'),COALESCE(p.transaction_id,''),
                     concat_ws(' · ',CASE WHEN p.fee_type='uniform' THEN 'Size '||p.uniform_size||' × '||p.quantity WHEN p.fee_type='material' THEN p.material_category||' · '||p.material_item||' × '||p.quantity ELSE CASE WHEN p.exam_term='half-yearly' THEN 'Half Yearly' ELSE 'Yearly' END END,NULLIF(p.remarks,'')),
-                    '','','',NULL,NULL,NULL,FALSE,p.receipt_no,p.academic_year,p.student_id,COALESCE(p.student_snapshot->>'admission',''),p.created_at,NULL::text,NULL::text,NULL::jsonb,NULL::jsonb
+                    '','','',NULL,NULL,NULL,FALSE,p.receipt_no,p.academic_year,p.student_id,COALESCE(p.student_snapshot->>'admission',''),p.created_at,NULL::text,NULL::text,NULL::jsonb,NULL::jsonb,NULL::text
                 FROM extra_fee_payments p WHERE p.user_email=$1 AND p.payment_date BETWEEN $2 AND $3
                 ORDER BY date DESC, time DESC, created_at DESC, id DESC
             `,

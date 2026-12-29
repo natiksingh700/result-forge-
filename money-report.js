@@ -935,6 +935,7 @@
             ['Purpose', row.purpose],
             ['Expense category',expenseTransaction(row)?expenseName(row):''],
             ['Class', classLabel(row)],
+            ['Route', feeTypeOf(row)==='transport' ? (row.transportRoutes?.length ? row.transportRoutes.map(r=>r||'Not recorded').join(' · ') : 'Not recorded') : ''],
             ['Date & time', join([dateLabel(row.date), timeLabel(row.time)])],
             ['Mode', row.mode],
             ['Payment reference',row.batchReference],
