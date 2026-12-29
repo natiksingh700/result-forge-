@@ -21,7 +21,7 @@ function similarity(a,b){if(a.length!==b.length)return 0;const sum=a.reduce((s,x
 // Decode and re-encode a bounded JPEG to remove malformed images and EXIF metadata.
 function enrollment(body){
  const {photo,embedding,consent,model}=body||{};
- if(consent!==true)throw fail('Staff consent is required before saving the teacher.');
+ if(consent!==true)throw fail('Staff consent is required before saving a face photo.');
  if(model!==MODEL)throw fail('Upload and verify a staff face photo before saving.');
  const v=vector(embedding);
  if(typeof photo!=='string'||photo.length>750000||!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(photo))throw fail('A valid staff photo is required.');
@@ -85,8 +85,14 @@ async function setup(c){await c.query(`
   IF p_action='create' THEN
    INSERT INTO staff_attendance_people(user_email,id,name,staff_code,role,secondary_role,directory_category,record_modules,created_at) VALUES(p_email,p_id,p_payload->>'name',p_payload->>'code',p_payload->>'role',coalesce(p_payload->>'secondaryRole',''),coalesce(p_payload->>'directoryCategory',''),coalesce(p_payload->'recordModules','[]'::jsonb),v_now) RETURNING * INTO v_staff;
    INSERT INTO staff_attendance_rules(user_email,effective_from,finalized_through) VALUES(p_email,v_today,v_today-1) ON CONFLICT(user_email) DO NOTHING;
-   INSERT INTO staff_attendance_faces(user_email,staff_id,encrypted_data) VALUES(p_email,p_id,p_payload->>'encrypted');
-   v_result:=jsonb_build_object('id',p_id,'enrolled',true); v_action:='added'; v_summary:='Staff added with consented face enrollment: '||v_staff.name;
+   IF p_payload->>'encrypted' IS NOT NULL THEN
+    INSERT INTO staff_attendance_faces(user_email,staff_id,encrypted_data) VALUES(p_email,p_id,p_payload->>'encrypted');
+    v_result:=jsonb_build_object('id',p_id,'enrolled',true); v_summary:='Staff added with consented face enrollment: '||v_staff.name;
+   ELSE
+    IF lower(btrim(v_staff.role)) NOT IN ('driver','peon') THEN RAISE EXCEPTION 'Only drivers and peons may be added without a face enrollment'; END IF;
+    v_result:=jsonb_build_object('id',p_id,'enrolled',false); v_summary:='Staff added without face enrollment: '||v_staff.name;
+   END IF;
+   v_action:='added';
   ELSE
    SELECT * INTO v_staff FROM staff_attendance_people WHERE user_email=p_email AND id=p_id;
    IF NOT FOUND THEN RETURN jsonb_build_object('error','Staff member not found.','status',404); END IF;
@@ -204,7 +210,7 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
   await audit(c,req,'edited',row.id,'Staff directory details updated: '+row.name+' · Records: '+(row.record_modules.join(', ')||'None'));
   return row;
  });
- fast('post','/staff',async(email,req)=>{const name=String(req.body?.name||'').trim(),code=String(req.body?.code||'').trim().toUpperCase();let role=String(req.body?.role||'').trim(),secondaryRoleValue=secondRole(req.body?.secondaryRole);if(!role&&secondaryRoleValue){role=secondaryRoleValue;secondaryRoleValue='';}const directoryCategoryValue=await directoryCategory(pool,email,req.body?.directoryCategory),modules=recordModules(req.body?.recordModules);if(!name||name.length>100||role.length>100||!/^[A-Z0-9_-]{1,30}$/.test(code))throw fail('Enter a staff name and unique staff ID (letters, numbers, hyphens or underscores).');const value=enrollment(req.body),id=crypto.randomUUID();const result=await mutate(email,'create',id,{name,role,code,secondaryRole:secondaryRoleValue,directoryCategory:directoryCategoryValue,recordModules:modules,encrypted:crypt.seal(value,email+':'+id)});await app.locals.portalEnsureStaff?.(email,id);const roll=(await pool.query("SELECT roll_number FROM portal_roll_numbers WHERE user_email=$1 AND role='staff' AND member_id=$2",[email,id])).rows[0];return {...result,role,secondary_role:secondaryRoleValue,directory_category:directoryCategoryValue,record_modules:modules,roll_number:roll?.roll_number,portal_enabled:true,initial_available:true};});
+ fast('post','/staff',async(email,req)=>{const name=String(req.body?.name||'').trim(),code=String(req.body?.code||'').trim().toUpperCase();let role=String(req.body?.role||'').trim(),secondaryRoleValue=secondRole(req.body?.secondaryRole);if(!role&&secondaryRoleValue){role=secondaryRoleValue;secondaryRoleValue='';}const directoryCategoryValue=await directoryCategory(pool,email,req.body?.directoryCategory),modules=recordModules(req.body?.recordModules);if(!name||name.length>100||role.length>100||!/^[A-Z0-9_-]{1,30}$/.test(code))throw fail('Enter a staff name and unique staff ID (letters, numbers, hyphens or underscores).');const optionalPhoto=['driver','peon'].includes(String(req.body?.role||'').trim().toLowerCase()),hasFace=['photo','embedding','model'].some(key=>req.body?.[key]!=null&&req.body[key]!=='')||req.body?.consent===true;const value=optionalPhoto&&!hasFace?null:enrollment(req.body),id=crypto.randomUUID();const result=await mutate(email,'create',id,{name,role,code,secondaryRole:secondaryRoleValue,directoryCategory:directoryCategoryValue,recordModules:modules,encrypted:value?crypt.seal(value,email+':'+id):null});await app.locals.portalEnsureStaff?.(email,id);const roll=(await pool.query("SELECT roll_number FROM portal_roll_numbers WHERE user_email=$1 AND role='staff' AND member_id=$2",[email,id])).rows[0];return {...result,role,secondary_role:secondaryRoleValue,directory_category:directoryCategoryValue,record_modules:modules,roll_number:roll?.roll_number,portal_enabled:true,initial_available:true};});
  fast('put','/staff/:id/face',async(email,req)=>{const id=req.params.id;return mutate(email,'replace',id,{encrypted:crypt.seal(enrollment(req.body),email+':'+id)});});
  fast('delete','/staff/:id/face',async(email,req)=>mutate(email,'revoke',req.params.id,{}));
  fast('delete','/staff/:id',async(email,req)=>{if(typeof req.body?.confirmCode!=='string')throw fail('Type the exact staff ID to confirm permanent deletion.');const count=req.body.expectedRecordCount;if(!Number.isInteger(count)||count<0||count>2147483647)throw fail('Attendance has changed. Refresh the register and confirm again.',409);return mutate(email,'delete',req.params.id,{code:req.body.confirmCode.trim().toUpperCase(),count});});
