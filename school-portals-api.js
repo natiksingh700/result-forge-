@@ -269,7 +269,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
    if(!old)throw fail('Student not found in this class on the selected date. Refresh and choose the correct student.',403);
    // Concurrent edits must not silently overwrite a newer teacher/admin mark.
    // Identical retries are successful and do not create a second audit record.
-   if(old.status===status)return {saved:0};
+   if(old.status===status)return {saved:0,updates:[old]};
    const previousTime=old.updated_at?new Date(old.updated_at).toISOString():null;
    const expectedTime=expectedUpdatedAt===null?null:new Date(expectedUpdatedAt).toISOString();
    if(old.status!==expectedStatus||previousTime!==expectedTime)throw fail('Attendance changed while you were editing. Refresh and try again.',409);
@@ -278,18 +278,18 @@ function install(app,{pool,dbReady,requireAuth,secret}){
    const current=(await c.query(`INSERT INTO portal_student_attendance(user_email,student_id,attendance_date,class_key,student_name,staff_id,teacher_name,status)
     VALUES($1,$2,$3,$4,$5,'','School Admin',$6)
     ON CONFLICT(user_email,student_id,attendance_date) DO UPDATE SET status=excluded.status,staff_id=excluded.staff_id,teacher_name=excluded.teacher_name,updated_at=now()
-    WHERE portal_student_attendance.class_key=excluded.class_key RETURNING status,teacher_name`,[email,studentId,date,classKey,old.name,status])).rows[0];
+    WHERE portal_student_attendance.class_key=excluded.class_key RETURNING ${attendanceColumns}`,[email,studentId,date,classKey,old.name,status])).rows[0];
    if(!current)throw fail('Attendance changed. Refresh and try again.',409);
    // Preserve the daily roster for historical class transfers/removals without
    // overriding another student's marks or creating a duplicate attendance row.
-   await c.query(`INSERT INTO portal_student_attendance(user_email,student_id,attendance_date,class_key,student_name,staff_id,teacher_name,status)
+   const snapshot=await c.query(`INSERT INTO portal_student_attendance(user_email,student_id,attendance_date,class_key,student_name,staff_id,teacher_name,status)
     SELECT $1,x.id,$2,$3,x.name,'','','Not marked' FROM unnest($4::text[],$5::text[]) x(id,name)
-    ON CONFLICT(user_email,student_id,attendance_date) DO NOTHING`,[email,date,classKey,[...roster.keys()],[...roster.values()].map(x=>x.name)]);
+    ON CONFLICT(user_email,student_id,attendance_date) DO NOTHING RETURNING ${attendanceColumns}`,[email,date,classKey,[...roster.keys()],[...roster.values()].map(x=>x.name)]);
    await c.query(`INSERT INTO audit_events(user_email,actor_email,category,action,entity_type,entity_id,student_id,student_name,class_section,summary,before_data,after_data)
     VALUES($1,$1,'student',$2,'student_attendance',$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb)`,
     [email,existing?'edited':'added',studentId+':'+date,studentId,old.name,classKey,'Student attendance · '+old.name+' · '+date+' · '+(old.status||'Not marked')+' → '+status,
      JSON.stringify({attendance_date:date,status:old.status,recorded_by:old.teacher_name}),JSON.stringify({attendance_date:date,status,recorded_by:current.teacher_name})]);
-   return {saved:1};
+   return {saved:1,updates:[current,...snapshot.rows]};
   });
  });
  admin('get','',async email=>{
@@ -516,13 +516,13 @@ function install(app,{pool,dbReady,requireAuth,secret}){
    const result=await c.query(`INSERT INTO portal_student_attendance(user_email,student_id,attendance_date,class_key,student_name,staff_id,teacher_name,status)
     SELECT $1,x.id,$2,$3,x.name,$4,$5,x.status FROM unnest($6::text[],$7::text[],$8::text[]) x(id,name,status)
     ON CONFLICT(user_email,student_id,attendance_date) DO UPDATE SET status=excluded.status,staff_id=excluded.staff_id,teacher_name=excluded.teacher_name,updated_at=now()
-    WHERE portal_student_attendance.class_key=excluded.class_key`,[i.user_email,date,classKey,i.member_id,current.name,entries.map(x=>x.studentId),entries.map(x=>roster.get(x.studentId)),entries.map(x=>x.status)]);
+    WHERE portal_student_attendance.class_key=excluded.class_key RETURNING ${attendanceColumns}`,[i.user_email,date,classKey,i.member_id,current.name,entries.map(x=>x.studentId),entries.map(x=>roster.get(x.studentId)),entries.map(x=>x.status)]);
    // Preserve the whole roster for historical corrections, including pupils
    // who were left unmarked. Do not overwrite existing records or another class.
-   if(roster.size)await c.query(`INSERT INTO portal_student_attendance(user_email,student_id,attendance_date,class_key,student_name,staff_id,teacher_name,status)
+   const snapshot=roster.size?await c.query(`INSERT INTO portal_student_attendance(user_email,student_id,attendance_date,class_key,student_name,staff_id,teacher_name,status)
     SELECT $1,x.id,$2,$3,x.name,$4,$5,'Not marked' FROM unnest($6::text[],$7::text[]) x(id,name)
-    ON CONFLICT(user_email,student_id,attendance_date) DO NOTHING`,[i.user_email,date,classKey,i.member_id,current.name,[...roster.keys()],[...roster.values()]]);
-   return {saved:result.rowCount};
+    ON CONFLICT(user_email,student_id,attendance_date) DO NOTHING RETURNING ${attendanceColumns}`,[i.user_email,date,classKey,i.member_id,current.name,[...roster.keys()],[...roster.values()]]):{rows:[]};
+   return {saved:result.rowCount,updates:[...result.rows,...snapshot.rows]};
   });
  });
  memberRoute('get','/student-attendance',async(i,req)=>{

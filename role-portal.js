@@ -290,9 +290,19 @@ const attendanceDateInput=$('rpAttendanceDate'),pastAttendanceEdit=$('rpPastAtte
 const attendanceEditable=()=>attendanceDateInput.value===attendanceToday||pastAttendanceEdit.checked;
 const formatAttendanceDate=iso=>{const d=new Date(iso+'T00:00:00Z');return Number.isNaN(+d)?iso:new Intl.DateTimeFormat('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(d);};
 const attendanceDirty=()=>[...attendanceDraft].some(([id,status])=>status!==attendanceOriginal.get(id));
+const attendanceDraftStatus=id=>{
+ const status=attendanceDraft.get(id);
+ // First roll call: an untouched blank, unchecked pupil is recorded Absent
+ // only when the teacher explicitly presses Save for today. Previously saved
+ // Not marked and past-day unmarked pupils remain distinguishable.
+ return status===null&&attendanceDate===attendanceToday?'Absent':status;
+};
+const pendingAttendance=()=>[...attendanceDraft].map(([studentId])=>({studentId,status:attendanceDraftStatus(studentId)})).filter(x=>x.status!==null&&x.status!==attendanceOriginal.get(x.studentId));
+const attendanceHint=()=>attendanceEditable()?(attendanceDate===attendanceToday?'Tick = Present. Unticked new pupils = Absent when you save. Choose Not marked to leave a pupil unmarked.':'Tick = Present; untick = Absent. Use Not marked to clear a past entry. Save to confirm.'):'Past attendance is read-only. Enable Past Attendance Changes to edit.';
 function attendancePill(status){return el('span',validAttendance(status)?status:'Not marked','rp-at-pill '+(validAttendance(status)?status.toLowerCase():'unmarked'));}
 function attendanceCounts(target,records){
  const counts={Present:0,Absent:0,unmarked:0};for(const status of records)counts[validAttendance(status)?status:'unmarked']++;
+ if(target.children.length===3){for(const [i,key] of ['Present','Absent','unmarked'].entries())target.children[i].querySelector('strong').textContent=String(counts[key]);return;}
  target.replaceChildren();
  for(const [name,key] of [['Present','Present'],['Absent','Absent'],['Not marked','unmarked']]){const item=el('div',undefined,'rp-at-count '+key.toLowerCase());item.append(el('strong',String(counts[key])),el('small',name));target.append(item);}
 }
@@ -314,7 +324,7 @@ function initAttendance(r){
   }
   const changedDate=!!attendanceDate&&attendanceDate!==attendanceDateInput.value;
   $('rpClassAttendance').hidden=!classes.length;
-  attendanceClass.replaceChildren(...classes.map(c=>new Option(c,c)));
+  if(JSON.stringify([...attendanceClass.options].map(o=>o.value))!==JSON.stringify(classes))attendanceClass.replaceChildren(...classes.map(c=>new Option(c,c)));
   if(classes.includes(previous))attendanceClass.value=previous;
   if(!classes.length||!classes.includes(previous)||changedDate){
    attendanceRequest++;attendanceLoading=attendanceRefreshing=attendanceSaving=false;attendanceLoadedClass='';attendanceRows=[];attendanceOriginal.clear();attendanceDraft.clear();renderClassAttendance();
@@ -340,27 +350,52 @@ function initAttendance(r){
 function setAttendanceControls(){
  const enabled=!!attendanceLoadedClass&&attendanceLoadedClass===attendanceClass.value&&!attendanceLoading&&!attendanceSaving&&attendanceClasses.includes(attendanceLoadedClass);
  const canEdit=enabled&&attendanceDate===attendanceDateInput.value&&attendanceEditable();
- attendanceAll.disabled=!canEdit||!attendanceRows.length;attendanceSave.disabled=!canEdit||!attendanceDirty();attendanceClass.disabled=attendanceSaving||!attendanceClasses.length;
+ attendanceAll.disabled=!canEdit||!attendanceRows.length;attendanceSave.disabled=!canEdit||!pendingAttendance().length;attendanceClass.disabled=attendanceSaving||!attendanceClasses.length;
  attendanceDateInput.disabled=attendanceSaving;pastAttendanceEdit.disabled=attendanceSaving;
- for(const b of $('rpClassAttendanceRows').querySelectorAll('button'))b.disabled=!canEdit;
+ for(const b of $('rpClassAttendanceRows').querySelectorAll('button,input[type=checkbox]'))b.disabled=!canEdit;
 }
-function renderClassAttendance(){
- const root=$('rpClassAttendanceRows');root.replaceChildren();
- for(const student of attendanceRows){
-  const id=String(student.id),selected=attendanceDraft.get(id)||null;
-  const row=el('div',undefined,'rp-attendance-row'),info=el('div',undefined,'rp-attendance-person');
-  info.append(el('strong',student.name||'Student'),attendancePill(selected));
-  if(student.teacher_name&&attendanceOriginal.get(id)===selected)info.append(el('small','Last marked by '+student.teacher_name));
-  const controls=el('div',undefined,'rp-attendance-buttons');
-  for(const status of ['Present','Absent','Not marked']){
-   const b=el('button',status,'rp-attendance-choice '+(validAttendance(status)?status.toLowerCase():'unmarked'));b.type='button';b.setAttribute('aria-label',status+' — '+(student.name||'Student'));b.setAttribute('aria-pressed',String((selected||'Not marked')===status));b.onclick=()=>{
-    attendanceDraft.set(id,status);renderClassAttendance();
-   };controls.append(b);
-  }
-  row.append(info,controls);root.append(row);
- }
- attendanceCounts($('rpClassAttendanceCounts'),attendanceRows.map(s=>attendanceDraft.get(String(s.id))));
+function updateAttendanceCounts(){
+ attendanceCounts($('rpClassAttendanceCounts'),attendanceRows.map(s=>attendanceDraftStatus(String(s.id))));
  setAttendanceControls();
+}
+function syncClassAttendanceRow(row,student){
+ const id=String(student.id),selected=attendanceDraftStatus(id),raw=attendanceDraft.get(id);
+ const badge=row.querySelector('.rp-at-pill'),tick=row.querySelector('.rp-attendance-tick');
+ badge.textContent=raw===null&&selected==='Absent'?'Absent on save':validAttendance(selected)?selected:'Not marked';
+ badge.className='rp-at-pill '+(validAttendance(selected)?selected.toLowerCase():'unmarked');
+ tick.setAttribute('aria-label','Present — '+(student.name||'Student'));row.querySelector('.rp-attendance-unmarked').setAttribute('aria-label','Not marked — '+(student.name||'Student'));
+ tick.checked=selected==='Present';tick.indeterminate=!validAttendance(selected);
+ tick.setAttribute('aria-checked',tick.indeterminate?'mixed':String(tick.checked));
+ row.querySelector('.rp-attendance-tick-label').textContent=selected==='Present'?'Present':selected==='Absent'?'Absent':'Not marked';
+ row.querySelector('.rp-attendance-unmarked').setAttribute('aria-pressed',String(raw==='Not marked'));
+ const last=row.querySelector('.rp-attendance-last');
+ last.textContent=student.teacher_name&&attendanceOriginal.get(id)===raw?'Last marked by '+student.teacher_name:'';
+ last.hidden=!last.textContent;
+}
+function renderClassAttendance({preserve=false}={}){
+ const root=$('rpClassAttendanceRows');
+ const existing=new Map([...root.children].map(row=>[row.dataset.studentId,row]));
+ if(!preserve)root.replaceChildren();
+ for(const student of attendanceRows){
+  const id=String(student.id);let row=preserve?existing.get(id):null;
+  if(!row){
+   row=el('div',undefined,'rp-attendance-row');row.dataset.studentId=id;
+   const info=el('div',undefined,'rp-attendance-person');
+   const name=el('strong',student.name||'Student');name.className='rp-attendance-name';
+   info.append(name,attendancePill(null),el('small','','rp-attendance-last'));
+   const controls=el('div',undefined,'rp-attendance-buttons'),label=el('label',undefined,'rp-attendance-check');
+   const tick=el('input');tick.type='checkbox';tick.className='rp-attendance-tick';tick.setAttribute('aria-label','Present — '+(student.name||'Student'));
+   const text=el('span','','rp-attendance-tick-label');label.append(tick,text);
+   const clear=el('button','Not marked','rp-attendance-unmarked rp-attendance-choice unmarked');clear.type='button';clear.setAttribute('aria-label','Not marked — '+(student.name||'Student'));
+   const change=status=>{attendanceDraft.set(id,status);syncClassAttendanceRow(row,attendanceRows.find(s=>String(s.id)===id)||student);updateAttendanceCounts();};
+   tick.onchange=()=>change(tick.checked?'Present':'Absent');clear.onclick=()=>change('Not marked');
+   controls.append(label,clear);row.append(info,controls);root.append(row);
+  }
+  row.querySelector('.rp-attendance-name').textContent=student.name||'Student';
+  syncClassAttendanceRow(row,student);existing.delete(id);
+ }
+ if(preserve)for(const row of existing.values())row.remove();
+ updateAttendanceCounts();
 }
 async function loadClassAttendance(quiet=false){
  const cls=attendanceClass.value,requestedDate=attendanceDateInput.value,active=token;if(!requestedDate||requestedDate>attendanceToday||!cls||!attendanceClasses.includes(cls)||!active||attendanceSaving)return;
@@ -381,8 +416,8 @@ async function loadClassAttendance(quiet=false){
   attendanceDate=result.date;attendanceLoadedClass=cls;
   attendanceRows=rows;attendanceOriginal.clear();attendanceDraft.clear();
   for(const student of attendanceRows){const status=student.status||null;attendanceOriginal.set(String(student.id),status);attendanceDraft.set(String(student.id),status);}
-  attendanceStatus.textContent=attendanceRows.length?(attendanceEditable()?'Choose Present, Absent or Not marked, then save.':'Past attendance is read-only. Enable Past Attendance Changes to edit.'):(requestedDate===attendanceToday?'No students are enrolled in this class.':'No eligible students were enrolled in this class for this date.');
-  if(retaining)renderClassAttendance();
+  attendanceStatus.textContent=attendanceRows.length?(attendanceHint()):(requestedDate===attendanceToday?'No students are enrolled in this class.':'No eligible students were enrolled in this class for this date.');
+  if(retaining)renderClassAttendance({preserve:true});
  }catch(e){if(generation===attendanceRequest&&active===token&&!retaining)attendanceStatus.textContent=e.message;}
  finally{if(generation===attendanceRequest&&active===token){attendanceLoading=false;attendanceRefreshing=false;if(!retaining)renderClassAttendance();}}
 }
@@ -398,23 +433,28 @@ attendanceDateInput.onchange=()=>{
 pastAttendanceEdit.onchange=()=>{
  if(!pastAttendanceEdit.checked&&attendanceDate!==attendanceToday&&attendanceDirty()){
   if(!confirm('Discard unsaved past attendance changes?')){pastAttendanceEdit.checked=true;return;}
-  attendanceDraft=new Map(attendanceOriginal);renderClassAttendance();
+  attendanceDraft=new Map(attendanceOriginal);renderClassAttendance({preserve:true});
  }
  setAttendanceControls();
- if(attendanceRows.length)attendanceStatus.textContent=attendanceEditable()?'Choose Present, Absent or Not marked, then save.':'Past attendance is read-only. Enable Past Attendance Changes to edit.';
+ if(attendanceRows.length)attendanceStatus.textContent=attendanceHint();
 };
-attendanceAll.onclick=()=>{if(attendanceAll.disabled)return;for(const student of attendanceRows)attendanceDraft.set(String(student.id),'Present');renderClassAttendance();attendanceStatus.textContent='All pupils selected as Present. Make any corrections, then save.';};
+attendanceAll.onclick=()=>{if(attendanceAll.disabled)return;for(const student of attendanceRows)attendanceDraft.set(String(student.id),'Present');renderClassAttendance({preserve:true});attendanceStatus.textContent='All pupils selected as Present. Make any corrections, then save.';};
 attendanceSave.onclick=async()=>{
  if(attendanceSave.disabled||attendanceSaving)return;
  const classKey=attendanceLoadedClass,date=attendanceDate,active=token,generation=++attendanceRequest;attendanceRefreshing=false;
- const entries=[...attendanceDraft].filter(([id,status])=>status!==null&&status!==attendanceOriginal.get(id)).map(([studentId,status])=>({studentId,status}));
+ const entries=pendingAttendance();
  if(!entries.length)return;
  attendanceSaving=true;setAttendanceControls();attendanceStatus.textContent='Saving attendance…';
  try{
-  await api('/class-attendance','POST',{classKey,date,entries,editPast:pastAttendanceEdit.checked});
+  const result=await api('/class-attendance','POST',{classKey,date,entries,editPast:pastAttendanceEdit.checked});
   if(active!==token||generation!==attendanceRequest)return;
-  attendanceSaving=false;await loadClassAttendance();
-  if(active===token&&attendanceClass.value===classKey)attendanceStatus.textContent='Attendance saved. All portals will sync automatically.';
+  // POST returns the exact changed rows, including first-save roster snapshots.
+  // Keep the list and scroll position intact; later polling reconciles quietly.
+  const updates=new Map((result.updates||[]).map(r=>[String(r.id),r]));
+  attendanceRows=attendanceRows.map(r=>updates.has(String(r.id))?{...r,...updates.get(String(r.id))}:r);
+  for(const r of attendanceRows){const id=String(r.id);attendanceOriginal.set(id,r.status||null);attendanceDraft.set(id,r.status||null);}
+  attendanceSaving=false;renderClassAttendance({preserve:true});
+  attendanceStatus.textContent='Attendance saved. All portals will sync automatically.';
  }catch(e){if(active===token&&generation===attendanceRequest)attendanceStatus.textContent=e.message;}
  finally{if(active===token&&generation===attendanceRequest){attendanceSaving=false;setAttendanceControls();}}
 };
