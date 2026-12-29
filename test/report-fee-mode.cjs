@@ -45,7 +45,8 @@ const payload=(row,kind,mode)=>({kind,studentId:row.studentId,year:row.year,amou
   const ctx=await browser.newContext(mobile?{viewport:{width:390,height:844},isMobile:true,hasTouch:true,userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.0.2'}:{viewport:{width:1366,height:900}});
   await ctx.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());const p=await ctx.newPage();p.on('dialog',d=>d.accept());p.setDefaultTimeout(20000);const errors=[];p.on('pageerror',e=>errors.push(e.message));
   await p.goto(base);await p.fill('#loginEmail',a.email);await p.fill('#loginPassword',a.pass);await p.click('#loginForm button[type=submit]');await p.waitForSelector(mobile?'#rfAppHub':'#newStudent');await p.getByText('Got it',{exact:true}).click({timeout:1500}).catch(()=>{});
-  if(mobile){await p.click('#rfAppBottom [data-group=accounts]');await p.click('[data-rf-route=navShowReportBtn]');}else{if(!await p.locator('#navShowReportBtn').isVisible())await p.click('#navAccountSectionBtn');await p.click('#navShowReportBtn');}
+  if(mobile){await p.click('#rfAppBottom [data-group=accounts]');const route=p.locator('[data-rf-route=navShowReportBtn]');assert((await route.innerText()).includes('Daily Reports & Entry'));await route.click();}else{if(!await p.locator('#navShowReportBtn').isVisible())await p.click('#navAccountSectionBtn');assert((await p.locator('#navShowReportBtn').innerText()).includes('Daily Reports & Entry'));await p.click('#navShowReportBtn');}
+  assert.equal(await p.locator('#reportTitle').innerText(),'Daily Reports & Entry');assert((await p.locator('#reportLocationTrail').innerText()).startsWith('Daily Reports & Entry'));
   const next=mobile?'Cheque':'Bank Transfer';
   for(const purpose of ['School fee','Former QA','Manual QA']){
    await p.locator('#reportRows .mr-entry').filter({hasText:purpose}).first().click();await p.click('#reportEdit');

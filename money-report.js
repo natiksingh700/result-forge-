@@ -709,7 +709,7 @@
         const kindLabel={overview:'School overview',mode:'Payment mode folder',fee:'Fee type folder',expense:'Expense folder',staff:'Staff folder',person:'Person / item folder'}[kind];
         view.dataset.folderView=kind;
         $('reportLocationKind').textContent=kindLabel;
-        $('reportLocationTrail').textContent=folder?'View Report / '+(kind==='mode'?'Payment modes':kind==='fee'?'Additional fees':kind==='expense'?'Expense categories':'Staff, people & items / '+folderPartition(folder).label)+' / '+folderName:'View Report / All folders';
+        $('reportLocationTrail').textContent=folder?'Daily Reports & Entry / '+(kind==='mode'?'Payment modes':kind==='fee'?'Additional fees':kind==='expense'?'Expense categories':'Staff, people & items / '+folderPartition(folder).label)+' / '+folderName:'Daily Reports & Entry / All folders';
         $('reportFolderTitle').textContent=folderName;
         $('reportLocationDescription').textContent=folder?'Folder open':'Choose a folder below.';
         $('reportBackLabel').hidden=!folder;

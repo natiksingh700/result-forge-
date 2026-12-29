@@ -2,7 +2,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const esc = value => String(value == null || value === '' ? '—' : value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-const labels = {report:'View Report',fee:'Fees & Payments',student:'Student Records',result:'Exam Results',admit:'Admit Cards',import:'Data Imports',other:'Other Changes'};
+const labels = {report:'Daily Reports & Entry',fee:'Fees & Payments',student:'Student Records',result:'Exam Results',admit:'Admit Cards',import:'Data Imports',other:'Other Changes'};
 const icons = {report:'ph-book-open',fee:'ph-wallet',student:'ph-student',result:'ph-chart-line-up',admit:'ph-identification-card',import:'ph-arrows-left-right',other:'ph-activity'};
 const fieldLabels = {
  studentName:'Student name',fatherName:'Father name',motherName:'Mother name',classSection:'Class',dob:'Date of birth',

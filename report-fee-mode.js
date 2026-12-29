@@ -4,7 +4,7 @@ const {cents}=require('./fee-accounts');
 const tables={school:'fee_ledger_payments',transport:'transport_ledger_payments',exam:'extra_fee_payments',material:'extra_fee_payments',uniform:'extra_fee_payments'};
 const modes=['Cash','UPI','PhonePe','Google Pay','Paytm','Bank Transfer','Cheque','Card','Other'];
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
-const changed=()=>fail('This payment changed or was removed. Refresh View Report and open the entry again.',409);
+const changed=()=>fail('This payment changed or was removed. Refresh Daily Reports & Entry and open the entry again.',409);
 function install(route,audit){
  route('put','money-report/fee-mode',async(c,email,b,req)=>{
   const {kind,studentId:sid,year,mode,previousMode,receipts,amount}=b;
@@ -20,7 +20,7 @@ function install(route,audit){
   const revisions=new Map(receipts.map(r=>[r.receipt,r.version]));
   if(members.length!==receipts.length||members.some(p=>revisions.get(p.receipt_no)!==p.version)||members.reduce((n,p)=>n+cents(p.amount),0)!==cents(amount))throw changed();
   if(previousMode===mode)return {success:true,unchanged:true};
-  await c.query("SELECT set_config('app.rf_receipt_reason',$1,true),set_config('app.rf_receipt_actor',$2,true)",['Payment mode corrected in View Report',email]);
+  await c.query("SELECT set_config('app.rf_receipt_reason',$1,true),set_config('app.rf_receipt_actor',$2,true)",['Payment mode corrected in Daily Reports & Entry',email]);
   const entity={school:'fee_payment',transport:'transport_payment',exam:'exam_payment',material:'material_payment',uniform:'uniform_payment'}[kind];
   for(const p of members){
    // Same original receipt identity, amount, dates, allocation and voucher;
