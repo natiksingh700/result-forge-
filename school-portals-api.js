@@ -461,6 +461,35 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   }
   return {date,today:school.todayInIndia(),staff:[...people.values()].sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id))};
  });
+ // Admin-only read of canonical homework. Filter by publication day in IST,
+ // not the student's due date. No change to staff/student homework publishing.
+ admin('get','/class-homework',async(email,req)=>{
+  await platform.assertUnlocked(pool,email,'homework');
+  const date=reportDate(req.query.date),yr=calendar.startYear(date),whole=req.query.scope==='session';
+  if(req.query.scope!==undefined&&!['day','session'].includes(req.query.scope))throw fail('Choose a valid homework period.');
+  const [current,historical]=await Promise.all([classes(email),pool.query('SELECT DISTINCT class_key FROM portal_homework WHERE user_email=$1 AND session_year=$2 ORDER BY class_key',[email,yr])]);
+  const available=[...new Set([...current,...historical.rows.map(r=>r.class_key)])],classKey=norm(req.query.classKey);
+  if(classKey&&!available.includes(classKey))throw fail('Choose a valid class.');
+  const year=academic.yearLabel(yr),base={date,today:school.todayInIndia(),year,classes:available,classKey,scope:whole?'session':'day'};
+  if(!classKey)return {...base,subjects:[],homework:[]};
+  const [configured,rows,assignments]=await Promise.all([
+   subjectsFor(email,classKey),
+   pool.query(`SELECT id,staff_id,subject_key,subject_name,teacher_name,title,details,due_date::text AS due_date,
+    (created_at AT TIME ZONE 'Asia/Kolkata')::date::text AS published_date,created_at
+    FROM portal_homework WHERE user_email=$1 AND session_year=$2 AND class_key=$3
+    AND ($4::boolean OR (created_at>=($5::date::timestamp AT TIME ZONE 'Asia/Kolkata') AND created_at<(($5::date+1)::timestamp AT TIME ZONE 'Asia/Kolkata')))
+    ORDER BY subject_key,created_at DESC,id`,[email,yr,classKey,whole,date]),
+   pool.query(`SELECT a.subject_key,p.name AS teacher_name FROM portal_assignments a JOIN staff_attendance_people p
+    ON p.user_email=a.user_email AND p.id=a.staff_id AND NOT p.archived
+    WHERE a.user_email=$1 AND a.session_year=$2 AND a.class_key=$3 ORDER BY p.name,p.id`,[email,yr,classKey])
+  ]);
+  const subjects=configured.map(name=>({key:norm(name),name,configured:true,assignedStaff:assignments.rows.filter(a=>a.subject_key===norm(name)).map(a=>a.teacher_name)}));
+  // Retired subjects remain visible if they have an actual saved entry.
+  // Do not treat them as pending, or fabricate a staff assignment.
+  const keys=new Set(subjects.map(s=>s.key));
+  for(const h of rows.rows)if(!keys.has(h.subject_key)){keys.add(h.subject_key);subjects.push({key:h.subject_key,name:h.subject_name,configured:false,assignedStaff:[]});}
+  return {...base,subjects,homework:rows.rows};
+ });
  admin('get','/staff-view/:id',async(email,req)=>{
   const member=await getMember(pool,email,'staff',req.params.id);if(!member)throw fail('Staff not found.',404);
   const yr=academic.yearForDate(),[assignments,homework]=await Promise.all([pool.query('SELECT class_key,subject_name FROM portal_assignments WHERE user_email=$1 AND staff_id=$2 AND session_year=$3',[email,member.id,yr]),pool.query('SELECT id,class_key,subject_name,title,details,due_date FROM portal_homework WHERE user_email=$1 AND staff_id=$2 AND session_year=$3 ORDER BY created_at DESC',[email,member.id,yr])]);const l=await platform.locks(pool,email);return {member,photo:await staffPhoto(email,member.id),assignments:l.has('homework')?[]:assignments.rows,classTeacherClasses:l.has('student_attendance')?[]:await teacherClasses(email,member.id),homework:l.has('homework')?[]:homework.rows};
