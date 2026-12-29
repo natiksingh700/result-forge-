@@ -366,6 +366,46 @@ function install(app,{pool,dbReady,requireAuth,secret}){
    return {...counts,next:rows.length>20?batch[batch.length-1].id:null};
   });
  });
+ // Staff keep random, one-time temporary credentials. Do not reset a
+ // password that is already waiting to be privately revealed by an admin.
+ admin('post','/staff-passwords/bulk',async(email,req)=>{
+  await platform.assertUnlocked(pool,email,'staff_portal');
+  const after=req.body?.after??'';if(typeof after!=='string'||after.length>256)throw fail('Invalid staff cursor.');
+  return school.transaction(pool,async c=>{
+   // Serialize staff archive/creation and portal credential management.
+   await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',['attendance:'+email]);
+   await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',['portal:'+email]);
+   await platform.assertUnlocked(c,email,'staff_portal');
+   const rows=(await c.query(`SELECT p.id,r.login_disabled FROM staff_attendance_people p
+    JOIN portal_roll_numbers r ON r.user_email=p.user_email AND r.role='staff' AND r.member_id=p.id
+    WHERE p.user_email=$1 AND NOT p.archived AND p.id>$2 ORDER BY p.id LIMIT 21 FOR UPDATE OF p,r`,[email,after])).rows;
+   const batch=rows.slice(0,20),counts={generated:0,reset:0,pending:0,disabled:0,processed:batch.length};
+   const credentials=new Map((await c.query(`SELECT member_id,temporary_password,must_change FROM portal_credentials
+    WHERE user_email=$1 AND role='staff' AND member_id=ANY($2::text[]) FOR UPDATE`,[email,batch.map(r=>r.id)])).rows.map(r=>[r.member_id,r]));
+   const changes=[];
+   for(const row of batch){
+    if(row.login_disabled){counts.disabled++;continue;}
+    const current=credentials.get(row.id);
+    if(current?.temporary_password&&current.must_change){counts.pending++;continue;}
+    changes.push({id:row.id,pass:randomPass(),existing:!!current});
+   }
+   if(changes.length){
+    const hashes=await Promise.all(changes.map(row=>bcrypt.hash(row.pass,10)));
+    // Never return plaintext credentials from the bulk endpoint. Use the
+    // existing encrypted, member-scoped one-time reveal action instead.
+    const written=(await c.query(`INSERT INTO portal_credentials(user_email,role,member_id,password_hash,student_lookup,temporary_password,must_change)
+     SELECT $1,'staff',x.id,x.hash,NULL,x.temporary,true FROM unnest($2::text[],$3::text[],$4::text[]) x(id,hash,temporary)
+     ON CONFLICT(user_email,role,member_id) DO UPDATE SET password_hash=excluded.password_hash,student_lookup=NULL,
+      temporary_password=excluded.temporary_password,must_change=true,updated_at=now()
+      WHERE portal_credentials.temporary_password IS NULL OR NOT portal_credentials.must_change
+     RETURNING member_id`,[email,changes.map(r=>r.id),hashes,changes.map(r=>seal(r.pass,email,'staff',r.id))])).rows;
+    const writtenIds=new Set(written.map(r=>r.member_id));
+    for(const row of changes){if(!writtenIds.has(row.id))counts.pending++;else if(row.existing)counts.reset++;else counts.generated++;}
+    if(writtenIds.size)await c.query("DELETE FROM portal_sessions WHERE user_email=$1 AND role='staff' AND member_id=ANY($2::text[])",[email,[...writtenIds]]);
+   }
+   return {...counts,next:rows.length>20?batch[batch.length-1].id:null};
+  });
+ });
  function reportDate(value){const date=clean(value)||school.todayInIndia();if(!school.dateOK(date)||date>school.todayInIndia())throw fail('Choose a valid report date, not a future date.');return date;}
  const reportColumns="staff_id,report_date::text AS report_date,class_key,subject_name,teacher_name,details,created_at,updated_at";
  admin('get','/daily-reports',async(email,req)=>{
