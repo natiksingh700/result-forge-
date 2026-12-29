@@ -155,7 +155,8 @@ async function studentMonthlyBalances(c,email,sid){
   const plan=charge?charge.months:savedMonthlyPlan(year,h,rate,events);
   const resolved=billing.applyMonthlyOverrides(year,plan,entries);
   const balances=billing.monthlyBalances(year,resolved,payments.rows.filter(r=>byStart(r.academic_year)===year),discounts.rows.filter(r=>byStart(r.academic_year)===year));
-  result.push({academic_year:yearLabel(year),opening_balance:charge?.openingBalance??Number(h?.opening_balance||0),configured:!!resolved,...balances});
+  const opening=charge?.openingBalance??Number(h?.opening_balance||0),fee_mode=require('./school-calendar').feeMode(year,require('./school-calendar').feeModes(),'transport'),configured=!!resolved||!!opening||!!h?.fee_configured;
+  result.push({academic_year:yearLabel(year),opening_balance:opening,configured:!!resolved,...balances,fee_mode,...(fee_mode==='annual'?{annual_balance:billing.annualBalance(opening,payments.rows.filter(r=>byStart(r.academic_year)===year),discounts.rows.filter(r=>byStart(r.academic_year)===year),configured),months:[]}: {})});
  }
  return result;
 }
@@ -374,7 +375,7 @@ function install(route,writeAuditEvent){
   const carry=await require('./fee-session-close').previous(c,email,year);
   for(const r of rows)r.previous=(carry.get(r.id)?.transport||0)/100;
   await require('./fee-notices').counts(c,email,'transport',rows,year);
-  return {currentYear:now,year,years:[...new Set([now,...prior])].filter(y=>y<=now),students:rows,rates,routeCollections,monthlyCollections};
+  return {feeMode:require('./school-calendar').feeMode(year,require('./school-calendar').feeModes(),'transport'),currentYear:now,year,years:[...new Set([now,...prior])].filter(y=>y<=now),students:rows,rates,routeCollections,monthlyCollections};
  };
  route('get','transport-ledger/register',register);
  require('./fee-session-close').install(route,register,writeAuditEvent);
@@ -498,10 +499,13 @@ function install(route,writeAuditEvent){
    y.opening_eligible_months=eligibleTransportMonths(start,s.admission_date,y.billing_months||[]);
    y.opening_max_months=y.opening_eligible_months.length;
    y.transport_start=startInformation(start,s,y.route_changes,y,!!entries.length);
-   y.monthly_balances=billing.monthlyBalances(start,plan,ps.rows.filter(p=>Number(p.academic_year.slice(0,4))===start),ds.rows.filter(d=>Number(d.academic_year.slice(0,4))===start));
+   y.fee_mode=require('./school-calendar').feeMode(start,require('./school-calendar').feeModes(),'transport');
+   const payments=ps.rows.filter(p=>Number(p.academic_year.slice(0,4))===start),discounts=ds.rows.filter(d=>Number(d.academic_year.slice(0,4))===start);
+   y.monthly_balances=billing.monthlyBalances(start,plan,payments,discounts);
+   if(y.fee_mode==='annual')y.annual_balance=billing.annualBalance(y.opening_balance,payments,discounts,!!y.fee_configured||!!Number(y.opening_balance));
   }
   const monthly_receipts=require('./receipt-allocations').byYears(years,ps.rows,'transport');
-  return {notices:await require('./fee-notices').list(c,email,'transport',s.id),years,payments:ps.rows,monthly_receipts,cash_groups:require('./payment-history').groups(ps.rows,monthly_receipts),discounts:ds.rows,charges,feeType:'transport',archived:!!s.archived};
+  return {notices:await require('./fee-notices').list(c,email,'transport',s.id),years,payments:ps.rows,monthly_receipts,cash_groups:require('./payment-history').groups(ps.rows,monthly_receipts,'transport'),discounts:ds.rows,charges,feeType:'transport',archived:!!s.archived};
  });
  route('put','transport-ledger/:studentId/transport-start/:academicYear',async(c,email,body,req)=>{
   const s=await owned(c,email,req.params.studentId),year=yearStart(req.params.academicYear);
@@ -580,7 +584,9 @@ function install(route,writeAuditEvent){
   if(!/^(0[1-9]|1[0-2])$/.test(month))throw bad('Choose a valid month.');
   const label=req.params.academicYear,old=await findYear(c,email,s.id,yearStart(label));
   const before=old?(await c.query('SELECT * FROM transport_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 AND academic_year=$3 AND month=$4',[email,s.id,old.academic_year,month])).rows[0]:null;
-  if(!before||(amount!==0&&Number(before.amount)!==amount))await school.validateFeeAllocation(c,email,s.id,label,month);
+  const annual=require('./school-calendar').annual(label,'transport');
+  if(annual&&month!==billing.sessionMonths(yearStart(label))[0].slice(5)&&(!before||amount!==0))throw bad('Annual discounts belong to the session, not an individual month.');
+  if(!before||(amount!==0&&Number(before.amount)!==amount))await school.validateFeeAllocation(c,email,s.id,label,annual?null:month);
   const y=await ensureYear(c,email,s,label),args=[email,s.id,y.academic_year,month];
   if(amount>Number(before?.amount||0)){
    const other=(await c.query('SELECT COALESCE(sum(amount),0) AS total FROM transport_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 AND academic_year=$3 AND month<>$4',args)).rows[0];
@@ -588,7 +594,7 @@ function install(route,writeAuditEvent){
   }
   const saved=(await c.query(`INSERT INTO transport_ledger_month_discounts(user_email,student_id,academic_year,month,amount,approval) VALUES($1,$2,$3,$4,$5,$6)
    ON CONFLICT(user_email,student_id,academic_year,month) DO UPDATE SET amount=excluded.amount,approval=excluded.approval,updated_at=NOW() RETURNING *`,[...args,amount,require('./fee-accounts').approval(body,email)])).rows[0];
-  await audit(req,c,s,before?'edited':'added','transport_month_discount',y.academic_year+'-'+month,'Monthly discount ₹'+amount,before,saved);
+  await audit(req,c,s,before?'edited':'added','transport_month_discount',y.academic_year+'-'+month,(annual?'Annual discount ₹':'Monthly discount ₹')+amount,before,saved);
   return {discount:saved};
  });
  async function add(c,email,s,body,req,importing=false){

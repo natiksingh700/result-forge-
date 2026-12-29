@@ -14,7 +14,7 @@ function groups(rows,views,type){
   g.receipts.push({id:String(p.id),amount:Number(p.amount),receipt_no:p.receipt_no});
   const originalBatch=p.original_batch||p.receipt_versions?.[0]?.batch;
   if(cents(originalBatch?.total)>0)g.original_total=Number(originalBatch.total);
-  if(type==='school'&&require('./school-calendar').annual(p.academic_year))continue;
+  if(require('./school-calendar').annual(p.academic_year,type))continue;
   const v=lookup.get(String(p.id))||[],late=p.payment_component==='late_fee';
   const fine=late&&Array.isArray(originalBatch?.lateMonths)&&originalBatch.lateMonths.reduce((n,x)=>n+cents(x.amount),0)===cents(p.amount);
   const breakdown=fine?originalBatch.lateMonths:v[0]?.allocation_breakdown||[{month:p.billing_month||String(p.payment_date).slice(0,7),amount:Number(p.amount)}];
@@ -61,7 +61,7 @@ function install(route,audit){
    if(!p)throw fail('Payment not found. Refresh Payment History.',404);
    if(p.payment_component==='late_fee')throw fail('Late fees are allocated automatically to overdue penalties. Move regular fee allocations only.');
    const year=Number(p.academic_year.slice(0,4)),months=require('./transport-billing').sessionMonths(year);
-   if(kind==='school'&&require('./school-calendar').annual(year))throw fail('Annual receipts are never allocated to fee months.');
+   if(require('./school-calendar').annual(year,kind))throw fail('Annual receipts are never allocated to fee months.');
    if(!months.includes(fromMonth)||!months.includes(toMonth))throw fail('Choose a month in the same academic session.');
    await require('./school-data').validateFeeAllocation(c,email,sid,p.academic_year,toMonth.slice(5));
    const balances=await plan(c,email,sid,kind,p.academic_year),sessionRows=rows.filter(x=>x.academic_year===p.academic_year);

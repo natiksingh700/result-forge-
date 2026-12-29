@@ -1,7 +1,7 @@
 (() => {
 'use strict';
 let startMonth=4,feeModes={};
-const feeMode=year=>{const key=Object.keys(feeModes).filter(x=>Number(x)<=Number(String(year).slice(0,4))).sort().at(-1);return key&&feeModes[key]==='annual'?'annual':'monthly';};
+const feeMode=(year,kind='school')=>{const pattern=kind==='transport'?/^transport:\d{4}$/:/^\d{4}$/;const key=Object.keys(feeModes).filter(x=>pattern.test(x)&&Number(x.slice(-4))<=Number(String(year).slice(0,4))).sort().at(-1);return key&&feeModes[key]==='annual'?'annual':'monthly';};
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const startYear=(date=today())=>Number(date.slice(0,4))-(Number(date.slice(5,7))<startMonth?1:0);
 const months=year=>Array.from({length:12},(_,i)=>(Number(String(year).slice(0,4))+Math.floor((i+startMonth-1)/12))+'-'+String((i+startMonth-1)%12+1).padStart(2,'0'));

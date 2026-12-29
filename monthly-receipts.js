@@ -39,13 +39,15 @@ const groupPrefix=key=>typeof key==='string'?key.match(/^(?:(?:staff:)?monthly:)
 async function save(c,email,sid,body,type,add,balances,options={}){
  const school=require('./school-data'),year=body.academicYear??body.academic_year??school.academicYearForDate(body.paymentDate??body.payment_date);
  const component=body.paymentComponent??body.payment_component??'regular';
- const annual=type==='school'&&require('./school-calendar').annual(year);
+ const annual=require('./school-calendar').annual(year,type);
  if(annual)body={...body,academicYear:year,billingMonth:null,billing_month:null};
  const automatic=!annual&&(body.billingMonth??body.billing_month)==='auto',autoBulk=type==='school'&&(annual||body.autoBulk===true)&&component==='regular';
  const month=annual?null:automatic?'auto':monthFor(body,year);
  // View Report explicitly selected a fee month: pay that installment,
  // then older arrears before advancing. Other fee entry workflows are unchanged.
  const reportSelectedFirst=autoBulk&&!automatic&&!!month&&body.reportSelectedFirst===true;
+ if(type==='transport'&&annual&&body.requestId){const prefix=batchPrefix(body.requestId,options.staff===true);
+  const existing=await c.query("SELECT 1 FROM transport_ledger_payments WHERE user_email=$1 AND student_id=$2 AND left(request_key,$3)=$4 UNION ALL SELECT 1 FROM rf_receipt_archive WHERE user_email=$1 AND student_id=$2 AND kind='transport' AND (left(request_key,$3)=$4 OR request_key=$5) LIMIT 1",[email,sid,prefix.length,prefix,body.requestId]);if(existing.rowCount)throw bad('This payment was already recorded before the fee mode changed. Check Payment History.');}
  if((!month&&!autoBulk)||type==='school'&&component==='late_fee')return add(body);
  const values=school.normalizeFeePayment({...body,academicYear:year});
  await school.validateStudentReceipt(c,email,sid,values[1],year,!annual);

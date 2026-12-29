@@ -142,4 +142,5 @@ function receiptRoute(events,date,time,fallback){
  const next=sorted.find(e=>new Date(e.changed_at).getTime()>ts);
  return next?next.from_state?.name||'':fallback;
 }
-module.exports={indiaDay,effectiveMonth,sessionMonths,billingPlan,splitOpeningBalance,completePlanTotal,applyMonthlyOverrides,monthlyBalances,allocateMonthlyCash,sourceMonth,receiptOrder,receiptRoute};
+function annualBalance(opening,payments=[],discounts=[],configured=true){const fee=cents(opening),discount=Math.min(fee,discounts.reduce((n,d)=>n+cents(d.amount),0)),paid=payments.reduce((n,p)=>n+cents(p.amount),0),net=fee-discount;return {fee:fee/100,discount:discount/100,net:net/100,paid:paid/100,due:configured?Math.max(0,net-paid)/100:null,total_due:configured?Math.max(0,net-paid)/100:null,credit:Math.max(0,paid-net)/100,configured};}
+module.exports={annualBalance,indiaDay,effectiveMonth,sessionMonths,billingPlan,splitOpeningBalance,completePlanTotal,applyMonthlyOverrides,monthlyBalances,allocateMonthlyCash,sourceMonth,receiptOrder,receiptRoute};
