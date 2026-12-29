@@ -223,14 +223,14 @@
 body:has(#reportDialog[open]) { overflow: hidden; }
 .mr-dialog-title { justify-content: space-between; margin-bottom: 14px; font-size: 21px; }
 #moneyReportView #reportClose { min-height: 34px; padding: 0 10px; font-size: 22px !important; }
-#reportForm, .mr-pair, .mr-direction, #reportActions, #reportConfirm {
+#reportForm, #reportFeeModeForm, .mr-pair, .mr-direction, #reportActions, #reportConfirm {
     display: grid;
     gap: 12px;
     grid-template-columns: 1fr 1fr;
 }
-#reportForm { grid-template-columns: 1fr; }
-#reportForm label { display: grid; gap: 5px; margin: 0; min-width: 0; color: var(--ink); font-size: 13px; font-weight: 700; }
-#reportForm input, #reportForm select, #reportForm textarea {
+#reportForm, #reportFeeModeForm { grid-template-columns: 1fr; }
+#reportForm label, #reportFeeModeForm label { display: grid; gap: 5px; margin: 0; min-width: 0; color: var(--ink); font-size: 13px; font-weight: 700; }
+#reportForm input, #reportForm select, #reportForm textarea, #reportFeeModeForm select {
     font: inherit;
     font-size: 15px;
     font-weight: 500;

@@ -23,9 +23,9 @@ async function school(label){
  const photo='data:image/jpeg;base64,'+jpeg.encode({width:100,height:100,data:Buffer.alloc(40000,220)},80).data.toString('base64');
  const {data:staff}=await req('/api/staff-attendance/staff','POST',{name:'Same Teacher',code:'T1',role:'Teacher',photo,consent:true,embedding:Array(1024).fill(.5),model:'human-3.3.6-faceres'},token);
  const {data:initial}=await req('/api/portal-admin/credential','POST',{role:'staff',memberId:staff.id,action:'reveal'},token);
- const {data:staffSession}=await req('/api/portal/login','POST',{role:'staff',rollNumber:staff.roll_number,password:initial.password});
- await req('/api/portal/password','POST',{password:'TeachPassword12345!'},staffSession.token);
- return {email,pass,token,student,studentToken:studentSession.token,staff:{role:'staff',rollNumber:staff.roll_number,password:'TeachPassword12345!'},staffToken:staffSession.token,photo};
+ const {data:staffSession}=await req('/api/portal/login','POST',{role:'staff',rollNumber:staff.roll_number,password:initial.password});assert.equal(initial.password,staff.roll_number);await req('/api/portal/password','POST',{password:'TeachPassword12345!'},staffSession.token,403);
+
+ return {email,pass,token,student,studentToken:studentSession.token,staff:{role:'staff',rollNumber:staff.roll_number,password:staff.roll_number},staffToken:staffSession.token,photo};
 }
 (async()=>{
  const a=await school('Test Alpha'),b=await school('Test Beta');

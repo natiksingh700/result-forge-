@@ -22,7 +22,7 @@ async function call(path,method='GET',body,token='',status=200){const r=await fe
  const state=await req(p);assert.equal(state.staff.length,4);assert.equal(state.staff.find(x=>x.id===driver.id).enrolled,false);
  await req(p+'/scan','POST',{staffId:driver.id,phase:'entry',model,frames:[{embedding,real:.9,live:.9},{embedding,real:.9,live:.9}]},400);
  await req(p+'/location','PUT',{latitude:27.17,longitude:78.03,radius:100});
- const c=await req('portal-admin/credential','POST',{role:'staff',memberId:driver.id,action:'reveal'});const login=await call('portal/login','POST',{role:'staff',rollNumber:driver.roll_number,password:c.password});await call('portal/password','POST',{password:'DriverTest1234!'},login.token);
+ const c=await req('portal-admin/credential','POST',{role:'staff',memberId:driver.id,action:'reveal'});const login=await call('portal/login','POST',{role:'staff',rollNumber:driver.roll_number,password:c.password});assert.equal(c.password,driver.roll_number);await call('portal/password','POST',{password:'DriverTest1234!'},login.token,403);
  const self=await call('portal/self-attendance','GET',undefined,login.token);assert.equal(self.enrolled,false);assert.equal(self.entryAllowed,false);
  await call('portal/self-attendance/challenge','POST',{phase:'entry',location:{latitude:27.17,longitude:78.03,accuracy:10,timestamp:Date.now()}},login.token,409);
  await req(p+'/manual','PUT',{staffId:driver.id,date:'2026-12-28',status:'Present',entryTime:'09:00',note:'QA manual'});assert.equal((await req(p)).todayRecords.find(x=>x.staff_id===driver.id).status,'Present');

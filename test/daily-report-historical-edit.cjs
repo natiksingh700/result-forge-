@@ -10,7 +10,7 @@ const base='http://127.0.0.1:'+(process.env.PORT||5152)+'/',photo='data:image/jp
  await call('school-records','PUT',{version:state.version,payload:{...state.payload,cards:[],templates:{},fees:{},classes:['SPECIAL GROUP'],subjects:{'SPECIAL GROUP':['Old Art'],'5TH':['Old Science']}}});
  const p=await call('staff-attendance/staff','POST',{name:'Daily Report QA',code:'REPORT',photo,role:'Teacher',embedding:Array(1024).fill(.5),consent:true,model:'human-3.3.6-faceres'});
  const pw=await call('portal-admin/credential','POST',{role:'staff',memberId:p.id,action:'reveal'}),teacher=(await call('portal/login','POST',{role:'staff',rollNumber:p.roll_number,password:pw.password})).token;
- const password='HistoricReport2026!';await call('portal/password','POST',{password},teacher);
+ const password=p.roll_number;await call('portal/password','POST',{password:'HistoricReport2026!'},teacher,403);
  const today=require('../school-data').todayInIndia(),date=new Date(Date.parse(today)-86400000).toISOString().slice(0,10),reports=[{date,classKey:'SPECIAL GROUP',subject:'Old Art',details:'Original art'},{date,classKey:'5TH',subject:'Old Science',details:'Original science'}];
  for(const report of reports)await call('portal/daily-reports','POST',report,teacher);
  state=await call('school-records');

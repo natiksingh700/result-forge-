@@ -11,8 +11,8 @@ const base='http://127.0.0.1:'+(process.env.PORT||5152)+'/',photo='data:image/jp
  await call('students','POST',{students:[{id:sid,studentName:'Homework QA Pupil',fatherName:'Parent',classSection:'5TH'}]});
  const staff=await call('staff-attendance/staff','POST',{name:'Homework QA',code:'HWQA',photo,role:'Teacher',embedding:Array(1024).fill(.5),consent:true,model:'human-3.3.6-faceres'});
  const pw=await call('portal-admin/credential','POST',{role:'staff',memberId:staff.id,action:'reveal'}),teacher=(await call('portal/login','POST',{role:'staff',rollNumber:staff.roll_number,password:pw.password})).token;
- await call('portal/password','POST',{password:'ValidHomework2026!'},teacher);
- const studentPw=await call('portal-admin/credential','POST',{role:'student',memberId:sid,action:'issue'}),student=(await call('portal/login','POST',{role:'student',studentName:'Homework QA Pupil',fatherName:'Parent',password:studentPw.password})).token;
+
+ await call('portal/password','POST',{password:'ValidHomework2026!'},teacher,403);const studentPw=await call('portal-admin/credential','POST',{role:'student',memberId:sid,action:'issue'}),student=(await call('portal/login','POST',{role:'student',studentName:'Homework QA Pupil',fatherName:'Parent',password:studentPw.password})).token;
  await call('portal-admin/assignment','POST',{staffId:staff.id,classKey:'5TH',subject:'Art'});
  await call('portal-admin/assignment','POST',{staffId:staff.id,classKey:'5TH',subject:'Math'});
  const assignments=(await call('portal-admin')).assignments,art=assignments.find(x=>x.subject_name==='Art'),math=assignments.find(x=>x.subject_name==='Math'),due=require('../school-data').todayInIndia();

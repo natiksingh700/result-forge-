@@ -20,7 +20,7 @@ function groupPayments(rows) {
         const key = group ? JSON.stringify([kind,row.studentId,row.year,group,row.date,row.time,row.mode,row.reference]) : null;
         let item = key && groups.get(key);
         if (!item) {
-            item = {...clean, receiptNumbers:[], allocations:[], batchReference:group ? batch?.reference || group.split(':').at(-2).slice(0,12).toUpperCase() : null, originalPaymentAmount:group && batch && cents(batch.total)>0 ? Number(batch.total) : null};
+            item = {...clean, receiptNumbers:[], receiptRevisions:[], allocations:[], batchReference:group ? batch?.reference || group.split(':').at(-2).slice(0,12).toUpperCase() : null, originalPaymentAmount:group && batch && cents(batch.total)>0 ? Number(batch.total) : null};
             result.push(item);
             if (key) groups.set(key,item);
         } else {
@@ -36,7 +36,7 @@ function groupPayments(rows) {
             const route = typeof routeAtPayment === 'string' ? routeAtPayment.trim() : '';
             if (!item.transportRoutes.includes(route)) item.transportRoutes.push(route);
         }
-        if (row.receipt) item.receiptNumbers.push(row.receipt);
+        if (row.receipt) { item.receiptNumbers.push(row.receipt); item.receiptRevisions.push({receipt:row.receipt,version:row.version}); }
         if(require('./school-calendar').annual(row.year,kind)){item.feeMode='annual';item.annualBreakdown||={regular:0,late:0};const key=row.purpose==='Late fee'?'late':'regular';item.annualBreakdown[key]=(cents(item.annualBreakdown[key])+cents(row.amount))/100;continue;}
         const late = row.purpose === 'Late fee';
         const fine = late && Array.isArray(batch?.lateMonths) && batch.lateMonths.length &&

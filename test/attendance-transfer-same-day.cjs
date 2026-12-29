@@ -11,8 +11,8 @@ const base='http://127.0.0.1:'+(process.env.PORT||5134)+'/',photo='data:image/jp
  async function teacher(label,cls){
   const p=await call('staff-attendance/staff','POST',{name:label,code:label,photo,role:'Teacher',embedding:Array(1024).fill(.5),consent:true,model:'human-3.3.6-faceres'});
   const credentials=await call('portal-admin/credential','POST',{role:'staff',memberId:p.id,action:'reveal'});
-  const u=(await call('portal/login','POST',{role:'staff',rollNumber:p.roll_number,password:credentials.password})).token;
-  await call('portal/password','POST',{password:'AttendanceTransfer2026!'},u);
+  const u=(await call('portal/login','POST',{role:'staff',rollNumber:p.roll_number,password:credentials.password})).token;assert.equal(credentials.password,p.roll_number);await call('portal/password','POST',{password:'AttendanceTransfer2026!'},u,403);
+
   await call('portal-admin/class-teacher','POST',{staffId:p.id,classKey:cls});return u;
  }
  const oldTeacher=await teacher('OLD','5TH'),newTeacher=await teacher('NEW','6TH');

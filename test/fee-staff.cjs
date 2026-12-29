@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),{randomUUID}=require('node:crypto'),{Pool}=require('pg'),school=require('../school-data'),{chromium}=require('playwright-core');
 assert.equal(process.env.RF_DISPOSABLE,'yes');
-const url='http://127.0.0.1:'+process.env.PORT+'/',api=url+'api/',pass='StaffPrivate2026!';
+const url='http://127.0.0.1:'+process.env.PORT+'/',api=url+'api/';
 async function call(path,method='GET',body,token='',status=200){const r=await fetch(api+path,{method,body:body===undefined?undefined:JSON.stringify(body),headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}});const j=await r.json();assert.equal(r.status,status,path+' '+JSON.stringify(j));return j;}
 async function setupSchool(){
  const email=randomUUID()+'@example.invalid',password=randomUUID();
@@ -12,8 +12,8 @@ async function setupSchool(){
  await admin('students','POST',{students:[person]});
  const photo='data:image/jpeg;base64,'+require('jpeg-js').encode({width:100,height:100,data:Buffer.alloc(40000,220)},80).data.toString('base64');
  const staff=await admin('staff-attendance/staff','POST',{name:'Fee Worker',code:'11',role:'Teacher',photo,consent:true,embedding:Array(1024).fill(.5),model:'human-3.3.6-faceres'});
- const credential=await admin('portal-admin/credential','POST',{role:'staff',memberId:staff.id,action:'reveal'}),login=await call('portal/login','POST',{role:'staff',rollNumber:staff.roll_number,password:credential.password});
- await call('portal/password','POST',{password:pass},login.token);
+ const credential=await admin('portal-admin/credential','POST',{role:'staff',memberId:staff.id,action:'reveal'}),login=await call('portal/login','POST',{role:'staff',rollNumber:staff.roll_number,password:credential.password});assert.equal(credential.password,staff.roll_number);await call('portal/password','POST',{password:'StaffPrivate2026!'},login.token,403);
+
  return {email,password,admin,student,staff,staffToken:login.token,worker:(action,b={},status=200)=>call('portal/fee-office','POST',{action,...b},login.token,status),config:()=>call('portal/fee-office','GET',undefined,login.token)};
 }
 (async()=>{
@@ -83,7 +83,7 @@ async function setupSchool(){
    try{
     const page=await browser.newPage({viewport:{width:390,height:844},userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.0.2'});
     await page.route('**/*',r=>r.request().url().startsWith(url)?r.continue():r.abort());page.on('dialog',d=>d.accept());const errors=[];page.on('pageerror',e=>errors.push(e.message));
-    await page.goto(url+'role-portal.html?role=staff');await page.fill('[name=rollNumber]',a.staff.roll_number);await page.fill('#rpPassword',pass);await page.click('#rpLoginForm button[type=submit]');await page.waitForSelector('#rpAppNav [data-view=feeOffice]');await page.click('#rpAppNav [data-view=feeOffice]');assert(await page.locator('#rpFeeOffice').isVisible());assert(await page.getByText('School fees',{exact:true}).isVisible());await page.getByText('School fees',{exact:true}).click();await page.getByText('Receive payment',{exact:true}).first().click();const form=page.locator('#rpFeeOffice details details').first();await form.locator('select').first().selectOption(a.student);await form.getByPlaceholder('Amount in rupees').fill('200');await form.getByRole('button',{name:'Record payment'}).click();await page.waitForFunction(()=>document.querySelector('#rpFeeOffice input[placeholder="Amount in rupees"]').value==='');assert.equal(Number((await a.admin('fee-ledger/'+a.student+'?compact=1')).payments.find(p=>Number(p.amount)===200).amount),200);
+    await page.goto(url+'role-portal.html?role=staff');await page.fill('[name=rollNumber]',a.staff.roll_number);await page.fill('#rpPassword',a.staff.roll_number);await page.click('#rpLoginForm button[type=submit]');await page.waitForSelector('#rpAppNav [data-view=feeOffice]');await page.click('#rpAppNav [data-view=feeOffice]');assert(await page.locator('#rpFeeOffice').isVisible());assert(await page.getByText('School fees',{exact:true}).isVisible());await page.getByText('School fees',{exact:true}).click();await page.getByText('Receive payment',{exact:true}).first().click();const form=page.locator('#rpFeeOffice details details').first();await form.locator('select').first().selectOption(a.student);await form.getByPlaceholder('Amount in rupees').fill('200');await form.getByRole('button',{name:'Record payment'}).click();await page.waitForFunction(()=>document.querySelector('#rpFeeOffice input[placeholder="Amount in rupees"]').value==='');assert.equal(Number((await a.admin('fee-ledger/'+a.student+'?compact=1')).payments.find(p=>Number(p.amount)===200).amount),200);
     await assign('None',[]);await page.click('#rpRefresh');await page.waitForFunction(()=>!document.querySelector('#rpAppNav [data-view=feeOffice]'));assert(!await page.locator('#rpFeeOffice').isVisible());assert.deepEqual(errors,[]);
     console.log('PASS installed Android staff Fees tab, actual payment, immediate role revocation when refreshed and no browser errors');
    }finally{await browser.close();}

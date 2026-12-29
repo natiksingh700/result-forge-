@@ -14,7 +14,7 @@ async function makeSchool(label){
 }
 async function teacherFor(s,staff=s.staff,roll=s.roll,password='PrivateAttendance2026!'){
  const initial=await s.req('portal-admin/credential','POST',{role:'staff',memberId:staff,action:'reveal'}),login=await call('portal/login','POST',{role:'staff',rollNumber:roll,password:initial.password});
- const teacher=(p,m,b,expected)=>call('portal'+p,m,b,login.token,expected);await teacher('/password','POST',{password});return teacher;
+ const teacher=(p,m,b,expected)=>call('portal'+p,m,b,login.token,expected);assert.equal(initial.password,roll);await teacher('/password','POST',{password},403);return teacher;
 }
 (async()=>{
  const a=await makeSchool('School A'),b=await makeSchool('School B'),teacher=await teacherFor(a),otherTeacher=await teacherFor(b);
@@ -83,7 +83,7 @@ async function teacherFor(s,staff=s.staff,roll=s.roll,password='PrivateAttendanc
   if(!await ad.isVisible('#navStudentAttendanceBtn'))await ad.click('#navStudentSectionBtn');await ad.click('#navStudentAttendanceBtn');await ad.waitForSelector('#rfStudentAttendanceContent',{state:'visible'});await ad.selectOption('#rfStudentAttendanceClass','5TH');await ad.waitForFunction(()=>rfStudentAttendanceRows.textContent.includes('Same Student')&&rfStudentAttendanceRows.textContent.includes('Present'));
   const st=await open({viewport:{width:390,height:844},userAgent:android});await st.goto(base+'role-portal.html?role=student');await st.fill('[name=studentName]','Same Student');await st.fill('[name=fatherName]','Same Father');await st.fill('#rpPassword',studentPass.password);await st.click('#rpLoginForm button[type=submit]');await st.waitForSelector('#rpAppNav');
   await st.click('#rpAppNav [data-view=attendance]');await st.waitForFunction(()=>rpAttendanceHistory.textContent.includes('Present'));await st.setViewportSize({width:320,height:844});assert(await st.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
-  const t=await open({viewport:{width:390,height:844},userAgent:android});await t.goto(base+'role-portal.html?role=staff');await t.fill('[name=rollNumber]',a.roll);await t.fill('#rpPassword','PrivateAttendance2026!');await t.click('#rpLoginForm button[type=submit]');await t.waitForSelector('#rpAppNav');await t.click('#rpAppNav [data-view=attendance]');await t.selectOption('#rpAttendanceClass','5TH');await t.getByRole('checkbox',{name:'Present — Same Student'}).uncheck();await t.click('#rpSaveAttendance');await t.waitForFunction(()=>rpClassAttendanceStatus.textContent.includes('Attendance saved'));
+  const t=await open({viewport:{width:390,height:844},userAgent:android});await t.goto(base+'role-portal.html?role=staff');await t.fill('[name=rollNumber]',a.roll);await t.fill('#rpPassword',a.roll);await t.click('#rpLoginForm button[type=submit]');await t.waitForSelector('#rpAppNav');await t.click('#rpAppNav [data-view=attendance]');await t.selectOption('#rpAttendanceClass','5TH');await t.getByRole('checkbox',{name:'Present — Same Student'}).uncheck();await t.click('#rpSaveAttendance');await t.waitForFunction(()=>rpClassAttendanceStatus.textContent.includes('Attendance saved'));
   await ad.waitForFunction(()=>rfStudentAttendanceRows.textContent.includes('Absent')&&rfStudentAttendanceRows.textContent.includes('Same Teacher'),{},{timeout:30000});
   await st.waitForFunction(()=>rpAttendanceHistory.textContent.includes('Absent'),{},{timeout:35000});
   assert((await st.locator('#rpTodayAttendance').innerText()).includes('Absent'));

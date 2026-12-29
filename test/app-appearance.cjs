@@ -13,8 +13,8 @@ async function call(path,method='GET',body,token=''){const r=await fetch(base+'a
  const staff=await req('staff-attendance/staff','POST',{name:'Theme Teacher',code:'T1',role:'Teacher',recordModules:['uniform','material'],photo,consent:true,embedding:Array(1024).fill(.5),model:'human-3.3.6-faceres'});
  const studentPass=(await req('portal-admin/credential','POST',{role:'student',memberId:student,action:'issue'})).password;
  const first=(await req('portal-admin/credential','POST',{role:'staff',memberId:staff.id,action:'reveal'})).password;
- const st=(await call('portal/login','POST',{role:'staff',rollNumber:staff.roll_number,password:first})).token,staffPass='PrivateTheme2026!';
- await call('portal/password','POST',{password:staffPass},st);
+ const st=(await call('portal/login','POST',{role:'staff',rollNumber:staff.roll_number,password:first})).token,staffPass=staff.roll_number;assert.equal(first,staffPass);
+
  const browser=await chromium.launch({executablePath:process.env.CHROME,args:[...(await import('@sparticuz/chromium')).default.args,'--no-sandbox']});
  try{
  const ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,userAgent:ua});

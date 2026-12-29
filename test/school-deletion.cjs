@@ -17,8 +17,8 @@ async function makeSchool(){
  const photo='data:image/jpeg;base64,'+jpeg.encode({width:100,height:100,data:Buffer.alloc(40000,220)},80).data.toString('base64');
  await req('staff-attendance/directory-categories','POST',{label:'Operations'});
  const staff=await req('staff-attendance/staff','POST',{directoryCategory:'operations',secondaryRole:'Material records',name:'Same Teacher',code:'T1',role:'Teacher',photo,consent:true,embedding:Array(1024).fill(.5),model:'human-3.3.6-faceres'});
- const initial=await req('portal-admin/credential','POST',{role:'staff',memberId:staff.id,action:'reveal'}),staffToken=(await call('portal/login','POST',{role:'staff',rollNumber:staff.roll_number,password:initial.password})).token;
- await call('portal/password','POST',{password:'TeacherTestPassword123!'},staffToken);
+ const initial=await req('portal-admin/credential','POST',{role:'staff',memberId:staff.id,action:'reveal'}),staffToken=(await call('portal/login','POST',{role:'staff',rollNumber:staff.roll_number,password:initial.password})).token;await call('portal/password','POST',{password:'TeacherTestPassword123!'},staffToken,403);
+
  const stockId=randomUUID();await req('supply/uniform/stock','PUT',{id:stockId,requestId:randomUUID(),version:0,item:'QA Shirt',size:30,remaining:5,unitPrice:500,note:'QA stock'});await req('supply/uniform/issue','POST',{requestId:randomUUID(),stockId,studentId:id,quantity:1,amount:500,paidAmount:0},201);
  await req('portal-admin/class-teacher','POST',{classKey:'5TH',staffId:staff.id});
  await call('portal/class-attendance','POST',{classKey:'5TH',date:today,entries:[{studentId:id,status:'Present'}]},staffToken);
@@ -66,7 +66,7 @@ async function counts(db,email){const sql='SELECT '+del.order.map((t,i)=>'(SELEC
   const data=Buffer.from(JSON.stringify({email:a.email,exp:Math.floor(Date.now()/1000)+600})).toString('base64url'),legacy=data+'.'+createHmac('sha256',process.env.AUTH_TOKEN_SECRET).update(data).digest('base64url');await call('students','GET',undefined,legacy,401);
   await call('portal/dashboard','GET',undefined,a.staffToken,401);await call('portal/dashboard','GET',undefined,a.student,401);
   await call('auth/login','POST',{email:a.email,pass:a.pass},'',401);await call('auth/signup','POST',{email:a.email,pass:a.pass,inviteCode:process.env.SIGNUP_CODE},'',403);
-  await call('portal/login','POST',{role:'staff',rollNumber:a.roll,password:'TeacherTestPassword123!'},'',401);await call('portal/login','POST',{role:'student',studentName:'Same Student',fatherName:'Parent',password:a.studentPassword},'',401);
+  await call('portal/login','POST',{role:'staff',rollNumber:a.roll,password:a.roll},'',401);await call('portal/login','POST',{role:'student',studentName:'Same Student',fatherName:'Parent',password:a.studentPassword},'',401);
   await assert.rejects(db.query('INSERT INTO school_records(user_email,payload) VALUES($1,$2)',[a.email,{}]),/permanently deleted/);
   assert.equal((await b.req('students')).length,1);assert.equal(+(await b.req('fee-ledger/'+b.id)).payments[0].amount,500);assert.equal((await call('portal/dashboard','GET',undefined,b.student)).todayAttendance.status,'Present');
   // Future tenant tables cannot silently escape the purge allowlist.
