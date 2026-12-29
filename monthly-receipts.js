@@ -13,10 +13,10 @@ function monthFor(row,year){
 }
 // One submitted cash payment becomes independent, canonical monthly receipts,
 // in paise. No artificial future cash dates or extra incoming money.
-function split(amount,start,months){
+function split(amount,start,months,selectedFirst=false){
  let remaining=cents(amount);const shares=[];
  if(!months.some(m=>m.month===start&&m.due!=null))return [{month:start,amount:remaining/100}];
- const targets=months.filter(m=>m.month>=start&&m.due!=null).sort((a,b)=>a.month.localeCompare(b.month));
+ const targets=months.filter(m=>(selectedFirst||m.month>=start)&&m.due!=null).sort((a,b)=>selectedFirst?Number(b.month===start)-Number(a.month===start)||a.month.localeCompare(b.month):a.month.localeCompare(b.month));
  for(const m of targets){const part=Math.min(remaining,cents(m.due));if(part>0){shares.push({month:m.month,amount:part/100});remaining-=part;}if(!remaining)break;}
  // Unconfigured or fully paid session: keep remaining credit in the selected
  // month. The existing balance engine can account for excess as session credit.
@@ -41,6 +41,9 @@ async function save(c,email,sid,body,type,add,balances,options={}){
  const component=body.paymentComponent??body.payment_component??'regular';
  const automatic=(body.billingMonth??body.billing_month)==='auto',autoBulk=type==='school'&&body.autoBulk===true&&component==='regular';
  const month=automatic?'auto':monthFor(body,year);
+ // View Report explicitly selected a fee month: pay that installment,
+ // then older arrears before advancing. Other fee entry workflows are unchanged.
+ const reportSelectedFirst=autoBulk&&!automatic&&!!month&&body.reportSelectedFirst===true;
  if((!month&&!autoBulk)||type==='school'&&component==='late_fee')return add(body);
  const values=school.normalizeFeePayment({...body,academicYear:year});
  await school.validateStudentReceipt(c,email,sid,values[1],year,true);
@@ -51,7 +54,7 @@ async function save(c,email,sid,body,type,add,balances,options={}){
  const table=type==='school'?'fee_ledger_payments':'transport_ledger_payments';
  const prefix=batchPrefix(key,options.staff===true);
  // Keep old fingerprints identical on unmodified legacy retry paths.
- const fingerprint=hash([year.slice(0,4),month,...values.slice(1),type,component,...(autoBulk?['autoBulk']:[])]);
+ const fingerprint=hash([year.slice(0,4),month,...values.slice(1),type,component,...(autoBulk?['autoBulk']:[]),...(reportSelectedFirst?['reportSelectedFirst']:[])]);
  const previous=(await c.query(`SELECT * FROM ${table} WHERE user_email=$1 AND student_id=$2 AND left(request_key,$3)=$4 ORDER BY id`,[email,sid,prefix.length,prefix])).rows;
  if((await c.query('SELECT 1 FROM rf_receipt_archive WHERE user_email=$1 AND student_id=$2 AND kind=$3 AND left(request_key,$4)=$5 LIMIT 1',[email,sid,type,prefix.length,prefix])).rowCount)throw bad('A receipt in this payment has been cancelled or refunded. Check Payment History; do not submit the same payment again.');
  if(previous.length){
@@ -64,7 +67,7 @@ async function save(c,email,sid,body,type,add,balances,options={}){
  // In the ordinary monthly-folder flow, a payment larger than the selected
  // outstanding month is bulk; when an older month is due, start there.
  const older=schedule.some(m=>m.month<selected&&m.due!=null&&cents(m.due)>0),bulk=autoBulk&&(!month||selectedSchedule?.due!=null&&cents(values[3])>cents(selectedSchedule.due));
- const auto=automatic||bulk&&older||autoBulk&&!month;
+ const auto=automatic||bulk&&older&&!reportSelectedFirst||autoBulk&&!month;
  const shouldDeduct=type==='school'&&component==='regular'&&(automatic||bulk);
  const fine=shouldDeduct?lateParts(values[3],await require('./regular-late-fee').studentBalance(c,email,sid,Number(year.slice(0,4)),values[1])):{late:0,regular:values[3],items:[]};
  let start=month;
@@ -74,14 +77,14 @@ async function save(c,email,sid,body,type,add,balances,options={}){
   start=!bulk&&same&&same.due!=null&&cents(values[3])<=cents(same.due)?cash:
    schedule.filter(m=>m.due!=null&&cents(m.due)>0).sort((a,b)=>a.month.localeCompare(b.month))[0]?.month??(eligible.includes(cash)?cash:null);
  }
- if(!auto&&start&&fine.regular>0){
+ if(!auto&&!reportSelectedFirst&&start&&fine.regular>0){
   const forward=schedule.filter(m=>m.month>=start&&m.due!=null).reduce((n,m)=>n+cents(m.due),0);
   const earlier=schedule.filter(m=>m.month<start&&m.due!=null).reduce((n,m)=>n+cents(m.due),0);
   if(schedule.some(m=>m.month===start&&m.due!=null)&&earlier>0&&cents(fine.regular)>forward)
    throw bad('Only ₹'+(forward/100)+' is due from the selected month onward. Choose an earlier fee month or Auto allocate in View Report to avoid skipping months.');
  }
  if(start&&fine.regular>0)await school.validateFeeAllocation(c,email,sid,year,start.slice(5));
- const parts=[...(fine.late>0?[{month:null,amount:fine.late,component:'late_fee'}]:[]),...(fine.regular>0?(start?split(fine.regular,start,schedule):[{month:null,amount:fine.regular}]).map(p=>({...p,component:'regular'})):[])],payments=[];
+ const parts=[...(fine.late>0?[{month:null,amount:fine.late,component:'late_fee'}]:[]),...(fine.regular>0?(start?split(fine.regular,start,schedule,reportSelectedFirst&&bulk):[{month:null,amount:fine.regular}]).map(p=>({...p,component:'regular'})):[])],payments=[];
  const batch=parts.length>1||fine.late>0&&shouldDeduct?{reference:hash(key).slice(0,12).toUpperCase(),date:values[1],time:values[2],total:values[3],lateFee:fine.late,lateMonths:fine.items,parts}:null;
  if(parts.reduce((n,p)=>n+cents(p.amount),0)!==cents(values[3]))throw bad('Payment allocation does not match amount received.');
  // Persist a server-computed, immutable original batch summary in the receipt

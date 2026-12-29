@@ -1,0 +1,43 @@
+'use strict';
+
+// Report projection only: canonical receipts and fee allocations never change.
+// Only server-generated monthly request fingerprints prove a shared payment.
+// Never merge by student, amount, date, time or transaction reference alone.
+const cents = amount => Math.round(Number(amount || 0) * 100);
+const kindOf = row => row.purpose === 'Transportation fee' ? 'transport' :
+    ['School fee','Late fee'].includes(row.purpose) ? 'school' : '';
+const requestGroup = key => typeof key === 'string' ?
+    key.match(/^((?:staff:)?monthly:[a-f0-9]{32}:[a-f0-9]{32}):\d+$/)?.[1] : null;
+function groupPayments(rows) {
+    const result = [], groups = new Map();
+    for (const row of rows) {
+        const { requestKey, billingMonth, batch, ...clean } = row;
+        const kind = row.source === 'fee' && kindOf(row);
+        if (!kind) { result.push(clean); continue; }
+        const group = requestGroup(requestKey);
+        // If a receipt mode has been corrected independently, keep each mode's
+        // actual cash subtotal honest instead of misclassifying it.
+        const key = group ? JSON.stringify([kind,row.studentId,row.year,group,row.date,row.time,row.mode,row.reference]) : null;
+        let item = key && groups.get(key);
+        if (!item) {
+            item = {...clean, receiptNumbers:[], allocations:[], batchReference:group ? batch?.reference || group.split(':').at(-2).slice(0,12).toUpperCase() : null, originalPaymentAmount:group && batch && cents(batch.total)>0 ? Number(batch.total) : null};
+            result.push(item);
+            if (key) groups.set(key,item);
+        } else {
+            item.amount = ((cents(item.amount)+cents(row.amount))/100).toFixed(2);
+            if (row.purpose === 'School fee') item.purpose = row.purpose;
+            if (!item.originalPaymentAmount && batch && cents(batch.total)>0) item.originalPaymentAmount=Number(batch.total);
+        }
+        if (row.receipt) item.receiptNumbers.push(row.receipt);
+        const late = row.purpose === 'Late fee';
+        const fine = late && Array.isArray(batch?.lateMonths) && batch.lateMonths.length &&
+            batch.lateMonths.reduce((n,p)=>n+cents(p.amount),0) === cents(row.amount);
+        const parts = fine ? batch.lateMonths : [{month:billingMonth || null,amount:Number(row.amount)}];
+        for(const part of parts) item.allocations.push({month:part.month,amount:Number(part.amount),component:late?'late_fee':'regular',receipt:row.receipt});
+        // Preserve search by every monthly receipt reference.
+        if (item.receiptNumbers.length>1) item.receipt=item.receiptNumbers.join(' · ');
+        if (item.notes !== clean.notes && clean.notes && !String(item.notes||'').includes(clean.notes)) item.notes=[item.notes,clean.notes].filter(Boolean).join(' · ');
+    }
+    return result;
+}
+module.exports={groupPayments};
