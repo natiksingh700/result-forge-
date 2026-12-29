@@ -2,6 +2,13 @@
     'use strict';
     if (!/\bResultForgeAndroid\//.test(navigator.userAgent)) return;
     document.documentElement.classList.add('rf-android-app');
+    // Newer Android WebViews historically scale every CSS font by the OS
+    // preference. Opt into fixed-size CSS text; retain normal pinch zoom.
+    // Older engines ignore the meta tag and still get compact app CSS.
+    const textScale = document.createElement('meta');
+    textScale.name = 'text-scale';
+    textScale.content = 'scale';
+    document.head.appendChild(textScale);
     let port = null, counter = 0, queue = Promise.resolve();
     const pending = new Map(), blobs = new Map();
     window.addEventListener('message', event => {
