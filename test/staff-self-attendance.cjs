@@ -8,7 +8,7 @@ async function school(name){
  await req('settings','POST',{school_name:name});
  const add=async(name,code,role)=>req('staff-attendance/staff','POST',{name,code,role,...face});
  const teacher=await add('QA Teacher','T1','Teacher'),driver=await add('QA Driver','D1','Bus Driver'),peon=await add('QA Peon','P1','Peon'),other=await add('QA Clerk','C1','Clerk');
- const staff=async(p)=>{const c=await req('portal-admin/credential','POST',{role:'staff',memberId:p.id,action:'reveal'});const login=await call('portal/login','POST',{role:'staff',rollNumber:p.roll_number,password:c.password});const personal='MyPrivatePass123!';await call('portal/password','POST',{password:personal},login.token);return {...p,token:login.token,personal,req:(path,m,b,s)=>call('portal/self-attendance'+path,m,b,login.token,s)};};
+ const staff=async(p)=>{const c=await req('portal-admin/credential','POST',{role:'staff',memberId:p.id,action:'reveal'});const login=await call('portal/login','POST',{role:'staff',rollNumber:p.roll_number,password:c.password});const personal=p.roll_number;assert.equal(c.password,personal);await call('portal/password','POST',{password:'MyPrivatePass123!'},login.token,403);return {...p,token:login.token,personal,req:(path,m,b,s)=>call('portal/self-attendance'+path,m,b,login.token,s)};};
  return {email,pass,token,req,teacher:await staff(teacher),driver:await staff(driver),peon,other};
 }
 const pos=(latitude=27.17,longitude=78.03,accuracy=10,timestamp=Date.now())=>({latitude,longitude,accuracy,timestamp});

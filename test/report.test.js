@@ -17,6 +17,7 @@ function setup(t) {
     db.function('rf_fee_class', (owner, pupil, session, snapshot) => snapshot || null);
     // SQLite cannot test PostgreSQL advisory locks; the disposable PG integration tests do.
     db.function('hashtext', value => value);
+    db.function('jsonb_array_length', value => value ? JSON.parse(value).length : 0);
     db.function('pg_advisory_xact_lock', value => null);
     db.exec(`
         CREATE TABLE students(id TEXT, user_email TEXT, "studentName" TEXT, "classSection" TEXT);

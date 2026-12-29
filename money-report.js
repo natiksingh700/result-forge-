@@ -914,7 +914,10 @@
     function showDialog(title, editing) {
         $('reportDialogTitle').textContent = title;
         $('reportDetails').hidden = editing;
-        $('reportActions').hidden = editing || selected.source !== 'manual';
+        $('reportFeeModeForm').hidden = true;
+        const canEditFee=selected.source==='fee'&&selected.studentId&&selected.receipt;
+        $('reportActions').hidden = editing || !(selected.source==='manual'||canEditFee);
+        $('reportDelete').hidden=selected.source!=='manual';
         $('reportConfirm').hidden = $('reportError').hidden = true;
         form.hidden = !editing;
         if (!dialog.open) dialog.showModal();
@@ -1366,7 +1369,40 @@
     dialog.oncancel = (event) => {
         if (saving) event.preventDefault();
     };
-    $('reportEdit').onclick = () => edit(selected);
+    function editFeeMode(row){
+        showDialog('Edit Entry',true);
+        form.hidden=true;
+        $('reportFeeModeSummary').textContent=join([row.name,row.purpose,rupees(row.amount),dateLabel(row.date)]);
+        const select=$('reportFeeEditMode');
+        select.replaceChildren(...paymentModes.map(mode=>new Option(mode,mode)));
+        if(!paymentModes.includes(row.mode))select.prepend(new Option('Choose payment mode',''));
+        select.value=paymentModes.includes(row.mode)?row.mode:'';
+        $('reportFeeModeForm').hidden=false;
+        select.focus();
+    }
+    $('reportFeeModeForm').onsubmit=async event=>{
+        event.preventDefault();
+        if(saving||selected?.source!=='fee')return;
+        const row=selected,mode=$('reportFeeEditMode').value;
+        if(!paymentModes.includes(mode))return showError('Choose a payment mode.');
+        if(mode===row.mode){details(row);return;}
+        saving=true;
+        const buttons=dialog.querySelectorAll('button');buttons.forEach(b=>b.disabled=true);$('reportError').hidden=true;
+        const timeout=new AbortController(),timer=setTimeout(()=>timeout.abort(),20000);
+        try{
+            const res=await request(endpoint+'/fee-mode',{method:'PUT',headers:{'Content-Type':'application/json'},signal:timeout.signal,body:JSON.stringify({kind:feeTypeOf(row),studentId:row.studentId,year:row.year,mode,previousMode:row.mode,amount:row.amount,receipts:row.receiptRevisions||[{receipt:row.receipt,version:row.version}]})});
+            const result=await res.json();
+            if(!res.ok||!result.success)return showError(result.error||'Could not save the payment mode.');
+            dialog.close();
+            if(isModeFolder())folder=modeFolder(mode);
+            window.dispatchEvent(new Event('resultForge:activity-updated'));
+            await load(true);
+            void window.refreshTransportRegister?.(true);
+            void window.refreshFeeRegisterLedgerTotals?.(true);
+        }catch(_){showError('Could not confirm the change. Close and refresh the report before trying again.');}
+        finally{clearTimeout(timer);buttons.forEach(b=>b.disabled=false);saving=false;}
+    };
+    $('reportEdit').onclick = () => selected.source==='fee'?editFeeMode(selected):edit(selected);
     $('reportDelete').onclick = () => {
         $('reportConfirm').hidden = false;
         $('reportActions').hidden = true;

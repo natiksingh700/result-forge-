@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="/session-startup.css?v=1"><script src="session-startup.js?v=5"></script>
     <script src="android-app.js?v=2"></script><script src="/app-appearance.js?v=1"></script>
     <link rel="stylesheet" href="jk.caa.css?v=13">
-    <link rel="stylesheet" href="money-report.css?v=13">
+    <link rel="stylesheet" href="money-report.css?v=14">
     <link rel="icon" href="school-mark.svg" type="image/svg+xml">
     <link rel="stylesheet" href="school.css?v=10.9">
     <link rel="stylesheet" href="staff-attendance.css?v=17">
@@ -1243,6 +1243,12 @@
                     <label>Notes (optional)<textarea name="notes" maxlength="500" rows="2"></textarea></label>
                     <button class="mr-primary" type="submit">Save Entry</button>
                 </form>
+                <form id="reportFeeModeForm" hidden>
+                    <p class="mr-hint" id="reportFeeModeSummary"></p>
+                    <label>Payment mode<select id="reportFeeEditMode" required></select></label>
+                    <p class="mr-hint">Correct only the payment mode. Amount, payment date, receipts and fee adjustments stay unchanged.</p>
+                    <button class="mr-primary" type="submit">Save Entry</button>
+                </form>
                 <div id="reportActions" hidden>
                     <button type="button" id="reportDelete">Delete</button>
                     <button type="button" id="reportEdit" class="mr-primary">Edit Entry</button>
@@ -1612,7 +1618,7 @@
     <script src="transport-register.js?v=17"></script>
     <script src="supply-ui.js?v=14"></script><script src="extra-fee-register.js?v=22.4"></script>
     <script src="activity-history.js?v=1.4"></script>
-    <script src="money-report.js?v=42"></script>
+    <script src="money-report.js?v=43"></script>
     <script src="profit-loss.js?v=5"></script>
     <script src="transfer-preview.js?v=1"></script><script src="transfer-tools.js?v=1.33"></script>
     <script src="gate-pass.js?v=2"></script>

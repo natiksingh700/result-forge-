@@ -11,7 +11,7 @@ async function createSchool(label){
  const records=(await call('school-records','GET',undefined,auth)).j;await call('school-records','PUT',{version:records.version,payload:{...records.payload,classes:['5TH'],cards:[],templates:{},subjects:{'5TH':['Math','Art']},policy:{min:33,aggregate:35,required:true,rules:''}}},auth);
  const photo='data:image/jpeg;base64,'+jpeg.encode({width:100,height:100,data:Buffer.alloc(40000,220)},80).data.toString('base64');const staff=(await call('staff-attendance/staff','POST',{name:'Teacher '+label,code:'T1',role:'Teacher',photo,consent:true,embedding:Array(1024).fill(.5),model:'human-3.3.6-faceres'},auth)).j;
  const initial=(await call('portal-admin/credential','POST',{role:'staff',memberId:staff.id,action:'reveal'},auth)).j;
- const t=(await call('portal/login','POST',{role:'staff',rollNumber:staff.roll_number,password:initial.password})).j,sa={Authorization:'Bearer '+t.token},staffPass='PersonalStaff-'+randomUUID();await call('portal/password','POST',{password:staffPass},sa);
+ const t=(await call('portal/login','POST',{role:'staff',rollNumber:staff.roll_number,password:initial.password})).j,sa={Authorization:'Bearer '+t.token},staffPass=staff.roll_number;await call('portal/password','POST',{password:'PersonalStaff-'+randomUUID()},sa,403);
  return {email,pass,auth,ids,roll:staff.roll_number,staffPass,sa};
 }
 const ownerControl=async(path,method,body)=>{const {cookie}=await call('platform-control/login','POST',{email:owner,password:ownerPass});return call('platform-control/'+path,method,body,{Cookie:cookie});};

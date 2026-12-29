@@ -13,7 +13,7 @@ async function makeSchool(label){
 }
 async function teacherFor(s){
  const initial=await s.req('portal-admin/credential','POST',{role:'staff',memberId:s.staff,action:'reveal'}),login=await call('portal/login','POST',{role:'staff',rollNumber:s.roll,password:initial.password});
- const teacher=(p,m,b,expected)=>call('portal'+p,m,b,login.token,expected);await teacher('/password','POST',{password:'PrivateAttendance2026!'});return teacher;
+ const teacher=(p,m,b,expected)=>call('portal'+p,m,b,login.token,expected);await teacher('/password','POST',{password:'PrivateAttendance2026!'},403);return teacher;
 }
 (async()=>{
  const a=await makeSchool('A'),b=await makeSchool('B'),teacher=await teacherFor(a),today=require('../school-data').todayInIndia(),past=new Date(Date.parse(today+'T00:00:00Z')-2*86400000).toISOString().slice(0,10),future=new Date(Date.parse(today+'T00:00:00Z')+86400000).toISOString().slice(0,10);

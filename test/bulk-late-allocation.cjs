@@ -39,7 +39,7 @@ async function call(path,method='GET',body,auth=token,status){const r=await fetc
  const photo='data:image/jpeg;base64,'+require('jpeg-js').encode({width:100,height:100,data:Buffer.alloc(40000,220)},80).data.toString('base64');
  const staff=await call('staff-attendance/staff','POST',{name:'Fee Worker',code:'11',role:'Teacher',photo,consent:true,embedding:Array(1024).fill(.5),model:'human-3.3.6-faceres'});
  const sc=await call('portal-admin/credential','POST',{role:'staff',memberId:staff.id,action:'reveal'}),session=await call('portal/login','POST',{role:'staff',rollNumber:staff.roll_number,password:sc.password},'');
- await call('portal/password','POST',{password:'TestPrivate2026!'},session.token);await call('portal-admin/fee-staff','PUT',{id:staff.id,role:'Fee Collector',rights:['receive','history']});
+ await call('portal/password','POST',{password:'TestPrivate2026!'},session.token,403);await call('portal-admin/fee-staff','PUT',{id:staff.id,role:'Fee Collector',rights:['receive','history']});
  const staffReq={action:'receive',id:staffId,amount:3200,mode:'Cash',key:randomUUID(),component:'regular'};
  const sr=await call('portal/fee-office','POST',staffReq,session.token);assert.equal(Number(sr.amount),3200);assert.equal(sr.receipts.length,4);
  const sr2=await call('portal/fee-office','POST',staffReq,session.token);assert.deepEqual(sr2.receipts,sr.receipts);

@@ -8,8 +8,8 @@ const base='http://127.0.0.1:'+(process.env.PORT||5135)+'/',photo='data:image/jp
  await call('auth/signup','POST',{email,pass,inviteCode:process.env.SIGNUP_CODE});token=(await call('auth/login','POST',{email,pass})).token;
  await call('students','POST',{students:[{id:sid,studentName:'Homework Student',fatherName:'Parent',classSection:'5TH'}]});
  const p=await call('staff-attendance/staff','POST',{name:'Homework Teacher',code:'HW',role:'Teacher',photo,consent:true,embedding:Array(1024).fill(.5),model:'human-3.3.6-faceres'});
- const credentials=await call('portal-admin/credential','POST',{role:'staff',memberId:p.id,action:'reveal'}),staff=(await call('portal/login','POST',{role:'staff',rollNumber:p.roll_number,password:credentials.password})).token;
- await call('portal/password','POST',{password:'AuditPassword2026!'},staff);
+ const credentials=await call('portal-admin/credential','POST',{role:'staff',memberId:p.id,action:'reveal'}),staff=(await call('portal/login','POST',{role:'staff',rollNumber:p.roll_number,password:credentials.password})).token;assert.equal(credentials.password,p.roll_number);await call('portal/password','POST',{password:'AuditPassword2026!'},staff,403);
+
  const assigned=await call('portal-admin/assignment','POST',{staffId:p.id,classKey:'5TH',subject:'English'});
  const assignment=(await call('portal-admin')).assignments.find(x=>x.staff_id===p.id);
  const year=academic.yearForDate(),today=school.todayInIndia(),nextSession=(year+1)+'-04-01';

@@ -9,8 +9,8 @@ async function call(path,method='GET',body,token=''){const r=await fetch(base+'a
  await req('students','POST',{students:ids.map((id,i)=>({id,studentName:names[i],fatherName:'Parent '+i,classSection:'5TH'}))});
  const teacher=await req('staff-attendance/staff','POST',{name:'Tick Teacher',code:'T1',role:'Teacher',photo,consent:true,embedding:Array(1024).fill(.5),model:'human-3.3.6-faceres'});
  await req('portal-admin/class-teacher','POST',{classKey:'5TH',staffId:teacher.id});
- const initial=await req('portal-admin/credential','POST',{role:'staff',memberId:teacher.id,action:'reveal'}),login=await call('portal/login','POST',{role:'staff',rollNumber:teacher.roll_number,password:initial.password}),staffPass='TickTeacher2026!';
- await call('portal/password','POST',{password:staffPass},login.token);
+ const initial=await req('portal-admin/credential','POST',{role:'staff',memberId:teacher.id,action:'reveal'}),login=await call('portal/login','POST',{role:'staff',rollNumber:teacher.roll_number,password:initial.password}),staffPass=teacher.roll_number;assert.equal(initial.password,staffPass);assert.equal(login.mustChange,false);
+
  const read=()=>req('portal-admin/student-attendance?classKey=5TH&date='+today);
  const browser=await chromium.launch({executablePath:process.env.CHROME,args:[...(await import('@sparticuz/chromium')).default.args,'--no-sandbox']});
  async function page(options){const ctx=await browser.newContext(options);await ctx.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());const p=await ctx.newPage();p.setDefaultTimeout(20000);return p;}

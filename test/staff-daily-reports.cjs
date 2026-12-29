@@ -17,8 +17,8 @@ async function makeSchool(label){
  const initial=await a.req('portal-admin/credential','POST',{role:'staff',memberId:a.staff,action:'reveal'});
  const login=await call('portal/login','POST',{role:'staff',rollNumber:a.roll,password:initial.password});
  const teacher=(p,m,body,s)=>call('portal'+p,m,body,login.token,s);
- const pass='PrivateReport2026!';
- await teacher('/password','POST',{password:pass});
+ const pass=a.roll;assert.equal(initial.password,pass);await teacher('/password','POST',{password:'PrivateReport2026!'},403);
+
  const today=require('../school-data').todayInIndia(),yesterday=new Date(Date.parse(today+'T00:00:00Z')-86400000).toISOString().slice(0,10);
  const earlier={date:yesterday,classKey:'5TH',subject:'English',details:'Yesterday: verbs'};
  await teacher('/daily-reports','POST',earlier);
@@ -37,8 +37,8 @@ async function makeSchool(label){
  const backup=await a.req('school-backup');assert.equal(backup.archive.data.portal_daily_reports.length,1);
  const bInitial=await b.req('portal-admin/credential','POST',{role:'staff',memberId:b.staff,action:'reveal'});
  const bLogin=await call('portal/login','POST',{role:'staff',rollNumber:b.roll,password:bInitial.password});
- const bTeacher=(p,m,body,status)=>call('portal'+p,m,body,bLogin.token,status);
- await bTeacher('/password','POST',{password:'OtherSchoolReport2026!'});
+ const bTeacher=(p,m,body,status)=>call('portal'+p,m,body,bLogin.token,status);await bTeacher('/password','POST',{password:'OtherSchoolReport2026!'},403);
+
  const deletion={date:yesterday,classKey:'5TH',subject:'English'};
  assert.equal((await bTeacher('/daily-reports','DELETE',deletion)).deleted,false);
  await bTeacher('/daily-reports','POST',{...deletion,details:'School B report'});
@@ -86,8 +86,8 @@ async function makeSchool(label){
  const otherStaff=await a.req('staff-attendance/staff','POST',{name:'Another teacher',code:'02',role:'Teacher',photo,consent:true,embedding:Array(1024).fill(.5),model:'human-3.3.6-faceres'});
  const otherInitial=await a.req('portal-admin/credential','POST',{role:'staff',memberId:otherStaff.id,action:'reveal'});
  const otherLogin=await call('portal/login','POST',{role:'staff',rollNumber:otherStaff.roll_number,password:otherInitial.password});
- const other=(p,m,body,status)=>call('portal'+p,m,body,otherLogin.token,status);
- await other('/password','POST',{password:'SameSchoolTeacher2026!'});
+ const other=(p,m,body,status)=>call('portal'+p,m,body,otherLogin.token,status);await other('/password','POST',{password:'SameSchoolTeacher2026!'},403);
+
  const sameKey={date:today,classKey:'5TH',subject:'Math'};
  await teacher('/daily-reports','POST',{...sameKey,details:'Original teacher report'});
  assert.equal((await other('/daily-reports','DELETE',sameKey)).deleted,false);
