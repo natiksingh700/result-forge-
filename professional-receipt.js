@@ -40,7 +40,7 @@ function render(doc,container,record,version,allocation,duplicate){
  else if(!current)container.append(text('p','This earlier version has been superseded by a correction.','note'));
  if(version.state==='LEGACY')container.append(text('p','Historical receipt. Details not originally recorded are intentionally omitted.','note'));
  const grid=text('div','','grid');
- grid.append(field('Receipt No.',derived?allocation.allocation_reference:f.receipt_no,true),field('Academic session',f.academic_year),field('Date & time (IST)',[fmtDate(f.payment_date),f.payment_time].filter(Boolean).join(' · ')),field('Student',s.name),field('Class',s.class),field('Father',s.father),field('Admission No.',s.admission),field('Fee month',fmtMonth(derived?allocation.allocated_month:f.billing_month)||'Not specified'),field('Payment mode',f.payment_mode),field('Transaction reference',f.transaction_id,true));
+ grid.append(field('Receipt No.',derived?allocation.allocation_reference:f.receipt_no,true),field('Academic session',f.academic_year),field('Date & time (IST)',[fmtDate(f.payment_date),f.payment_time].filter(Boolean).join(' · ')),field('Student',s.name),field('Class',s.class),field('Father',s.father),field('Admission No.',s.admission),field('Fee month',fmtMonth(derived?allocation.allocated_month:Array.isArray(f.manual_allocations)?null:f.billing_month)||(Array.isArray(f.manual_allocations)?'See corrected allocation':'Not specified')),field('Payment mode',f.payment_mode),field('Transaction reference',f.transaction_id,true));
  if(record.type==='transport')grid.append(field('Transport route',s.route,true));
  if(record.type==='uniform')grid.append(field('Uniform item',f.uniform_item),field('Size / quantity',[f.uniform_size!=null?'Size '+Number(f.uniform_size):'',f.quantity!=null?'Qty '+f.quantity:''].filter(Boolean).join(' · ')));
  if(record.type==='material')grid.append(field('Material item',[f.material_category,f.material_item].filter(Boolean).join(' · ')),field('Quantity',f.quantity));
@@ -49,6 +49,7 @@ function render(doc,container,record,version,allocation,duplicate){
  if(version.balance)grid.append(field('Previous outstanding',currency(version.balance.previous)),field('Remaining balance',currency(version.balance.remaining)));
  else grid.append(field('Outstanding / remaining','Not recorded on original receipt',true));
  if(version.balance?.label)grid.append(field('Balance basis',version.balance.label+' at time of issue',true));
+ if(Array.isArray(f.manual_allocations)&&f.manual_allocations.length)grid.append(field('Corrected month allocation',f.manual_allocations.map(a=>fmtMonth(a.month)+': '+currency(a.amount)).join(' · '),true));
  if(derived)grid.append(field('Original cash receipt',allocation.original_receipt_no+' · '+currency(allocation.original_amount),true),field('Current allocation',allocation.allocation_breakdown?.map(a=>fmtMonth(a.month)+': '+currency(a.amount)).join(' · '),true));
  const received=derived?allocation.amount:f.amount,batch=version.batch,amount=text('div','','amount');amount.append(text('span',derived?'Amount allocated to this month':batch?'This receipt allocation · '+fee:'Amount received · '+fee),text('strong',currency(received)));
  container.append(grid);

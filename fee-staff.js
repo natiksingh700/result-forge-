@@ -231,13 +231,14 @@ function install({admin,memberRoute,pool,platform,getMember}){
   }
   if(!['edit','reverse','edit_any','reverse_any'].includes(operation))throw fail('Unsupported fee action.',400);
   const reverse=operation.startsWith('reverse'),any=operation.endsWith('_any'),where=transport?'':" AND payment_component='regular'";
-  const old=(await c.query(`SELECT id,amount,payment_mode,request_key FROM ${table} WHERE user_email=$1 AND student_id=$2 AND receipt_no=$3 AND left(academic_year,4)=$4${where} FOR UPDATE`,[email,id,receipt,String(start)])).rows[0];
+  const old=(await c.query(`SELECT id,amount,payment_mode,request_key,manual_allocations FROM ${table} WHERE user_email=$1 AND student_id=$2 AND receipt_no=$3 AND left(academic_year,4)=$4${where} FOR UPDATE`,[email,id,receipt,String(start)])).rows[0];
   if(!old||!any&&!old.request_key?.startsWith('staff:')||accounts.cents(previous)!==accounts.cents(old.amount)||previousMode!==undefined&&previousMode!==old.payment_mode)throw fail('Select an unchanged '+(any?'':'staff-issued ')+'regular receipt.',409);
   const why=cleanReason(reason);
   await c.query("SELECT set_config('app.rf_receipt_reason',$1,true)",[why]);
   if(reverse)await accounts.reverse(c,email,id,old.id,kind,{reason:why});
   else{
    amountOf(amount,true);
+   if(old.manual_allocations&&accounts.cents(amount)!==accounts.cents(old.amount))throw fail('Ask the administrator to reverse and re-record the original payment after moving allocations.',409);
    const prefix=require('./monthly-receipts').groupPrefix(old.request_key);
    if(prefix&&(await c.query(`SELECT (SELECT count(*) FROM ${table} WHERE user_email=$1 AND student_id=$2 AND left(request_key,$3)=$4)+(SELECT count(*) FROM rf_receipt_archive WHERE user_email=$1 AND student_id=$2 AND kind=$5 AND left(request_key,$3)=$4) AS n`,[email,id,prefix.length,prefix,kind])).rows[0].n>1&&accounts.cents(amount)!==accounts.cents(old.amount))throw fail('This is a split transaction. Ask the administrator to review the original payment before correcting its amount.',409);
    const nextMode=mode??old.payment_mode;if(!modes.includes(nextMode))throw fail('Select a valid payment mode.',400);

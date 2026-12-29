@@ -509,7 +509,7 @@
                     ...pp.discounts.map(d=>({recordType:'DISCOUNT',academicYear:d.academic_year,month:d.month,amount:d.amount})),
                     ...(pp.charges||[]).map(c=>({recordType:'MONTHLY_FEE',academicYear:c.academic_year,month:c.month,amount:c.amount})),
                     ...pp.payments.map(p=>({recordType:'PAYMENT',academicYear:p.academic_year,paymentDate:String(p.payment_date).slice(0,10),
-                        paymentTime:p.payment_time,amount:p.amount,paymentMode:p.payment_mode,billingMonth:p.billing_month||'',
+                        paymentTime:p.payment_time,amount:p.amount,paymentMode:p.payment_mode,billingMonth:p.billing_month||'',manualAllocations:p.manual_allocations?JSON.stringify(p.manual_allocations):'',
                         paymentComponent:p.payment_component||'',transactionId:p.transaction_id||'',receiptNo:p.receipt_no||'',remarks:p.remarks||'',routeAtPayment:p.student_snapshot?.route||''}))
                 ];
                 printRows(feeTitle()+' Payment History · '+($('rfTransferStudent').selectedOptions[0]?.textContent||''), rows);
@@ -674,7 +674,7 @@
                             paymentTime: p.payment_time,
                             amount: Number(p.amount),
                             paymentMode: p.payment_mode,
-                            billingMonth:p.billing_month||'',
+                            billingMonth:p.billing_month||'',manualAllocations:p.manual_allocations?JSON.stringify(p.manual_allocations):'',
                             ...(scope==='transport'?{}:{paymentComponent:p.payment_component||'regular'}),
                             transactionId: p.transaction_id || '',
                             remarks: p.remarks || '',
@@ -1130,7 +1130,7 @@
                     transactionId:
                         r.transactionId || r.transaction_id || r['Transaction ID'] || r.UTR || r['UTR ID'],
                     remarks: r.remarks || r.Remarks || r.description || '',
-                    billingMonth:r.billingMonth||r.billing_month||null,
+                    billingMonth:r.billingMonth||r.billing_month||null,manualAllocations:r.manualAllocations||r.manual_allocations||null,
                     ...(scope==='transport'?{}:{paymentComponent:r.paymentComponent||r.payment_component||'regular'}),
                     voucherData: r.voucherData || r.voucher_data || null,
                     ...(scope==='transport'?{routeAtPayment:r.routeAtPayment??r.student_snapshot?.route??''}:{}),

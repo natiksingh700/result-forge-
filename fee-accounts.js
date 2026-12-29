@@ -151,6 +151,7 @@ function install(route,audit){
     field='voucher_data';summary=value?(before.attached?'Voucher replaced':'Voucher attached'):'Voucher removed';
    }else{
     const p=cents(body.amount);
+    if((await c.query(`SELECT 1 FROM ${table} WHERE user_email=$1 AND student_id=$2 AND id=$3 AND manual_allocations IS NOT NULL`,params)).rowCount)throw bad('Delete the original payment and re-record it to change its amount after moving allocations.');
     if(!p||p>999999999999||!String(body.reason||'').trim()||String(body.reason).length>500)throw bad('Enter a positive amount and correction reason.');
     if(cents(body.previous)!==cents(before.amount))throw bad('Amount changed. Refresh the ledger first.');
     if(before.request_key?.startsWith('combined:'))throw bad('Reverse both allocations and record the corrected split.');

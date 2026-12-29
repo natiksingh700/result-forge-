@@ -227,6 +227,8 @@ async function addPayment(c, email, sid, row, importing, occurrences) {
     const values = normalize(row);
     const billingMonth=require("./monthly-receipts").monthFor(row,values[0]);
     const component=row.paymentComponent??row.payment_component??'regular';
+    const manual=importing?require('./payment-history').importedAllocations(row,values[0],values[3]):null;
+    if(manual&&component==='late_fee')throw bad('Late fee receipts cannot have manual fee allocations.');
     if(billingMonth&&component==='late_fee')throw bad('Late fee receipts are separate.');
     if(!['regular','late_fee'].includes(component))throw bad('Choose Regular Fee or Late Fee.');
     const snapshot=importing?importedStudentSnapshot(row,sid):null;
@@ -245,12 +247,13 @@ async function addPayment(c, email, sid, row, importing, occurrences) {
         ? await receiptIdentity.findImportedReceipt(c,email,'school',receipt)
         : key ? (await c.query('SELECT * FROM fee_ledger_payments WHERE user_email=$1 AND student_id=$2 AND request_key=$3',[email,sid,key])).rows[0] : null;
     if (prior) {
-        if (prior.student_id !== sid || (prior.payment_component||'regular')!==component || (prior.billing_month||null)!==billingMonth || JSON.stringify(normalize(prior)) !== JSON.stringify(values))
+        if (prior.student_id !== sid || (prior.payment_component||'regular')!==component || (prior.billing_month||null)!==billingMonth || manual&&JSON.stringify(prior.manual_allocations)!==JSON.stringify(manual) || JSON.stringify(normalize(prior)) !== JSON.stringify(values))
             throw bad('That receipt already exists with different details.');
         return { payment: prior, skipped: true };
     }
     await validateStudentReceipt(c, email, sid, values[1], values[0],!!billingMonth&&component==='regular');
     if(billingMonth)await validateFeeAllocation(c,email,sid,values[0],billingMonth.slice(5));
+    if(manual)for(const a of manual)await validateFeeAllocation(c,email,sid,values[0],a.month.slice(5));
     require('./payment-datetime').assertActualPaymentTime(values[1],values[2]);
     const lateBalance=!importing?await require('./regular-late-fee').enforcePayment(c,email,sid,values[0],values[1],values[3],component):null;
     if (!receipt) receipt = 'RF-' + values[1].slice(0, 4) + '-' + crypto.randomUUID().toUpperCase();
@@ -273,9 +276,9 @@ async function addPayment(c, email, sid, row, importing, occurrences) {
     try{payment = (
         await c.query(
             `INSERT INTO fee_ledger_payments
-        (user_email,student_id,academic_year,payment_date,payment_time,amount,payment_mode,transaction_id,remarks,voucher_data,receipt_no,request_key,student_snapshot,payment_component,billing_month)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
-            [email, sid, ...values, receipt, key,snapshot,component,billingMonth],
+        (user_email,student_id,academic_year,payment_date,payment_time,amount,payment_mode,transaction_id,remarks,voucher_data,receipt_no,request_key,student_snapshot,payment_component,billing_month,manual_allocations)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
+            [email, sid, ...values, receipt, key,snapshot,component,billingMonth,manual?JSON.stringify(manual):null],
         )
     ).rows[0];}finally{if(ownBatch)await c.query("SELECT set_config('app.rf_receipt_batch','',true)").catch(()=>{});}
     return { payment };
@@ -754,6 +757,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
     });
     require('./fee-notices').install(route);
     require('./fee-accounts').install(route,writeAuditEvent);
+    require('./payment-history').install(route,writeAuditEvent);
     require('./receipt-versions').install(route);
     require('./transport-data').install(route,writeAuditEvent);
     require('./regular-late-fee').install(route,writeAuditEvent);

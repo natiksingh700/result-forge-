@@ -21,7 +21,7 @@ END $$;
 CREATE OR REPLACE FUNCTION rf_receipt_print_fields(r jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
  SELECT jsonb_build_object('receipt_no',r->'receipt_no','academic_year',r->'academic_year','payment_date',r->'payment_date',
  'payment_time',r->'payment_time','amount',r->'amount','payment_mode',r->'payment_mode','transaction_id',r->'transaction_id','remarks',r->'remarks',
- 'billing_month',r->'billing_month','payment_component',r->'payment_component','uniform_size',r->'uniform_size','quantity',r->'quantity',
+ 'billing_month',r->'billing_month','manual_allocations',r->'manual_allocations','payment_component',r->'payment_component','uniform_size',r->'uniform_size','quantity',r->'quantity',
  'exam_term',r->'exam_term','uniform_item',r->'uniform_item','material_category',r->'material_category','material_item',r->'material_item','issue_id',r->'supply_issue_id')
 $$;
 CREATE OR REPLACE FUNCTION rf_receipt_version() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -103,7 +103,7 @@ async function markIssue(c,email,sid,year,type,opts={}){
  await c.query("SELECT set_config('app.rf_receipt_issue','yes',true),set_config('app.rf_receipt_balance',$1,true),set_config('app.rf_receipt_actor',$2,true)",[JSON.stringify(previous==null?null:{previous,label}),opts.actor||'']);
 }
 function legacy(row){
- const fields=Object.fromEntries(['receipt_no','academic_year','payment_date','payment_time','amount','payment_mode','transaction_id','remarks','billing_month','payment_component','uniform_size','quantity','exam_term','uniform_item','material_category','material_item'].map(x=>[x,row[x]??null]));
+ const fields=Object.fromEntries(['receipt_no','academic_year','payment_date','payment_time','amount','payment_mode','transaction_id','remarks','billing_month','manual_allocations','payment_component','uniform_size','quantity','exam_term','uniform_item','material_category','material_item'].map(x=>[x,row[x]??null]));
  fields.issue_id=row.supply_issue_id??null;
  const date=fields.payment_date;if(date instanceof Date)fields.payment_date=date.toISOString().slice(0,10);
  const {school,receiver,...student}=row.student_snapshot||{};
