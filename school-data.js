@@ -229,7 +229,6 @@ async function addPayment(c, email, sid, row, importing, occurrences) {
     const billingMonth=annual&&!importing?null:require("./monthly-receipts").monthFor(row,values[0]);
     const component=row.paymentComponent??row.payment_component??'regular';
     const manual=importing?require('./payment-history').importedAllocations(row,values[0],values[3]):null;
-    if(annual&&(billingMonth||manual||component==='late_fee'))throw bad('Annual school fee receipts cannot contain monthly allocations or monthly late fees.');
     if(manual&&component==='late_fee')throw bad('Late fee receipts cannot have manual fee allocations.');
     if(billingMonth&&component==='late_fee')throw bad('Late fee receipts are separate.');
     if(!['regular','late_fee'].includes(component))throw bad('Choose Regular Fee or Late Fee.');
@@ -253,6 +252,7 @@ async function addPayment(c, email, sid, row, importing, occurrences) {
             throw bad('That receipt already exists with different details.');
         return { payment: prior, skipped: true };
     }
+    if(annual&&(billingMonth||manual))throw bad('New annual school fee receipts cannot contain monthly allocations.');
     await validateStudentReceipt(c, email, sid, values[1], values[0],!!billingMonth&&component==='regular');
     if(billingMonth)await validateFeeAllocation(c,email,sid,values[0],billingMonth.slice(5));
     if(manual)for(const a of manual)await validateFeeAllocation(c,email,sid,values[0],a.month.slice(5));

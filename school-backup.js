@@ -126,10 +126,9 @@ module.exports = (route, secret, audit) => {
             throw invalid('Use an unmodified backup from this school.');
         const backupStart=Number(archive.data?.user_settings?.[0]?.academic_start_month||4);
         if(backupStart!==await require('./school-calendar').read(c,email))throw invalid('Backup academic session differs from this school calendar. Restore cannot reinterpret historical records.');
-        const backupModes=archive.data?.user_settings?.[0]?.regular_fee_modes||{},cal=require('./school-calendar'),currentModes=await cal.readModes(c,email);
-        const modeYears=[...(archive.data?.fee_ledger_payments||[]),...(archive.data?.fee_ledger_month_discounts||[]),...(archive.data?.rf_receipt_archive||[]).filter(r=>r.kind==='school')].map(r=>r.academic_year)
-          .concat([...(archive.data?.regular_class_late_fee_rules||[]),...(archive.data?.regular_late_fee_rules||[])].map(r=>r.start_year));
-        if(modeYears.some(y=>cal.feeMode(y,backupModes)!==cal.feeMode(y,currentModes)))throw invalid('Backup fee mode differs from the school fee configuration. Restore cannot reinterpret historical payment allocations.');
+        const currentModes=await require('./school-calendar').readModes(c,email);
+        // A signed receipt remains valid after the owner changes fee mode.
+        // Restore the immutable originals, never restore owner configuration.
         const retainedMerges=(await c.query('SELECT source_id,target_id FROM rf_student_merges WHERE user_email=$1',[email])).rows;
         const incomingMerges=Array.isArray(archive.data?.rf_student_merges)?archive.data.rf_student_merges:[];
         const sources=new Set([...retainedMerges,...incomingMerges].map(r=>r.source_id));
