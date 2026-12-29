@@ -573,6 +573,7 @@
             if(g)printReceipt(g.receipts.map(r=>data.payments.find(p=>String(p.id)===String(r.id))).filter(Boolean));
         });
         root.querySelectorAll('[data-delete-cash-payment]').forEach(b=>b.onclick=()=>{const g=cashEntries(year,month).find(x=>String(x.id)===b.dataset.deleteCashPayment);if(g)void deleteOriginal(g);});
+        root.querySelectorAll('[data-delete-cash-payment]').forEach(b=>{const g=cashEntries(year,month).find(x=>String(x.id)===b.dataset.deleteCashPayment);if(!g)return;const edit=document.createElement('button');edit.type='button';edit.className='btn-secondary';edit.textContent='Edit category';edit.dataset.editFeeCategory=g.id;edit.onclick=()=>{const currentStudent=student.id,version=openVersion,type=ledgerType;window.rfEditFeeCategory({studentId:currentStudent,from:type,amount:g.amount,date:day(g.payment_date),year:g.academic_year,receipts:g.receipts.map(r=>r.receipt_no)},async result=>{if(version===openVersion){await refreshDerivedBalances();if(version===openVersion)renderMonth({keepPayment:true});}void refreshRegister(type);void refreshRegister(result.to);void window.refreshExtraFeeRegister?.(result.to);});};b.before(edit);});
         root.querySelectorAll('[data-toggle-cash-split]').forEach(b=>{
             const details=root.querySelector('[data-cash-split="'+b.dataset.toggleCashSplit+'"]');
             b.onclick=()=>{if(details)details.open=!details.open;};

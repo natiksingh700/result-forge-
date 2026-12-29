@@ -655,12 +655,13 @@ function install(route,writeAuditEvent){
   const compact=require('./monthly-receipts').compact;
   return {...compact(a),transport:compact(b).payment};
  });
- route('post','transport-ledger/:studentId/payments',async(c,email,body,req)=>{
+ const recordPayment=async(c,email,body,req)=>{
   const s=await owned(c,email,req.params.studentId),monthly=require('./monthly-receipts');
   const result=await monthly.save(c,email,s.id,body,'transport',b=>add(c,email,s,b,req),async y=>(await studentMonthlyBalances(c,email,s.id)).find(r=>Number(r.academic_year.slice(0,4))===y)?.months);
   if(req.query.compact==='1')return monthly.compact(result);
   return result;
- });
+ };
+ route('post','transport-ledger/:studentId/payments',recordPayment);
  route('post','transport-ledger/:studentId/import',async(c,email,body,req)=>{
   receiptIdentity.assertFeeType(body,'transport');
   const s=await owned(c,email,req.params.studentId),{years=[],discounts=[],charges=[],payments=[]}=body;
@@ -732,5 +733,6 @@ function install(route,writeAuditEvent){
   await audit(req,c,s,'deleted','transport_payment',id,(body.state||'CANCELLED')+' · '+removed.receipt_no+' · ₹'+removed.amount+' · '+body.reason,removed,{reason:body.reason,state:body.state||'CANCELLED'});
   return {success:true,deletedPaymentId:removed.id};
  });
+ return {recordPayment};
 }
 module.exports={schema,install,snapshotYear,isTransport,routeKey,rateTotal,recordRouteChange,studentMonthlyBalances};

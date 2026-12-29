@@ -763,9 +763,10 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
     require('./fee-accounts').install(route,writeAuditEvent);
     require('./payment-history').install(route,writeAuditEvent);
     require('./receipt-versions').install(route);
-    require('./transport-data').install(route,writeAuditEvent);
+    const transportFees=require('./transport-data').install(route,writeAuditEvent);
     require('./regular-late-fee').install(route,writeAuditEvent);
     const extraFees=require('./extra-fee-data').install(route,writeAuditEvent);
+    require('./fee-category-edit').install(route,writeAuditEvent,transportFees,extraFees);
     app.locals.supplyRecords=require('./school-supply').service(extraFees.recordPayment,writeAuditEvent);
     require('./school-supply').installAdmin(route,app.locals.supplyRecords);
     require('./school-backup')(route, secret, writeAuditEvent);
