@@ -20,7 +20,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-<link rel="stylesheet" href="/mobile-keyboard.css?v=1"><script defer src="/mobile-keyboard.js?v=1"></script><link rel="stylesheet" href="/app-appearance.css?v=1"><link rel="stylesheet" href="/app-typography.css?v=1"></head>
+<link rel="stylesheet" href="/mobile-keyboard.css?v=1"><script defer src="/mobile-keyboard.js?v=1"></script><link rel="stylesheet" href="/app-appearance.css?v=2"><link rel="stylesheet" href="/app-typography.css?v=1"></head>
 <body>
     <div id="rfSessionSplash" role="status" aria-live="polite"><div class="rf-session-panel"><img src="/school-mark.svg" alt="" width="68" height="68"><strong>VidyaAxis</strong><span class="rf-session-spinner" aria-hidden="true"></span><small id="rfSessionMessage">Opening your school workspace…</small><button type="button" id="rfSessionRetry" hidden>Try again</button></div></div>
     <div id="authWrapper">
@@ -262,7 +262,7 @@
         </div>
         <label class="rf-account-search">Search accounts<input type="search" id="rfPortalAccountSearch" placeholder="Search by student name, class or roll number" autocomplete="off"></label>
         <section id="rfStudentAccountsPanel" role="tabpanel" aria-labelledby="rfStudentAccountsTab"><div class="rf-account-bulk"><div><strong>Student passwords</strong><small>Use each student’s existing 12-digit roll number.</small></div><button type="button" id="rfBulkStudentPasswords" class="btn-primary"><i class="ph ph-key"></i>Bulk Generate Passwords</button></div><div id="rfPortalStudents"></div></section>
-        <section id="rfStaffAccountsPanel" role="tabpanel" aria-labelledby="rfStaffAccountsTab" hidden><div id="rfPortalStaff"></div></section>
+        <section id="rfStaffAccountsPanel" role="tabpanel" aria-labelledby="rfStaffAccountsTab" hidden><div class="rf-account-bulk"><div><strong>Staff passwords</strong><small>Generate unique temporary passwords for active staff. Reveal and share each privately.</small></div><button type="button" id="rfBulkStaffPasswords" class="btn-primary"><i class="ph ph-key"></i> Bulk Generate Passwords</button></div><div id="rfPortalStaff"></div></section>
        </section>
       </details>
     </section>
@@ -1615,7 +1615,7 @@
     <script src="school.js?v=4"></script>
     <script src="payment-settings.js?v=4"></script>
     <script src="fee-reminders.js?v=1"></script>
-    <script defer src="portal-admin.js?v=14"></script>
+    <script defer src="portal-admin.js?v=15"></script>
     <script src="app-layout.js?v=12"></script>
     <script src="app-update.js?v=7"></script>
 <dialog id="rfPortalDialog" class="rf-portal-dialog"><header><h2 id="rfPortalDialogTitle"></h2><button type="button" id="rfPortalDialogClose" class="btn-secondary">Close</button></header><div id="rfPortalDialogBody"></div></dialog>

@@ -177,3 +177,49 @@ html.rf-android-app[data-theme=dark] dialog:not(.rf-print-dialog){background-col
 html.rf-android-app[data-theme=dark] :is(.rf-member-card,.rf-portal-dialog,.rf-books-dialog) :is(hr,.rp-post-heading,#rpProfileForm,.rp-account-actions,.rf-portal-admin-row,.rp-result-sheet,.rp-result-table td,.rp-result-table th){border-color:var(--line)!important}
 @media(prefers-reduced-motion:reduce){.rf-android-app :is(.rf-app-list-item,.rf-app-quick-card,.rp-app-quick button){transition:none!important}.rf-android-app[data-theme=dark] .rf-fee-due-pulse{animation:none!important}}
 }
+
+/* Shared desktop + Android dark surfaces. The earlier native-only rules do
+   not cover the browser's theme toggle. Scope to screen and named UI panels,
+   never to printable receipts, report cards, signatures or school photos. */
+@media screen {
+html[data-theme=dark] :is(.rf-account-tabs,.rf-account-bulk,.rf-report-dropdown,.rf-marks-panel,.rf-marks-dialog,.rf-portal-dialog,.rf-books,.rf-books-dialog,.rf-fee-office-section) {
+ background:var(--paper)!important;color:var(--ink)!important;border-color:var(--line)!important;
+}
+html[data-theme=dark] :is(.rf-account-tabs,.rf-account-bulk,.rf-report-entry,.rf-marks-row) {
+ background:var(--wash)!important;color:var(--ink)!important;border-color:var(--line)!important;
+}
+html[data-theme=dark] :is(.rf-account-directory,.rf-portal-admin-row,.rf-marks-dialog hr) {border-color:var(--line)!important}
+html[data-theme=dark] :is(.rf-account-bulk strong,.rf-report-name strong,.rf-marks-panel h2,.rf-marks-dialog h3,.rf-marks-panel label,.rf-books h3,.rf-books label) {
+ color:var(--ink)!important;-webkit-text-fill-color:currentColor!important;
+}
+html[data-theme=dark] :is(.rf-account-bulk small,.rf-account-search,.rf-account-tabs button:not([aria-selected=true]),.rf-report-name small,.rf-report-entry small,.rf-report-toolbar p,.rf-marks-note,.rf-marks-row small,.rf-result-ptm>p:not(.rf-marks-status),.rf-portal-muted,.rf-credential-copy-status) {
+ color:var(--muted)!important;
+}
+html[data-theme=dark] :is(.rf-account-count,.rf-report-count:not(.submitted)) {background:var(--soft-blue)!important;color:var(--action-ink)!important}
+html[data-theme=dark] .rf-account-tabs button[aria-selected=true] .rf-account-count {background:#ffffff30!important;color:#fff!important}
+html[data-theme=dark] .rf-report-dropdown summary::after,html[data-theme=dark] .rf-marks-status {color:var(--action-ink)!important}
+html[data-theme=dark] :is(.rf-report-count.submitted,.rf-marks-done){background:#193a33!important;color:#80e2b6!important}
+html[data-theme=dark] .rf-marks-missing{color:#ffb1b9!important}
+html[data-theme=dark] :is(.rf-books,.rf-marks-panel,.rf-marks-dialog,.rf-account-directory,.rf-report-toolbar) :is(input,select,textarea):not([type=checkbox]):not([type=radio]){
+ color-scheme:dark;background:var(--wash)!important;color:var(--ink)!important;border-color:var(--line)!important;
+}
+html[data-theme=dark] :is(.rf-books,.rf-marks-panel,.rf-account-directory) input::placeholder{color:var(--muted)!important}
+html[data-theme=dark] .rf-books :is(button,summary){color:var(--action-ink)!important;border-color:var(--line)!important}
+html[data-theme=dark] .rf-books .cards>div{background:var(--wash);color:var(--ink)}
+html[data-theme=dark] .rf-books .cards>div:first-child{background:#116960;color:#fff}
+html[data-theme=dark] .rf-books td[style*="color"]{color:var(--muted)!important}
+html[data-theme=dark] .rf-books td[style*="rgb(21, 128, 61)"]{color:#80e2b6!important}
+html[data-theme=dark] .rf-books td[style*="rgb(220, 38, 38)"]{color:#ffb1b9!important}
+html[data-theme=dark] .rf-books td[style*="rgb(180, 83, 9)"]{color:#f6cb83!important}
+html[data-theme=dark] .rf-books td[style*="rgb(37, 99, 235)"]{color:var(--action-ink)!important}
+}
+@media screen {
+html[data-theme=dark] .rf-portal-dialog .rf-profile-grid>div {
+ background:var(--wash)!important;border-color:var(--line)!important;color:var(--ink)!important;
+}
+html[data-theme=dark] .rf-portal-dialog .rf-profile-grid strong{color:var(--ink)!important}
+html[data-theme=dark] .rf-portal-dialog .rf-profile-grid small{color:var(--muted)!important}
+html[data-theme=dark] .rf-portal-dialog :is(input,textarea){
+ color-scheme:dark;background:var(--wash)!important;color:var(--ink)!important;border-color:var(--line)!important;
+}
+}
