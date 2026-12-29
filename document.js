@@ -1710,6 +1710,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     const addStudentSubmit = addStudentForm?.querySelector('button[type="submit"]');
     const studentDialog = document.getElementById('studentDialog');
     const studentTitle = document.getElementById('studentFormTitle');
+    // Existing/imported students may have no DOB. Editing unrelated details
+    // must not force one; keep the Add Student form's original requirement.
+    function setStudentDobMode(editing){
+        document.getElementById('dbDob').required=!editing;
+        document.querySelector('label[for="dbDob"]').textContent=editing?'DOB (DD-MM-YYYY, optional)':'DOB (DD-MM-YYYY)';
+    }
     const closeStudentForm = () => {
         if (!addStudentSubmit.disabled) studentDialog.close();
     };
@@ -1775,6 +1781,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         addStudentForm.reset();
         setCategoryChoice();
         editingStudentId.value = '';
+        setStudentDobMode(false);
         updateAdmissionMode();
         syncTransportStart(true);
         document.getElementById('dbAdmissionStatus').disabled=false;
@@ -1927,6 +1934,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 admission.value=student.admissionYearStart!=null&&student.admissionYearStart===student.academicYearStart?'new':'continuing';
                 admission.disabled=!!student.academicCompleted||(student.admissionYearStart!=null&&student.admissionYearStart<student.academicYearStart);
                 editingStudentId.value = String(student.id);
+                setStudentDobMode(true);
                 updateAdmissionMode();
                 syncTransportStart(true);
                 editingRosterVersion=currentRosterVersion;
