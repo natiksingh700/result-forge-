@@ -33,17 +33,17 @@ async function school(n){
    await p.locator('#rfPortalAdmin summary').click();await p.waitForFunction(()=>rfStaffAccountCount.textContent==='24');await p.click('#rfStaffAccountsTab');return {ctx,p,errors};
   }
   const centered=async p=>{const rect=await p.locator('#rfPortalDialog').evaluate(el=>{const b=el.getBoundingClientRect(),bg=getComputedStyle(el).backgroundColor,txt=getComputedStyle(el.querySelector('header h2')).color;return{left:b.left,top:b.top,width:b.width,height:b.height,vw:innerWidth,vh:innerHeight,bg,txt};});assert(Math.abs(rect.left-(rect.vw-rect.width)/2)<3,JSON.stringify(rect));assert(Math.abs(rect.top-(rect.vh-rect.height)/2)<3,JSON.stringify(rect));assert(Math.max(...rect.bg.match(/\d+/g).slice(0,3).map(Number))<130,rect.bg);assert(Math.max(...rect.txt.match(/\d+/g).slice(0,3).map(Number))>170,rect.txt);};
-  // The actual reported state: all 23 active staff already have one-time
-  // temporary passwords. The normal run must convey success, not failure.
+  // The actual reported state: all 23 active staff already have permanent
+  // roll-number passwords. The normal run must convey success, not failure.
   const {p,ctx,errors}=await open(false);p.once('dialog',d=>d.accept());await p.click('#rfBulkStaffPasswords');await p.waitForFunction(()=>rfPortalDialogBody.textContent.includes('Success: 23 active staff password(s) are already ready'));assert.deepEqual(await hashes(),before);await centered(p);
   await p.getByRole('button',{name:'View Staff Passwords',exact:true}).click();await p.waitForSelector('#rfPortalDialog',{state:'hidden'});
-  assert(await p.locator('#rfPortalStaff').getByRole('button',{name:'Reveal password'}).count()===23);
+  assert(await p.locator('#rfPortalStaff').getByRole('button',{name:'View password'}).count()===23);
   // Private password and existing staff session must be invalidated on force.
   const old=(await a.credential(privateStaff.id,'reveal')).password;
   const staffLogin=(await call('portal/login','POST',{role:'staff',rollNumber:privateStaff.roll_number,password:old})).token;
-  await call('portal/password','POST',{password:'PrivateStaffOld123!'},staffLogin);
+  await call('portal/password','POST',{password:'PrivateStaffOld123!'},staffLogin,403);
   const preForce=await hashes();
-  p.once('dialog',async d=>{assert.match(d.message(),/Private and old random passwords will stop working; existing roll-number temporary passwords will keep the same value/);await d.dismiss();});
+  p.once('dialog',async d=>{assert.match(d.message(),/The roll number does not change, but active staff sessions will be signed out/);await d.dismiss();});
   await p.click('#rfRegenerateStaffPasswords');assert.deepEqual(await hashes(),preForce);
   // Simulate lost first response after the real server commits it.
   let sent,firstResult,lost=false;
@@ -66,12 +66,12 @@ async function school(n){
   await m.click('#rfRegenerateStaffPasswords');await m.waitForFunction(()=>rfPortalDialogBody.textContent.includes('Completed · 24 staff checked'),{},{timeout:60000});await centered(m);
   const final=await hashes();for(const id of Object.keys(final))assert.notEqual(final[id],prev[id]);
   await a.api(path,'POST',sent,409);assert.deepEqual(await hashes(),final); // obsolete run cannot be replayed to reset again
-  await m.getByRole('button',{name:'View Staff Passwords',exact:true}).click();const rowSelector=m.locator('#rfPortalStaff .rf-portal-admin-row').filter({hasText:'Regen QA 2'}).filter({hasText:'Staff ID D2 ·'});await rowSelector.getByRole('button',{name:'Reveal password',exact:true}).click();
-  const pw=await m.locator('#rfPortalDialogBody input[aria-label="Temporary password"]').inputValue();assert.equal(pw,pending.roll_number);
-  const next=await call('portal/login','POST',{role:'staff',rollNumber:pending.roll_number,password:pw});assert(next.mustChange);
+  await m.getByRole('button',{name:'View Staff Passwords',exact:true}).click();const rowSelector=m.locator('#rfPortalStaff .rf-portal-admin-row').filter({hasText:'Regen QA 2'}).filter({hasText:'Staff ID D2 ·'});await rowSelector.getByRole('button',{name:'View password',exact:true}).click();
+  const pw=await m.locator('#rfPortalDialogBody input[aria-label="Permanent password"]').inputValue();assert.equal(pw,pending.roll_number);
+  const next=await call('portal/login','POST',{role:'staff',rollNumber:pending.roll_number,password:pw});assert.equal(next.mustChange,false);
   await call(path,'POST',force(randomUUID()),next.token,401);
   await db.query("INSERT INTO rf_school_feature_locks(user_email,feature) VALUES($1,'staff_portal')",[a.email]);await a.api(path,'POST',force(randomUUID()),423);
   assert.deepEqual(mobile.errors,[]);await mobile.ctx.close();
-  console.log('PASS Android dark modal, explicitly new regeneration, superseded replay rejection, actual Reveal password and first-login, staff token/feature denial');
+  console.log('PASS Android dark modal, explicitly new regeneration, superseded replay rejection, actual View password and direct roll login, staff token/feature denial');
  }finally{if(browser)await browser.close();await db.end();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

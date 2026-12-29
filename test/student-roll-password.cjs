@@ -26,9 +26,9 @@ async function makeSchool(){
   const staff=await a.api('staff-attendance/staff','POST',{name:'Test Teacher',code:'01',role:'Teacher',photo,consent:true,embedding:Array(1024).fill(.5),model:'human-3.3.6-faceres'});
   const sc=await a.api('portal-admin/credential','POST',{role:'staff',memberId:staff.id,action:'reveal'});assert.equal(sc.password,staff.roll_number);assert.equal(sc.passwordIsRollNumber,true);
   const staffLogin=(password,status=200)=>call('portal/login','POST',{role:'staff',rollNumber:staff.roll_number,password},'',status);
-  const firstStaff=await staffLogin(sc.password);assert(firstStaff.mustChange);await call('portal/dashboard','GET',undefined,firstStaff.token,403);await call('portal/password','POST',{password:'PrivateStaffPassword123!'},firstStaff.token);await staffLogin(sc.password,401);
-  await a.api('portal-admin/credential','POST',{role:'staff',memberId:staff.id,action:'reveal'},409);await call('portal/dashboard','GET',undefined,firstStaff.token);
-  const staffReset=await a.api('portal-admin/credential','POST',{role:'staff',memberId:staff.id,action:'reset'});assert.equal(staffReset.password,staff.roll_number);await staffLogin('PrivateStaffPassword123!',401);await call('portal/dashboard','GET',undefined,firstStaff.token,401);assert((await staffLogin(staff.roll_number)).mustChange);
+  const firstStaff=await staffLogin(sc.password);assert.equal(firstStaff.mustChange,false);await call('portal/dashboard','GET',undefined,firstStaff.token);await call('portal/password','POST',{password:'PrivateStaffPassword123!'},firstStaff.token,403);await staffLogin('PrivateStaffPassword123!',401);
+  assert.equal((await a.api('portal-admin/credential','POST',{role:'staff',memberId:staff.id,action:'reveal'})).password,staff.roll_number);await call('portal/dashboard','GET',undefined,firstStaff.token);
+  const staffReset=await a.api('portal-admin/credential','POST',{role:'staff',memberId:staff.id,action:'reset'});assert.equal(staffReset.password,staff.roll_number);await staffLogin('PrivateStaffPassword123!',401);await call('portal/dashboard','GET',undefined,firstStaff.token,401);assert.equal((await staffLogin(staff.roll_number)).mustChange,false);
  }finally{await db.end();}
- console.log('PASS student passwords equal their roll numbers on issue/reset; same-name school isolation, legacy login until reset, session revocation and staff roll-number issue/reset with private first-login change and session revocation');
+ console.log('PASS student passwords equal their roll numbers on issue/reset; same-name school isolation, legacy login until reset, session revocation and permanent staff roll-number issue/reset, password change refused and session revocation');
 })().catch(e=>{console.error(e);process.exitCode=1;});
