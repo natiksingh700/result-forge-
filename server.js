@@ -808,6 +808,32 @@ app.post('/api/client-audit', requireAuth, async (req, res) => {
     } catch(err) { console.error('Client audit write error:',err); res.status(500).json({error:'Unable to record browser-side activity.'}); }
 });
 
+// Reset only the Activity History display. Keep the append-only audit rows
+// used by accounting recovery and historical session reconciliation intact.
+app.delete('/api/audit-events', requireAuth, async (req, res) => {
+    const email=req.user.email;
+    if(email==='demo@school.com')return res.status(403).json({error:'Shared demo history is read-only.'});
+    if(req.body?.confirm!==true)return res.status(400).json({error:'Confirm that you want to clear this school’s activity history.'});
+    try {
+        const result=await school.transaction(pool,async c=>{
+            await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);
+            await platformAccess.assertAdminSession(c,email,req.user.sid);
+            await platform.assertUnlocked(c,email,'activity_history');
+            const count=await c.query(`SELECT COUNT(*)::int AS total FROM audit_events WHERE user_email=$1
+                AND id>COALESCE((SELECT MAX(id) FROM audit_events WHERE user_email=$1
+                    AND category='settings' AND entity_type='activity_history_clear' AND action='reset'),0)`,[email]);
+            await writeAuditEvent(req,{category:'settings',action:'reset',entityType:'activity_history_clear',
+                summary:'History & Activity display cleared'},c);
+            return count.rows[0].total;
+        });
+        res.set('Cache-Control','no-store').json({success:true,cleared:result});
+    } catch(err) {
+        if(err.status)return res.status(err.status).json({error:err.message});
+        console.error('Audit history clear error:',err.code||err.message);
+        res.status(500).json({error:'Unable to clear activity history.'});
+    }
+});
+
 app.get('/api/audit-events', requireAuth, async (req, res) => {
     const limit = Math.min(1000, Math.max(1, Number(req.query.limit) || 500));
     const offset = Math.max(0, Math.min(10000000, Number(req.query.offset) || 0));
@@ -816,6 +842,8 @@ app.get('/api/audit-events', requireAuth, async (req, res) => {
     const studentId = String(req.query.studentId || '').trim();
     const hideSettings = req.query.hideSettings === '1';
     try {
+        const afterClear=`id > COALESCE((SELECT MAX(c.id) FROM audit_events c WHERE c.user_email=$1
+            AND c.category='settings' AND c.entity_type='activity_history_clear' AND c.action='reset'),0)`;
         const resolvedStudent=`COALESCE((SELECT target_id FROM rf_student_merges m WHERE m.user_email=audit_events.user_email AND m.source_id=audit_events.student_id),student_id)`;
         const resolvedClass=`CASE WHEN category='fee' AND COALESCE(after_data->>'academic_year',before_data->>'academic_year') IS NOT NULL
               THEN rf_fee_class(user_email,${resolvedStudent},COALESCE(after_data->>'academic_year',before_data->>'academic_year'),COALESCE(after_data->'student_snapshot'->>'class',before_data->'student_snapshot'->>'class'))
@@ -825,7 +853,7 @@ app.get('/api/audit-events', requireAuth, async (req, res) => {
                 `SELECT id, category, action, entity_type, entity_id, (${resolvedStudent}) AS student_id, student_id AS original_student_id, student_name,
                         (${resolvedClass}) AS class_section, summary, before_data, after_data, actor_email, created_at
                  FROM audit_events
-                 WHERE user_email = $1 AND ($2 = '' OR category = $2)
+                 WHERE user_email = $1 AND ${afterClear} AND ($2 = '' OR category = $2)
                    AND ($3 = '' OR COALESCE((${resolvedClass}),'Unknown historical class') = $3) AND ($4 = '' OR student_id = $4 OR (${resolvedStudent}) = $4)
                    AND (NOT $7::boolean OR lower(category) <> 'settings')
                  ORDER BY created_at DESC, id DESC LIMIT $5 OFFSET $6`,
@@ -833,13 +861,13 @@ app.get('/api/audit-events', requireAuth, async (req, res) => {
             ),
             pool.query(
                 `SELECT COUNT(*)::int AS total FROM audit_events
-                 WHERE user_email = $1 AND ($2 = '' OR category = $2)
+                 WHERE user_email = $1 AND ${afterClear} AND ($2 = '' OR category = $2)
                    AND ($3 = '' OR COALESCE((${resolvedClass}),'Unknown historical class') = $3) AND ($4 = '' OR student_id = $4 OR (${resolvedStudent}) = $4)
                    AND (NOT $5::boolean OR lower(category) <> 'settings')`,
                 [req.user.email, category, classSection, studentId, hideSettings]
             )
         ]);
-        res.json({ events: result.rows, total: count.rows[0]?.total || 0, limit, offset });
+        res.set('Cache-Control','no-store').json({ events: result.rows, total: count.rows[0]?.total || 0, limit, offset });
     } catch (err) {
         console.error('Audit history fetch error:', err);
         res.status(500).json({ error: 'Unable to load activity history.' });

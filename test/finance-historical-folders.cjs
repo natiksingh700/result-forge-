@@ -20,12 +20,12 @@ async function account(){
  await api('report-folders/rename','PUT',{kind:'person',name,newName});
  // Clear All remains the existing operation; persisted aliases must protect
  // obligations without depending on activity history being present.
- await api('audit-events','DELETE');
+ await api('audit-events','DELETE',{confirm:true});
  const restored=await api('school-restore','POST',old);
  assert(restored.conflicts.some(x=>x.includes('salary setup was renamed or linked')));
  let report=await api('money-report');assert.equal(report.salaries.length,1);assert.equal(report.salaries[0].name,newName);assert.equal(Number(report.salaries[0].amount),16000);assert.equal(report.entries.filter(x=>x.id===payment.id).length,1);
  await api('report-folders/rename','PUT',{kind:'person',name:newName,newName:'Latest salary'});
- await api('audit-events','DELETE');
+ await api('audit-events','DELETE',{confirm:true});
  await api('school-restore','POST',old);
  assert.equal((await api('money-report')).salaries.length,1);
  // Even if the user deliberately restores a different historical folder name,
