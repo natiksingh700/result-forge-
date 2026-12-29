@@ -225,9 +225,11 @@ async function addPayment(c, email, sid, row, importing, occurrences) {
         row = {...row, academicYear:await ensureAcademicYear(c,email,sid,year)};
     }
     const values = normalize(row);
-    const billingMonth=require("./monthly-receipts").monthFor(row,values[0]);
+    const annual=require('./school-calendar').annual(values[0]);
+    const billingMonth=annual&&!importing?null:require("./monthly-receipts").monthFor(row,values[0]);
     const component=row.paymentComponent??row.payment_component??'regular';
     const manual=importing?require('./payment-history').importedAllocations(row,values[0],values[3]):null;
+    if(annual&&(billingMonth||manual||component==='late_fee'))throw bad('Annual school fee receipts cannot contain monthly allocations or monthly late fees.');
     if(manual&&component==='late_fee')throw bad('Late fee receipts cannot have manual fee allocations.');
     if(billingMonth&&component==='late_fee')throw bad('Late fee receipts are separate.');
     if(!['regular','late_fee'].includes(component))throw bad('Choose Regular Fee or Late Fee.');
@@ -341,7 +343,9 @@ async function importFees(c, email, sid, body) {
                     if(Number(old.rows[0].amount)!==Number(amount))throw bad('Existing value differs. Review manually.');
                     continue;
                 }
-                await validateFeeAllocation(c,email,sid,y,opening?null:row.month);
+                const annual=require('./school-calendar').annual(y);
+                if(!opening&&annual&&row.month!==require('./school-calendar').months(Number(y.slice(0,4)))[0].slice(5))throw bad('Annual discount belongs to the entire session, not a fee month.');
+                await validateFeeAllocation(c,email,sid,y,opening||annual?null:row.month);
                 if(!opening&&!existing){
                     await ensureAcademicYear(c,email,sid,y);
                     labels.set(y.slice(0,4),y);

@@ -86,6 +86,7 @@ async function markIssue(c,email,sid,year,type,opts={}){
  if(type==='school'){
   const b=await require('./regular-late-fee').studentBalance(c,email,sid,Number(year.slice(0,4)),undefined,true);
   if(opts.component==='late_fee'){previous=b?.due??null;label='Late fee outstanding';}
+  else if(b?.annual)previous=b.annual.due;
   else if(b?.months.length)previous=b.months.reduce((n,m)=>n+cents(m.regular_due??0),0)/100;
  }else if(type==='transport'){
   const b=(await require('./transport-data').studentMonthlyBalances(c,email,sid)).find(y=>String(y.academic_year).slice(0,4)===year.slice(0,4));
@@ -133,7 +134,7 @@ async function get(c,email,type,id,receipt,studentId=null){
  const assets=keys.length?Object.fromEntries((await c.query('SELECT asset_key,image_data FROM rf_receipt_assets WHERE user_email=$1 AND asset_key=ANY($2::text[])',[email,keys])).rows.map(x=>[x.asset_key,x.image_data])):{};
  // Receiver e-mail for an administrator is a login identifier, not a public cashier name.
  const safe=versions.map(v=>({...v,receiver:v.receiver===email?'School office':v.receiver,correctedBy:v.correctedBy===email?'School office':v.correctedBy}));
- return {type,versions:safe,assets,state:found.state||'ACTIVE',cancellation:found.state?{reason:found.reason,actor:found.actor===email?'School office':found.actor,date:found.recorded_at}:null};
+ return {type,feeMode:type==='school'?require('./school-calendar').feeMode(safe[0]?.fields?.academic_year):null,versions:safe,assets,state:found.state||'ACTIVE',cancellation:found.state?{reason:found.reason,actor:found.actor===email?'School office':found.actor,date:found.recorded_at}:null};
 }
 function install(route){
  route('get','receipt-document',async(c,email,b,req)=>{

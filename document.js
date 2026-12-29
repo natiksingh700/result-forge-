@@ -178,7 +178,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         try {
             const res = await apiFetch('/api/settings');
             const data = await res.json();
-            if(res.ok){window.rfCalendar.set(data.academic_start_month);const y=window.rfCalendar.startYear();if(sessionInput)sessionInput.value=y+'-'+(y+1);}
+            if(res.ok){window.rfCalendar.set(data.academic_start_month,data.regular_fee_modes||{});const y=window.rfCalendar.startYear();if(sessionInput)sessionInput.value=y+'-'+(y+1);}
             if (data && data.email) {
                 // Keep the locally saved logo if the server has no logo yet.
                 // This prevents an empty settings response from erasing a logo already uploaded on this device.
@@ -4661,7 +4661,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 currentFeeYear=Number(payload.currentYear)||currentFeeYear;
                 const next = new Map();
                 feeHistoryRows=Array.isArray(payload.students)?payload.students:[];
-                feeClassLateRules=Array.isArray(payload.classLateRules)?payload.classLateRules:[];
+                feeClassLateRules=Array.isArray(payload.classLateRules)?payload.classLateRules:[];window.rfCalendar.setFeeModes(payload.feeModes);
                 archivedFeeRows=Array.isArray(payload.archived)?payload.archived:[];
                 feeHistoryRows.forEach(item => {
                     next.set(String(item.student_id), { carry:Number(item.schoolCarry||0),unread:item.unread,hasLedger:item.has_ledger,openingBalance: parseNonNegNum(item.opening_balance_total), openingAutomatic:!!item.opening_balance_automatic,proration:item.admission_proration||null, payments: parseNonNegNum(item.payments_total), discount: parseNonNegNum(item.discount_total), discountMonths: Array.isArray(item.discount_months) ? item.discount_months : [], lateFee:parseNonNegNum(item.late_fee),latePaid:parseNonNegNum(item.late_payment_total),lateDue:parseNonNegNum(item.late_fee_due),lateMonths:item.late_fee_months||[],lateRules:item.late_fee_rules||[], latestPaymentId: item.latest_payment_id || null });
@@ -5024,6 +5024,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     function renderFeeTable() {
         const tbody = document.getElementById('feeTableBody');
         if (!tbody || !activeFeeClassKey) return;
+        document.getElementById('feeClassLateRuleBtn').hidden=window.rfCalendar.feeMode(selectedFeeYear)==='annual';
+        document.getElementById('feeModeBanner').textContent=window.rfCalendar.feeMode(selectedFeeYear)==='annual'?'Annual fee · payments against the full session, no monthly split':'Monthly fee · installments and monthly dues';
         if(activeFeeClassKey===archivedFeeKey){
             const query=(document.getElementById('feeStudentSearch').value||'').trim().toLowerCase();
             const rows=archivedFeeRows.filter(r=>[r.name,r.class,r.admission].some(x=>String(x||'').toLowerCase().includes(query)));
@@ -5155,13 +5157,13 @@ document.addEventListener('DOMContentLoaded', async () => {
                 nameCell,
                 vals.unknownFee?Object.assign(document.createElement('td'),{textContent:'Not recorded'}):makeNumInput(vals.base, 'feeAmount'),
                 (()=>{const td=document.createElement('td');td.textContent=vals.unknownFee?'Not recorded':formatRupee(vals.admission);const note=document.createElement('small');note.style.cssText='display:block;color:var(--text-muted);font-size:11px;';note.textContent=vals.unknownFee?'No saved fee settings':isNewAdmission(student)?'New admission':'Continuing';td.append(note);return td;})(),
-                (()=>{const td=document.createElement('td'),val=document.createElement('strong');val.dataset.lateFee='1';val.textContent=formatRupee(vals.late||0);td.append(val);
+                (()=>{const td=document.createElement('td'),val=document.createElement('strong');val.dataset.lateFee='1';val.textContent=window.rfCalendar.feeMode(selectedFeeYear)==='annual'?'Not applicable':formatRupee(vals.late||0);td.append(val);
                     if(ledgerNotice?.latePaid||ledgerNotice?.lateDue){const line=document.createElement('small');line.style.display='block';line.textContent='Late paid: '+formatRupee(ledgerNotice.latePaid)+' · Late due: '+formatRupee(ledgerNotice.lateDue);if(ledgerNotice.lateDue)line.classList.add('rf-fee-due-pulse');td.append(line);}
                     const accrued=(ledgerNotice?.lateMonths||[]).filter(m=>m.late_fee>0);
                     if(accrued.length){const line=document.createElement('small');line.style.display='block';line.textContent=accrued.map(m=>m.month+' '+formatRupee(m.late_fee)).join(' · ');td.append(line);}
                     return td;})(),
                 (()=>{const td=document.createElement('td');td.dataset.totalFee='1';td.textContent=vals.unknownFee?'Not recorded':formatRupee(vals.fee);return td;})(),
-                (() => { const ledger = feeLedgerPaidTotals.get(String(student.id)); if (!ledger?.hasLedger) return Object.assign(document.createElement('td'),{textContent:formatRupee(vals.discount)}); const td = document.createElement('td'); const total = document.createElement('strong'); total.textContent = formatRupee(ledger.discount || 0); td.appendChild(total); if (ledger.discountMonths?.length) { const note = document.createElement('small'); note.style.cssText = 'display:block;margin-top:3px;font-size:10px;line-height:1.35;color:var(--text-muted);'; const labels = {'04':'April','05':'May','06':'June','07':'July','08':'August','09':'September','10':'October','11':'November','12':'December','01':'January','02':'February','03':'March'}; note.textContent = 'Discount months: ' + ledger.discountMonths.map(x => (labels[x.month]||x.month)+' '+formatRupee(x.amount)).join(', '); td.appendChild(note); } return td; })(),
+                (() => { const ledger = feeLedgerPaidTotals.get(String(student.id)); if (!ledger?.hasLedger) return Object.assign(document.createElement('td'),{textContent:formatRupee(vals.discount)}); const td = document.createElement('td'); const total = document.createElement('strong'); total.textContent = formatRupee(ledger.discount || 0); td.appendChild(total); if (ledger.discountMonths?.length) { const note = document.createElement('small'); note.style.cssText = 'display:block;margin-top:3px;font-size:10px;line-height:1.35;color:var(--text-muted);'; const labels = {'04':'April','05':'May','06':'June','07':'July','08':'August','09':'September','10':'October','11':'November','12':'December','01':'January','02':'February','03':'March'}; note.textContent = window.rfCalendar.feeMode(selectedFeeYear)==='annual'?'Annual session discount':'Discount months: ' + ledger.discountMonths.map(x => (labels[x.month]||x.month)+' '+formatRupee(x.amount)).join(', '); td.appendChild(note); } return td; })(),
                 makeNumInput(vals.paid, 'feePaid'),
                 remCell,
                 (()=>{const td=document.createElement('td'),amount=document.createElement('strong');if(ledgerNotice?.carry)td.append(Object.assign(document.createElement('small'),{textContent:(ledgerNotice.carry>0?'Previous dues ':'Prior credit ')+formatRupee(Math.abs(ledgerNotice.carry))+' · '}));amount.dataset.openingBalance='1';amount.textContent=formatRupee(ledgerNotice?.openingBalance??((vals.base||0)+(vals.admission||0)));td.append(amount);if(ledgerNotice?.openingAutomatic){const auto=document.createElement('small');auto.style.display='block';auto.textContent=ledgerNotice.proration?.prorationReview?'Review: saved discount exceeds prorated fee':ledgerNotice.proration?.prorated?'Automatic · '+ledgerNotice.proration.eligibleMonths+' admission-eligible months':'Automatic · session fee';td.append(auto);}

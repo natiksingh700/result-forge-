@@ -951,7 +951,7 @@
             field.append(element('span', label), element('b', value));
             box.append(field);
         }
-        if(row.source==='fee'&&['school','transport'].includes(feeTypeOf(row))&&row.studentId){
+        if(row.source==='fee'&&['school','transport'].includes(feeTypeOf(row))&&row.studentId&&row.feeMode!=='annual'){
             const trace=element('p',adjustmentLine(row)||'Loading month adjustment…','mr-hint');box.append(trace);
             const path=feeTypeOf(row)==='transport'?'transport-ledger':'fee-ledger';
             request('/api/'+path+'/'+encodeURIComponent(row.studentId)+'?compact=1',{cache:'no-store'}).then(r=>r.json()).then(d=>{
@@ -1337,8 +1337,10 @@
             const start=window.rfCalendar.startYear(date);
             form.elements.feeAllocationStart.max=String(start);
             const chosen=allocation&&form.elements.feeAllocationStart.value?Number(form.elements.feeAllocationStart.value):start;
-            if(paymentMonth&&date&&Number.isInteger(chosen)){const select=form.elements.billingMonth,prior=select.value,options=window.rfCalendar.months(chosen);const sameSession=select.dataset.feeSession===String(chosen);select.replaceChildren(...(chosen<start?[new Option('Late Receipts (no specific fee month)','')]:[]),new Option('Auto allocate · oldest unpaid first for multiple months','auto'),...options.map(m=>new Option(new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}),m)));select.required=chosen>=start;select.value=sameSession&&(prior==='auto'||options.includes(prior)||chosen<start&&prior==='')?prior:chosen<start?'':'auto';select.dataset.feeSession=String(chosen);}
-            $('reportStudentYear').textContent=date?'Fee allocation: '+chosen+'-'+(chosen+1)+(chosen<start?' (late receipt; cash report uses actual payment date)':' (receipt session)'):'Choose a payment date';
+            const annual=regular&&window.rfCalendar.feeMode(chosen)==='annual';
+            if(annual){$('reportRegularComponentLabel').hidden=true;form.elements.paymentComponent.value='regular';form.elements.paymentComponent.disabled=true;$('reportFeeMonthLabel').hidden=true;form.elements.billingMonth.disabled=true;form.elements.billingMonth.required=false;}
+            if(paymentMonth&&!annual&&date&&Number.isInteger(chosen)){const select=form.elements.billingMonth,prior=select.value,options=window.rfCalendar.months(chosen);const sameSession=select.dataset.feeSession===String(chosen);select.replaceChildren(...(chosen<start?[new Option('Late Receipts (no specific fee month)','')]:[]),new Option('Auto allocate · oldest unpaid first for multiple months','auto'),...options.map(m=>new Option(new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}),m)));select.required=chosen>=start;select.value=sameSession&&(prior==='auto'||options.includes(prior)||chosen<start&&prior==='')?prior:chosen<start?'':'auto';select.dataset.feeSession=String(chosen);}
+            $('reportStudentYear').textContent=date?(annual?'Annual fee session (no month split): ':'Fee allocation: ')+chosen+'-'+(chosen+1)+(chosen<start?' (late receipt; cash report uses actual payment date)':' (receipt session)'):'Choose a payment date';
             if(converting) $('reportStudentYear').textContent+=' · Convert original entry without changing its amount or date.';
             return;
         }
@@ -1485,12 +1487,13 @@
             if(!response.ok||!Array.isArray(data.entries))throw Error(data.error||'Could not load receipts.');
             const total=data.entries.reduce((n,r)=>n+Math.round(Number(r.amount)*100),0)/100;
             const payments=data.cashEntries||[];
-            $('reportBillingStatus').textContent=payments.length+' payment(s) · '+rupees(total)+' allocated to this fee month (not extra cash)';
+            const annualCash=payments.filter(r=>r.feeMode==='annual').reduce((n,r)=>n+Math.round(Number(r.amount)*100),0)/100;
+            $('reportBillingStatus').textContent=payments.length+' payment(s) · '+rupees(total)+' allocated to this fee month (not extra cash)'+(annualCash?' · Annual payments received: '+rupees(annualCash):'');
             const rows=document.createDocumentFragment();
             for(const r of payments){
                 const card=element('div',undefined,'mr-entry'),info=element('span');
                 info.append(element('b',join([r.name,r.className,r.purpose])),element('small',join(['Paid '+dateLabel(r.date),r.mode,receiptLabel(r)])),
-                    element('small',adjustmentLine(r)),element('small','Allocated to '+feeMonthLabel(month)+': '+rupees(r.monthAllocatedAmount)));
+                    element('small',r.feeMode==='annual'?'Annual fee · no split':adjustmentLine(r)),element('small',r.feeMode==='annual'?'Received in '+feeMonthLabel(month)+': '+rupees(r.amount):'Allocated to '+feeMonthLabel(month)+': '+rupees(r.monthAllocatedAmount)));
                 if(originalPaymentLine(r))info.append(element('small',originalPaymentLine(r)));
                 card.append(info,element('strong',rupees(r.amount),'mr-in'));rows.append(card);
             }

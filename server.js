@@ -932,7 +932,7 @@ async function requireAuth(req, res, next) {
             return;
         }
         next();
-        });
+        },session.regular_fee_modes);
     } catch (e) {
         if(e.status)return res.status(e.status).json({error:e.message});
         if(e instanceof URIError)return res.status(400).json({error:'Invalid request path.'});
@@ -1242,11 +1242,11 @@ app.get('/api/settings', requireAuth, async (req, res) => {
     
     try {
         const result = await pool.query(
-            `SELECT email,logo_img,watermark_img,principal_sig_img,logo_settings,school_name,school_tagline,school_affiliation,school_board,result_theme,remove_logo_bg,school_address,school_phone,school_contact_email,academic_start_month FROM user_settings WHERE email = $1`,
+            `SELECT email,logo_img,watermark_img,principal_sig_img,logo_settings,school_name,school_tagline,school_affiliation,school_board,result_theme,remove_logo_bg,school_address,school_phone,school_contact_email,academic_start_month,regular_fee_modes FROM user_settings WHERE email = $1`,
             [email]
         );
         if (result.rows.length === 0) {
-            return res.json({academic_start_month:calendar.month()});
+            return res.json({academic_start_month:calendar.month(),regular_fee_modes:calendar.feeModes()});
         }
         res.json(result.rows[0]);
     } catch(err) {
@@ -1265,7 +1265,7 @@ app.get('/api/school-profile',requireAuth,async(req,res)=>{
 const calendarHistoryTables=['students','student_session_profiles','student_session_history','fee_ledger_years','fee_ledger_payments','transport_ledger_years','transport_route_rates','transport_route_changes','regular_class_late_fee_rules','portal_exam_marks','portal_result_ptm','portal_homework','portal_assignments','portal_student_attendance','portal_daily_reports','portal_homework_batches','extra_fee_payments','material_fee_balances','exam_fee_amounts','report_entries','school_supply_issues','school_supply_stock_removals','fee_ledger_month_discounts','transport_ledger_month_discounts','transport_ledger_month_charges','transport_ledger_payments','regular_late_fee_rules','transfer_certificates'];
 async function calendarSettings(db,email){
     const row=(await db.query('SELECT '+calendarHistoryTables.map(t=>'EXISTS(SELECT 1 FROM '+t+' WHERE user_email=$1)').join(' OR ')+" OR EXISTS(SELECT 1 FROM audit_events WHERE user_email=$1 AND category IN ('student','fee')) AS locked",[email])).rows[0];
-    return {startMonth:await calendar.read(db,email),locked:row.locked||email==='demo@school.com'};
+    return {startMonth:await calendar.read(db,email),feeModes:await calendar.readModes(db,email),locked:row.locked||email==='demo@school.com'};
 }
 app.get('/api/school-calendar',requireAuth,async(req,res)=>{
     res.set('Cache-Control','no-store');
@@ -1279,7 +1279,14 @@ app.put('/api/school-calendar',requireAuth,async(req,res)=>{
       await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);await platformAccess.assertAdminSession(c,email,req.user.sid);
       const state=await calendarSettings(c,email);
       if(startMonth!==state.startMonth&&state.locked)throw Object.assign(Error('Academic records already exist. The calendar is locked to protect historical results, fees and promotions.'),{status:409});
-      if(startMonth!==state.startMonth)await c.query('INSERT INTO user_settings(email,academic_start_month) VALUES($1,$2) ON CONFLICT(email) DO UPDATE SET academic_start_month=excluded.academic_start_month',[email,startMonth]);
+      if(startMonth!==state.startMonth){
+        // A brand new school can change its calendar after the owner picks
+        // a mode. Preserve the current/next-session selection relative to
+        // the new session start, without changing any recorded fee year.
+        const shift=calendar.startYear(school.todayInIndia(),startMonth)-calendar.startYear(school.todayInIndia(),state.startMonth);
+        if(shift)state.feeModes=Object.fromEntries(Object.entries(state.feeModes).map(([y,mode])=>[String(Number(y)+shift),mode]));
+        await c.query('INSERT INTO user_settings(email,academic_start_month,regular_fee_modes) VALUES($1,$2,$3::jsonb) ON CONFLICT(email) DO UPDATE SET academic_start_month=excluded.academic_start_month,regular_fee_modes=excluded.regular_fee_modes',[email,startMonth,JSON.stringify(state.feeModes)]);
+      }
       return {...state,startMonth};
     });res.json(result);}catch(e){console.error('Calendar update:',e.code||e.status);res.status(e.status||503).json({error:e.status?e.message:'Unable to save academic calendar.'});}
 });
@@ -1886,7 +1893,7 @@ app.get('/api/fee-ledger/class-summary', requireAuth, async (req, res) => {
         const classLateRules=await require('./regular-late-fee').classData(pool,email,year,result.rows)||[];
         for(const row of result.rows){delete row.fee_data;delete row.admission_date;}
         const archived=archivedResult.rows,history=historyResult.rows.map(x=>x.start_year);
-        res.json({students:result.rows,archived,classLateRules,currentYear:current,years:[current,...history.filter(y=>y>=1000&&y<current)]});
+        res.json({students:result.rows,archived,classLateRules,feeMode:calendar.feeMode(year??current),feeModes:calendar.feeModes(),currentYear:current,years:[current,...history.filter(y=>y>=1000&&y<current)]});
     }catch(err){console.error('Fee ledger class summary error:',err);res.status(500).json({error:'Unable to refresh class fee totals.'});}
 });
 
@@ -1971,10 +1978,10 @@ app.get('/api/fee-ledger/:studentId', requireAuth, async (req, res) => {
             const opening=late.openingAmount(y.opening_balance,y.opening_balance_source==='manual',y.base_fee==null?null:{base:y.base_fee,admission:y.admission_fee});
             y.opening_balance=opening.amount;y.opening_balance_automatic=opening.automatic;if(!opening.automatic)y.admission_proration=null;
             const calc=late.calculate({year:start,base:opening.automatic?y.base_fee:opening.amount,admission:opening.automatic?y.admission_fee:0,admissionFirst:opening.automatic&&!!y.admission_prorated,admissionDate,rules:opts,payments:pays.map(p=>({...p,date:new Date(p.payment_date).toISOString().slice(0,10)})),discounts:d,legacyDiscount:!d.length&&!pays.length&&!y.created_at?(h?.legacy_discount??JSON.parse(profile?.resultData||'{}').feeDiscount):0});
-            y.late_fee=calc.total;y.late_fee_paid=calc.paid;y.late_fee_due=calc.due;y.late_fee_months=calc.months;y.late_fee_rules=calc.rules;
+            y.fee_mode=calendar.feeMode(start);y.annual_balance=calc.annual||null;y.late_fee=calc.total;y.late_fee_paid=calc.paid;y.late_fee_due=calc.due;y.late_fee_months=calc.months;y.late_fee_rules=calc.rules;
         }
         const monthly_receipts=require('./receipt-allocations').byYears(years.rows,payments.rows,'school');
-        res.json({ notices:await require('./fee-notices').list(pool,email,'school',studentId),years: years.rows, payments: payments.rows, monthly_receipts,cash_groups:require('./payment-history').groups(payments.rows,monthly_receipts), discounts: discounts.rows,archived });
+        res.json({ notices:await require('./fee-notices').list(pool,email,'school',studentId),years: years.rows, payments: payments.rows, monthly_receipts,cash_groups:require('./payment-history').groups(payments.rows,monthly_receipts,'school'), discounts: discounts.rows,archived });
     } catch (err) {
         console.error('Fee ledger fetch error:', err);
         res.status(500).json({ error: 'Unable to load fee history right now.' });
@@ -2074,7 +2081,9 @@ app.put('/api/fee-ledger/:studentId/discounts/:academicYear/:month', requireAuth
             if(!(await c.query('SELECT id FROM students WHERE id=$1 AND user_email=$2 FOR KEY SHARE',[studentId,email])).rowCount) return {rows:[]};
             const existing=await c.query('SELECT academic_year FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=$3',[email,studentId,academicYear.slice(0,4)]);
             const prior=existing.rowCount?(await c.query('SELECT amount FROM fee_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 AND academic_year=$3 AND month=$4',[email,studentId,existing.rows[0].academic_year,month])).rows[0]:null;
-            if(!prior||(amount!==0&&Number(prior.amount)!==amount))await school.validateFeeAllocation(c,email,studentId,academicYear,month);
+            const annual=calendar.annual(academicYear);
+            if(annual&&month!==calendar.months(Number(academicYear.slice(0,4)))[0].slice(5))throw Object.assign(Error('Set annual discount once for the full session.'),{status:400});
+            if(!prior||(amount!==0&&Number(prior.amount)!==amount))await school.validateFeeAllocation(c,email,studentId,academicYear,annual?null:month);
             const year=existing.rows[0]?.academic_year || (academicYear===school.currentAcademicYear() ? await school.ensureAcademicYear(c,email,studentId,academicYear):null);
             if(!year) return {rows:[]};
             if(amount>Number(prior?.amount||0)){

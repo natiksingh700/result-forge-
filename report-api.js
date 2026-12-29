@@ -160,7 +160,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                 const groups=[...grouped.values()],entries=[],allViews=[],allocation=require('./receipt-allocations'),regularCalc=require('./regular-late-fee'),academic=require('./academic-session');
                 const regularGroups=groups.filter(rows=>rows[0].kind==='school'),transportGroups=groups.filter(rows=>rows[0].kind==='transport');
                 const append=(rows,balances,purpose)=>{const views=allocation.views(year,balances,rows).map(({request_key,batch,transaction_id,remarks,...r})=>({...r,date:r.payment_date,purpose}));allViews.push(...views);entries.push(...views.filter(r=>r.allocated_month===feeMonth));};
-                if(regularGroups.length){
+                if(regularGroups.length&&!require('./school-calendar').annual(year)){
                     const ids=regularGroups.map(rows=>rows[0].student_id),args=[req.user.email,ids,String(year)];
                     const [profiles,history,settings,discounts]=await Promise.all([
                         pool.query('SELECT p.student_id,p.start_year,p.admission_year,p.admission_date::text AS date,p.completed,s."classSection",s."resultData" FROM student_session_profiles p JOIN students s ON s.user_email=p.user_email AND s.id=p.student_id WHERE p.user_email=$1 AND p.student_id=ANY($2::text[])',args.slice(0,2)),
@@ -206,8 +206,9 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                     });
                     // A regular receipt can have several recorded parts only
                     // in the derived view; replace it once, not once per month.
+                    if(kind==='school'&&p.feeMode==='annual')return {...p,allocations:[],monthAllocatedAmount:0,annualReceiptInMonth:p.date.slice(0,7)===feeMonth};
                     return {...p,allocations,monthAllocatedAmount};
-                }).filter(p=>p.monthAllocatedAmount>0);
+                }).filter(p=>p.monthAllocatedAmount>0||p.annualReceiptInMonth);
                 return res.set('Cache-Control','no-store').json({feeMonth,entries,cashEntries:payments});
             }catch(err){console.error('Fee month report read failed',err.code);return res.status(500).json({error:'Could not load fee month report.'});}
         }
