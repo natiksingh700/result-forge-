@@ -31,13 +31,28 @@ async function call(path,method='GET',body,token=''){const r=await fetch(base+'a
   await ad.goto(base);await ad.fill('#loginEmail',email);await ad.fill('#loginPassword',pass);await ad.click('#loginForm button[type=submit]');await ad.waitForSelector('#rfAppBottom');await ad.locator('#rfAppBottom [data-group=students]').click();await ad.locator('[data-rf-route=navStudentAttendanceBtn]').click();
   await ad.waitForFunction(()=>document.querySelectorAll('#rfStudentAttendanceRows tr[data-student-id]').length===3);
   await ad.evaluate(()=>window.__initialAdminRows=[...document.querySelectorAll('#rfStudentAttendanceRows tr')]);const adminBefore=adminGets;
-  await ad.getByRole('checkbox',{name:'Quick attendance — Alpha Pupil'}).click();await ad.waitForSelector('#rfStudentAttendanceEditor');assert.equal(await ad.locator('#rfStudentAttendanceEditor').isChecked(),false);
-  await ad.click('#rfStudentAttendanceSave');await ad.waitForFunction(()=>rfStudentAttendanceStatus.textContent.includes('Attendance saved'));
+  await ad.getByRole('checkbox',{name:'Present — Alpha Pupil'}).uncheck();
+  await ad.getByRole('checkbox',{name:'Present — Beta Pupil'}).check();
+  assert.equal(await ad.locator('#rfStudentAttendanceRows button').filter({hasText:'Save'}).count(),0);assert.equal(await ad.getByRole('button',{name:'Save Attendance',exact:true}).count(),1);
+  assert.deepEqual((await read()).students.map(r=>r.status),['Present','Absent','Not marked'],'ticks remain local before Save');
+  await ad.locator('#rfStudentAttendanceSave').evaluate(e=>e.scrollIntoView({block:'center'}));
+  const posted=ad.waitForRequest(r=>r.method()==='POST'&&r.url().endsWith('/api/portal-admin/student-attendance'));
+  await ad.click('#rfStudentAttendanceSave');const batch=(await posted).postDataJSON();assert.equal(batch.entries.length,2);
+  await ad.waitForFunction(()=>rfStudentAttendanceStatus.textContent.includes('Attendance saved'));
   assert.equal(adminGets,adminBefore,'no full attendance GET after admin save');
   assert(await ad.evaluate(()=>window.__initialAdminRows.every((r,i)=>r===document.querySelectorAll('#rfStudentAttendanceRows tr')[i])));
-  assert.deepEqual((await read()).students.map(r=>r.status),['Absent','Absent','Not marked']);
+  assert.deepEqual((await read()).students.map(r=>r.status),['Absent','Present','Not marked']);
   assert(await ad.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
-  await ad.getByRole('button',{name:'Edit attendance — Beta Pupil'}).click();await ad.check('#rfStudentAttendanceEditor');await ad.click('#rfStudentAttendanceCancel');assert.deepEqual((await read()).students.map(r=>r.status),['Absent','Absent','Not marked']);
-  console.log('PASS Android admin 320px quick tick correction, no GET after save, same rows, cancel, no unrelated marks changed');
+  await ad.getByRole('checkbox',{name:'Present — Beta Pupil'}).uncheck();await ad.click('#rfStudentAttendanceCancel');assert.deepEqual((await read()).students.map(r=>r.status),['Absent','Present','Not marked']);
+  console.log('PASS Android admin 320px multiple local ticks, single batch POST, single footer Save, no GET after save, same rows, discard works');
+  const fresh=(await read()).students;
+  const staleBatch={classKey:'5TH',date:today,entries:[{studentId:fresh[0].id,status:'Present',expectedStatus:fresh[0].status,expectedUpdatedAt:fresh[0].updated_at},{studentId:fresh[1].id,status:'Absent',expectedStatus:null,expectedUpdatedAt:null}]};
+  let rejection=await fetch(base+'api/portal-admin/student-attendance',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(staleBatch)});assert.equal(rejection.status,409);
+  assert.deepEqual((await read()).students.map(r=>r.status),['Absent','Present','Not marked'],'stale member rejects the whole batch');
+  const validBatch={classKey:'5TH',date:today,entries:fresh.slice(0,2).map((r,i)=>({studentId:r.id,status:i===0?'Present':'Absent',expectedStatus:r.status,expectedUpdatedAt:r.updated_at}))};
+  assert.equal((await req('portal-admin/student-attendance','POST',validBatch)).saved,2);assert.equal((await req('portal-admin/student-attendance','POST',validBatch)).saved,0);
+  const audits=await req('audit-events?limit=1000');assert.equal(audits.events.filter(x=>x.entity_type==='student_attendance').length,4);
+  console.log('PASS atomic admin batch rejects stale rows, successful retry is idempotent and audits each change exactly once');
+
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
