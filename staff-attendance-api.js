@@ -292,10 +292,10 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
   return (await c.query('SELECT school_location FROM staff_attendance_rules WHERE user_email=$1',[email])).rows[0]?.school_location||null;
  }
  route('put','/location',async(c,email,req)=>{
-  const previous=await campus(c,email),config=location.validateSetup({...req.body,verificationMode:req.body?.verificationMode??previous?.verificationMode}),today=cutoff.today();
+  const previous=await campus(c,email),config=location.validateSetup({...req.body,verificationMode:req.body?.verificationMode??previous?.verificationMode,maxAccuracy:req.body?.maxAccuracy===undefined?previous?.maxAccuracy:req.body.maxAccuracy}),today=cutoff.today();
   await c.query(`INSERT INTO staff_attendance_rules(user_email,effective_from,finalized_through,school_location)
     VALUES($1,$2,$2::date-1,$3) ON CONFLICT(user_email) DO UPDATE SET school_location=excluded.school_location`,[email,today,JSON.stringify(config)]);
-  await audit(c,req,'edited',email,'School self-attendance location configured · radius '+config.radius+' m · '+(config.verificationMode==='flexible'?'Flexible GPS (estimated point)':'Strict GPS (entire estimated area)'));
+  await audit(c,req,'edited',email,'School self-attendance location configured · radius '+config.radius+' m · '+(config.verificationMode==='flexible'?'Flexible GPS (estimated point; accuracy limit '+location.accuracyLimit(config)+' m)':'Strict GPS (entire estimated area)'));
   return {schoolLocation:config};
  });
  const challenge=location.challenges(secret);
@@ -309,7 +309,7 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
   if(!row)throw fail('Staff member is no longer active.',401);
   const record=row.record?shifts.decorate(row.record,now):null,config=await campus(c,email),mode=await attendanceMode(c,email),locationNeedsCorrection=location.sameCoordinates(config),configured=!!config&&!locationNeedsCorrection;
   const reviews=(await c.query('SELECT phase,status,requested_at,reviewed_at FROM staff_attendance_review_requests WHERE user_email=$1 AND staff_id=$2 AND attendance_date=$3 ORDER BY requested_at',[email,id,date])).rows;
-  return {reviews,today:date,name:row.name,staffCode:row.staff_code,attendanceEnabled:mode.attendance_enabled,enrolled:row.enrolled,configured,locationNeedsCorrection,locationAccuracyLimit:configured?location.accuracyLimit(location.validateConfig(config)):null,locationVerificationMode:config?.verificationMode==='flexible'?'flexible':'strict',record,cutoffClosed:cutoff.closed(now,row.rules),entryAllowed:mode.attendance_enabled&&configured&&row.enrolled&&!record?.status&&!cutoff.closed(now,row.rules),departureAllowed:mode.attendance_enabled&&configured&&row.enrolled&&record?.status==='Present'&&!!record.entry_at&&!record.departure_at&&!record.day_override};
+  return {reviews,today:date,name:row.name,staffCode:row.staff_code,attendanceEnabled:mode.attendance_enabled,enrolled:row.enrolled,configured,locationNeedsCorrection,locationAccuracyLimit:configured?location.accuracyLimit(location.validateConfig(config)):null,locationRadius:configured?config.radius:null,locationVerificationMode:config?.verificationMode==='flexible'?'flexible':'strict',record,cutoffClosed:cutoff.closed(now,row.rules),entryAllowed:mode.attendance_enabled&&configured&&row.enrolled&&!record?.status&&!cutoff.closed(now,row.rules),departureAllowed:mode.attendance_enabled&&configured&&row.enrolled&&record?.status==='Present'&&!!record.entry_at&&!record.departure_at&&!record.day_override};
  };
  app.locals.staffSelfAttendance=async(i,operation,body={})=>{
   if(i.role!=='staff')throw fail('Staff access required.',403);

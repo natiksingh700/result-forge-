@@ -387,6 +387,7 @@
     <label>Paste map coordinates <input id="staffLocationPair" type="text" autocomplete="off" placeholder="e.g. 27.123456, 78.123456"></label><div class="staffActions"><button type="button" id="staffApplyLocationPair" class="btn-secondary">Use pasted coordinates</button></div></details>
     <div class="staffRulesGrid"><label>School latitude <input name="latitude" type="number" min="-90" max="90" step="any" required placeholder="Latitude"></label><label>School longitude <input name="longitude" type="number" min="-180" max="180" step="any" required placeholder="Longitude"></label><label>Approved radius (metres) <input name="radius" type="number" min="25" max="500" step="1" value="100" required></label></div>
     <label>Staff GPS verification <select name="verificationMode"><option value="strict">Strict · Entire estimated area inside</option><option value="flexible">Flexible · Estimated GPS point inside</option></select></label>
+    <label id="staffFlexibleAccuracyField" hidden>Flexible GPS accuracy limit (metres; blank = campus radius)<input name="maxAccuracy" type="number" min="25" max="500" step="1" placeholder="Same as campus radius"></label>
     <p id="staffLocationAccuracyHelp" class="staffHint" aria-live="polite"></p>
     <div class="staffActions"><button type="button" id="staffPreviewLocation" class="btn-secondary">Check pin on map</button><button type="submit" class="btn-primary">Save school location</button></div>
     <p class="staffHint">Device location may be inaccurate or falsified. Treat self-attendance as a signal, not sole proof for disciplinary or salary decisions. Staff location coordinates are not retained after attendance checks.</p><p id="staffLocationMessage" role="status" class="staffInlineMessage"></p>
@@ -1673,7 +1674,7 @@
     <script src="profit-loss.js?v=6"></script>
     <script src="transfer-preview.js?v=1"></script><script src="transfer-tools.js?v=1.33"></script>
     <script src="gate-pass.js?v=2"></script>
-    <script src="staff-attendance.js?v=37"></script>
+    <script src="staff-attendance.js?v=38"></script>
     <script src="transfer-certificate.js?v=6"></script>
     <script src="school.js?v=4"></script>
     <script src="payment-settings.js?v=4"></script>

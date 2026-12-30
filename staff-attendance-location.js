@@ -2,21 +2,20 @@
 const crypto=require('node:crypto');
 const fail=(message,status=400)=>Object.assign(Error(message),{status});
 function validPoint(p){return !!p&&typeof p==='object'&&!Array.isArray(p)&&Number.isFinite(p.latitude)&&Math.abs(p.latitude)<=90&&Number.isFinite(p.longitude)&&Math.abs(p.longitude)<=180;}
-function validateConfig(p){if(!validPoint(p)||!Number.isInteger(p.radius)||p.radius<25||p.radius>500)throw fail('Enter valid school latitude, longitude and a radius of 25–500 metres.');if(p.verificationMode!==undefined&&!['strict','flexible'].includes(p.verificationMode))throw fail('Choose Strict or Flexible GPS verification.');return {latitude:p.latitude,longitude:p.longitude,radius:p.radius,...(p.verificationMode==='flexible'?{verificationMode:'flexible'}:{})};}
+function validateConfig(p){if(!validPoint(p)||!Number.isInteger(p.radius)||p.radius<25||p.radius>500)throw fail('Enter valid school latitude, longitude and a radius of 25–500 metres.');if(p.verificationMode!==undefined&&!['strict','flexible'].includes(p.verificationMode))throw fail('Choose Strict or Flexible GPS verification.');const a=p.maxAccuracy;if(a!=null&&(!Number.isInteger(a)||a<25||a>500))throw fail('Choose a GPS accuracy limit of 25–500 metres.');return {latitude:p.latitude,longitude:p.longitude,radius:p.radius,...(p.verificationMode==='flexible'?{verificationMode:'flexible',...(a!=null?{maxAccuracy:a}:{})}:{})};}
 const sameCoordinates=p=>validPoint(p)&&p.latitude===p.longitude;
 function validateSetup(p){const c=validateConfig(p);if(sameCoordinates(c))throw fail('Latitude and longitude are identical. Copy both coordinates from the actual school map pin and try again.');return c;}
 function distance(a,b){const rad=Math.PI/180,dlat=(a.latitude-b.latitude)*rad,dlon=(a.longitude-b.longitude)*rad;const h=Math.sin(dlat/2)**2+Math.cos(a.latitude*rad)*Math.cos(b.latitude*rad)*Math.sin(dlon/2)**2;return 6371000*2*Math.asin(Math.sqrt(Math.min(1,Math.max(0,h))));}
-// The approved radius defines the maximum possible GPS uncertainty. This is
-// only a necessary condition: strict requires the estimated uncertainty area
-// to fit, flexible (explicitly enabled per school) requires the measured point
-// to fit. Both reject accuracy worse than the radius and are not proof of presence.
-const accuracyLimit=c=>c.radius;
+// Strict retains its radius-based accuracy and full uncertainty circle. Flexible
+// can explicitly configure a separate bounded accuracy allowance, but the GPS
+// point must still lie inside the unchanged school attendance circle.
+const accuracyLimit=c=>c.verificationMode==='flexible'?(c.maxAccuracy??c.radius):c.radius;
 function checkLocation(config,p,now=Date.now()){
  if(!config)throw fail('The school has not configured its attendance location. Ask your school administrator.',409);
  const c=validateConfig(config);
  if(sameCoordinates(c))throw fail('School location needs correction. Ask your school administrator to save the actual map pin.',409);
  if(!validPoint(p)||!Number.isFinite(p.accuracy)||p.accuracy<=0||!Number.isFinite(p.timestamp)||p.timestamp<now-60000||p.timestamp>now+10000)throw fail('A fresh device location is required. Enable precise location and retry.',422);
- if(p.accuracy>accuracyLimit(c))throw Object.assign(fail('GPS accuracy is '+Math.ceil(p.accuracy)+' m; the approved campus radius is '+accuracyLimit(c)+' m. GPS accuracy must be no greater than the campus radius. Retry or request admin approval.',422),{code:'ATTENDANCE_LOCATION_RETRY'});
+ if(p.accuracy>accuracyLimit(c))throw Object.assign(fail('GPS accuracy is '+Math.ceil(p.accuracy)+' m; the GPS accuracy limit is '+accuracyLimit(c)+' m (approved campus radius '+c.radius+' m). Retry or request admin approval.',422),{code:'ATTENDANCE_LOCATION_RETRY'});
  const metres=distance(c,p);
  if(metres+(c.verificationMode==='flexible'?0:p.accuracy)>c.radius)throw Object.assign(fail('You are outside or near the school boundary: distance '+Math.round(metres)+' m, GPS accuracy '+Math.ceil(p.accuracy)+' m, approved radius '+c.radius+' m. Move toward the school centre or ask the administrator to check the saved campus pin and radius.',403),{code:'ATTENDANCE_LOCATION_RETRY'});
  return true;

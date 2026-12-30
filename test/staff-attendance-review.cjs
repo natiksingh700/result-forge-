@@ -81,6 +81,7 @@ const clock=v=>fs.writeFileSync(process.env.RF_STAFF_TEST_CLOCK_FILE,v);
   // School admin chooses Flexible in the actual settings UI, no other school changes.
   await admin.click('#navStaffRulesBtn');await admin.waitForSelector('#staffLocationForm select[name=verificationMode]:enabled');
   await admin.selectOption('#staffLocationForm select[name=verificationMode]','flexible');
+  await admin.fill('#staffLocationForm input[name=radius]','200');
   admin.once('dialog',d=>d.accept());await admin.locator('#staffLocationForm button[type=submit]').click();
   await admin.waitForFunction(()=>document.getElementById('staffLocationCurrent').textContent.includes('Flexible GPS'));
   assert.equal((await a.req('')).schoolLocation.verificationMode,'flexible');
@@ -104,16 +105,28 @@ const clock=v=>fs.writeFileSync(process.env.RF_STAFF_TEST_CLOCK_FILE,v);
   await a.teacher.req('/challenge','POST',{phase:'entry',location:near196},403);
   console.log('PASS school-specific Flexible admin UI, old clients preserve choice, 196m/200m recorded with clear uncertainty note, outside/stale rejected, other school unaffected, strict restore invalidates prior challenge');
   clock('2026-12-31T03:30:00Z');
-  await a.req('/location','PUT',{latitude:27.17,longitude:78.03,radius:200,verificationMode:'flexible'});
-  await staff.setGeolocation({latitude:near196.latitude,longitude:near196.longitude,accuracy:200});
+  await admin.selectOption('#staffLocationForm select[name=verificationMode]','flexible');
+  await admin.fill('#staffLocationForm input[name=radius]','200');
+  await admin.fill('#staffLocationForm input[name=maxAccuracy]','300');
+  admin.once('dialog',d=>d.accept());await admin.locator('#staffLocationForm button[type=submit]').click();
+  await admin.waitForFunction(()=>document.getElementById('staffLocationCurrent').textContent.includes('accuracy limit 300 m'));
+  assert.equal((await a.req('')).schoolLocation.radius,200);
+  assert.equal((await a.req('')).schoolLocation.maxAccuracy,300);
+  assert.equal((await b.req('')).schoolLocation.maxAccuracy,undefined);
+  await a.req('/location','PUT',{latitude:27.17,longitude:78.03,radius:200});
+  assert.equal((await a.req('')).schoolLocation.maxAccuracy,300);
+  const loose={...near196,accuracy:225,timestamp:Date.now()};
+  await a.third.req('/challenge','POST',{phase:'entry',location:{...loose,latitude:27.17181}},403);
+  await a.third.req('/challenge','POST',{phase:'entry',location:{...loose,accuracy:301}},422);
+  await staff.setGeolocation({latitude:near196.latitude,longitude:near196.longitude,accuracy:225});
   await p.click('#rpSelfRefresh');await p.waitForFunction(()=>document.getElementById('rpSelfState').textContent.includes('2026-12-31')&&document.getElementById('rpSelfGPSMode').textContent.includes('Flexible'));
   await p.click('#rpSelfStart');await p.waitForFunction(()=>!document.getElementById('rpSelfEntry').disabled);await p.click('#rpSelfEntry');
   await p.waitForFunction(()=>document.getElementById('rpSelfAttendanceMessage').textContent.includes('Flexible GPS estimate accepted'),{},{timeout:30000});
   const actual=(await a.third.req('')).record;assert.equal(actual.status,'Present');assert.match(actual.note,/Flexible GPS entry/);
   clock('2026-12-31T09:10:00Z');
-  const dc=(await a.third.req('/challenge','POST',{phase:'departure',location:near196})).challenge;
-  const end=await a.third.req('/scan','POST',{phase:'departure',location:near196,frames,challenge:dc,model});assert.match(end.record.note,/Flexible GPS entry.*Flexible GPS departure/);assert(end.record.departure_at);
-  console.log('PASS actual Android 196m distance/200m accuracy with 200m radius, automatic entry and departure, record explicitly notes flexible GPS');
+  const dc=(await a.third.req('/challenge','POST',{phase:'departure',location:loose})).challenge;
+  const end=await a.third.req('/scan','POST',{phase:'departure',location:loose,frames,challenge:dc,model});assert.match(end.record.note,/Flexible GPS entry.*Flexible GPS departure/);assert(end.record.departure_at);
+  console.log('PASS actual Android 196m distance/225m accuracy with unchanged 200m radius and 300m accuracy allowance, automatic entry and departure, record explicitly notes flexible GPS');
 
 
 
