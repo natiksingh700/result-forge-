@@ -23,7 +23,7 @@ async function api(path,method='GET',body){const r=await fetch(base+'api/'+path,
   await api('money-report','POST',entry());
   await p.evaluate(()=>window.dispatchEvent(new Event('resultForge:activity-updated')));await p.waitForFunction(()=>!document.querySelector('#activityHistoryBadge').classList.contains('hidden'));
   await p.evaluate(()=>window.openActivityHistory());await p.waitForFunction(()=>document.querySelector('#activityHistoryBadge').classList.contains('hidden'));
-  assert(await p.isVisible('#auditClearHistory'));
-  console.log('PASS hidden settings cannot create an unread badge; visible report activity blinks and clears when opened; history clear control unchanged.');
+  assert.equal(await p.locator('#auditClearHistory').count(),0);
+  console.log('PASS hidden settings cannot create an unread badge; visible report activity blinks and clears when opened; Clear History button absent.');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
