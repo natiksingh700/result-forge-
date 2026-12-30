@@ -35,3 +35,18 @@ test('adaptive campus radius permits the 185 m reading only when its entire esti
  assert.throws(()=>checkReviewLocation(c,{...p,latitude:c.latitude+.004},now),/clearly outside/);
  assert.throws(()=>checkLocation(c,{...p,timestamp:now-61000},now),/fresh/);
 });
+test('explicit school flexible mode accepts only in-radius estimated point and bounded real accuracy',()=>{
+ const now=1760000000000,c={latitude:27.340277,longitude:77.736891,radius:200},flex={...c,verificationMode:'flexible'};
+ const p={latitude:c.latitude+.00176,longitude:c.longitude,accuracy:200,timestamp:now};
+ assert(Math.round(distance(c,p))===196);
+ assert.throws(()=>checkLocation(c,p,now),/outside or near/);
+ assert(checkLocation(flex,p,now));
+ assert.throws(()=>checkReviewLocation(flex,p,now),/Mark attendance normally/);
+ assert.throws(()=>checkLocation(flex,{...p,accuracy:201},now),/accuracy/);
+ assert.throws(()=>checkLocation(flex,{...p,latitude:c.latitude+.00181,accuracy:10},now),/outside/);
+ assert.throws(()=>checkLocation(flex,{...p,latitude:c.latitude+.02},now),/outside/);
+ assert.throws(()=>checkLocation(flex,{...p,timestamp:now-61000},now),/fresh/);
+ assert.deepEqual(validateSetup({...c,verificationMode:'strict'}),c);
+ assert.deepEqual(validateSetup(flex),flex);
+ assert.throws(()=>validateSetup({...c,verificationMode:'auto'}),/Strict or Flexible/);
+});

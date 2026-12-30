@@ -78,6 +78,44 @@ const clock=v=>fs.writeFileSync(process.env.RF_STAFF_TEST_CLOCK_FILE,v);
   const rc=(await a.teacher.req('/challenge','POST',{phase:'entry',review:true,location:near})).challenge;
   const rr=await a.teacher.req('/scan','POST',{phase:'entry',review:true,frames,challenge:rc,model});assert(rr.reviewRequested);assert(!rr.selfAttendance.record);
   console.log('PASS actual Android 185m on 200m campus automatically marks only if entire area fits; boundary blocked at challenge and scan, supervised review retained');
+  // School admin chooses Flexible in the actual settings UI, no other school changes.
+  await admin.click('#navStaffRulesBtn');await admin.waitForSelector('#staffLocationForm select[name=verificationMode]:enabled');
+  await admin.selectOption('#staffLocationForm select[name=verificationMode]','flexible');
+  admin.once('dialog',d=>d.accept());await admin.locator('#staffLocationForm button[type=submit]').click();
+  await admin.waitForFunction(()=>document.getElementById('staffLocationCurrent').textContent.includes('Flexible GPS'));
+  assert.equal((await a.req('')).schoolLocation.verificationMode,'flexible');
+  assert.equal((await b.req('')).schoolLocation.verificationMode,undefined);
+  assert.equal((await a.other.req('')).locationVerificationMode,'flexible');
+  // Old cached clients saving only coordinates must preserve the choice.
+  await a.req('/location','PUT',{latitude:27.17,longitude:78.03,radius:200});
+  assert.equal((await a.req('')).schoolLocation.verificationMode,'flexible');
+  const near196=pos(200,27.17176);
+  await a.other.req('/challenge','POST',{phase:'entry',location:pos(200,27.17181)},403);
+  await a.other.req('/challenge','POST',{phase:'entry',location:pos(201)},422);
+  const token=(await a.other.req('/challenge','POST',{phase:'entry',location:near196})).challenge;
+  await a.other.req('/scan','POST',{phase:'entry',location:pos(200,27.17181),frames,challenge:token,model},403);
+  const mark=await a.other.req('/scan','POST',{phase:'entry',location:near196,frames,challenge:token,model});
+  assert(mark.flexibleUncertainty);assert.equal(mark.record.status,'Present');assert.match(mark.record.note,/Flexible GPS entry/);
+  assert(!JSON.stringify(mark).includes('27.17176'));
+  // The user can restore strict mode and any prior flexible challenge is invalid.
+  const teacherToken=(await a.teacher.req('/challenge','POST',{phase:'entry',location:near196})).challenge;
+  await a.req('/location','PUT',{latitude:27.17,longitude:78.03,radius:200,verificationMode:'strict'});
+  await a.teacher.req('/scan','POST',{phase:'entry',location:pos(10),frames,challenge:teacherToken,model},422);
+  await a.teacher.req('/challenge','POST',{phase:'entry',location:near196},403);
+  console.log('PASS school-specific Flexible admin UI, old clients preserve choice, 196m/200m recorded with clear uncertainty note, outside/stale rejected, other school unaffected, strict restore invalidates prior challenge');
+  clock('2026-12-31T03:30:00Z');
+  await a.req('/location','PUT',{latitude:27.17,longitude:78.03,radius:200,verificationMode:'flexible'});
+  await staff.setGeolocation({latitude:near196.latitude,longitude:near196.longitude,accuracy:200});
+  await p.click('#rpSelfRefresh');await p.waitForFunction(()=>document.getElementById('rpSelfState').textContent.includes('2026-12-31')&&document.getElementById('rpSelfGPSMode').textContent.includes('Flexible'));
+  await p.click('#rpSelfStart');await p.waitForFunction(()=>!document.getElementById('rpSelfEntry').disabled);await p.click('#rpSelfEntry');
+  await p.waitForFunction(()=>document.getElementById('rpSelfAttendanceMessage').textContent.includes('Flexible GPS estimate accepted'),{},{timeout:30000});
+  const actual=(await a.third.req('')).record;assert.equal(actual.status,'Present');assert.match(actual.note,/Flexible GPS entry/);
+  clock('2026-12-31T09:10:00Z');
+  const dc=(await a.third.req('/challenge','POST',{phase:'departure',location:near196})).challenge;
+  const end=await a.third.req('/scan','POST',{phase:'departure',location:near196,frames,challenge:dc,model});assert.match(end.record.note,/Flexible GPS entry.*Flexible GPS departure/);assert(end.record.departure_at);
+  console.log('PASS actual Android 196m distance/200m accuracy with 200m radius, automatic entry and departure, record explicitly notes flexible GPS');
+
+
 
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
