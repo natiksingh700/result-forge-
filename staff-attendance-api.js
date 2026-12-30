@@ -268,7 +268,7 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
     WHERE p.user_email=$1 AND p.id=$2 AND NOT p.archived`,[email,id,date])).rows[0];
   if(!row)throw fail('Staff member is no longer active.',401);
   const record=row.record?shifts.decorate(row.record,now):null,config=await campus(c,email),mode=await attendanceMode(c,email);
-  return {today:date,name:row.name,staffCode:row.staff_code,attendanceEnabled:mode.attendance_enabled,enrolled:row.enrolled,configured:!!config,record,cutoffClosed:cutoff.closed(now,row.rules),entryAllowed:mode.attendance_enabled&&!!config&&row.enrolled&&!record?.status&&!cutoff.closed(now,row.rules),departureAllowed:mode.attendance_enabled&&!!config&&row.enrolled&&record?.status==='Present'&&!!record.entry_at&&!record.departure_at&&!record.day_override};
+  return {today:date,name:row.name,staffCode:row.staff_code,attendanceEnabled:mode.attendance_enabled,enrolled:row.enrolled,configured:!!config,locationAccuracyLimit:config?location.accuracyLimit(location.validateConfig(config)):null,record,cutoffClosed:cutoff.closed(now,row.rules),entryAllowed:mode.attendance_enabled&&!!config&&row.enrolled&&!record?.status&&!cutoff.closed(now,row.rules),departureAllowed:mode.attendance_enabled&&!!config&&row.enrolled&&record?.status==='Present'&&!!record.entry_at&&!record.departure_at&&!record.day_override};
  };
  app.locals.staffSelfAttendance=async(i,operation,body={})=>{
   if(i.role!=='staff')throw fail('Staff access required.',403);

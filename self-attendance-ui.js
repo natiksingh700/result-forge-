@@ -1,11 +1,11 @@
 (() => {
 'use strict';
 const $=id=>document.getElementById(id),model='human-3.3.6-faceres';
-let api=null,enabled=false,active=false,current=null,stream=null,engine=null,loadPromise=null,epoch=0,busy=false;
+let api=null,enabled=false,active=false,current=null,stream=null,engine=null,loadPromise=null,epoch=0,busy=false,cancelLocation=null;
 const time=v=>v?new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',minute:'2-digit'}).format(new Date(v)):'—';
 function message(value,error=false){const n=$('rpSelfAttendanceMessage');n.textContent=value;n.classList.toggle('rf-self-error',error);}
 function controls(){const ready=enabled&&active&&!busy&&!!current;const allow=ready&&(current.entryAllowed||current.departureAllowed);$('rpSelfStart').disabled=!allow||!!stream;$('rpSelfEntry').disabled=!allow||!stream||!current.entryAllowed;$('rpSelfDeparture').disabled=!allow||!stream||!current.departureAllowed;$('rpSelfStop').disabled=!stream&&!busy;$('rpSelfRefresh').disabled=!enabled||busy;}
-function stop(){epoch++;stream?.getTracks().forEach(t=>t.stop());stream=null;const video=$('rpSelfVideo');video.srcObject=null;video.hidden=true;busy=false;controls();}
+function stop(){epoch++;cancelLocation?.();stream?.getTracks().forEach(t=>t.stop());stream=null;const video=$('rpSelfVideo');video.srcObject=null;video.hidden=true;busy=false;controls();}
 function render(s){current=s;if(s.attendanceEnabled===false&&stream)stop();const rec=s.record;$('rpSelfState').textContent=s.today+' · '+(rec?.day_result||rec?.status||'Not marked');$('rpSelfEntryTime').textContent=time(rec?.entry_at);$('rpSelfDepartureTime').textContent=time(rec?.departure_at);if(s.attendanceEnabled===false)message('Staff attendance has been switched OFF by your school administrator. Previous attendance is unchanged.',true);else if(!s.configured)message('School location is not configured. Ask your school administrator.',true);else if(!s.enrolled)message('Face enrollment is missing. Ask your school administrator to enroll your face with consent.',true);else if(!s.entryAllowed&&!s.departureAllowed)message(rec?.departure_at?'Today’s attendance is complete.':(s.cutoffClosed&&!rec?'Entry cutoff passed. Contact your school administrator.':'No attendance action is currently available.'));else message(stream?'Camera ready. Select Entry or Departure.':'Start the camera at your school. Precise location and two live face frames are required.');controls();}
 async function refresh(){if(!active||!enabled||!api||busy)return;const token=epoch;try{const r=await api('/self-attendance');if(token===epoch&&enabled&&active)render(r);}catch(e){if(token===epoch){current=null;message(e.message,true);controls();}}}
 function close(){active=false;stop();current=null;message('');$('rpSelfState').textContent='Loading today’s attendance…';$('rpSelfEntryTime').textContent=$('rpSelfDepartureTime').textContent='—';controls();}
@@ -18,9 +18,37 @@ function configure(on,fn,show){
 async function modelScript(){if(window.Human)return;await new Promise((ok,no)=>{const s=document.createElement('script');s.src='/attendance-model/human.js';s.onload=ok;s.onerror=()=>{s.remove();no(Error('Could not load the school’s face model. Retry when connected.'));};document.head.append(s);});}
 async function createEngine(backend){await modelScript();const h=new window.Human.Human({backend,modelBasePath:'/attendance-model/',cacheModels:true,async:false,skipAllowed:false,filter:{enabled:true,autoBrightness:true},gesture:{enabled:false},face:{enabled:true,detector:{maxDetected:3,minConfidence:0.6,rotation:true},mesh:{enabled:true},iris:{enabled:false},attention:{enabled:false},emotion:{enabled:false},description:{enabled:true},antispoof:{enabled:true},liveness:{enabled:true}},body:{enabled:false},hand:{enabled:false},object:{enabled:false},segmentation:{enabled:false}});await h.init();await h.load();return h;}
 async function getEngine(){if(engine)return engine;if(!loadPromise)loadPromise=(async()=>{message('Loading live-face model…');try{engine=await createEngine('webgl');}catch{engine=await createEngine('cpu');}return engine;})().catch(()=>{loadPromise=null;engine=null;throw Error('Face recognition could not start. Check camera/browser compatibility or ask the school administrator.');});return loadPromise;}
+// A cold GPS fix may be coarse. Wait for a fresh sufficiently accurate
+// reading instead of rejecting the first one; never relax the server fence.
 function liveLocation(){return new Promise((resolve,reject)=>{
- if(!navigator.geolocation){reject(Error('Precise location is unavailable. Update the Android app or open your school portal in Chrome.'));return;}
- navigator.geolocation.getCurrentPosition(p=>resolve({latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,timestamp:p.timestamp}),e=>reject(Error(e.code===1?'Location permission denied. Allow precise location in device settings; if the app does not support location, use your school portal in Chrome.':'Could not get a fresh location. Turn on device location, move within the school and try again.')),{enableHighAccuracy:true,maximumAge:0,timeout:20000});
+ const geo=navigator.geolocation;
+ if(!geo){reject(Error('Precise location is unavailable. Update the Android app or open your school portal in Chrome.'));return;}
+ const limit=Number.isFinite(current?.locationAccuracyLimit)&&current.locationAccuracyLimit>0?Math.min(50,current.locationAccuracyLimit):50;
+ let watch=null,finished=false,best=Infinity;
+ const finish=(error,position)=>{
+  if(finished)return;finished=true;clearTimeout(deadline);
+  if(watch!==null)geo.clearWatch(watch);
+  if(cancelLocation===cancel)cancelLocation=null;
+  if(error)reject(Error(error));else resolve(position);
+ };
+ const cancel=()=>finish('Location check cancelled.');
+ const deadline=setTimeout(()=>finish(best<Infinity?'GPS accuracy is '+Math.ceil(best)+' m; '+limit+' m or better is required. Enable precise location and Google Location Accuracy, move near a window or outdoors at school and retry.':'Could not get a fresh GPS location. Turn on device Location and Google Location Accuracy, then retry in an open area at school.'),35000);
+ cancelLocation=cancel;
+ try{
+  watch=geo.watchPosition(p=>{
+   if(finished)return;
+   const {latitude,longitude,accuracy}=p.coords||{},timestamp=p.timestamp,now=Date.now();
+   if(!Number.isFinite(latitude)||Math.abs(latitude)>90||!Number.isFinite(longitude)||Math.abs(longitude)>180||!Number.isFinite(accuracy)||accuracy<=0||!Number.isFinite(timestamp)||timestamp<now-60000||timestamp>now+10000)return;
+   best=Math.min(best,accuracy);
+   if(accuracy<=limit){finish(null,{latitude,longitude,accuracy,timestamp});return;}
+   message('GPS accuracy: '+Math.ceil(accuracy)+' m. Waiting for '+limit+' m or better…');
+  },e=>{
+   if(finished)return;
+   if(e.code===1){finish('Location permission denied. Allow precise location in Android app settings or Chrome site settings, then retry.');return;}
+   message('Waiting for a fresh GPS fix. Keep Location on and move near a window or outside at school…');
+  },{enableHighAccuracy:true,maximumAge:0,timeout:12000});
+  if(finished&&watch!==null)geo.clearWatch(watch);
+ }catch(e){finish('Location could not start. Check device and website Location permission, then retry.');}
 });}
 const activeToken=t=>t===epoch&&active&&enabled;
 async function start(){if(busy||!enabled||!active||!current||(!current.entryAllowed&&!current.departureAllowed))return;busy=true;controls();const token=epoch;
