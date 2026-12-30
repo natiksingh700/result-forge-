@@ -374,6 +374,9 @@
     <div class="staffActions"><button type="button" id="staffCampusMapOpen" class="btn-primary">Select school on map</button><button type="button" id="staffUseLocation" class="btn-secondary">Use my current school location</button></div>
     <div id="staffCampusMapPanel" class="staffPanel" hidden>
       <strong>Choose campus centre and attendance radius</strong><p class="staffHint">Pan or zoom the map, then tap the school building. The coloured circle is the approved attendance area.</p>
+      <label>Search school or address <input id="staffCampusSearch" type="search" maxlength="120" autocomplete="off" placeholder="School name, village, city or address"></label>
+      <div class="staffActions"><button type="button" id="staffCampusSearchBtn" class="btn-primary">Search location</button><button type="button" id="staffCampusSearchGoogle" class="btn-secondary">Search in Google Maps</button></div>
+      <p id="staffCampusSearchStatus" class="staffHint" role="status"></p><div id="staffCampusSearchResults" class="staffPanel" hidden aria-label="Location search results"></div>
       <div id="staffCampusMap" aria-label="School location map" style="height:340px;min-height:260px;border-radius:12px;overflow:hidden;background:var(--panel,#eaf2ff)"></div>
       <p id="staffCampusMapStatus" class="staffHint" role="status"></p>
       <label>Attendance radius <output id="staffCampusRadiusOutput">100 m</output><input id="staffCampusRadiusSlider" type="range" min="25" max="500" step="1" value="100"></label>
@@ -1668,7 +1671,7 @@
     <script src="profit-loss.js?v=6"></script>
     <script src="transfer-preview.js?v=1"></script><script src="transfer-tools.js?v=1.33"></script>
     <script src="gate-pass.js?v=2"></script>
-    <script src="staff-attendance.js?v=32"></script>
+    <script src="staff-attendance.js?v=33"></script>
     <script src="transfer-certificate.js?v=6"></script>
     <script src="school.js?v=4"></script>
     <script src="payment-settings.js?v=4"></script>
