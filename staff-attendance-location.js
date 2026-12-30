@@ -17,6 +17,16 @@ function checkLocation(config,p,now=Date.now()){
  if(metres+p.accuracy>c.radius)throw Object.assign(fail('You are outside or near the school boundary: distance '+Math.round(metres)+' m, GPS accuracy '+Math.ceil(p.accuracy)+' m, approved radius '+c.radius+' m. Move toward the school centre or ask the administrator to check the saved campus pin and radius.',403),{code:'ATTENDANCE_LOCATION_RETRY'});
  return true;
 }
+// An uncertain reading may only create a request for supervised review. A
+// clearly outside reading or stale/missing/implausible position never qualifies.
+function checkReviewLocation(config,p,now=Date.now()){
+ const c=validateSetup(config);
+ if(!validPoint(p)||!Number.isFinite(p.accuracy)||p.accuracy<=0||p.accuracy>500||!Number.isFinite(p.timestamp)||p.timestamp<now-60000||p.timestamp>now+10000)throw fail('A recent GPS reading within 500 m accuracy is required for a review request.',422);
+ const metres=distance(c,p);
+ if(metres-p.accuracy>c.radius)throw fail('Your GPS reading is clearly outside the school area. Contact the administrator for supervised manual attendance.',403);
+ if(p.accuracy<=accuracyLimit(c)&&metres+p.accuracy<=c.radius)throw fail('Your location is precise enough. Mark attendance normally.',409);
+ return true;
+}
 // Challenge binds a recent on-site check to this authenticated staff session,
 // school, punch phase and the approved campus coordinates. It carries no
 // readable coordinates. Successful replay is idempotent at the attendance row.
@@ -34,4 +44,4 @@ function challenges(secret){
   }
  };
 }
-module.exports={validateConfig,validateSetup,sameCoordinates,distance,accuracyLimit,checkLocation,challenges};
+module.exports={validateConfig,validateSetup,sameCoordinates,distance,accuracyLimit,checkLocation,checkReviewLocation,challenges};

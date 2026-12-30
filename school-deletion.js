@@ -25,7 +25,7 @@ END $$;
 // Explicit dependency order. Never delete owner credentials or any unscoped
 // table. The schema inventory must match before permanent deletion is allowed.
 const order=[
- 'portal_result_ptm','portal_exam_marks','rf_fee_reminder_jobs','rf_fee_reminder_consents','rf_fee_reminder_settings','fee_ledger_payments','staff_attendance_days','staff_attendance_faces','students','staff_attendance_people','staff_directory_categories','school_supply_issues','school_supply_stock','school_supply_stock_removals',
+ 'portal_result_ptm','portal_exam_marks','rf_fee_reminder_jobs','rf_fee_reminder_consents','rf_fee_reminder_settings','fee_ledger_payments','staff_attendance_review_requests','staff_attendance_days','staff_attendance_faces','students','staff_attendance_people','staff_directory_categories','school_supply_issues','school_supply_stock','school_supply_stock_removals',
  'portal_staff_password_runs','portal_sessions','portal_credentials','portal_roll_numbers',
  'portal_assignments','portal_class_teachers','portal_daily_reports','portal_notices','portal_homework','portal_homework_batches','portal_school_config','portal_student_attendance',
  'student_session_history','student_session_profiles','fee_ledger_month_discounts','fee_ledger_years','regular_class_late_fee_rules','regular_late_fee_rules',

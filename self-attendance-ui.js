@@ -5,10 +5,13 @@ let api=null,enabled=false,active=false,current=null,stream=null,engine=null,loa
 const time=v=>v?new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',minute:'2-digit'}).format(new Date(v)):'—';
 function message(value,error=false){const n=$('rpSelfAttendanceMessage');n.textContent=value;n.classList.toggle('rf-self-error',error);}
 function controls(){const ready=enabled&&active&&!busy&&!!current;const allow=ready&&(current.entryAllowed||current.departureAllowed);$('rpSelfStart').disabled=!allow||!!stream;$('rpSelfEntry').disabled=!allow||!stream||!current.entryAllowed;$('rpSelfDeparture').disabled=!allow||!stream||!current.departureAllowed;$('rpSelfStop').disabled=!stream&&!busy;$('rpSelfRefresh').disabled=!enabled||busy;}
-function stop(){epoch++;cancelLocation?.();stream?.getTracks().forEach(t=>t.stop());stream=null;const video=$('rpSelfVideo');video.srcObject=null;video.hidden=true;busy=false;controls();}
-function render(s){current=s;if(s.attendanceEnabled===false&&stream)stop();const rec=s.record;$('rpSelfState').textContent=s.today+' · '+(rec?.day_result||rec?.status||'Not marked');$('rpSelfEntryTime').textContent=time(rec?.entry_at);$('rpSelfDepartureTime').textContent=time(rec?.departure_at);if(s.attendanceEnabled===false)message('Staff attendance has been switched OFF by your school administrator. Previous attendance is unchanged.',true);else if(s.locationNeedsCorrection)message('School location needs correction. Ask your school administrator to save the correct school map pin.',true);else if(!s.configured)message('School location is not configured. Ask your school administrator.',true);else if(!s.enrolled)message('Face enrollment is missing. Ask your school administrator to enroll your face with consent.',true);else if(!s.entryAllowed&&!s.departureAllowed)message(rec?.departure_at?'Today’s attendance is complete.':(s.cutoffClosed&&!rec?'Entry cutoff passed. Contact your school administrator.':'No attendance action is currently available.'));else message(stream?'Camera ready. Select Entry or Departure.':'Start the camera at your school. Precise location and two live face frames are required.');controls();}
+function stop(){epoch++;cancelLocation?.();$('rpSelfReview').hidden=true;$('rpSelfReview').onclick=null;stream?.getTracks().forEach(t=>t.stop());stream=null;const video=$('rpSelfVideo');video.srcObject=null;video.hidden=true;busy=false;controls();}
+function render(s){current=s;
+ const reviews=Array.isArray(s.reviews)?s.reviews:[];
+ $('rpSelfReviewStatus').textContent=reviews.map(r=>(r.phase==='entry'?'Entry':'Departure')+' request: '+(r.status==='pending'?'Awaiting school admin approval (not marked yet)':r.status==='superseded'?'Attendance recorded normally':r.status.charAt(0).toUpperCase()+r.status.slice(1))).join(' · ');
+if(s.attendanceEnabled===false&&stream)stop();const rec=s.record;$('rpSelfState').textContent=s.today+' · '+(rec?.day_result||rec?.status||'Not marked');$('rpSelfEntryTime').textContent=time(rec?.entry_at);$('rpSelfDepartureTime').textContent=time(rec?.departure_at);if(s.attendanceEnabled===false)message('Staff attendance has been switched OFF by your school administrator. Previous attendance is unchanged.',true);else if(s.locationNeedsCorrection)message('School location needs correction. Ask your school administrator to save the correct school map pin.',true);else if(!s.configured)message('School location is not configured. Ask your school administrator.',true);else if(!s.enrolled)message('Face enrollment is missing. Ask your school administrator to enroll your face with consent.',true);else if(!s.entryAllowed&&!s.departureAllowed)message(rec?.departure_at?'Today’s attendance is complete.':(s.cutoffClosed&&!rec?'Entry cutoff passed. Contact your school administrator.':'No attendance action is currently available.'));else message(stream?'Camera ready. Select Entry or Departure.':'Start the camera at your school. Precise location and two live face frames are required.');controls();}
 async function refresh(){if(!active||!enabled||!api||busy)return;const token=epoch;try{const r=await api('/self-attendance');if(token===epoch&&enabled&&active)render(r);}catch(e){if(token===epoch){current=null;message(e.message,true);controls();}}}
-function close(){active=false;stop();current=null;message('');$('rpSelfState').textContent='Loading today’s attendance…';$('rpSelfEntryTime').textContent=$('rpSelfDepartureTime').textContent='—';controls();}
+function close(){active=false;stop();current=null;message('');$('rpSelfReviewStatus').textContent='';$('rpSelfState').textContent='Loading today’s attendance…';$('rpSelfEntryTime').textContent=$('rpSelfDepartureTime').textContent='—';controls();}
 function open(){if(!enabled)return;if(!active){active=true;controls();refresh();}else if(!stream&&!busy)refresh();}
 function configure(on,fn,show){
  api=fn;enabled=!!on;$('rpSelfAttendance').hidden=!enabled;
@@ -20,13 +23,15 @@ async function createEngine(backend){await modelScript();const h=new window.Huma
 async function getEngine(){if(engine)return engine;if(!loadPromise)loadPromise=(async()=>{message('Loading live-face model…');try{engine=await createEngine('webgl');}catch{engine=await createEngine('cpu');}return engine;})().catch(()=>{loadPromise=null;engine=null;throw Error('Face recognition could not start. Check camera/browser compatibility or ask the school administrator.');});return loadPromise;}
 // A cold GPS fix may be coarse. Wait for a fresh sufficiently accurate
 // reading instead of rejecting the first one; never relax the server fence.
-function liveLocation(validate){return new Promise((resolve,reject)=>{
+function liveLocation(validate,phase){return new Promise((resolve,reject)=>{
  const geo=window.RFAndroidLocation?.available()?window.RFAndroidLocation:navigator.geolocation;
  if(!geo){reject(Error('Precise location is unavailable. Update the Android app or open your school portal in Chrome.'));return;}
  const limit=Number.isFinite(current?.locationAccuracyLimit)&&current.locationAccuracyLimit>0?Math.min(50,current.locationAccuracyLimit):50;
- let watch=null,finished=false,best=Infinity,pending=false,expired=false,lastAttempt=0,lastLocationError='';
+ let watch=null,finished=false,best=Infinity,pending=false,expired=false,lastAttempt=0,lastLocationError='',lastSample=null;
+ const reviewButton=$('rpSelfReview'),canReview=phase&&!current?.reviews?.some(r=>r.phase===phase);
+ const offerReview=sample=>{if(!canReview||sample.accuracy>500)return;lastSample=sample;reviewButton.hidden=false;reviewButton.onclick=()=>{if(finished||pending||Date.now()-lastSample.timestamp>60000)return;finish(null,{reviewLocation:lastSample});};};
  const finish=(error,result)=>{
-  if(finished)return;finished=true;clearTimeout(deadline);
+  if(finished)return;finished=true;clearTimeout(deadline);reviewButton.hidden=true;reviewButton.onclick=null;
   if(watch!==null)geo.clearWatch(watch);
   if(cancelLocation===cancel)cancelLocation=null;
   if(error)reject(Error(error));else resolve(result);
@@ -41,16 +46,16 @@ function liveLocation(validate){return new Promise((resolve,reject)=>{
    const {latitude,longitude,accuracy}=p.coords||{},timestamp=p.timestamp,now=Date.now();
    if(!Number.isFinite(latitude)||Math.abs(latitude)>90||!Number.isFinite(longitude)||Math.abs(longitude)>180||!Number.isFinite(accuracy)||accuracy<=0||!Number.isFinite(timestamp)||timestamp<now-60000||timestamp>now+10000)return;
    best=Math.min(best,accuracy);
-   if(accuracy>limit){if(!pending)message(lastLocationError||'GPS accuracy: '+Math.ceil(accuracy)+' m. Waiting for '+limit+' m or better…');return;}
+   if(accuracy>limit){if(!pending){offerReview({latitude,longitude,accuracy,timestamp});message(lastLocationError||'GPS accuracy: '+Math.ceil(accuracy)+' m. Waiting for '+limit+' m or better…'+(!reviewButton.hidden?' If you are at school, you can request admin approval.':''));}return;}
    if(pending||now-lastAttempt<1000)return;
-   pending=true;lastAttempt=now;
+   pending=true;reviewButton.hidden=true;lastAttempt=now;
    try{
     const result=await validate({latitude,longitude,accuracy,timestamp});
     if(!finished)finish(null,result);
    }catch(e){
     if(finished)return;
     if(e.code!=='ATTENDANCE_LOCATION_RETRY'){finish(e.message||'Attendance could not be verified. Refresh status and retry.');return;}
-    lastLocationError=e.message;
+    lastLocationError=e.message;offerReview({latitude,longitude,accuracy,timestamp});
     if(expired){finish(timeoutError());return;}
     message(lastLocationError+' Checking for a better reading…');
    }finally{pending=false;}
@@ -85,12 +90,24 @@ async function scanFrame(t){
 }
 async function scan(phase){if(busy||!stream||!current?.[phase+'Allowed']||!active||!enabled)return;busy=true;controls();const token=epoch;
  try{
-  message('Checking your current school location…');const {challenge}=await liveLocation(location=>api('/self-attendance/challenge','POST',{phase,location}));if(!activeToken(token))return;
+  message('Checking your current school location…');
+  let first=await liveLocation(location=>api('/self-attendance/challenge','POST',{phase,location}),phase),review=!!first.reviewLocation;
+  if(!activeToken(token))return;
+  if(review)first=await api('/self-attendance/challenge','POST',{phase,review:true,location:first.reviewLocation});
+  const {challenge}=first;if(!activeToken(token))return;
   const frames=[];let lastError;
   for(let attempt=0;attempt<3&&frames.length<2;attempt++){try{const face=await scanFrame(token);if(!activeToken(token))return;frames.push(face);message('Live face '+frames.length+' of 2 verified…');}catch(e){if(!activeToken(token))return;lastError=e;}}
   if(frames.length<2)throw lastError||Error('Could not capture two clear live faces.');
-  message('Confirming precise location and saving attendance…');const result=await liveLocation(location=>api('/self-attendance/scan','POST',{phase,location,frames,challenge,model}));if(!activeToken(token))return;
-  stop();render(result.selfAttendance);message((phase==='entry'?'Entry':'Departure')+(result.already?' already marked':' marked successfully')+' · '+time(result.recordedAt)+'. Your school register has been updated.');
+  let result;
+  if(review){message('Sending face-checked request for school admin approval…');result=await api('/self-attendance/scan','POST',{phase,review:true,frames,challenge,model});}
+  else{
+   message('Confirming precise location and saving attendance…');result=await liveLocation(location=>api('/self-attendance/scan','POST',{phase,location,frames,challenge,model}),phase);
+   if(result.reviewLocation){if(!activeToken(token))return;const pending=await api('/self-attendance/challenge','POST',{phase,review:true,location:result.reviewLocation});if(!activeToken(token))return;result=await api('/self-attendance/scan','POST',{phase,review:true,frames,challenge:pending.challenge,model});}
+  }
+  if(!activeToken(token))return;
+  stop();render(result.selfAttendance);
+  if(result.reviewRequested)message('Request sent. Your attendance is not marked until the school administrator verifies you in person and approves.');
+  else message((phase==='entry'?'Entry':'Departure')+(result.already?' already marked':' marked successfully')+' · '+time(result.recordedAt)+'. Your school register has been updated.');
  }catch(e){if(activeToken(token)){stop();message(e.message||'Attendance could not be marked. Try again.',true);}}
  finally{if(activeToken(token)){busy=false;controls();}}
 }
