@@ -154,7 +154,15 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
  const audit=(c,req,action,id,summary)=>writeAuditEvent(req,{category:'staff-attendance',entityType:'staff_attendance',action,entityId:id,summary},c);
  const fast=(method,path,handler)=>app[method]('/api/staff-attendance'+path,requireAuth,async(req,res)=>{res.set('Cache-Control','no-store');try{await dbReady;const email=req.user.email;if(method!=='get'&&email==='demo@school.com')throw fail('Shared demo is read-only for staff attendance. Use your private school account to enroll a consenting staff member.',403);res.json(await handler(email,req));}catch(e){if(require('./staff-quota').isQuotaError(e))return res.status(409).json({error:e.message});if(e.code==='23505')return res.status(409).json({error:'That staff code is already in use.'});if(!e.status)console.error('Staff attendance error:',e.code||e.message);res.status(e.status||500).json({error:e.status?e.message:'Unable to complete staff attendance request.'});}});
  // Public place search, authenticated admin only; no location changes.
- fast('post','/location-search',async(email,req)=>({results:await require('./campus-search').searchCampus(req.body?.query)}));
+ fast('post','/location-search',async(email,req)=>{
+  const {cleanQuery,savedCampusMatch,searchCampus}=require('./campus-search'),query=cleanQuery(req.body?.query);
+  const school=(await pool.query(`SELECT s.school_name,s.school_address,b.display_name,r.school_location
+   FROM users u LEFT JOIN user_settings s ON s.email=u.email
+   LEFT JOIN rf_school_branding b ON b.user_email=u.email AND b.enabled
+   LEFT JOIN staff_attendance_rules r ON r.user_email=u.email WHERE u.email=$1`,[email])).rows[0];
+  const saved=savedCampusMatch(query,school);
+  return {results:saved?[saved]:await searchCampus(query)};
+ });
  const mutate=async(email,action,id,payload)=>{const result=(await pool.query('SELECT rf_staff_mutation($1,$2,$3,$4::jsonb) AS result',[email,action,id||'',JSON.stringify({...payload,_now:cutoff.clock().toISOString()})])).rows[0].result;if(result.error)throw fail(result.error,result.status);return result;};
  // A single, consistent snapshot rather than two reads inside a client-side transaction.
  fast('get','',async(email,req)=>{const now=cutoff.clock(),day=cutoff.today(now),date=req.query.date||day;await app.locals.portalEnsureExistingStaff?.(email);if(!validDate(date))throw fail('Choose a valid attendance date.');const month=date.slice(0,7)+'-01';const row=(await pool.query('SELECT rf_staff_snapshot($1,$2::date,$3::timestamptz) AS result',[email,month,now.toISOString()])).rows[0].result;return {today:day,date,schoolLocation:await campus(pool,email),...row,records:row.records.map(r=>shifts.decorate(r,now)),todayRecords:row.todayRecords.map(r=>shifts.decorate(r,now)),cutoffClosed:cutoff.closed(now,row.schedule),cutoffAt:cutoff.cutoffAt(now,row.schedule).toISOString(),closingAt:shifts.at(day,row.schedule.closing).toISOString(),serverNow:now.toISOString(),demo:email==='demo@school.com'};});

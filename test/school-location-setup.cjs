@@ -66,8 +66,16 @@ async function createSchool(){
   await admin.waitForSelector('#staffCampusMap svg path');
   // Search is explicit and selecting a match only edits the map draft.
   let searchCalls=0;
+  // A saved school result is read from the authenticated school's settings.
+  const {Pool}=require('pg'),pool=new Pool({connectionString:process.env.DATABASE_URL});
+  try{
+   await pool.query('INSERT INTO user_settings(email,school_name) VALUES($1,$2) ON CONFLICT(email) DO UPDATE SET school_name=excluded.school_name',[a.email,'QA Tagore Academy']);
+   const own=await call('staff-attendance/location-search','POST',{query:'QA Tagore Academy'},a.auth);
+   assert.equal(own.j.results[0].source,'saved-school');assert.equal(own.j.results[0].longitude,77.7428321);
+  }finally{await pool.end();}
   await ctx.route('**/api/staff-attendance/location-search',async r=>{
    const query=r.request().postDataJSON().query;searchCalls++;
+   if(query==='Failing provider')return r.fulfill({status:503,json:{error:'Map provider is temporarily unavailable. Use Search in Google Maps, then paste the school coordinates into this search box, or retry.'}});
    return r.fulfill({json:{results:query==='Unknown school'?[]:[
     {title:'QA school campus',address:'Mathura, India',latitude:27.3401717,longitude:77.7428321,precise:true},
     {title:'QA village',address:'Mathura, India',latitude:27.34,longitude:77.74,precise:false}
@@ -80,6 +88,12 @@ async function createSchool(){
   assert.equal((await call('staff-attendance','GET',undefined,a.auth)).j.schoolLocation.radius,200);
   await admin.fill('#staffCampusSearch','Unknown school');await admin.click('#staffCampusSearchBtn');await admin.waitForFunction(()=>document.querySelector('#staffCampusSearchStatus').textContent.includes('No matching places'));
   assert.equal(searchCalls,3);
+  await admin.fill('#staffCampusSearch','Failing provider');await admin.click('#staffCampusSearchBtn');
+  await admin.waitForFunction(()=>document.querySelector('#staffCampusSearchStatus').textContent.includes('temporarily unavailable'));
+  await admin.fill('#staffCampusSearch','27.3401717, 77.7428321');await admin.click('#staffCampusSearchBtn');
+  assert.equal(searchCalls,4);assert(await admin.locator('#staffCampusUsePin').isEnabled());
+  assert.match(await admin.locator('#staffCampusSearchStatus').innerText(),/Coordinates located/);
+
   console.log('PASS explicit map search, locality vs school result, no match, draft only');
 
   // Tap a different pin on the map and move the visual radius slider.

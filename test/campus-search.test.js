@@ -19,3 +19,28 @@ test('campus geocoder errors fail closed and identical concurrent requests share
  const search=createSearch({fetchImpl:async()=>{calls++;return new Promise(resolve=>{done=resolve;});}});
  const a=search('QA campus'),b=search('qa CAMPUS');await assert.rejects(search('different campus'),{status:429});done({ok:false});await assert.rejects(a,{status:503});await assert.rejects(b,{status:503});assert.equal(calls,1);
 });
+test('saved school match is specific, validates stored campus and never matches a generic locality',()=>{
+ const {savedCampusMatch}=require('../campus-search');
+ const school={display_name:'S. Tagore Academy Public School',school_name:'Tagore Academy',school_address:'Mahuvan Farah Mathura',school_location:{latitude:27.34,longitude:77.72,radius:100}};
+ assert.equal(savedCampusMatch('S TAGORE ACADEMY PUBLIC SCHOOL Mahuvan',school).source,'saved-school');
+ assert.equal(savedCampusMatch('Tagore Academy',school).longitude,77.72);
+ assert.equal(savedCampusMatch('Farah Mathura',school),null);
+ assert.equal(savedCampusMatch('Other Public School',school),null);
+ assert.equal(savedCampusMatch('Tagore Academy',{...school,school_location:{latitude:27.34,longitude:27.34,radius:100}}),null);
+ assert.equal(savedCampusMatch('Tagore Academy',{...school,school_location:null}),null);
+});
+test('transient upstream status retries once within global request quota, but explicit refusal never retries',async()=>{
+ let clock=10000,calls=0;
+ const search=createSearch({now:()=>clock,sleep:async ms=>{clock+=ms},warn:()=>{},fetchImpl:async()=> ++calls===1?{ok:false,status:503}:{ok:true,json:async()=>({features:[point('Farah',77.72,27.34)]})}});
+ assert.equal((await search('Farah Mathura'))[0].title,'Farah');assert.equal(calls,2);
+ clock+=2000;await search('second place');clock+=2000;await search('third place');clock+=2000;await assert.rejects(search('fourth place'),{status:429});
+ let denial=0;const refused=createSearch({warn:()=>{},fetchImpl:async()=>{denial++;return {ok:false,status:429}}});
+ await assert.rejects(refused('locality'),{status:503});assert.equal(denial,1);
+});
+test('temporary provider failure uses recent cached results but never invents new results',async()=>{
+ let clock=10000,broken=false;
+ const search=createSearch({now:()=>clock,sleep:async ms=>{clock+=ms},warn:()=>{},fetchImpl:async()=>broken?{ok:false,status:503}:{ok:true,json:async()=>({features:[point('Farah',77.72,27.34)]})}});
+ const first=await search('Farah Mathura');
+ clock+=86400001;broken=true;assert.deepEqual(await search('Farah Mathura'),first);
+ clock+=2000;await assert.rejects(search('Unknown place'),{status:503});
+});
