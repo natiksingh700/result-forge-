@@ -9,7 +9,7 @@ function stop(){epoch++;cancelLocation?.();$('rpSelfReview').hidden=true;$('rpSe
 function render(s){current=s;
  const reviews=Array.isArray(s.reviews)?s.reviews:[];
  $('rpSelfReviewStatus').textContent=reviews.map(r=>(r.phase==='entry'?'Entry':'Departure')+' request: '+(r.status==='pending'?'Awaiting school admin approval (not marked yet)':r.status==='superseded'?'Attendance recorded normally':r.status.charAt(0).toUpperCase()+r.status.slice(1))).join(' · ');
-if(s.attendanceEnabled===false&&stream)stop();const rec=s.record;$('rpSelfState').textContent=s.today+' · '+(rec?.day_result||rec?.status||'Not marked');$('rpSelfEntryTime').textContent=time(rec?.entry_at);$('rpSelfDepartureTime').textContent=time(rec?.departure_at);if(s.attendanceEnabled===false)message('Staff attendance has been switched OFF by your school administrator. Previous attendance is unchanged.',true);else if(s.locationNeedsCorrection)message('School location needs correction. Ask your school administrator to save the correct school map pin.',true);else if(!s.configured)message('School location is not configured. Ask your school administrator.',true);else if(!s.enrolled)message('Face enrollment is missing. Ask your school administrator to enroll your face with consent.',true);else if(!s.entryAllowed&&!s.departureAllowed)message(rec?.departure_at?'Today’s attendance is complete.':(s.cutoffClosed&&!rec?'Entry cutoff passed. Contact your school administrator.':'No attendance action is currently available.'));else message(stream?'Camera ready. Select Entry or Departure.':'Start the camera at your school. Precise location and two live face frames are required.');controls();}
+if(s.attendanceEnabled===false&&stream)stop();const rec=s.record;$('rpSelfState').textContent=s.today+' · '+(rec?.day_result||rec?.status||'Not marked');$('rpSelfEntryTime').textContent=time(rec?.entry_at);$('rpSelfDepartureTime').textContent=time(rec?.departure_at);if(s.attendanceEnabled===false)message('Staff attendance has been switched OFF by your school administrator. Previous attendance is unchanged.',true);else if(s.locationNeedsCorrection)message('School location needs correction. Ask your school administrator to save the correct school map pin.',true);else if(!s.configured)message('School location is not configured. Ask your school administrator.',true);else if(!s.enrolled)message('Face enrollment is missing. Ask your school administrator to enroll your face with consent.',true);else if(!s.entryAllowed&&!s.departureAllowed)message(rec?.departure_at?'Today’s attendance is complete.':(s.cutoffClosed&&!rec?'Entry cutoff passed. Contact your school administrator.':'No attendance action is currently available.'));else message(stream?'Camera ready. Select Entry or Departure.':'Start the camera at your school. GPS must place your estimated location area inside the approved campus; two live face frames are required.');controls();}
 async function refresh(){if(!active||!enabled||!api||busy)return;const token=epoch;try{const r=await api('/self-attendance');if(token===epoch&&enabled&&active)render(r);}catch(e){if(token===epoch){current=null;message(e.message,true);controls();}}}
 function close(){active=false;stop();current=null;message('');$('rpSelfReviewStatus').textContent='';$('rpSelfState').textContent='Loading today’s attendance…';$('rpSelfEntryTime').textContent=$('rpSelfDepartureTime').textContent='—';controls();}
 function open(){if(!enabled)return;if(!active){active=true;controls();refresh();}else if(!stream&&!busy)refresh();}
@@ -26,7 +26,7 @@ async function getEngine(){if(engine)return engine;if(!loadPromise)loadPromise=(
 function liveLocation(validate,phase){return new Promise((resolve,reject)=>{
  const geo=window.RFAndroidLocation?.available()?window.RFAndroidLocation:navigator.geolocation;
  if(!geo){reject(Error('Precise location is unavailable. Update the Android app or open your school portal in Chrome.'));return;}
- const limit=Number.isFinite(current?.locationAccuracyLimit)&&current.locationAccuracyLimit>0?Math.min(50,current.locationAccuracyLimit):50;
+ const limit=Number.isFinite(current?.locationAccuracyLimit)&&current.locationAccuracyLimit>0?Math.min(500,current.locationAccuracyLimit):50;
  let watch=null,finished=false,best=Infinity,pending=false,expired=false,lastAttempt=0,lastLocationError='',lastSample=null;
  const reviewButton=$('rpSelfReview'),canReview=phase&&!current?.reviews?.some(r=>r.phase===phase);
  const offerReview=sample=>{if(!canReview||sample.accuracy>500)return;lastSample=sample;reviewButton.hidden=false;reviewButton.onclick=()=>{if(finished||pending||Date.now()-lastSample.timestamp>60000)return;finish(null,{reviewLocation:lastSample});};};
@@ -37,7 +37,7 @@ function liveLocation(validate,phase){return new Promise((resolve,reject)=>{
   if(error)reject(Error(error));else resolve(result);
  };
  const cancel=()=>finish('Location check cancelled.');
- const timeoutError=()=>lastLocationError||(best<Infinity?'GPS accuracy is '+Math.ceil(best)+' m; '+limit+' m or better is required. Enable precise location and Google Location Accuracy, move near a window or outdoors at school and retry.':'Could not get a fresh GPS location. Turn on device Location and Google Location Accuracy, then retry in an open area at school.');
+ const timeoutError=()=>lastLocationError||(best<Infinity?'GPS accuracy is '+Math.ceil(best)+' m; your estimated location area must fit within the '+limit+' m campus radius. Enable precise location and Google Location Accuracy, move near a window or outdoors at school and retry.':'Could not get a fresh GPS location. Turn on device Location and Google Location Accuracy, then retry in an open area at school.');
  const deadline=setTimeout(()=>{expired=true;if(!pending)finish(timeoutError());},45000);
  cancelLocation=cancel;
  try{
@@ -46,7 +46,7 @@ function liveLocation(validate,phase){return new Promise((resolve,reject)=>{
    const {latitude,longitude,accuracy}=p.coords||{},timestamp=p.timestamp,now=Date.now();
    if(!Number.isFinite(latitude)||Math.abs(latitude)>90||!Number.isFinite(longitude)||Math.abs(longitude)>180||!Number.isFinite(accuracy)||accuracy<=0||!Number.isFinite(timestamp)||timestamp<now-60000||timestamp>now+10000)return;
    best=Math.min(best,accuracy);
-   if(accuracy>limit){if(!pending){offerReview({latitude,longitude,accuracy,timestamp});message(lastLocationError||'GPS accuracy: '+Math.ceil(accuracy)+' m. Waiting for '+limit+' m or better…'+(!reviewButton.hidden?' If you are at school, you can request admin approval.':''));}return;}
+   if(accuracy>limit){if(!pending){offerReview({latitude,longitude,accuracy,timestamp});message(lastLocationError||'GPS accuracy: '+Math.ceil(accuracy)+' m. Waiting for '+limit+' m or better (campus radius)…'+(!reviewButton.hidden?' If you are at school, you can request admin approval.':''));}return;}
    if(pending||now-lastAttempt<1000)return;
    pending=true;reviewButton.hidden=true;lastAttempt=now;
    try{
@@ -101,7 +101,7 @@ async function scan(phase){if(busy||!stream||!current?.[phase+'Allowed']||!activ
   let result;
   if(review){message('Sending face-checked request for school admin approval…');result=await api('/self-attendance/scan','POST',{phase,review:true,frames,challenge,model});}
   else{
-   message('Confirming precise location and saving attendance…');result=await liveLocation(location=>api('/self-attendance/scan','POST',{phase,location,frames,challenge,model}),phase);
+   message('Confirming school location and saving attendance…');result=await liveLocation(location=>api('/self-attendance/scan','POST',{phase,location,frames,challenge,model}),phase);
    if(result.reviewLocation){if(!activeToken(token))return;const pending=await api('/self-attendance/challenge','POST',{phase,review:true,location:result.reviewLocation});if(!activeToken(token))return;result=await api('/self-attendance/scan','POST',{phase,review:true,frames,challenge:pending.challenge,model});}
   }
   if(!activeToken(token))return;

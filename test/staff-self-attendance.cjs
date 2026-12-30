@@ -20,9 +20,9 @@ const frames=(v=embedding)=>[{embedding:v,real:.9,live:.9},{embedding:v,real:.9,
  await t.req('/challenge','POST',{phase:'entry',location:pos()},409);
  await a.req('staff-attendance/location','PUT',{latitude:27.17,longitude:78.03,radius:100});
  await b.req('staff-attendance/location','PUT',{latitude:25,longitude:75,radius:100});
- assert(!(await t.req('')).schoolLocation);assert.equal((await t.req('')).entryAllowed,true);assert.equal((await t.req('')).locationAccuracyLimit,50);
+ assert(!(await t.req('')).schoolLocation);assert.equal((await t.req('')).entryAllowed,true);assert.equal((await t.req('')).locationAccuracyLimit,100);
  await t.req('/challenge','POST',{phase:'entry',location:pos(0,0)},403);
- await t.req('/challenge','POST',{phase:'entry',location:pos(27.17,78.03,70)},422);
+ await t.req('/challenge','POST',{phase:'entry',location:pos(27.17,78.03,101)},422);
  await t.req('/challenge','POST',{phase:'entry',location:pos(27.17,78.03,10,Date.now()-90000)},422);
  await t.req('/challenge','POST',{phase:'entry',location:pos(),staffId:d.id},400);
  await b.teacher.req('/challenge','POST',{phase:'entry',location:pos()},403);
