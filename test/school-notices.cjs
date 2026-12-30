@@ -49,6 +49,10 @@ async function makeSchool(label){
    assert.equal(await p.locator('#rpSchoolNoticeList img').count(),0);
    assert((await p.locator('#rpSchoolNoticeList').textContent()).includes('<img src=x onerror=alert(1)>'));
    assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+   const animations=await p.evaluate(()=>[document.querySelector('#rpSchoolNotices'),...document.querySelectorAll('#rpSchoolNoticeList article')].map(e=>{const s=getComputedStyle(e,'::after');return [s.animationName,s.animationIterationCount,s.animationDuration];}));
+   assert(animations.length>=3&&animations.every(a=>a[0]==='rf-active-notice-blink'&&a[1]==='infinite'&&a[2]==='2.4s'));
+   await p.emulateMedia({reducedMotion:'reduce'});assert.equal(await p.locator('#rpSchoolNotices').evaluate(e=>getComputedStyle(e,'::after').animationName),'none');await p.emulateMedia({reducedMotion:'no-preference'});
+
   }
   await staff.locator('#rpAppNav [data-view=homework]').click();assert(await staff.locator('#rpSchoolNotices').isHidden());await staff.locator('#rpAppNav [data-view=home]').click();assert(await staff.locator('#rpSchoolNotices').isVisible());
   await staff.evaluate(()=>document.documentElement.dataset.theme='dark');await staff.waitForTimeout(500);await staff.screenshot({path:'/tmp/notices-staff-mobile.png'});
