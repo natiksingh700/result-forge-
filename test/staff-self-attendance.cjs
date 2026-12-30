@@ -20,7 +20,7 @@ const frames=(v=embedding)=>[{embedding:v,real:.9,live:.9},{embedding:v,real:.9,
  await t.req('/challenge','POST',{phase:'entry',location:pos()},409);
  await a.req('staff-attendance/location','PUT',{latitude:27.17,longitude:78.03,radius:100});
  await b.req('staff-attendance/location','PUT',{latitude:25,longitude:75,radius:100});
- assert(!(await t.req('')).schoolLocation);assert.equal((await t.req('')).entryAllowed,true);
+ assert(!(await t.req('')).schoolLocation);assert.equal((await t.req('')).entryAllowed,true);assert.equal((await t.req('')).locationAccuracyLimit,50);
  await t.req('/challenge','POST',{phase:'entry',location:pos(0,0)},403);
  await t.req('/challenge','POST',{phase:'entry',location:pos(27.17,78.03,70)},422);
  await t.req('/challenge','POST',{phase:'entry',location:pos(27.17,78.03,10,Date.now()-90000)},422);
@@ -56,15 +56,26 @@ const frames=(v=embedding)=>[{embedding:v,real:.9,live:.9},{embedding:v,real:.9,
   await admin.click('#navStaffAttendanceBtn');await admin.waitForFunction(()=>document.getElementById('staffDate').max==='2026-12-29');await admin.evaluate(()=>document.getElementById('staffToday').click());await admin.waitForFunction(()=>!!document.querySelector('#staffList').textContent.includes('QA Teacher'));await admin.locator('#staffDailyDetails summary').click();
   for(const [category,name] of [['teacher','QA Teacher'],['driver','QA Driver'],['peon','QA Peon'],['other','QA Clerk']]){await admin.locator('#staffCategoryTabs [data-category='+category+']').click();assert.equal(await admin.locator('#staffList tr').count(),1);assert.match(await admin.locator('#staffList').innerText(),new RegExp(name));}
   await admin.locator('#staffCategoryTabs [data-category=all]').click();assert.equal(await admin.locator('#staffList tr').count(),4);
-  const c=await browser.newContext({viewport:{width:390,height:844},userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.1',geolocation:{latitude:27.17,longitude:78.03,accuracy:8},permissions:['camera','geolocation']});await c.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
+  const c=await browser.newContext({viewport:{width:390,height:844},userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.1',geolocation:{latitude:27.17,longitude:78.03,accuracy:150},permissions:['camera','geolocation']});await c.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
   await c.addInitScript(()=>{window.Human={Human:class{constructor(config){this.config=config;}async init(){}async load(){}async detect(){return {face:[{embedding:Array(1024).fill(.5),real:.9,live:.9,box:[0,0,300,300]}]};}}};});
   const p=await c.newPage();await p.goto(base+'role-portal.html?role=staff');await p.fill('[name=rollNumber]',d.roll_number);await p.fill('#rpPassword',d.personal);await p.click('#rpLoginForm button[type=submit]');await p.waitForSelector('#rpAppNav');await p.locator('#rpAppNav [data-view=selfAttendance]').click();try{await p.waitForFunction(()=>!document.getElementById('rpSelfStart').disabled);}catch(e){console.log(await p.locator('#rpSelfAttendance').innerText());throw e;}assert(await p.locator('#rpSelfAttendance').isVisible());
   assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));await p.click('#rpSelfStart');await p.waitForFunction(()=>!document.getElementById('rpSelfEntry').disabled);
-  await p.click('#rpSelfEntry');await p.waitForFunction(()=>document.getElementById('rpSelfAttendanceMessage').textContent.includes('marked successfully'),{},{timeout:30000});
+  let challengeRequests=0;
+  p.on('request',r=>{if(r.url().endsWith('/self-attendance/challenge'))challengeRequests++;});
+  await p.click('#rpSelfEntry');await p.waitForFunction(()=>document.getElementById('rpSelfAttendanceMessage').textContent.includes('150 m'));
+  assert.equal(challengeRequests,0);
+  await p.click('#rpSelfStop');await p.waitForFunction(()=>document.getElementById('rpSelfAttendanceMessage').textContent.includes('Camera stopped'));
+  assert.equal(challengeRequests,0);assert(!(await d.req('')).record);
+  await p.click('#rpSelfStart');await p.waitForFunction(()=>!document.getElementById('rpSelfEntry').disabled);
+  await p.click('#rpSelfEntry');await p.waitForFunction(()=>document.getElementById('rpSelfAttendanceMessage').textContent.includes('150 m'));
+  assert.equal(challengeRequests,0);
+  await c.setGeolocation({latitude:27.17,longitude:78.03,accuracy:8});
+  await p.waitForFunction(()=>document.getElementById('rpSelfAttendanceMessage').textContent.includes('marked successfully'),{},{timeout:30000});
+  assert.equal(challengeRequests,1);
   const live=await a.req('staff-attendance');assert(live.todayRecords.find(r=>r.staff_id===d.id)?.entry_at);
   await admin.bringToFront();await admin.locator('#staffCategoryTabs [data-category=driver]').click();try{await admin.waitForFunction(()=>document.querySelector('#staffList').textContent.includes('Awaiting departure'),{},{timeout:25000});}catch(e){console.log(await admin.locator('#staffList').innerText(),await admin.locator('#staffDate').inputValue());throw e;}
   assert.equal(await admin.locator('#staffList tr').count(),1);
-  console.log('PASS Android-UA browser: actual login, own attendance tab, camera + precise geolocation + two-frame mock model, same admin register automatic refresh, all role categories, mobile overflow check.');
+  console.log('PASS Android-UA browser: actual login, own attendance tab, camera + coarse GPS rejection, cancellation and automatic precise GPS recovery + two-frame mock model, same admin register automatic refresh, all role categories, mobile overflow check.');
  }finally{await browser.close();}
  }
 })().catch(e=>{console.error(e);process.exitCode=1;});
