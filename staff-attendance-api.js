@@ -43,11 +43,15 @@ function matchFrames(reference,frames){
  for(let i=0;i<candidates.length;i++)for(let j=i+1;j<candidates.length;j++)if(similarity(candidates[i],candidates[j])>=0.65)return true;
  return false;
 }
-function scanFrames(body){
+// Self-attendance still requires two mutually consistent enrolled-face
+// matches. Accept positive real/live model scores, with longer capture in the
+// staff UI. The supervised single-frame/admin path retains its original floor.
+function scanFrames(body,{selfAttendance=false}={}){
+ const minimum=selfAttendance?0.50:0.65;
  if(body?.model!==MODEL)throw fail('Unsupported face model. Reload the page.');
  const frames=body.frames===undefined?[body]:body.frames;
- if(!Array.isArray(frames)||(body.frames!==undefined&&frames.length<2)||frames.length>4||!frames.length)throw fail('Capture at least two live face frames. Please try again.');
- return frames.map(f=>{if(typeof f?.real!=='number'||typeof f?.live!=='number'||!Number.isFinite(f.real)||!Number.isFinite(f.live)||f.real<0.65||f.live<0.65||f.real>1||f.live>1)throw fail('Live face check was inconclusive. Try again or use supervised manual attendance.');return vector(f.embedding);});
+ if(!Array.isArray(frames)||((selfAttendance||body.frames!==undefined)&&frames.length<2)||frames.length>4||!frames.length)throw fail('Capture at least two live face frames. Please try again.');
+ return frames.map(f=>{if(typeof f?.real!=='number'||typeof f?.live!=='number'||!Number.isFinite(f.real)||!Number.isFinite(f.live)||f.real<minimum||f.live<minimum||f.real>1||f.live>1)throw fail('Live face check was inconclusive. Try again or use supervised manual attendance.');return vector(f.embedding);});
 }
 function cipherFor(secret){const key=crypto.createHmac('sha256',secret).update('ResultForge staff biometric v1').digest();return {
  seal(value,aad){const iv=crypto.randomBytes(12),c=crypto.createCipheriv('aes-256-gcm',key,iv);c.setAAD(Buffer.from(aad));const data=Buffer.concat([c.update(JSON.stringify(value),'utf8'),c.final()]);return Buffer.concat([iv,c.getAuthTag(),data]).toString('base64');},
@@ -252,7 +256,7 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
    if(+scanTime<Date.parse(existing.entry_at))throw fail('Departure cannot be earlier than entry.',409);
   }
   if(!p.encrypted_data)throw fail('Face enrollment is missing.');
-  const frames=scanFrames(body||{});let ref;try{ref=crypt.open(p.encrypted_data,email+':'+p.id);}catch{throw fail('Face enrollment cannot be read. Re-enroll with staff consent.',409);}if(ref.model!==MODEL||!matchFrames(ref.embedding,frames))throw fail('Face did not match the selected staff member. Try again in good light. If this is the same person, update their reference photo using the camera.',422);
+  const frames=scanFrames(body||{},options);let ref;try{ref=crypt.open(p.encrypted_data,email+':'+p.id);}catch{throw fail('Face enrollment cannot be read. Re-enroll with staff consent.',409);}if(ref.model!==MODEL||!matchFrames(ref.embedding,frames))throw fail('Face did not match the selected staff member. Try again in good light. If this is the same person, update their reference photo using the camera.',422);
   if(body.review===true)return {faceChecked:true};
   const gpsNote=options.flexibleUncertainty?'Flexible GPS '+phase+': estimated point inside approved radius; location uncertainty crosses boundary.':'';
   const record=phase==='entry'
@@ -322,17 +326,18 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
    if(review){
     const existing=(await c.query('SELECT status FROM staff_attendance_review_requests WHERE user_email=$1 AND staff_id=$2 AND attendance_date=$3 AND phase=$4',[email,id,date,phase])).rows[0];
     if(existing)return {reviewRequested:true,already:true,selfAttendance:await getSelfStatus(c,email,id)};
-    const result=await recordScan(c,email,id,{...body,review:true},()=>{});
+    const result=await recordScan(c,email,id,{...body,review:true},()=>{},{selfAttendance:true});
     if(!result.faceChecked)throw fail('Attendance is already recorded. Refresh status.',409);
     const stamp=cutoff.clock().toISOString();
     await c.query('INSERT INTO staff_attendance_review_requests(user_email,staff_id,attendance_date,phase,requested_at,generation) VALUES($1,$2,$3,$4,$5,$6)',[email,id,date,phase,stamp,mode.attendance_generation]);
     await c.query('INSERT INTO audit_events(user_email,actor_email,category,action,entity_type,entity_id,summary) VALUES($1,$2,$3,$4,$5,$6,$7)',[email,'staff-portal:'+id,'staff-attendance','added','staff_attendance',id,'GPS uncertain: '+phase+' requested for admin review · '+date]);
     return {reviewRequested:true,recordedAt:stamp,selfAttendance:await getSelfStatus(c,email,id)};
    }
+   const lowerLiveConfidence=body.frames.some(f=>f?.real<0.65||f?.live<0.65);
    const flexibleUncertainty=config.verificationMode==='flexible'&&location.distance(config,body.location)+body.location.accuracy>config.radius;
    const result=await recordScan(c,email,id,{...body,review:false},(action,staffId,summary)=>c.query(
      'INSERT INTO audit_events(user_email,actor_email,category,action,entity_type,entity_id,summary) VALUES($1,$2,$3,$4,$5,$6,$7)',
-     [email,'staff-portal:'+id,'staff-attendance',action,'staff_attendance',staffId,summary+(flexibleUncertainty?' · Flexible GPS: estimated point inside approved radius; uncertainty crosses boundary':' · Staff self-attendance (reported GPS area inside radius)')]),{flexibleUncertainty});
+     [email,'staff-portal:'+id,'staff-attendance',action,'staff_attendance',staffId,summary+(flexibleUncertainty?' · Flexible GPS: estimated point inside approved radius; uncertainty crosses boundary':' · Staff self-attendance (reported GPS area inside radius)')+(lowerLiveConfidence?' · Two matching live frames, reduced live-check confidence':'')]),{flexibleUncertainty,selfAttendance:true});
    return {...result,flexibleUncertainty,selfAttendance:await getSelfStatus(c,email,id)};
   });
  };
