@@ -100,15 +100,15 @@ async function scan(phase){if(busy||!stream||!current?.[phase+'Allowed']||!activ
   const {challenge}=first;if(!activeToken(token))return;
   const frames=[];let lastError;const started=Date.now();
   message('Hold your face in the camera. Capturing automatically…');
-  for(let attempt=0;attempt<8&&frames.length<2&&Date.now()-started<30000;attempt++){
-   try{const face=await scanFrame(token);if(!activeToken(token))return;frames.push(face);message('Face captured '+frames.length+' of 2…');}
+  for(let attempt=0;attempt<12&&frames.length<4&&Date.now()-started<35000;attempt++){
+   try{const face=await scanFrame(token);if(!activeToken(token))return;frames.push(face);message('Face captured · '+frames.length+' of 4… Keep looking at the camera naturally.');}
    catch(e){if(!activeToken(token))return;lastError=e;message('Adjusting face capture… '+e.message);}
   }
   if(frames.length<2)throw lastError||Error('Could not capture two clear live frames. Try again.');
   let result;
   if(review){message('Sending face-checked request for school admin approval…');result=await api('/self-attendance/scan','POST',{phase,review:true,frames,challenge,model});}
   else{
-   message('Confirming school location and saving attendance…');result=await liveLocation(location=>api('/self-attendance/scan','POST',{phase,location,frames,challenge,model}),phase);
+   message('Matching the captured face with your saved staff photo…');result=await liveLocation(location=>api('/self-attendance/scan','POST',{phase,location,frames,challenge,model}),phase);
    if(result.reviewLocation){if(!activeToken(token))return;const pending=await api('/self-attendance/challenge','POST',{phase,review:true,location:result.reviewLocation});if(!activeToken(token))return;result=await api('/self-attendance/scan','POST',{phase,review:true,frames,challenge:pending.challenge,model});}
   }
   if(!activeToken(token))return;

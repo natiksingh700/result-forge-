@@ -15,3 +15,14 @@ test('self attendance accepts two positive moderate live checks without weakenin
  assert.throws(()=>scanFrames({...body,frames:[f(ref)]},{selfAttendance:true}),/two live/);
  assert.throws(()=>scanFrames({model:body.model,...f(ref)},{selfAttendance:true}),/two live/);
 });
+test('self attendance may use three consistent moderate reference matches, never two weak or a mixed wrong face',()=>{
+ const {matchFrames,matchSelfFrames,similarity}=require('../staff-attendance-api'),ref=Array(1024).fill(.5);
+ const a=Array(1024).fill(.80),b=Array(1024).fill(.805),c=Array(1024).fill(.81),wrong=Array(1024).fill(40);
+ assert(similarity(ref,a)>=.53&&similarity(ref,a)<.55);
+ assert(similarity(ref,c)>=.50&&similarity(ref,c)<.53);
+ assert(!matchFrames(ref,[a,b,c]));assert(matchSelfFrames(ref,[a,b,c]));
+ assert(!matchSelfFrames(ref,[a,b]));assert(!matchSelfFrames(ref,[a,b,wrong]));
+ assert(!matchSelfFrames(ref,[b,b,b]));assert(!matchSelfFrames(ref,[wrong,wrong,wrong,wrong]));
+ assert(!matchSelfFrames(ref,[a,b,Array(1024).fill(.19)]),'inconsistent third view must not pass');
+ assert(matchSelfFrames(ref,[wrong,wrong,ref,ref]),'later two good frames can rescue failed early frames');
+});
