@@ -28,3 +28,18 @@ test('self attendance accepts one 0.50 reference match only with a consistent se
  assert(!matchSelfFrames(ref,[a,Array(1024).fill(.19)]),'inconsistent two views must not pass');
  assert(matchSelfFrames(ref,[wrong,wrong,ref,ref]),'later two good frames can rescue failed early frames');
 });
+
+test('mirrored live alternatives can rescue a reference without counting as additional captures',()=>{
+ const {matchSelfFrames,scanFrames,scanAlternates}=require('../staff-attendance-api');
+ const ref=Array(1024).fill(.5),noMatch=Array(1024).fill(.83),match=Array(1024).fill(.81),wrong=Array(1024).fill(40);
+ const f=(embedding,alternate)=>({embedding,real:.52,live:.57,...(alternate?{alternate:{embedding:alternate,real:.52,live:.57}}:{})});
+ const body={model:'human-3.3.6-faceres',frames:[f(noMatch,match),f(noMatch,noMatch)]};
+ const frames=scanFrames(body,{selfAttendance:true}),alts=scanAlternates(body,frames,{selfAttendance:true});
+ assert(!matchSelfFrames(ref,frames));assert(matchSelfFrames(ref,frames,alts));
+ assert(!matchSelfFrames(ref,[wrong],[match]),'two alternatives of one image are not two live captures');
+ assert(!matchSelfFrames(ref,[wrong,wrong],[match,wrong]),'different face must not pass');
+ assert(!matchSelfFrames(ref,[noMatch,noMatch],[noMatch,noMatch]),'no reference match must not pass');
+ assert.deepEqual(scanAlternates(null,frames),[],'admin cannot use alternate templates');
+ assert.throws(()=>scanAlternates({frames:[{alternate:{embedding:match,real:.49,live:.57}},{ }]},frames,{selfAttendance:true}),/live verification/);
+ assert.throws(()=>scanAlternates({frames:[{alternate:{embedding:Array(128).fill(1),real:.52,live:.57}},{ }]},frames,{selfAttendance:true}),/incompatible/);
+});
