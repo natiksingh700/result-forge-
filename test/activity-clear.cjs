@@ -20,12 +20,15 @@ async function create(){const email=randomUUID()+'@example.invalid',pass=randomU
  const browser=await chromium.launch({executablePath:process.env.CHROME,args:[...(await import('@sparticuz/chromium')).default.args,'--no-sandbox']});
  try{
  const ctx=await browser.newContext({viewport:{width:1366,height:900}});await ctx.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());const p=await ctx.newPage();p.setDefaultTimeout(20000);const errors=[];p.on('pageerror',e=>errors.push(e.message));
- let approve=false;const confirmations=[];p.on('dialog',d=>{confirmations.push(d.message());return d.type()==='confirm'&&!approve?d.dismiss():d.accept();});
- await p.goto(base);await p.fill('#loginEmail',email);await p.fill('#loginPassword',pass);await p.click('#loginForm [type=submit]');await p.waitForSelector('#newStudent');await p.click('#navShowActivityHistoryBtn');await p.waitForSelector('#auditClearHistory:enabled');
+ const deletes=[];p.on('request',r=>{if(r.method()==='DELETE'&&r.url().endsWith('/api/audit-events'))deletes.push(r.url());});
+ await p.goto(base);await p.fill('#loginEmail',email);await p.fill('#loginPassword',pass);await p.click('#loginForm [type=submit]');await p.waitForSelector('#newStudent');await p.click('#navShowActivityHistoryBtn');await p.waitForSelector('#auditRefresh:enabled');
  const ledger=await api('fee-ledger/'+id+'?compact=1'),report=await api('money-report'),roster=await api('students');
- const visibleBeforeCancel=(await api('audit-events?hideSettings=1')).total;await p.click('#auditClearHistory');assert.equal((await api('audit-events?hideSettings=1')).total,visibleBeforeCancel);
- approve=true;
- const response=p.waitForResponse(r=>r.request().method()==='DELETE'&&r.url().endsWith('/api/audit-events'));await p.click('#auditClearHistory');assert.equal((await response).status(),200);await p.waitForFunction(()=>activityHistoryView.textContent.includes('0 changes')&&document.querySelector('#auditClearHistory')&&!auditClearHistory.disabled);
+ assert.equal(await p.locator('#auditClearHistory').count(),0);
+ assert.equal(await p.getByRole('button',{name:/clear.*history/i}).count(),0);
+ await p.click('#auditRefresh');await p.waitForSelector('#auditRefresh:enabled');assert.equal((await api('audit-events?hideSettings=1')).total,old.total);assert.deepEqual(deletes,[]);
+ // Compatibility endpoint remains tested directly against isolated data only;
+ // there is deliberately no administrator-facing button.
+ await api('audit-events','DELETE',{confirm:true});await p.click('#auditRefresh');await p.waitForFunction(()=>activityHistoryView.textContent.includes('0 changes'));
  for(const path of ['audit-events','audit-events?hideSettings=1','audit-events?category=fee','audit-events?studentId='+id])assert.equal((await api(path)).total,0,path);
  assert.deepEqual((await other.api('audit-events')).events,otherBefore.events);
  assert.deepEqual((await api('fee-ledger/'+id+'?compact=1')).payments,ledger.payments);
@@ -35,8 +38,11 @@ async function create(){const email=randomUUID()+'@example.invalid',pass=randomU
  try{const rows=(await db.query('SELECT id,entity_type FROM audit_events WHERE user_email=$1',[email])).rows;assert(rows.length>old.total);assert(rows.some(x=>x.entity_type==='activity_history_clear'));assert(old.events.every(x=>rows.some(r=>String(r.id)===String(x.id))));}finally{await db.end();}
  await p.reload();await p.waitForSelector('#newStudent');if(!await p.isVisible('#activityHistoryView'))await p.click('#navShowActivityHistoryBtn');await p.waitForFunction(()=>activityHistoryView.textContent.includes('0 changes'));
  await api('money-report','POST',entry('Fresh activity'));await p.click('#auditRefresh');await p.waitForFunction(()=>activityHistoryView.textContent.includes('1 changes'));assert.equal((await api('audit-events')).total,1);
- await p.setViewportSize({width:390,height:844});assert(await p.isVisible('#auditClearHistory'));assert(await p.locator('.audit-head').evaluate(e=>e.scrollWidth<=e.clientWidth+2));
- assert(confirmations.some(t=>t.includes('Internal audit records are retained')));assert.deepEqual(errors,[]);
- console.log('PASS actual admin clear/cancel/reload, new activity, hidden and filtered history, fee receipts/cash/roster unchanged, append-only audit retained, tenant isolation, unauthorized/demo denied, mobile control.');
+ await p.setViewportSize({width:390,height:844});assert.equal(await p.locator('#auditClearHistory').count(),0);assert(await p.locator('.audit-head').evaluate(e=>e.scrollWidth<=e.clientWidth+2));
+ assert.deepEqual(deletes,[]);assert.deepEqual(errors,[]);
+ const mobile=await browser.newContext({viewport:{width:320,height:844},userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.0.2'});await mobile.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());const q=await mobile.newPage();
+ await q.goto(base);await q.fill('#loginEmail',email);await q.fill('#loginPassword',pass);await q.click('#loginForm [type=submit]');await q.waitForSelector('#rfAppBottom');const got=q.getByRole('button',{name:'Got it',exact:true});if(await got.isVisible())await got.click();await q.getByRole('button',{name:'More tools',exact:true}).click();await q.locator('[data-rf-route=navShowActivityHistoryBtn]').click();await q.waitForSelector('#auditRefresh:enabled');assert.equal(await q.locator('#auditClearHistory').count(),0);assert((await q.locator('#activityHistoryView').innerText()).includes('1 changes'));await mobile.close();
+
+ console.log('PASS no Clear History control or browser delete requests, refresh preserves existing history; legacy isolated API, new activity, append-only audit, tenant isolation and mobile verified.');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
