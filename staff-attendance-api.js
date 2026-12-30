@@ -69,6 +69,13 @@ async function setup(c){await c.query(`
  CREATE TABLE IF NOT EXISTS staff_attendance_days (
  user_email text NOT NULL, staff_id text NOT NULL, attendance_date date NOT NULL, status text NOT NULL CHECK(status IN ('Present','Absent','Leave')), method text NOT NULL CHECK(method IN ('camera','manual')), recorded_at timestamptz NOT NULL DEFAULT now(), note text NOT NULL DEFAULT '',
  PRIMARY KEY(user_email,staff_id,attendance_date), FOREIGN KEY(user_email,staff_id) REFERENCES staff_attendance_people(user_email,id) ON DELETE RESTRICT);
+ CREATE TABLE IF NOT EXISTS staff_attendance_review_requests (
+ user_email text NOT NULL, staff_id text NOT NULL, attendance_date date NOT NULL, phase text NOT NULL CHECK(phase IN ('entry','departure')),
+ requested_at timestamptz NOT NULL, status text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected','superseded')),
+ generation integer NOT NULL, reviewed_at timestamptz,
+ PRIMARY KEY(user_email,staff_id,attendance_date,phase),
+ FOREIGN KEY(user_email,staff_id) REFERENCES staff_attendance_people(user_email,id) ON DELETE CASCADE);
+ CREATE INDEX IF NOT EXISTS staff_attendance_review_pending ON staff_attendance_review_requests(user_email,attendance_date) WHERE status='pending';
  CREATE INDEX IF NOT EXISTS staff_attendance_by_date ON staff_attendance_days(user_email,attendance_date);
 `);await cutoff.setup(c);await c.query(`
  ALTER TABLE staff_attendance_rules ADD COLUMN IF NOT EXISTS school_location jsonb;
@@ -165,7 +172,7 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
  });
  const mutate=async(email,action,id,payload)=>{const result=(await pool.query('SELECT rf_staff_mutation($1,$2,$3,$4::jsonb) AS result',[email,action,id||'',JSON.stringify({...payload,_now:cutoff.clock().toISOString()})])).rows[0].result;if(result.error)throw fail(result.error,result.status);return result;};
  // A single, consistent snapshot rather than two reads inside a client-side transaction.
- fast('get','',async(email,req)=>{const now=cutoff.clock(),day=cutoff.today(now),date=req.query.date||day;await app.locals.portalEnsureExistingStaff?.(email);if(!validDate(date))throw fail('Choose a valid attendance date.');const month=date.slice(0,7)+'-01';const row=(await pool.query('SELECT rf_staff_snapshot($1,$2::date,$3::timestamptz) AS result',[email,month,now.toISOString()])).rows[0].result;return {today:day,date,schoolLocation:await campus(pool,email),...row,records:row.records.map(r=>shifts.decorate(r,now)),todayRecords:row.todayRecords.map(r=>shifts.decorate(r,now)),cutoffClosed:cutoff.closed(now,row.schedule),cutoffAt:cutoff.cutoffAt(now,row.schedule).toISOString(),closingAt:shifts.at(day,row.schedule.closing).toISOString(),serverNow:now.toISOString(),demo:email==='demo@school.com'};});
+ fast('get','',async(email,req)=>{const now=cutoff.clock(),day=cutoff.today(now),date=req.query.date||day;await app.locals.portalEnsureExistingStaff?.(email);if(!validDate(date))throw fail('Choose a valid attendance date.');const month=date.slice(0,7)+'-01';const row=(await pool.query('SELECT rf_staff_snapshot($1,$2::date,$3::timestamptz) AS result',[email,month,now.toISOString()])).rows[0].result;const pending=(await pool.query(`SELECT q.staff_id,q.attendance_date::text AS date,q.phase,q.requested_at,p.name,p.staff_code FROM staff_attendance_review_requests q JOIN staff_attendance_people p ON p.user_email=q.user_email AND p.id=q.staff_id WHERE q.user_email=$1 AND q.status='pending' ORDER BY q.requested_at LIMIT 200`,[email])).rows;return {today:day,date,pendingReviews:pending,schoolLocation:await campus(pool,email),...row,records:row.records.map(r=>shifts.decorate(r,now)),todayRecords:row.todayRecords.map(r=>shifts.decorate(r,now)),cutoffClosed:cutoff.closed(now,row.schedule),cutoffAt:cutoff.cutoffAt(now,row.schedule).toISOString(),closingAt:shifts.at(day,row.schedule.closing).toISOString(),serverNow:now.toISOString(),demo:email==='demo@school.com'};});
  // Per-school switch, persisted and serialized with the same attendance lock.
  // A fresh challenge is required even after OFF/ON on the same date.
  const attendanceMode=async(c,email)=>(await c.query('SELECT attendance_enabled,attendance_generation FROM staff_attendance_rules WHERE user_email=$1',[email])).rows[0]||{attendance_enabled:true,attendance_generation:0};
@@ -193,7 +200,7 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
   // Existing punches and finalized days keep their original rules. New settings
   // apply today only if attendance hasn't started or been finalized yet.
   await c.query('SELECT rf_staff_finalize($1,$2)',[email,now.toISOString()]);
-  const locked=(await c.query(`SELECT EXISTS(SELECT 1 FROM staff_attendance_days WHERE user_email=$1 AND attendance_date=$2) OR EXISTS(SELECT 1 FROM staff_attendance_rules WHERE user_email=$1 AND finalized_through>=$2) OR $3::timestamptz>= (($2::date+rf_staff_entry_cutoff($1,$2::date)) AT TIME ZONE 'Asia/Kolkata') AS locked`,[email,day,now.toISOString()])).rows[0].locked;
+  const locked=(await c.query(`SELECT EXISTS(SELECT 1 FROM staff_attendance_days WHERE user_email=$1 AND attendance_date=$2) OR EXISTS(SELECT 1 FROM staff_attendance_review_requests WHERE user_email=$1 AND attendance_date=$2 AND status='pending') OR EXISTS(SELECT 1 FROM staff_attendance_rules WHERE user_email=$1 AND finalized_through>=$2) OR $3::timestamptz>= (($2::date+rf_staff_entry_cutoff($1,$2::date)) AT TIME ZONE 'Asia/Kolkata') AS locked`,[email,day,now.toISOString()])).rows[0].locked;
   let effective=locked?shifts.nextDay(day):day;
   // A new earlier cutoff must not retroactively mark the current day closed.
   if(+now>=+shifts.at(day,rule.entryCutoff))effective=shifts.nextDay(day);
@@ -246,15 +253,17 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
   }
   if(!p.encrypted_data)throw fail('Face enrollment is missing.');
   const frames=scanFrames(body||{});let ref;try{ref=crypt.open(p.encrypted_data,email+':'+p.id);}catch{throw fail('Face enrollment cannot be read. Re-enroll with staff consent.',409);}if(ref.model!==MODEL||!matchFrames(ref.embedding,frames))throw fail('Face did not match the selected staff member. Try again in good light. If this is the same person, update their reference photo using the camera.',422);
+  if(body.review===true)return {faceChecked:true};
   const record=phase==='entry'
    ?(await c.query(`INSERT INTO staff_attendance_days(user_email,staff_id,attendance_date,status,method,recorded_at,entry_at,shift_rules)
      VALUES($1,$2,$3,'Present','camera',$4,$4,$5) RETURNING to_jsonb(staff_attendance_days)-'user_email' AS record`,[email,p.id,date,scanTime.toISOString(),rules])).rows[0].record
    :(await c.query(`UPDATE staff_attendance_days SET departure_at=$4,departure_method='camera' WHERE user_email=$1 AND staff_id=$2 AND attendance_date=$3 RETURNING to_jsonb(staff_attendance_days)-'user_email' AS record`,[email,p.id,date,scanTime.toISOString()])).rows[0].record;
+  await c.query("UPDATE staff_attendance_review_requests SET status='superseded',reviewed_at=$5 WHERE user_email=$1 AND staff_id=$2 AND attendance_date=$3 AND phase=$4 AND status='pending'",[email,p.id,date,phase,scanTime.toISOString()]);
   const decorated=shifts.decorate(record,scanTime);
   await onAudit(phase==='entry'?'added':'edited',p.id,'Staff '+phase+' recorded: '+p.name+' · '+date+' · '+(phase==='entry'?'Entry recorded':decorated.day_result));
   return {already:false,phase,date,recordedAt:phase==='entry'?record.entry_at:record.departure_at,record:decorated,attendanceCount:p.attendance_count+(phase==='entry'?1:0)};
  }
- route('post','/scan',async(c,email,req)=>recordScan(c,email,req.body?.staffId,req.body,(action,id,summary)=>audit(c,req,action,id,summary)));
+ route('post','/scan',async(c,email,req)=>recordScan(c,email,req.body?.staffId,{...req.body,review:false},(action,id,summary)=>audit(c,req,action,id,summary)));
  // Campus coordinates are managed only by school admin. Staff members are
  // given their own attendance status and whether a location is configured,
  // not the stored campus coordinates or anyone else's attendance.
@@ -278,7 +287,8 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
     WHERE p.user_email=$1 AND p.id=$2 AND NOT p.archived`,[email,id,date])).rows[0];
   if(!row)throw fail('Staff member is no longer active.',401);
   const record=row.record?shifts.decorate(row.record,now):null,config=await campus(c,email),mode=await attendanceMode(c,email),locationNeedsCorrection=location.sameCoordinates(config),configured=!!config&&!locationNeedsCorrection;
-  return {today:date,name:row.name,staffCode:row.staff_code,attendanceEnabled:mode.attendance_enabled,enrolled:row.enrolled,configured,locationNeedsCorrection,locationAccuracyLimit:configured?location.accuracyLimit(location.validateConfig(config)):null,record,cutoffClosed:cutoff.closed(now,row.rules),entryAllowed:mode.attendance_enabled&&configured&&row.enrolled&&!record?.status&&!cutoff.closed(now,row.rules),departureAllowed:mode.attendance_enabled&&configured&&row.enrolled&&record?.status==='Present'&&!!record.entry_at&&!record.departure_at&&!record.day_override};
+  const reviews=(await c.query('SELECT phase,status,requested_at,reviewed_at FROM staff_attendance_review_requests WHERE user_email=$1 AND staff_id=$2 AND attendance_date=$3 ORDER BY requested_at',[email,id,date])).rows;
+  return {reviews,today:date,name:row.name,staffCode:row.staff_code,attendanceEnabled:mode.attendance_enabled,enrolled:row.enrolled,configured,locationNeedsCorrection,locationAccuracyLimit:configured?location.accuracyLimit(location.validateConfig(config)):null,record,cutoffClosed:cutoff.closed(now,row.rules),entryAllowed:mode.attendance_enabled&&configured&&row.enrolled&&!record?.status&&!cutoff.closed(now,row.rules),departureAllowed:mode.attendance_enabled&&configured&&row.enrolled&&record?.status==='Present'&&!!record.entry_at&&!record.departure_at&&!record.day_override};
  };
  app.locals.staffSelfAttendance=async(i,operation,body={})=>{
   if(i.role!=='staff')throw fail('Staff access required.',403);
@@ -295,22 +305,70 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
    if(operation==='status')return getSelfStatus(c,email,id);
    if(body.staffId!==undefined||body.memberId!==undefined||body.date!==undefined)throw fail('Self attendance is available only for your own account and today.',400);
    const phase=body.phase;if(!['entry','departure'].includes(phase))throw fail('Select Entry or Departure.');
-   const mode=await requireEnabled(c,email),config=await campus(c,email);location.checkLocation(config,body.location);
-   const context=[email,id,i.tokenHash,phase,config,mode.attendance_generation];
+   const mode=await requireEnabled(c,email),config=await campus(c,email),review=body.review===true,date=cutoff.today();
+   if(review&&operation==='challenge')location.checkReviewLocation(config,body.location);
+   else if(!review)location.checkLocation(config,body.location);
+   const context=[email,id,i.tokenHash,phase,config,mode.attendance_generation,...(review?['admin-review',date]:[])];
    if(operation==='challenge'){
     const current=await getSelfStatus(c,email,id);
     if(!current[phase+'Allowed'])throw fail('This attendance action is not available. Check your enrollment, school timings and today’s attendance.',409);
+    if(review&&current.reviews.some(r=>r.phase===phase))throw fail('A review request already exists for this action. Check its status or mark normally with precise GPS.',409);
     return {challenge:challenge.issue(context)};
    }
    if(operation!=='scan')throw fail('Unsupported attendance action.');
    challenge.verify(body.challenge,context);
    if(!Array.isArray(body.frames)||body.frames.length<2)throw fail('Capture at least two live face frames.');
-   const result=await recordScan(c,email,id,body,(action,staffId,summary)=>c.query(
+   if(review){
+    const existing=(await c.query('SELECT status FROM staff_attendance_review_requests WHERE user_email=$1 AND staff_id=$2 AND attendance_date=$3 AND phase=$4',[email,id,date,phase])).rows[0];
+    if(existing)return {reviewRequested:true,already:true,selfAttendance:await getSelfStatus(c,email,id)};
+    const result=await recordScan(c,email,id,{...body,review:true},()=>{});
+    if(!result.faceChecked)throw fail('Attendance is already recorded. Refresh status.',409);
+    const stamp=cutoff.clock().toISOString();
+    await c.query('INSERT INTO staff_attendance_review_requests(user_email,staff_id,attendance_date,phase,requested_at,generation) VALUES($1,$2,$3,$4,$5,$6)',[email,id,date,phase,stamp,mode.attendance_generation]);
+    await c.query('INSERT INTO audit_events(user_email,actor_email,category,action,entity_type,entity_id,summary) VALUES($1,$2,$3,$4,$5,$6,$7)',[email,'staff-portal:'+id,'staff-attendance','added','staff_attendance',id,'GPS uncertain: '+phase+' requested for admin review · '+date]);
+    return {reviewRequested:true,recordedAt:stamp,selfAttendance:await getSelfStatus(c,email,id)};
+   }
+   const result=await recordScan(c,email,id,{...body,review:false},(action,staffId,summary)=>c.query(
      'INSERT INTO audit_events(user_email,actor_email,category,action,entity_type,entity_id,summary) VALUES($1,$2,$3,$4,$5,$6,$7)',
      [email,'staff-portal:'+id,'staff-attendance',action,'staff_attendance',staffId,summary+' · Staff self-attendance (location verified)']));
    return {...result,selfAttendance:await getSelfStatus(c,email,id)};
   });
  };
+ // Pending requests are metadata only: no staff coordinates, images or live embeddings.
+ route('post','/review',async(c,email,req)=>{
+  const {staffId,date,phase,decision,confirmPresence}=req.body||{},now=cutoff.clock();
+  if(typeof staffId!=='string'||!validDate(date)||!['entry','departure'].includes(phase)||!['approve','reject'].includes(decision))throw fail('Select a valid attendance review.');
+  const mode=await requireEnabled(c,email);
+  const row=(await c.query(`SELECT q.*,p.name,p.archived,to_jsonb(d)-'user_email' AS record
+    FROM staff_attendance_review_requests q JOIN staff_attendance_people p ON p.user_email=q.user_email AND p.id=q.staff_id
+    LEFT JOIN staff_attendance_days d ON d.user_email=q.user_email AND d.staff_id=q.staff_id AND d.attendance_date=q.attendance_date
+    WHERE q.user_email=$1 AND q.staff_id=$2 AND q.attendance_date=$3 AND q.phase=$4 FOR UPDATE OF q`,[email,staffId,date,phase])).rows[0];
+  if(!row)throw fail('Review request not found.',404);
+  if(row.status!=='pending')throw fail('This request has already been reviewed. Refresh the register.',409);
+  const finish=async status=>{await c.query('UPDATE staff_attendance_review_requests SET status=$5,reviewed_at=$6 WHERE user_email=$1 AND staff_id=$2 AND attendance_date=$3 AND phase=$4',[email,staffId,date,phase,status,now.toISOString()]);await audit(c,req,'edited',staffId,'GPS review '+status+': '+row.name+' · '+phase+' · '+date);};
+  if(decision==='reject'){
+   await finish('rejected');
+   // A rejected pending entry is no longer exempt from normal cutoff rules.
+   if(phase==='entry'){
+    await c.query('SELECT rf_staff_finalize($1,$2)',[email,now.toISOString()]);
+    await c.query('SELECT rf_staff_auto_range($1,$2::date,$2::date) WHERE $2::date<=rf_staff_due_day($1,$3::timestamptz) AND EXISTS(SELECT 1 FROM staff_attendance_workdays WHERE user_email=$1 AND work_date=$2 AND is_working)',[email,date,now.toISOString()]);
+   }
+   return {status:'rejected'};
+  }
+  if(confirmPresence!==true)throw fail('Confirm that you personally verified this staff member at the school.',400);
+  if(row.archived||row.generation!==mode.attendance_generation)throw fail('Staff or attendance settings changed. Reject the request and use supervised manual attendance.',409);
+  const old=row.record,timestamp=new Date(row.requested_at).toISOString();
+  if(phase==='entry'&&old?.status&&!(old.status==='Absent'&&old.method==='automatic'))throw fail('A recorded attendance status already exists. Reject this request or use manual correction.',409);
+  if(phase==='departure'&&(old?.status!=='Present'||!old.entry_at||old.departure_at||old.day_override||Date.parse(old.entry_at)>Date.parse(timestamp)))throw fail('Entry/departure changed. Reject this request or use manual correction.',409);
+  if(phase==='departure'){
+   const record=(await c.query(`UPDATE staff_attendance_days SET departure_at=$4,departure_method='manual' WHERE user_email=$1 AND staff_id=$2 AND attendance_date=$3 RETURNING to_jsonb(staff_attendance_days)-'user_email' AS record`,[email,staffId,date,timestamp])).rows[0].record;
+   await finish('approved');return {status:'approved',record:shifts.decorate(record,now)};
+  }
+  const payload={date,status:'Present',dayOverride:null,note:'GPS uncertain; school administrator verified presence and approved '+phase,entryAt:phase==='entry'?timestamp:null,departureAt:phase==='departure'?timestamp:null,_now:now.toISOString()};
+  const result=(await c.query('SELECT rf_staff_mutation($1,$2,$3,$4::jsonb) AS result',[email,'manual',staffId,JSON.stringify(payload)])).rows[0].result;
+  if(result.error)throw fail(result.error,result.status);
+  await finish('approved');return {...result,status:'approved',record:shifts.decorate(result.record,now)};
+ });
  fast('put','/manual',async(email,req)=>{
   const {staffId,date,status,note,entryTime,departureTime}=req.body||{},now=cutoff.clock();
   if(!validDate(date)||date>cutoff.today(now)||!['Present','Absent','Leave','Full Day','Half Day'].includes(status)||typeof note!=='string'||!note.trim()||note.length>500)throw fail('Choose a valid date, status and reason.');

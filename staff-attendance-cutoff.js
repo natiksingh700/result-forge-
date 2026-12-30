@@ -36,6 +36,7 @@ async function setup(c){await shifts.setup(c);await c.query(`
     FROM dates d JOIN staff_attendance_people p ON p.user_email=p_email
     LEFT JOIN staff_attendance_workdays w ON w.user_email=p_email AND w.work_date=d.day
     WHERE coalesce(w.is_working,extract(isodow from d.day)<>7) AND p.created_at<((d.day+rf_staff_entry_cutoff(p_email,d.day)) AT TIME ZONE 'Asia/Kolkata')
+     AND NOT EXISTS(SELECT 1 FROM staff_attendance_review_requests q WHERE q.user_email=p_email AND q.staff_id=p.id AND q.attendance_date=d.day AND q.phase='entry' AND q.status='pending')
      AND (NOT p.archived OR (p.archived_at IS NOT NULL AND p.archived_at>((d.day+rf_staff_entry_cutoff(p_email,d.day)) AT TIME ZONE 'Asia/Kolkata')))
     ON CONFLICT(user_email,staff_id,attendance_date) DO NOTHING RETURNING staff_id,attendance_date),
    logged AS (INSERT INTO audit_events(user_email,actor_email,category,action,entity_type,entity_id,summary)
