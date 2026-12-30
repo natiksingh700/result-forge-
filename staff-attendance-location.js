@@ -12,8 +12,9 @@ function checkLocation(config,p,now=Date.now()){
  const c=validateConfig(config);
  if(sameCoordinates(c))throw fail('School location needs correction. Ask your school administrator to save the actual map pin.',409);
  if(!validPoint(p)||!Number.isFinite(p.accuracy)||p.accuracy<=0||!Number.isFinite(p.timestamp)||p.timestamp<now-60000||p.timestamp>now+10000)throw fail('A fresh device location is required. Enable precise location and retry.',422);
- if(p.accuracy>accuracyLimit(c))throw fail('GPS accuracy is '+Math.ceil(p.accuracy)+' m; '+accuracyLimit(c)+' m or better is required. Move near a window or outside at school, enable precise location and retry.',422);
- if(distance(c,p)+p.accuracy>c.radius)throw fail('You are outside the approved school attendance area or too near its boundary. Move inside the school and retry.',403);
+ if(p.accuracy>accuracyLimit(c))throw Object.assign(fail('GPS accuracy is '+Math.ceil(p.accuracy)+' m; '+accuracyLimit(c)+' m or better is required. Move near a window or outside at school, enable precise location and retry.',422),{code:'ATTENDANCE_LOCATION_RETRY'});
+ const metres=distance(c,p);
+ if(metres+p.accuracy>c.radius)throw Object.assign(fail('You are outside or near the school boundary: distance '+Math.round(metres)+' m, GPS accuracy '+Math.ceil(p.accuracy)+' m, approved radius '+c.radius+' m. Move toward the school centre or ask the administrator to check the saved campus pin and radius.',403),{code:'ATTENDANCE_LOCATION_RETRY'});
  return true;
 }
 // Challenge binds a recent on-site check to this authenticated staff session,

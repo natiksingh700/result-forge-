@@ -15,7 +15,7 @@ async function createSchool(){
  const browser=await chromium.launch({executablePath:process.env.CHROME||await engine.executablePath(),args:[...engine.args,'--no-sandbox']});
  try{
  const ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.1'});
- await ctx.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
+ await ctx.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.request().url().startsWith('https://tile.openstreetmap.org/')?r.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jgL0AAAAASUVORK5CYII=','base64')}):r.abort());
  const admin=await ctx.newPage();await admin.goto(base);await admin.fill('#loginEmail',a.email);await admin.fill('#loginPassword',a.pass);await admin.click('#loginForm button[type=submit]');await admin.waitForSelector('#rfAppBottom');
   // The same admin app can capture a single school point after a coarse GPS fix.
   await admin.click('#rfAppBottom [data-group=staff]');await admin.click('[data-rf-route=navStaffRulesBtn]');await admin.waitForSelector('#staffUseLocation:enabled');
@@ -35,6 +35,22 @@ async function createSchool(){
   await admin.waitForFunction(()=>document.querySelector('#staffLocationMessage').textContent.includes('GPS stopped'));
   assert.equal(await admin.locator('#staffLocationForm [name=latitude]').inputValue(),'27.1720000','returning from location settings retries previous capture');
   console.log('PASS school GPS coarse-to-precise capture, immediate stop, permission-denied guidance, return from native settings');
+  // Admin native bridge should select the direct Android provider and stop
+  // it once the precise fix arrives (same path as staff self-attendance).
+  await admin.evaluate(()=>{
+    window.nativeMessages=[];const ch=new MessageChannel();
+    window.gpsEmit=(id,accuracy)=>ch.port1.postMessage(JSON.stringify({type:'native-location',watchId:id,position:{coords:{latitude:27.172,longitude:78.032,accuracy},timestamp:Date.now()}}));
+    ch.port1.onmessage=e=>{const j=JSON.parse(e.data);nativeMessages.push(j);ch.port1.postMessage(JSON.stringify({id:j.id,ok:true}));if(j.type==='location-start')gpsEmit(j.watchId,98);};
+    window.postMessage('resultforge-native-v2','*',[ch.port2]);
+  });
+  await admin.waitForFunction(()=>window.RFAndroidLocation.available());
+  await admin.click('#staffUseLocation');await admin.waitForFunction(()=>document.querySelector('#staffLocationMessage').textContent.includes('98 m'));
+  await admin.evaluate(()=>gpsEmit(nativeMessages.find(m=>m.type==='location-start').watchId,8));
+  await admin.waitForFunction(()=>document.querySelector('#staffLocationMessage').textContent.includes('GPS stopped'));
+  await admin.waitForFunction(()=>nativeMessages.some(m=>m.type==='location-stop'));
+  console.log('PASS native-admin GPS bridge coarse to accurate and stop');
+
+  await admin.locator('#staffLocationForm details summary').click();
   await admin.fill('#staffLocationPair','27.34017177736791, 27.34017177736791');
   await admin.click('#staffApplyLocationPair');await admin.waitForFunction(()=>document.querySelector('#staffLocationMessage').textContent.includes('two different'));
   assert.equal(await admin.locator('#staffLocationForm [name=latitude]').inputValue(),'27.1720000');
@@ -46,6 +62,20 @@ async function createSchool(){
   await call('staff-attendance/location','PUT',{latitude:27.34,longitude:27.34,radius:100},a.auth,400);
   assert.deepEqual((await call('staff-attendance','GET',undefined,a.auth)).j.schoolLocation,{latitude:27.3401717,longitude:77.7428321,radius:200});
   console.log('PASS school map pair import, identical coordinates rejected, radius preview, save and API validation');
+  await admin.click('#staffCampusMapOpen');await admin.waitForSelector('#staffCampusMap .leaflet-container, #staffCampusMap.leaflet-container');
+  await admin.waitForSelector('#staffCampusMap svg path');
+  // Tap a different pin on the map and move the visual radius slider.
+  await admin.locator('#staffCampusMap').click({position:{x:140,y:120}});
+  await admin.locator('#staffCampusRadiusSlider').fill('175');assert.match(await admin.locator('#staffCampusRadiusOutput').innerText(),/175 m/i);
+  await admin.click('#staffCampusUsePin');assert.equal(await admin.locator('#staffLocationForm [name=radius]').inputValue(),'175');
+  const lat=Number(await admin.locator('#staffLocationForm [name=latitude]').inputValue()),lon=Number(await admin.locator('#staffLocationForm [name=longitude]').inputValue());
+  assert(Math.abs(lat-27.3401717)<0.02);assert(Math.abs(lon-77.7428321)<0.02);
+  // The picker is only a local draft until the existing save is confirmed.
+  assert.equal((await call('staff-attendance','GET',undefined,a.auth)).j.schoolLocation.radius,200);
+  admin.once('dialog',d=>d.accept());await admin.locator('#staffLocationForm button[type=submit]').click();await admin.waitForFunction(()=>document.querySelector('#staffLocationMessage').textContent.includes('location saved'));
+  assert.deepEqual((await call('staff-attendance','GET',undefined,a.auth)).j.schoolLocation,{latitude:lat,longitude:lon,radius:175});
+  console.log('PASS map tap, circle radius slider, explicit save and school isolation');
+
 
  assert.equal((await call('staff-attendance','GET',undefined,b.auth)).j.schoolLocation,null);
  await admin.context().close();
