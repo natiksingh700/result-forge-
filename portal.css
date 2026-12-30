@@ -316,3 +316,19 @@ html[data-theme=dark] #rpSchoolNotices :is(h2,h3,p){color:inherit!important}
 html[data-theme=dark] #rpSchoolNotices small{color:#debf92!important}
 html[data-theme=dark] .rf-notice-badge{background:#64481e;color:#ffe3ac}
 @media(max-width:450px){.rf-notice-admin-panel,.rf-school-noticeboard{padding:13px}.rf-school-notice{padding:10px}#schoolNoticeForm button{width:100%}}
+
+/* Keep every active notice visibly blinking until the admin removes it.
+   Only the highlight changes; words never flash or become hard to read. */
+#rpSchoolNotices:not([hidden]),#rpSchoolNotices .rf-school-notice{position:relative;--rf-notice-glow:#d88919}
+#rpSchoolNotices:not([hidden])::after,#rpSchoolNotices:not([hidden]) .rf-school-notice::after{
+ content:"";position:absolute;inset:0;border:2px solid var(--rf-notice-glow);border-radius:inherit;pointer-events:none;
+ animation:rf-active-notice-blink 2.4s ease-in-out infinite;
+}
+@keyframes rf-active-notice-blink{
+ 0%,100%{opacity:.12;box-shadow:0 0 0 0 transparent}
+ 50%{opacity:1;box-shadow:0 0 0 2px color-mix(in srgb,var(--rf-notice-glow) 35%,transparent)}
+}
+html[data-theme=dark] #rpSchoolNotices,html[data-theme=dark] #rpSchoolNotices .rf-school-notice{--rf-notice-glow:#ffbf65}
+@media(prefers-reduced-motion:reduce){
+ #rpSchoolNotices:not([hidden])::after,#rpSchoolNotices:not([hidden]) .rf-school-notice::after{animation:none;opacity:1}
+}
