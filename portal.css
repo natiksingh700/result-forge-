@@ -282,3 +282,37 @@ html.rf-android-app #rpAppNav[data-tab-count="7"] button,html.rf-android-app #rp
  html[data-theme=dark] #rfPortalDialog header h2{color:var(--ink)!important;-webkit-text-fill-color:currentColor!important}
  html[data-theme=dark] #rfPortalDialogBody .rf-staff-bulk-note{color:var(--ink)!important}
 }
+
+/* Persistent notice board, directly below the signed-in member identity. */
+#schoolNoticeView{max-width:1000px;width:100%;margin:0 auto;padding:10px 0 30px}
+.rf-notice-admin-panel{background:var(--paper,#fff);color:var(--ink,#193b65);border:1px solid var(--line,#dbe7f7);border-radius:15px;padding:18px;margin-bottom:14px;min-width:0}
+.rf-notice-admin-panel h3{margin:0 0 8px}
+#schoolNoticeForm{display:grid;gap:12px}
+#schoolNoticeForm label{display:grid;gap:6px;font-weight:700;min-width:0}
+#schoolNoticeForm :is(input,textarea){width:100%;min-width:0;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line,#cddbee);border-radius:9px;background:var(--paper,#fff);color:var(--ink,#193b65);font:inherit}
+#schoolNoticeForm textarea{resize:vertical;min-height:100px}
+#schoolNoticeForm button{justify-self:start}
+#schoolNoticeStatus:empty{display:none}
+.rf-notice-header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.rf-notice-header h4{margin:0;min-width:0;overflow-wrap:anywhere}
+.rf-school-noticeboard{margin:12px 0 18px;padding:16px;border:1px solid #e8bc66;border-left:4px solid #d88919;border-radius:15px;background:#fff7e6;color:#663a08;min-width:0}
+.rf-notice-heading{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.rf-notice-heading h2{font-size:17px;margin:0;flex:1;color:inherit}
+.rf-notice-badge{font-size:10px;font-weight:800;letter-spacing:.04em;padding:4px 8px;background:#f6dba8;color:#764408;border-radius:20px}
+.rf-notice-dot{display:inline-block;width:9px;height:9px;background:#c57a18;border-radius:50%;animation:rf-notice-pulse 2.5s ease-in-out infinite}
+@keyframes rf-notice-pulse{50%{box-shadow:0 0 0 5px #c57a1822}}
+@media(prefers-reduced-motion:reduce){.rf-notice-dot{animation:none}}
+.rf-school-notice{padding:12px 14px;border:1px solid #e6d4b2;border-radius:11px;background:#fffdf8;color:#50391f;margin-top:8px;min-width:0;overflow-wrap:anywhere}
+.rf-school-notice h3{font-size:15px;color:inherit;margin:0 0 5px}
+.rf-school-notice p{white-space:pre-wrap;overflow-wrap:anywhere;margin:5px 0 8px;line-height:1.55;color:inherit}
+.rf-school-notice small{font-size:11px;color:#776047}
+#schoolNoticeView .rf-school-notice{background:var(--wash,#f4f8ff);border-color:var(--line,#dbe7f7);color:var(--ink,#193b65)}
+#schoolNoticeView .rf-school-notice small{color:var(--muted,#526881)}
+html.rf-android-app #rpDashboard:not([data-rp-view=home]) #rpSchoolNotices{display:none!important}
+html[data-theme=dark] #schoolNoticeForm :is(input,textarea){color-scheme:dark;background:var(--wash,#24334a)!important;color:var(--ink,#f1f5f9)!important}
+html[data-theme=dark] #rpSchoolNotices{background:#302819!important;border-color:#795b2e!important;color:#ffddb0!important}
+html[data-theme=dark] #rpSchoolNotices .rf-school-notice{background:#41331e!important;border-color:#765a32!important;color:#fff1d7!important}
+html[data-theme=dark] #rpSchoolNotices :is(h2,h3,p){color:inherit!important}
+html[data-theme=dark] #rpSchoolNotices small{color:#debf92!important}
+html[data-theme=dark] .rf-notice-badge{background:#64481e;color:#ffe3ac}
+@media(max-width:450px){.rf-notice-admin-panel,.rf-school-noticeboard{padding:13px}.rf-school-notice{padding:10px}#schoolNoticeForm button{width:100%}}
