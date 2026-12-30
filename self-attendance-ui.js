@@ -85,7 +85,10 @@ async function scanFrame(t){
  let h=await getEngine(),result;try{result=await h.detect(canvas);}catch(e){if(h.config.backend==='cpu')throw e;engine=await createEngine('cpu');loadPromise=Promise.resolve(engine);h=engine;result=await h.detect(canvas);}
  if(result.face?.length!==1)throw Error('Exactly one visible face is required.');
  const face=result.face[0],embedding=Array.from(face.embedding||[]);if(Array.isArray(face.box)&&Math.min(face.box[2],face.box[3])<120)throw Error('Move closer to the camera.');
- if(embedding.length<64||embedding.some(v=>!Number.isFinite(v))||!(face.real>=.65)||!(face.live>=.65))throw Error('Live face check was inconclusive. Look directly at the camera in good light.');
+ if(embedding.length<64||embedding.some(v=>!Number.isFinite(v)))throw Error('Face is not clear enough yet. Keep your face centered.');
+ // Same floor as server self-attendance; two enrolled-face matches are
+ // still independently required. Missing/negative spoof scores never pass.
+ if(!Number.isFinite(face.real)||!Number.isFinite(face.live)||face.real<.50||face.live<.50||face.real>1||face.live>1)throw Error('Live face check was inconclusive. Keep your face centered and try a little more light.');
  return {embedding,real:face.real,live:face.live};
 }
 async function scan(phase){if(busy||!stream||!current?.[phase+'Allowed']||!active||!enabled)return;busy=true;controls();const token=epoch;
@@ -95,9 +98,13 @@ async function scan(phase){if(busy||!stream||!current?.[phase+'Allowed']||!activ
   if(!activeToken(token))return;
   if(review)first=await api('/self-attendance/challenge','POST',{phase,review:true,location:first.reviewLocation});
   const {challenge}=first;if(!activeToken(token))return;
-  const frames=[];let lastError;
-  for(let attempt=0;attempt<3&&frames.length<2;attempt++){try{const face=await scanFrame(token);if(!activeToken(token))return;frames.push(face);message('Live face '+frames.length+' of 2 verified…');}catch(e){if(!activeToken(token))return;lastError=e;}}
-  if(frames.length<2)throw lastError||Error('Could not capture two clear live faces.');
+  const frames=[];let lastError;const started=Date.now();
+  message('Hold your face in the camera. Capturing automatically…');
+  for(let attempt=0;attempt<8&&frames.length<2&&Date.now()-started<30000;attempt++){
+   try{const face=await scanFrame(token);if(!activeToken(token))return;frames.push(face);message('Face captured '+frames.length+' of 2…');}
+   catch(e){if(!activeToken(token))return;lastError=e;message('Adjusting face capture… '+e.message);}
+  }
+  if(frames.length<2)throw lastError||Error('Could not capture two clear live frames. Try again.');
   let result;
   if(review){message('Sending face-checked request for school admin approval…');result=await api('/self-attendance/scan','POST',{phase,review:true,frames,challenge,model});}
   else{
