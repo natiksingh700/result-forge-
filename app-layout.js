@@ -57,6 +57,7 @@
    ['navClassHomeworkBtn','Class homework','Submitted and pending class subjects','doc']
   ]},
   more:{title:'More',icon:'more',description:'School account, documents and settings',items:[
+   ['navNoticeBoardBtn','Notice Board','Post school announcements','doc'],
    ['navShowActivityHistoryBtn','History & activity','Review edits and recorded events','history'],
    ['tcOpen','Transfer certificate','Create and print TCs','doc'],
    ['gateOpen','Gate pass','Create and print passes','doc'],
@@ -137,7 +138,7 @@
   addToolSearch();
   hub.append(node('h2','rf-app-section-title','Quick actions'));
   const quick=node('div','rf-app-quick');
-  for(const [id,label,desc,ico] of [['newStudent','Add student','Admissions','plus'],['navShowFeeManagerBtn','Collect fees','School fees','fees'],['navStaffAttendanceBtn','Attendance','Mark staff','attendance'],['navShowReportBtn','Daily Reports & Entry','Money ledger','accounts']]){const b=card(label,desc,ico,()=>open(id),'rf-app-quick-card');b.dataset.rfRoute=id;quick.append(b);}
+  for(const [id,label,desc,ico] of [['newStudent','Add student','Admissions','plus'],['navShowFeeManagerBtn','Collect fees','School fees','fees'],['navStaffAttendanceBtn','Attendance','Mark staff','attendance'],['navShowReportBtn','Daily Reports & Entry','Money ledger','accounts'],['navNoticeBoardBtn','Notice Board','School announcements','doc']]){const b=card(label,desc,ico,()=>open(id),'rf-app-quick-card');b.dataset.rfRoute=id;quick.append(b);}
   hub.append(quick,node('h2','rf-app-section-title','School sections'));
   const list=node('div','rf-app-list');
   for(const [key,label,desc] of [['students','Students & academics','Student records, results, admit cards'],['fees','Fee management','School, transport, uniform and other fees'],['accounts','Account section','Daily Reports & Entry, expenses and profit'],['staff','Staff management','Staff database and attendance'],['more','More tools','Documents, history and account']]){

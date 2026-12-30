@@ -407,4 +407,52 @@ attendanceAll.onclick=()=>{
 attendanceCancel.onclick=()=>{if(attendanceSaving)return;attendanceDraft.clear();if(attendanceSnapshot)renderAttendance(attendanceSnapshot);attendanceStatus.textContent='Changes discarded.';};
 attendanceSave.onclick=saveAttendance;
 window.addEventListener('focus',()=>{if(attendanceFetch&&!attendanceRequest&&!attendanceView.classList.contains('hidden'))loadStudentAttendance({preserve:true});});
+// Notice Board owns only its own form and uses the existing authenticated
+// admin fetcher. Repeated POST attempts reuse the request id until confirmed.
+const noticeForm=$('schoolNoticeForm'),noticeList=$('schoolNoticeList'),noticeStatus=$('schoolNoticeStatus');
+let noticeFetch=null,noticeSerial=0,noticeBusy=false,noticeReadOnly=true,noticeRequest=null;
+function noticeControls(){for(const el of noticeForm.elements)el.disabled=noticeBusy||noticeReadOnly;for(const el of noticeList.querySelectorAll('button'))el.disabled=noticeBusy||noticeReadOnly;$('schoolNoticeRefresh').disabled=noticeBusy;}
+const noticeOpen=()=>noticeFetch&&!$('schoolNoticeView').classList.contains('hidden');
+async function noticeApi(path='',method='GET',payload){
+ const response=await noticeFetch('/api/portal-admin/notices'+path,{method,cache:'no-store',headers:{'Content-Type':'application/json'},body:payload===undefined?undefined:JSON.stringify(payload)});
+ const d=await response.json();if(!response.ok)throw Error(d.error||'Notice operation failed. Try again.');return d;
+}
+function renderNoticeAdmin(d){
+ noticeReadOnly=!!d.demo;noticeList.replaceChildren();$('schoolNoticeCount').textContent='('+d.notices.length+')';
+ if(!d.notices.length)noticeList.append(element('p','No active notices.'));
+ for(const n of d.notices){
+  const article=element('article',undefined,'rf-school-notice'),header=element('div',undefined,'rf-notice-header');
+  header.append(element('h4',n.title),button('Remove',()=>removeNotice(n.id)));
+  article.append(header,element('p',n.message),element('small','Posted '+new Intl.DateTimeFormat('en-IN',{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'}).format(new Date(n.created_at))+' IST'));
+  noticeList.append(article);
+ }
+ noticeControls();
+}
+async function refreshNotices(message=null){
+ const run=++noticeSerial,account=schoolAccount();
+ if(!noticeOpen())return;
+ if(!message)noticeStatus.textContent='Loading notices…';
+ try{const d=await noticeApi();if(run!==noticeSerial||!noticeOpen()||account!==schoolAccount())return;renderNoticeAdmin(d);noticeStatus.textContent=message||(d.demo?'This account is read-only.':'');}
+ catch(e){if(run===noticeSerial&&noticeOpen()&&account===schoolAccount()){noticeStatus.textContent=message?message+' Could not refresh the list. Tap Refresh.':e.message;noticeControls();}}
+}
+window.openSchoolNotices=fetcher=>{noticeFetch=fetcher;noticeReadOnly=true;noticeBusy=false;noticeControls();refreshNotices();};
+window.closeSchoolNotices=()=>{noticeSerial++;noticeFetch=null;noticeBusy=false;noticeReadOnly=true;noticeRequest=null;noticeForm.reset();noticeStatus.textContent='';noticeList.replaceChildren();$('schoolNoticeCount').textContent='';noticeControls();};
+noticeForm.onsubmit=async e=>{
+ e.preventDefault();if(!noticeOpen()||noticeBusy||noticeReadOnly)return;
+ const title=noticeForm.elements.title.value.trim(),message=noticeForm.elements.message.value.trim();
+ if(!message){noticeStatus.textContent='Enter a notice message.';return;}
+ const signature=JSON.stringify([title,message]);if(noticeRequest?.signature!==signature)noticeRequest={signature,id:crypto.randomUUID()};
+ const account=schoolAccount(),serial=noticeSerial;noticeBusy=true;noticeControls();noticeStatus.textContent='Posting notice…';
+ try{await noticeApi('','POST',{id:noticeRequest.id,title,message});if(!noticeOpen()||serial!==noticeSerial||schoolAccount()!==account)return;noticeForm.reset();noticeRequest=null;await refreshNotices('Notice posted successfully.');}
+ catch(e){if(noticeOpen()&&serial===noticeSerial&&schoolAccount()===account)noticeStatus.textContent=e.message;}
+ finally{if(noticeOpen()&&schoolAccount()===account){noticeBusy=false;noticeControls();}}
+};
+async function removeNotice(id){
+ if(!noticeOpen()||noticeBusy||noticeReadOnly||!confirm('Remove this notice from all staff and student home pages?'))return;
+ const account=schoolAccount(),serial=noticeSerial;noticeBusy=true;noticeControls();noticeStatus.textContent='Removing notice…';
+ try{await noticeApi('/'+encodeURIComponent(id),'DELETE');if(!noticeOpen()||serial!==noticeSerial||schoolAccount()!==account)return;await refreshNotices('Notice removed.');}
+ catch(e){if(noticeOpen()&&serial===noticeSerial&&schoolAccount()===account)noticeStatus.textContent=e.message;}
+ finally{if(noticeOpen()&&schoolAccount()===account){noticeBusy=false;noticeControls();}}
+}
+$('schoolNoticeRefresh').onclick=()=>{if(!noticeBusy)refreshNotices();};
 })();

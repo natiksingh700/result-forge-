@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="profit-loss.css?v=1">
     <link rel="stylesheet" href="app-layout.css?v=1">
     <link rel="stylesheet" href="payment-settings.css?v=3">
-    <link rel="stylesheet" href="portal.css?v=23"><link rel="stylesheet" href="/supply-ui.css?v=10">
+    <link rel="stylesheet" href="portal.css?v=24"><link rel="stylesheet" href="/supply-ui.css?v=10">
     <link rel="stylesheet" href="premium.css?v=1">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
@@ -132,6 +132,10 @@
                 <button class="round-btn" id="closeNav" aria-label="Close menu"><i class="ph ph-x"></i></button>
             </div>
 
+            <div class="sidebar-nav-section">
+                <span class="sidebar-section-label">Communication</span>
+                <button type="button" class="btn-secondary tab-btn sidebar-item" id="navNoticeBoardBtn"><i class="ph ph-megaphone"></i><span>Notice Board</span></button>
+            </div>
             <div class="sidebar-nav-section">
                 <span class="sidebar-section-label">Academics</span>
                 <button type="button" class="btn-secondary tab-btn sidebar-item account-active" id="navStudentSectionBtn" aria-expanded="true" aria-controls="studentSubnav"><i class="ph ph-users-three"></i><span>Student Database</span><span class="account-chevron" aria-hidden="true">▾</span></button>
@@ -299,6 +303,22 @@
                             <button type="button" class="btn-primary" id="rfStudentAttendanceSave" disabled>Save Attendance</button>
                         </div>
                     </div>
+                </div>
+            </section>
+            <section id="schoolNoticeView" class="hidden no-print" aria-labelledby="schoolNoticeTitle">
+                <header class="page-title"><h2 id="schoolNoticeTitle">Notice Board</h2><p>Publish school announcements for all staff and students.</p></header>
+                <div class="rf-notice-admin-panel">
+                    <h3>Post a notice</h3><p>Notices stay on both home pages until you remove them.</p>
+                    <form id="schoolNoticeForm">
+                        <label>Title (optional)<input name="title" maxlength="120" placeholder="School notice"></label>
+                        <label>Notice message<textarea name="message" maxlength="3000" rows="4" required placeholder="Write your announcement here"></textarea></label>
+                        <button type="submit" class="btn-primary">Post Notice</button>
+                    </form>
+                    <p id="schoolNoticeStatus" role="status" aria-live="polite"></p>
+                </div>
+                <div class="rf-notice-admin-panel">
+                    <div class="rf-notice-header"><h3>Active notices <span id="schoolNoticeCount"></span></h3><button type="button" id="schoolNoticeRefresh" class="btn-secondary">Refresh</button></div>
+                    <div id="schoolNoticeList"></div>
                 </div>
             </section>
             <section id="staffAttendanceView" class="hidden no-print">
@@ -1626,7 +1646,7 @@
     <script src="result-publication-ui.js?v=2"></script><script src="staff-marks-ui.js?v=4"></script><script src="feature-access.js?v=10"></script><script src="school-state.js?v=4"></script><script src="results.js?v=4"></script>
     <script src="academic-calendar-ui.js?v=3"></script>
     <script src="student-merge-ui.js?v=1"></script>
-    <script src="document.js?v=2.66.31"></script>
+    <script src="document.js?v=2.66.32"></script>
     <script src="fee-request.js?v=2"></script>
     <script src="professional-receipt.js?v=6"></script><script src="fee-category-edit-ui.js?v=1"></script><script src="fee-ledger.js?v=1.43"></script><script defer src="fee-office-ui.js?v=7"></script><script defer src="fee-dashboard.js?v=2.6"></script>
     <script src="transport-register.js?v=17"></script>
@@ -1641,8 +1661,8 @@
     <script src="school.js?v=4"></script>
     <script src="payment-settings.js?v=4"></script>
     <script src="fee-reminders.js?v=1"></script>
-    <script defer src="portal-admin.js?v=18"></script>
-    <script src="app-layout.js?v=14"></script>
+    <script defer src="portal-admin.js?v=19"></script>
+    <script src="app-layout.js?v=15"></script>
     <script src="app-update.js?v=7"></script>
 <dialog id="rfPortalDialog" class="rf-portal-dialog"><header><h2 id="rfPortalDialogTitle"></h2><button type="button" id="rfPortalDialogClose" class="btn-secondary">Close</button></header><div id="rfPortalDialogBody"></div></dialog>
 </body>

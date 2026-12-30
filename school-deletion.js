@@ -27,7 +27,7 @@ END $$;
 const order=[
  'portal_result_ptm','portal_exam_marks','rf_fee_reminder_jobs','rf_fee_reminder_consents','rf_fee_reminder_settings','fee_ledger_payments','staff_attendance_days','staff_attendance_faces','students','staff_attendance_people','staff_directory_categories','school_supply_issues','school_supply_stock','school_supply_stock_removals',
  'portal_staff_password_runs','portal_sessions','portal_credentials','portal_roll_numbers',
- 'portal_assignments','portal_class_teachers','portal_daily_reports','portal_homework','portal_homework_batches','portal_school_config','portal_student_attendance',
+ 'portal_assignments','portal_class_teachers','portal_daily_reports','portal_notices','portal_homework','portal_homework_batches','portal_school_config','portal_student_attendance',
  'student_session_history','student_session_profiles','fee_ledger_month_discounts','fee_ledger_years','regular_class_late_fee_rules','regular_late_fee_rules',
  'rf_student_merges','rf_fee_staff','rf_session_closures','rf_fee_notices','rf_receipt_archive','transport_ledger_month_charges','transport_ledger_month_discounts','transport_ledger_payments','transport_ledger_years','transport_route_changes','transport_route_rates',
  'exam_fee_amounts','extra_fee_payments','rf_receipt_assets','material_fee_balances','material_fee_catalog','report_cashbook_names','report_entries','former_due_accounts','report_folder_archives','school_salaries',

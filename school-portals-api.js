@@ -1,5 +1,5 @@
 'use strict';
-const whiteLabel=require('./white-label');
+const whiteLabel=require('./white-label'),notices=require('./school-notices');
 const crypto=require('node:crypto'),bcrypt=require('bcrypt'),academic=require('./academic-session'),school=require('./school-data');
 const devices=require('./device-sessions');
 const fail=(message,status=400)=>Object.assign(Error(message),{status});
@@ -96,7 +96,7 @@ BEGIN
  RETURN NEW;
 END $$;
 `;
-async function setupTables(c){await c.query(schema);await c.query(require("./staff-marks").schema);await c.query(require("./result-publication").schema);}
+async function setupTables(c){await c.query(schema);await c.query(notices.schema);await c.query(require("./staff-marks").schema);await c.query(require("./result-publication").schema);}
 async function setupTriggers(c){await c.query(`
 DROP TRIGGER IF EXISTS rf_student_portal_roll ON students;
 CREATE TRIGGER rf_student_portal_roll AFTER INSERT OR DELETE ON students FOR EACH ROW EXECUTE FUNCTION rf_portal_member_trigger();
@@ -141,6 +141,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  const admin=(method,path,handler)=>app[method]('/api/portal-admin'+path,requireAuth,respond(async(req,res)=>{
   const email=req.user.email;if(method!=='get'&&email==='demo@school.com')throw fail('Demo portal management is read-only.',403);return handler(email,req,res);
  }));
+ notices.install({admin,pool});
  const standardClasses=['PG','LKG','UKG','1ST','2ND','3RD','4TH','5TH','6TH','7TH','8TH','9TH','10TH','11TH','12TH'];
  const classes=async(email,db=pool)=>{
   const [roster,settings]=await Promise.all([db.query(`SELECT DISTINCT s."classSection" AS class_key FROM students s JOIN student_session_profiles p ON p.user_email=s.user_email AND p.student_id=s.id WHERE s.user_email=$1 AND NOT p.completed AND btrim(coalesce(s."classSection",''))<>''`,[email]),db.query('SELECT payload FROM school_records WHERE user_email=$1',[email])]);
@@ -697,11 +698,11 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   const rolled=await rollSync(i.user_email);const member=rolled?await getMember(pool,i.user_email,i.role,i.member_id):i.member;if(!member)throw fail('Account no longer active.',401);
   const locked=new Set(i.locked),yr=academic.yearForDate(),profile=(await pool.query('SELECT school_name,school_address,school_phone,school_contact_email FROM user_settings WHERE email=$1',[i.user_email])).rows[0]||{};
   if(i.role==='student'){
-   const [homework,qr,todayAttendance]=await Promise.all([pool.query('SELECT id,subject_name,title,details,due_date,teacher_name,created_at FROM portal_homework WHERE user_email=$1 AND session_year=$2 AND class_key=$3 ORDER BY due_date DESC,created_at DESC LIMIT 500',[i.user_email,yr,norm(member.class_section)]),pool.query('SELECT qr_image FROM portal_school_config WHERE user_email=$1',[i.user_email]),pool.query('SELECT attendance_date::text AS attendance_date,class_key,status,teacher_name,updated_at FROM portal_student_attendance WHERE user_email=$1 AND student_id=$2 AND attendance_date=$3',[i.user_email,i.member_id,school.todayInIndia()])]);
-   return {role:i.role,profile,member,year:academic.yearLabel(yr),academicStartMonth:calendar.month(),today:school.todayInIndia(),locked:[...locked],todayAttendance:locked.has('student_attendance')?null:todayAttendance.rows[0]||null,homework:locked.has('homework')?[]:homework.rows,qr:locked.has('fee_qr')?null:qr.rows[0]?.qr_image||null};
+   const [homework,qr,todayAttendance,schoolNotices]=await Promise.all([pool.query('SELECT id,subject_name,title,details,due_date,teacher_name,created_at FROM portal_homework WHERE user_email=$1 AND session_year=$2 AND class_key=$3 ORDER BY due_date DESC,created_at DESC LIMIT 500',[i.user_email,yr,norm(member.class_section)]),pool.query('SELECT qr_image FROM portal_school_config WHERE user_email=$1',[i.user_email]),pool.query('SELECT attendance_date::text AS attendance_date,class_key,status,teacher_name,updated_at FROM portal_student_attendance WHERE user_email=$1 AND student_id=$2 AND attendance_date=$3',[i.user_email,i.member_id,school.todayInIndia()]),notices.active(pool,i.user_email)]);
+   return {role:i.role,profile,member,notices:schoolNotices,year:academic.yearLabel(yr),academicStartMonth:calendar.month(),today:school.todayInIndia(),locked:[...locked],todayAttendance:locked.has('student_attendance')?null:todayAttendance.rows[0]||null,homework:locked.has('homework')?[]:homework.rows,qr:locked.has('fee_qr')?null:qr.rows[0]?.qr_image||null};
   }
-  const [assignments,homework,schoolClasses,classTeacherClasses,photo]=await Promise.all([pool.query('SELECT id,class_key,subject_name FROM portal_assignments WHERE user_email=$1 AND staff_id=$2 AND session_year=$3 ORDER BY class_key,subject_name',[i.user_email,i.member_id,yr]),pool.query('SELECT id,class_key,subject_name,title,details,due_date,created_at FROM portal_homework WHERE user_email=$1 AND staff_id=$2 AND session_year=$3 ORDER BY created_at DESC LIMIT 500',[i.user_email,i.member_id,yr]),classes(i.user_email),locked.has('student_attendance')?Promise.resolve([]):teacherClasses(i.user_email,i.member_id),staffPhoto(i.user_email,i.member_id)]);
-  return {role:i.role,profile,member,classes:schoolClasses,locked:[...locked],classTeacherClasses,today:school.todayInIndia(),photo,year:academic.yearLabel(yr),academicStartMonth:calendar.month(),assignments:locked.has('homework')?[]:assignments.rows,homework:locked.has('homework')?[]:homework.rows};
+  const [assignments,homework,schoolClasses,classTeacherClasses,photo,schoolNotices]=await Promise.all([pool.query('SELECT id,class_key,subject_name FROM portal_assignments WHERE user_email=$1 AND staff_id=$2 AND session_year=$3 ORDER BY class_key,subject_name',[i.user_email,i.member_id,yr]),pool.query('SELECT id,class_key,subject_name,title,details,due_date,created_at FROM portal_homework WHERE user_email=$1 AND staff_id=$2 AND session_year=$3 ORDER BY created_at DESC LIMIT 500',[i.user_email,i.member_id,yr]),classes(i.user_email),locked.has('student_attendance')?Promise.resolve([]):teacherClasses(i.user_email,i.member_id),staffPhoto(i.user_email,i.member_id),notices.active(pool,i.user_email)]);
+  return {role:i.role,profile,member,notices:schoolNotices,classes:schoolClasses,locked:[...locked],classTeacherClasses,today:school.todayInIndia(),photo,year:academic.yearLabel(yr),academicStartMonth:calendar.month(),assignments:locked.has('homework')?[]:assignments.rows,homework:locked.has('homework')?[]:homework.rows};
  });
  async function regularFeeBalances(email,id,payments){
   const params=[email,id],current=academic.yearForDate();
