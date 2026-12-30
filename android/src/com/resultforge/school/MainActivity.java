@@ -11,6 +11,11 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.location.LocationManager;
+import android.location.Location;
+import android.location.LocationListener;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.os.Bundle;
 import android.os.Build;
@@ -28,7 +33,7 @@ import java.io.*;
 public final class MainActivity extends Activity {
     private static final String ORIGIN="https://result-forge.onrender.com";
     private static final String HOME=ORIGIN+"/";
-    private static final int CAMERA=101, PICK=102, SAVE=103, LOCATION=104;
+    private static final int CAMERA=101, PICK=102, SAVE=103, LOCATION=104, NATIVE_LOCATION=105;
     private static final long MAX_EXPORT=100L*1024*1024;
     private FrameLayout frame;
     private LinearLayout root, popupContainer, errorPanel;
@@ -39,6 +44,13 @@ public final class MainActivity extends Activity {
     private GeolocationPermissions.Callback locationCallback;
     private String locationOrigin;
     private int locationSettingsPending=0;
+    private final Handler gpsHandler=new Handler(Looper.getMainLooper());
+    private LocationManager gpsManager;
+    private LocationListener gpsListener;
+    private WebMessagePort gpsPort;
+    private String gpsWatchId;
+    private boolean gpsForeground;
+    private final Runnable gpsDeadline=()->finishGps(3,"GPS fix timed out. Move outdoors at school and retry.");
     private ValueCallback<Uri[]> filePicker;
     private File exportFile;
     private FileOutputStream exportStream;
@@ -199,9 +211,9 @@ public final class MainActivity extends Activity {
                 if(port==bound && own(main.getUrl()))handle(p,m.getData());
             }
         });
-        main.postWebMessage(new WebMessage("resultforge-native-v1",new WebMessagePort[]{ports[1]}),Uri.parse(ORIGIN));
+        main.postWebMessage(new WebMessage("resultforge-native-v2",new WebMessagePort[]{ports[1]}),Uri.parse(ORIGIN));
     }
-    private void closePort(){if(port!=null){try{port.close();}catch(Exception ignored){}port=null;}if(!saving)clearExport();}
+    private void closePort(){stopGps();if(port!=null){try{port.close();}catch(Exception ignored){}port=null;}if(!saving)clearExport();}
     private void ack(WebMessagePort p,String id,boolean ok,String error){
         try{JSONObject j=new JSONObject();j.put("id",id).put("ok",ok);if(error!=null)j.put("error",error);p.postMessage(new WebMessage(j.toString()));}catch(Exception ignored){}
     }
@@ -212,6 +224,12 @@ public final class MainActivity extends Activity {
             JSONObject j=new JSONObject(message);id=j.optString("id");String type=j.getString("type");
             switch(type){
                 case "print": print(j.optBoolean("popup"));break;
+                case "location-start":
+                    startGps(p,j.getString("watchId"));
+                    break;
+                case "location-stop":
+                    if(p==gpsPort && j.optString("watchId").equals(gpsWatchId))stopGps();
+                    break;
                 case "export-begin":
                     if(saving || exportStream!=null || filePicker!=null)throw new IOException("Finish the previous download first.");
                     exportExpected=j.getLong("size");if(exportExpected<0 || exportExpected>MAX_EXPORT)throw new IOException("File exceeds the 100 MB app download limit.");
@@ -252,6 +270,68 @@ public final class MainActivity extends Activity {
             }).start();
         }
     }
+    // Read actual Android location providers in the foreground, rather
+    // than relying entirely on the WebView's sometimes coarse network fix.
+    // No location or sample is persisted, and no permission is requested
+    // until the user starts an attendance/location check.
+    private void startGps(WebMessagePort p,String watchId)throws IOException{
+        if(!watchId.matches("[0-9]{1,15}"))throw new IOException("Invalid location request.");
+        if(!gpsForeground || p!=port || !own(main.getUrl()) || popup!=null)throw new IOException("Open the school app to check location.");
+        stopGps();gpsPort=p;gpsWatchId=watchId;gpsHandler.postDelayed(gpsDeadline,48000);
+        if(!deviceLocationEnabled()){finishGps(1,"Turn on device Location and retry.");showLocationSettings(false);return;}
+        if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},NATIVE_LOCATION);
+            return;
+        }
+        requestGpsProviders();
+    }
+    private void requestGpsProviders(){
+        if(gpsPort==null || !gpsForeground || gpsPort!=port || !own(main.getUrl())){stopGps();return;}
+        try{
+            gpsManager=(LocationManager)getSystemService(Context.LOCATION_SERVICE);
+            if(gpsManager==null){finishGps(2,"Device location is unavailable.");return;}
+            gpsListener=new LocationListener(){
+                @Override public void onLocationChanged(Location fix){
+                    if(gpsListener!=this || gpsPort==null || !gpsForeground || gpsPort!=port || !own(main.getUrl()))return;
+                    if(fix==null || !fix.hasAccuracy() || fix.getAccuracy()<=0 || Float.isInfinite(fix.getAccuracy()) || Float.isNaN(fix.getAccuracy()))return;
+                    long age=SystemClock.elapsedRealtimeNanos()-fix.getElapsedRealtimeNanos();
+                    if(age<0 || age>15_000_000_000L)return;
+                    if(fix.isFromMockProvider()){finishGps(1,"Mock location is not accepted. Turn off mock location and retry.");return;}
+                    try{
+                        JSONObject coords=new JSONObject().put("latitude",fix.getLatitude()).put("longitude",fix.getLongitude()).put("accuracy",fix.getAccuracy());
+                        JSONObject sample=new JSONObject().put("coords",coords).put("timestamp",fix.getTime());
+                        gpsPort.postMessage(new WebMessage(new JSONObject().put("type","native-location").put("watchId",gpsWatchId).put("position",sample).toString()));
+                    }catch(Exception ignored){stopGps();}
+                }
+                @Override public void onStatusChanged(String provider,int status,Bundle extras){}
+                @Override public void onProviderEnabled(String provider){}
+                @Override public void onProviderDisabled(String provider){}
+            };
+            boolean requested=false;
+            // GPS gets a satellite fix, fused/system network can provide an
+            // earlier reading. The web/server still require the real accuracy.
+            for(String provider:new String[]{LocationManager.GPS_PROVIDER,"fused",LocationManager.NETWORK_PROVIDER}){
+                try{if(gpsManager.isProviderEnabled(provider)){
+                    gpsManager.requestLocationUpdates(provider,500L,0f,gpsListener,Looper.getMainLooper());requested=true;
+                }}catch(IllegalArgumentException ignored){}
+            }
+            if(!requested)finishGps(2,"No location provider is available. Enable precise Location and retry.");
+        }catch(SecurityException e){finishGps(1,"Allow precise location in Android app settings and retry.");}
+        catch(Exception e){finishGps(2,"Could not start device GPS. Move outside and retry.");}
+    }
+    private void finishGps(int code,String message){
+        WebMessagePort p=gpsPort;String watchId=gpsWatchId;stopGps();
+        if(p==null || p!=port || !own(main.getUrl()))return;
+        try{p.postMessage(new WebMessage(new JSONObject().put("type","native-location").put("watchId",watchId)
+            .put("error",new JSONObject().put("code",code).put("message",message)).toString()));}catch(Exception ignored){}
+    }
+    private void stopGps(){
+        gpsHandler.removeCallbacks(gpsDeadline);
+        LocationManager manager=gpsManager;LocationListener listener=gpsListener;
+        gpsManager=null;gpsListener=null;gpsPort=null;gpsWatchId=null;
+        if(manager!=null && listener!=null)try{manager.removeUpdates(listener);}catch(Exception ignored){}
+    }
+    @Override protected void onStop(){gpsForeground=false;stopGps();super.onStop();}
     private boolean deviceLocationEnabled(){
         try{
             LocationManager manager=(LocationManager)getSystemService(Context.LOCATION_SERVICE);
@@ -275,7 +355,7 @@ public final class MainActivity extends Activity {
             }).show();
     }
     @Override protected void onResume(){
-        super.onResume();
+        super.onResume();gpsForeground=true;
         int pending=locationSettingsPending;locationSettingsPending=0;
         if(pending!=0&&main!=null&&own(main.getUrl())&&deviceLocationEnabled()&&
            (pending==1||checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED)){
@@ -289,6 +369,10 @@ public final class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int request,String[] perms,int[] grants){
         super.onRequestPermissionsResult(request,perms,grants);
+        if(request==NATIVE_LOCATION && gpsPort!=null){
+            if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED)requestGpsProviders();
+            else{finishGps(1,"Allow precise location in Android app settings and retry.");showLocationSettings(true);}
+        }
         if(request==LOCATION&&locationCallback!=null){
             GeolocationPermissions.Callback callback=locationCallback;String origin=locationOrigin;locationCallback=null;locationOrigin=null;
             boolean allowed=own(origin)&&own(main.getUrl())&&checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED;

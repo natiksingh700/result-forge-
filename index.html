@@ -6,7 +6,7 @@
     <title>VidyaAxis | School Portal</title>
     <meta name="rf-app-release" content="__RF_APP_RELEASE__">
     <link rel="stylesheet" href="/session-startup.css?v=1"><script src="session-startup.js?v=5"></script>
-    <script src="android-app.js?v=2"></script><script src="/app-appearance.js?v=1"></script>
+    <script src="android-app.js?v=3"></script><script src="/app-appearance.js?v=1"></script>
     <link rel="stylesheet" href="jk.caa.css?v=13">
     <link rel="stylesheet" href="money-report.css?v=14">
     <link rel="icon" href="school-mark.svg" type="image/svg+xml">
@@ -371,9 +371,17 @@
    <form id="staffLocationForm" class="staffPanel staffRulesPanel">
     <h3>School location · staff self-attendance</h3><p id="staffLocationCurrent" class="staffNotice" role="status"></p>
     <p class="staffHint">Set the campus centre once. Use GPS outdoors, or select the actual school building in Google Maps. The saved point never follows your phone.</p>
-    <div class="staffActions"><button type="button" id="staffUseLocation" class="btn-secondary">Use my current school location</button><button type="button" id="staffOpenLocationMap" class="btn-secondary">Open Google Maps</button></div>
+    <div class="staffActions"><button type="button" id="staffCampusMapOpen" class="btn-primary">Select school on map</button><button type="button" id="staffUseLocation" class="btn-secondary">Use my current school location</button></div>
+    <div id="staffCampusMapPanel" class="staffPanel" hidden>
+      <strong>Choose campus centre and attendance radius</strong><p class="staffHint">Pan or zoom the map, then tap the school building. The coloured circle is the approved attendance area.</p>
+      <div id="staffCampusMap" aria-label="School location map" style="height:340px;min-height:260px;border-radius:12px;overflow:hidden;background:var(--panel,#eaf2ff)"></div>
+      <p id="staffCampusMapStatus" class="staffHint" role="status"></p>
+      <label>Attendance radius <output id="staffCampusRadiusOutput">100 m</output><input id="staffCampusRadiusSlider" type="range" min="25" max="500" step="1" value="100"></label>
+      <div class="staffActions"><button type="button" class="btn-secondary" id="staffCampusLocate">Find my area</button><button type="button" class="btn-primary" id="staffCampusUsePin">Use selected pin</button><button type="button" class="btn-secondary" id="staffCampusMapClose">Close map</button></div>
+    </div>
+    <details><summary>Other location setup options</summary><div class="staffActions"><button type="button" id="staffOpenLocationMap" class="btn-secondary">Open Google Maps</button></div>
     <p class="staffHint">If GPS is weak: open Maps, locate the school building, long-press its centre and copy the two coordinates. Paste them together below; both fields fill automatically.</p>
-    <label>Paste map coordinates <input id="staffLocationPair" type="text" autocomplete="off" placeholder="e.g. 27.123456, 78.123456"></label><div class="staffActions"><button type="button" id="staffApplyLocationPair" class="btn-secondary">Use pasted coordinates</button></div>
+    <label>Paste map coordinates <input id="staffLocationPair" type="text" autocomplete="off" placeholder="e.g. 27.123456, 78.123456"></label><div class="staffActions"><button type="button" id="staffApplyLocationPair" class="btn-secondary">Use pasted coordinates</button></div></details>
     <div class="staffRulesGrid"><label>School latitude <input name="latitude" type="number" min="-90" max="90" step="any" required placeholder="Latitude"></label><label>School longitude <input name="longitude" type="number" min="-180" max="180" step="any" required placeholder="Longitude"></label><label>Approved radius (metres) <input name="radius" type="number" min="25" max="500" step="1" value="100" required></label></div>
     <p id="staffLocationAccuracyHelp" class="staffHint" aria-live="polite"></p>
     <div class="staffActions"><button type="button" id="staffPreviewLocation" class="btn-secondary">Check pin on map</button><button type="submit" class="btn-primary">Save school location</button></div>
@@ -1660,7 +1668,7 @@
     <script src="profit-loss.js?v=6"></script>
     <script src="transfer-preview.js?v=1"></script><script src="transfer-tools.js?v=1.33"></script>
     <script src="gate-pass.js?v=2"></script>
-    <script src="staff-attendance.js?v=30"></script>
+    <script src="staff-attendance.js?v=32"></script>
     <script src="transfer-certificate.js?v=6"></script>
     <script src="school.js?v=4"></script>
     <script src="payment-settings.js?v=4"></script>

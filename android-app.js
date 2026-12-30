@@ -9,14 +9,23 @@
     textScale.name = 'text-scale';
     textScale.content = 'scale';
     document.head.appendChild(textScale);
-    let port = null, counter = 0, queue = Promise.resolve();
+    let port = null, nativeGps = false, counter = 0, gpsCounter = 0, queue = Promise.resolve();
+    const gpsWatches = new Map();
     const pending = new Map(), blobs = new Map();
     window.addEventListener('message', event => {
-        if (event.data !== 'resultforge-native-v1' || event.ports.length !== 1) return;
+        if (!['resultforge-native-v1','resultforge-native-v2'].includes(event.data) || event.ports.length !== 1) return;
+        for(const req of gpsWatches.values())req.error({code:2,message:'Location connection changed. Retry.'});gpsWatches.clear();
+        nativeGps=event.data==='resultforge-native-v2';
         if (port) port.close();
         port = event.ports[0];
         port.onmessage = ({data}) => {
             let reply; try { reply = JSON.parse(data); } catch { return; }
+            if(reply.type==='native-location'){
+                const watch=gpsWatches.get(String(reply.watchId));if(!watch)return;
+                if(reply.position)watch.success(reply.position);
+                else if(reply.error){gpsWatches.delete(String(reply.watchId));watch.error(reply.error);}
+                return;
+            }
             const req = pending.get(reply.id); if (!req) return;
             pending.delete(reply.id); clearTimeout(req.timer);
             reply.ok ? req.resolve() : req.reject(Error(reply.error || 'App action failed.'));
@@ -32,6 +41,15 @@
             catch (e) { clearTimeout(timer);pending.delete(id);reject(e); }
         });
     }
+    window.RFAndroidLocation={
+        available:()=>!!port&&nativeGps,
+        watchPosition(success,error){
+            const watchId=String(++gpsCounter);gpsWatches.set(watchId,{success,error});
+            call('location-start',{watchId}).catch(e=>{if(gpsWatches.delete(watchId))error({code:2,message:e.message});});
+            return watchId;
+        },
+        clearWatch(watchId){gpsWatches.delete(String(watchId));if(port&&nativeGps)call('location-stop',{watchId:String(watchId)}).catch(()=>{});}
+    };
     const show = e => alert(e?.message || 'App action failed. Please try again.');
     const create = URL.createObjectURL.bind(URL), revoke = URL.revokeObjectURL.bind(URL);
     URL.createObjectURL = object => { const url = create(object); if(object instanceof Blob)blobs.set(url,object);return url; };

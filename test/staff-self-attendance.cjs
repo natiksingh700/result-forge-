@@ -59,23 +59,40 @@ const frames=(v=embedding)=>[{embedding:v,real:.9,live:.9},{embedding:v,real:.9,
   const c=await browser.newContext({viewport:{width:390,height:844},userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.1',geolocation:{latitude:27.17,longitude:78.03,accuracy:150},permissions:['camera','geolocation']});await c.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
   await c.addInitScript(()=>{window.Human={Human:class{constructor(config){this.config=config;}async init(){}async load(){}async detect(){return {face:[{embedding:Array(1024).fill(.5),real:.9,live:.9,box:[0,0,300,300]}]};}}};});
   const p=await c.newPage();await p.goto(base+'role-portal.html?role=staff');await p.fill('[name=rollNumber]',d.roll_number);await p.fill('#rpPassword',d.personal);await p.click('#rpLoginForm button[type=submit]');await p.waitForSelector('#rpAppNav');await p.locator('#rpAppNav [data-view=selfAttendance]').click();try{await p.waitForFunction(()=>!document.getElementById('rpSelfStart').disabled);}catch(e){console.log(await p.locator('#rpSelfAttendance').innerText());throw e;}assert(await p.locator('#rpSelfAttendance').isVisible());
+  const native=process.env.RF_NATIVE_GPS_TEST==='yes';
+  if(native){
+   await p.evaluate(()=>{
+    window.nativeMessages=[];window.nativeAutoAccurate=false;
+    const ch=new MessageChannel();
+    window.gpsEmit=(id,accuracy,latitude=27.17)=>ch.port1.postMessage(JSON.stringify({type:'native-location',watchId:id,position:{coords:{latitude,longitude:78.03,accuracy},timestamp:Date.now()}}));
+    ch.port1.onmessage=e=>{const j=JSON.parse(e.data);nativeMessages.push(j);ch.port1.postMessage(JSON.stringify({id:j.id,ok:true}));if(j.type==='location-start')gpsEmit(j.watchId,nativeAutoAccurate?8:150);};
+    window.postMessage('resultforge-native-v2','*',[ch.port2]);
+   });
+   await p.waitForFunction(()=>window.RFAndroidLocation.available());
+  }
   assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));await p.click('#rpSelfStart');await p.waitForFunction(()=>!document.getElementById('rpSelfEntry').disabled);
   let challengeRequests=0;
   p.on('request',r=>{if(r.url().endsWith('/self-attendance/challenge'))challengeRequests++;});
   await p.click('#rpSelfEntry');await p.waitForFunction(()=>document.getElementById('rpSelfAttendanceMessage').textContent.includes('150 m'));
   assert.equal(challengeRequests,0);
   await p.click('#rpSelfStop');await p.waitForFunction(()=>document.getElementById('rpSelfAttendanceMessage').textContent.includes('Camera stopped'));
-  assert.equal(challengeRequests,0);assert(!(await d.req('')).record);
+  assert.equal(challengeRequests,0);assert(!(await d.req('')).record);if(native)await p.waitForFunction(()=>nativeMessages.some(m=>m.type==='location-stop'));
   await p.click('#rpSelfStart');await p.waitForFunction(()=>!document.getElementById('rpSelfEntry').disabled);
   await p.click('#rpSelfEntry');await p.waitForFunction(()=>document.getElementById('rpSelfAttendanceMessage').textContent.includes('150 m'));
   assert.equal(challengeRequests,0);
-  await c.setGeolocation({latitude:27.17,longitude:78.03,accuracy:8});
+  if(native){
+   await p.evaluate(()=>gpsEmit(nativeMessages.filter(m=>m.type==='location-start').at(-1).watchId,10,27.17085));
+   await p.waitForFunction(()=>document.getElementById('rpSelfAttendanceMessage').textContent.includes('approved radius 100 m'));
+   assert.equal(challengeRequests,1);assert(!(await d.req('')).record);
+   await p.waitForTimeout(1100);
+   await p.evaluate(()=>{nativeAutoAccurate=true;gpsEmit(nativeMessages.filter(m=>m.type==='location-start').at(-1).watchId,8);});
+  }else await c.setGeolocation({latitude:27.17,longitude:78.03,accuracy:8});
   await p.waitForFunction(()=>document.getElementById('rpSelfAttendanceMessage').textContent.includes('marked successfully'),{},{timeout:30000});
-  assert.equal(challengeRequests,1);
+  assert.equal(challengeRequests,native?2:1);if(native){await p.waitForFunction(()=>nativeMessages.filter(m=>m.type==='location-start').length===3&&nativeMessages.filter(m=>m.type==='location-stop').length===3);}
   const live=await a.req('staff-attendance');assert(live.todayRecords.find(r=>r.staff_id===d.id)?.entry_at);
   await admin.bringToFront();await admin.locator('#staffCategoryTabs [data-category=driver]').click();try{await admin.waitForFunction(()=>document.querySelector('#staffList').textContent.includes('Awaiting departure'),{},{timeout:25000});}catch(e){console.log(await admin.locator('#staffList').innerText(),await admin.locator('#staffDate').inputValue());throw e;}
   assert.equal(await admin.locator('#staffList tr').count(),1);
-  console.log('PASS Android-UA browser: actual login, own attendance tab, camera + coarse GPS rejection, cancellation and automatic precise GPS recovery + two-frame mock model, same admin register automatic refresh, all role categories, mobile overflow check.');
+  console.log('PASS '+(native?'native location bridge (mock provider)':'Android-UA browser fallback')+': actual login, own attendance tab, camera + coarse GPS rejection, cancellation and automatic precise GPS recovery + two-frame mock model, same admin register automatic refresh, all role categories, mobile overflow check.');
  }finally{await browser.close();}
  }
 })().catch(e=>{console.error(e);process.exitCode=1;});
