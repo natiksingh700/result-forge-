@@ -40,8 +40,10 @@ function previewRules(){
 }
 function renderLocation(){
  const config=data.schoolLocation,f=$('#staffLocationForm').elements;
- $('#staffLocationCurrent').textContent=config?'School self-attendance enabled · '+config.radius+' m radius':'Not configured. Self-attendance is blocked until a school location is saved.';
+ const duplicate=config&&config.latitude===config.longitude;
+ $('#staffLocationCurrent').textContent=duplicate?'School location needs correction: latitude and longitude are identical. Capture GPS or paste the correct map coordinates.':config?'School location saved · '+config.radius+' m radius':'Not configured. Self-attendance is blocked until a school location is saved.';
  if(!locationDirty){f.latitude.value=config?.latitude??'';f.longitude.value=config?.longitude??'';f.radius.value=config?.radius??100;}
+ previewLocationAccuracy();
 }
 function renderRules(){
  const rule=data.schedule,future=data.futureSchedule,show=future||rule;
@@ -55,7 +57,7 @@ function syncControls(){const attendanceOn=data?.attendanceEnabled!==false;for(c
 for(const [selector,target] of [['#staffMarkWorking',true],['#staffMarkHoliday',false]]){const btn=$(selector),selected=working===target;btn.setAttribute('aria-pressed',String(selected));btn.disabled=!punchReady||selected;}$('#staffManualForm button').disabled=!punchReady||!$('#staffManualPerson').value;}
 function clearPhotos(){capturedReference=null;for(const [input,img] of [['staffAddPhoto','staffAddPreview'],['staffPhoto','staffEnrollPreview']]){$('#'+input).value='';preview(input,img);}$('#staffAddConsent').checked=false;$('#staffConsent').checked=false;}
 function stop(){epoch++;for(const s of [stream,referenceStream])s?.getTracks().forEach(t=>t.stop());stream=null;referenceStream=null;for(const v of [$('#staffCamera'),$('#staffReferenceCamera')])if(v){v.srcObject=null;v.hidden=true;}$('#staffScan').disabled=true;$('#staffScanDeparture').disabled=true;$('#staffRefCapture').disabled=true;$('#staffRefStop').hidden=true;}
-window.closeStaffAttendance=()=>{clearHomework();window.rfResetClassTeacherAssignments?.();directoryFilter='all';closeDirectoryEdit();$('#staffCategoryCreateForm').hidden=true;$('#staffCategoryCreateForm').reset();$('#staffDirectoryTabs').replaceChildren();cancelSchoolLocation?.();closeTimeEdit();rulesDirty=false;locationDirty=false;$('#staffRulesMessage').textContent='';$('#staffLocationMessage').textContent='';clearTimeout(cutoffTimer);cutoffTimer=null;stop();data=null;clearPhotos();$('#staffAddMessage').textContent='';$('#staffEnrollMessage').textContent='';$('#staffDirectory').textContent='';$('#staffList').textContent='';$('#staffRecords').textContent='';$('#staffDatabaseWrite').hidden=true;$('#staffAttendanceWrite').hidden=true;$('#staffAddOpen').disabled=true;syncControls();};
+window.closeStaffAttendance=()=>{clearHomework();window.rfResetClassTeacherAssignments?.();directoryFilter='all';closeDirectoryEdit();$('#staffCategoryCreateForm').hidden=true;$('#staffCategoryCreateForm').reset();$('#staffDirectoryTabs').replaceChildren();cancelSchoolLocation?.();closeTimeEdit();rulesDirty=false;locationDirty=false;$('#staffLocationPair').value='';$('#staffRulesMessage').textContent='';$('#staffLocationMessage').textContent='';clearTimeout(cutoffTimer);cutoffTimer=null;stop();data=null;clearPhotos();$('#staffAddMessage').textContent='';$('#staffEnrollMessage').textContent='';$('#staffDirectory').textContent='';$('#staffList').textContent='';$('#staffRecords').textContent='';$('#staffDatabaseWrite').hidden=true;$('#staffAttendanceWrite').hidden=true;$('#staffAddOpen').disabled=true;syncControls();};
 async function request(path='',method='GET',body){const response=await api('/api/staff-attendance'+path,{method,headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});let result;try{result=await response.json()}catch{throw Error('Attendance service unavailable. Retry.')}if(!response.ok)throw Object.assign(Error(result.error||'Request failed.'),{status:response.status});return result;}
 function fillSelect(sel,items){const prev=sel.value;sel.replaceChildren(new Option('Choose staff member',''));for(const p of items)sel.add(new Option(`${p.name} · ${p.staff_code}`,p.id));if([...sel.options].some(o=>o.value===prev))sel.value=prev;}
 const attendanceMethod=m=>m==='camera'?'Camera':m==='automatic'?'Automatic absence':'Manual';
@@ -196,7 +198,32 @@ $('#staffAttendanceSwitch').addEventListener('click',()=>{
  action(async()=>{status(enabled?'Turning staff attendance ON…':'Turning staff attendance OFF…');const result=await request('/enabled','PUT',{enabled});if(!result.attendanceEnabled)stop();applyConfirmed(d=>{d.attendanceEnabled=result.attendanceEnabled;});status(result.attendanceEnabled?'Staff attendance ON.':'Staff attendance OFF. Automatic marking stopped.');reconcile();});
 });
 $('#staffRulesForm').addEventListener('input',()=>{rulesDirty=true;previewRules();});
-$('#staffLocationForm').addEventListener('input',()=>{locationDirty=true;});
+function locationValues(){
+ const f=$('#staffLocationForm').elements;
+ const p={latitude:Number(f.latitude.value),longitude:Number(f.longitude.value),radius:Number(f.radius.value)};
+ if(!f.latitude.value.trim()||!f.longitude.value.trim()||!Number.isFinite(p.latitude)||Math.abs(p.latitude)>90||!Number.isFinite(p.longitude)||Math.abs(p.longitude)>180)throw Error('Enter the exact latitude and longitude of the school.');
+ if(p.latitude===p.longitude)throw Error('Latitude and longitude are identical. Paste both coordinates from the school map pin.');
+ if(!Number.isInteger(p.radius)||p.radius<25||p.radius>500)throw Error('Set the campus radius between 25 and 500 metres.');
+ return p;
+}
+function previewLocationAccuracy(){
+ const r=Number($('#staffLocationForm').elements.radius.value);
+ $('#staffLocationAccuracyHelp').textContent=Number.isInteger(r)&&r>=25&&r<=500?'Campus radius: '+r+' m. Staff GPS must be accurate to '+Math.min(50,r/2)+' m or better and fully within the campus. Choose a radius that covers the actual school grounds.':'Set the actual campus radius (25–500 m).';
+}
+function openLocationMap(p){
+ const url=p?'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(p.latitude+','+p.longitude):'https://www.google.com/maps';
+ if(/ResultForgeAndroid/i.test(navigator.userAgent))window.location.href=url;else window.open(url,'_blank','noopener,noreferrer');
+}
+$('#staffOpenLocationMap').addEventListener('click',()=>openLocationMap(null));
+$('#staffPreviewLocation').addEventListener('click',()=>{try{openLocationMap(locationValues());}catch(e){const n=$('#staffLocationMessage');n.textContent=e.message;n.classList.add('error');}});
+$('#staffLocationForm').addEventListener('input',e=>{if(e.target.id!=='staffLocationPair')locationDirty=true;previewLocationAccuracy();});
+$('#staffApplyLocationPair').addEventListener('click',()=>{
+ const n=$('#staffLocationMessage'),raw=$('#staffLocationPair').value.trim(),m=raw.match(/^\(?\s*([+-]?\d+(?:\.\d+)?)\s*[,;]\s*([+-]?\d+(?:\.\d+)?)\s*\)?$/);
+ const lat=m?Number(m[1]):NaN,lon=m?Number(m[2]):NaN;
+ if(!Number.isFinite(lat)||Math.abs(lat)>90||!Number.isFinite(lon)||Math.abs(lon)>180||lat===lon){n.textContent='Copy the two different numeric coordinates of the school map pin (latitude, longitude), not a short Maps link.';n.classList.add('error');return;}
+ const f=$('#staffLocationForm').elements;f.latitude.value=String(lat);f.longitude.value=String(lon);locationDirty=true;n.textContent='Map coordinates filled. Check the pin on the map, then save school location.';n.classList.remove('error');
+});
+$('#staffLocationPair').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('#staffApplyLocationPair').click();}});
 // Capture a single accurate point. A cold GPS fix can initially be coarse;
 // wait for a better reading, then stop immediately. Never save automatically.
 function captureSchoolLocation(){
@@ -204,21 +231,22 @@ function captureSchoolLocation(){
   const geo=navigator.geolocation;
   if(!window.isSecureContext||!geo){reject(Error('Location requires HTTPS and a supported browser. Open your school portal in Chrome or enter verified map coordinates.'));return;}
   let watch=null,finished=false,best=Infinity,lastError=0;
+  const radius=Number($('#staffLocationForm').elements.radius.value);const limit=Number.isInteger(radius)&&radius>=25&&radius<=500?Math.min(50,radius/2):50;
   const finish=(error,position)=>{
    if(finished)return;finished=true;clearTimeout(deadline);
    if(watch!==null)geo.clearWatch(watch);
    cancelSchoolLocation=null;
    if(error)reject(Error(error));else resolve(position);
   };
-  const deadline=setTimeout(()=>finish(best<Infinity?'GPS accuracy is '+Math.round(best)+' m. Move outdoors near the school and retry, or enter verified map coordinates.':lastError===2?'GPS could not find your position. Turn on device Location and Google Location Accuracy, then retry. You can also enter verified map coordinates.':'GPS timed out. Turn on precise location, move outdoors and retry, or enter verified map coordinates.'),35000);
+  const deadline=setTimeout(()=>finish(best<Infinity?'GPS accuracy is '+Math.ceil(best)+' m; '+limit+' m or better is required. Open Google Maps and paste the exact school pin coordinates, or retry outdoors with precise location and Google Location Accuracy on.':lastError===2?'GPS could not find your position. Turn on device Location and Google Location Accuracy, then retry. You can also enter verified map coordinates.':'GPS timed out. Turn on precise location, move outdoors and retry, or enter verified map coordinates.'),35000);
   cancelSchoolLocation=()=>finish('Location capture cancelled.');
   try{
    watch=geo.watchPosition(p=>{
     if(finished)return;
     const {latitude,longitude,accuracy}=p.coords;
-    if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||!Number.isFinite(accuracy)||accuracy<0)return;
+    if(!Number.isFinite(latitude)||Math.abs(latitude)>90||!Number.isFinite(longitude)||Math.abs(longitude)>180||latitude===longitude||!Number.isFinite(accuracy)||accuracy<=0||!Number.isFinite(p.timestamp)||p.timestamp<Date.now()-60000||p.timestamp>Date.now()+10000)return;
     best=Math.min(best,accuracy);
-    if(accuracy<=50){finish(null,p);return;}
+    if(accuracy<=limit){finish(null,p);return;}
     status('GPS found your position ('+Math.round(accuracy)+' m accuracy). Waiting for a more precise school location…');
    },e=>{
     if(finished)return;
@@ -236,7 +264,7 @@ $('#staffUseLocation').addEventListener('click',()=>action(async()=>{
  status('Finding your current school location… Allow precise location when asked.');
  const p=await captureSchoolLocation();
  if(token!==epoch||!isOpen())return;
- const f=$('#staffLocationForm').elements;f.latitude.value=p.coords.latitude.toFixed(7);f.longitude.value=p.coords.longitude.toFixed(7);locationDirty=true;
+ const f=$('#staffLocationForm').elements;f.latitude.value=p.coords.latitude.toFixed(7);f.longitude.value=p.coords.longitude.toFixed(7);$('#staffLocationPair').value='';locationDirty=true;
  status('Location captured (accuracy '+Math.round(p.coords.accuracy)+' m). GPS stopped. Check the coordinates and save school location.');
 },$('#staffLocationMessage')));
 // Returning from Android settings retries only the previously requested
@@ -244,7 +272,7 @@ $('#staffUseLocation').addEventListener('click',()=>action(async()=>{
 window.addEventListener('rf-native-location-settings-return',()=>{
  if(isOpen()&&pageMode==='rules'&&!$('#staffUseLocation').disabled)$('#staffUseLocation').click();
 });
-$('#staffLocationForm').addEventListener('submit',e=>{e.preventDefault();const f=e.currentTarget.elements;if(!f.latitude.value.trim()||!f.longitude.value.trim()||!f.radius.value.trim())return;if(!confirm('Save these coordinates as the physical school location for all staff self-attendance?'))return;action(async()=>{const body={latitude:Number(f.latitude.value),longitude:Number(f.longitude.value),radius:Number(f.radius.value)};const result=await request('/location','PUT',body);locationDirty=false;applyConfirmed(d=>{d.schoolLocation=result.schoolLocation;});status('School attendance location saved.');},$('#staffLocationMessage'));});
+$('#staffLocationForm').addEventListener('submit',e=>{e.preventDefault();let body;try{body=locationValues();}catch(error){const n=$('#staffLocationMessage');n.textContent=error.message;n.classList.add('error');return;}if(!confirm('Save this verified school map pin?\nLatitude: '+body.latitude+'\nLongitude: '+body.longitude+'\nApproved radius: '+body.radius+' m'))return;action(async()=>{const result=await request('/location','PUT',body);locationDirty=false;$('#staffLocationPair').value='';applyConfirmed(d=>{d.schoolLocation=result.schoolLocation;});status('School attendance location saved.');},$('#staffLocationMessage'));});
 
 $('#staffRulesForm').addEventListener('submit',e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.currentTarget));action(async()=>{status('Saving school attendance rules…');const saved=await request('/schedule','PUT',f);rulesDirty=false;await refresh();status('Attendance rules saved. Effective '+saved.effectiveFrom+'.');},$('#staffRulesMessage'));});
 

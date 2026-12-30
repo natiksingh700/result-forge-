@@ -3,11 +3,14 @@ const crypto=require('node:crypto');
 const fail=(message,status=400)=>Object.assign(Error(message),{status});
 function validPoint(p){return !!p&&typeof p==='object'&&!Array.isArray(p)&&Number.isFinite(p.latitude)&&Math.abs(p.latitude)<=90&&Number.isFinite(p.longitude)&&Math.abs(p.longitude)<=180;}
 function validateConfig(p){if(!validPoint(p)||!Number.isInteger(p.radius)||p.radius<25||p.radius>500)throw fail('Enter valid school latitude, longitude and a radius of 25–500 metres.');return {latitude:p.latitude,longitude:p.longitude,radius:p.radius};}
+const sameCoordinates=p=>validPoint(p)&&p.latitude===p.longitude;
+function validateSetup(p){const c=validateConfig(p);if(sameCoordinates(c))throw fail('Latitude and longitude are identical. Copy both coordinates from the actual school map pin and try again.');return c;}
 function distance(a,b){const rad=Math.PI/180,dlat=(a.latitude-b.latitude)*rad,dlon=(a.longitude-b.longitude)*rad;const h=Math.sin(dlat/2)**2+Math.cos(a.latitude*rad)*Math.cos(b.latitude*rad)*Math.sin(dlon/2)**2;return 6371000*2*Math.asin(Math.sqrt(Math.min(1,Math.max(0,h))));}
 const accuracyLimit=c=>Math.min(50,c.radius/2);
 function checkLocation(config,p,now=Date.now()){
  if(!config)throw fail('The school has not configured its attendance location. Ask your school administrator.',409);
  const c=validateConfig(config);
+ if(sameCoordinates(c))throw fail('School location needs correction. Ask your school administrator to save the actual map pin.',409);
  if(!validPoint(p)||!Number.isFinite(p.accuracy)||p.accuracy<=0||!Number.isFinite(p.timestamp)||p.timestamp<now-60000||p.timestamp>now+10000)throw fail('A fresh device location is required. Enable precise location and retry.',422);
  if(p.accuracy>accuracyLimit(c))throw fail('GPS accuracy is '+Math.ceil(p.accuracy)+' m; '+accuracyLimit(c)+' m or better is required. Move near a window or outside at school, enable precise location and retry.',422);
  if(distance(c,p)+p.accuracy>c.radius)throw fail('You are outside the approved school attendance area or too near its boundary. Move inside the school and retry.',403);
@@ -30,4 +33,4 @@ function challenges(secret){
   }
  };
 }
-module.exports={validateConfig,distance,accuracyLimit,checkLocation,challenges};
+module.exports={validateConfig,validateSetup,sameCoordinates,distance,accuracyLimit,checkLocation,challenges};
