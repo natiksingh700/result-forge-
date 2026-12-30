@@ -252,7 +252,7 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
   return (await c.query('SELECT school_location FROM staff_attendance_rules WHERE user_email=$1',[email])).rows[0]?.school_location||null;
  }
  route('put','/location',async(c,email,req)=>{
-  const config=location.validateConfig(req.body),today=cutoff.today();
+  const config=location.validateSetup(req.body),today=cutoff.today();
   await c.query(`INSERT INTO staff_attendance_rules(user_email,effective_from,finalized_through,school_location)
     VALUES($1,$2,$2::date-1,$3) ON CONFLICT(user_email) DO UPDATE SET school_location=excluded.school_location`,[email,today,JSON.stringify(config)]);
   await audit(c,req,'edited',email,'School self-attendance location configured · radius '+config.radius+' m');
@@ -267,8 +267,8 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
     LEFT JOIN staff_attendance_days d ON d.user_email=p.user_email AND d.staff_id=p.id AND d.attendance_date=$3
     WHERE p.user_email=$1 AND p.id=$2 AND NOT p.archived`,[email,id,date])).rows[0];
   if(!row)throw fail('Staff member is no longer active.',401);
-  const record=row.record?shifts.decorate(row.record,now):null,config=await campus(c,email),mode=await attendanceMode(c,email);
-  return {today:date,name:row.name,staffCode:row.staff_code,attendanceEnabled:mode.attendance_enabled,enrolled:row.enrolled,configured:!!config,locationAccuracyLimit:config?location.accuracyLimit(location.validateConfig(config)):null,record,cutoffClosed:cutoff.closed(now,row.rules),entryAllowed:mode.attendance_enabled&&!!config&&row.enrolled&&!record?.status&&!cutoff.closed(now,row.rules),departureAllowed:mode.attendance_enabled&&!!config&&row.enrolled&&record?.status==='Present'&&!!record.entry_at&&!record.departure_at&&!record.day_override};
+  const record=row.record?shifts.decorate(row.record,now):null,config=await campus(c,email),mode=await attendanceMode(c,email),locationNeedsCorrection=location.sameCoordinates(config),configured=!!config&&!locationNeedsCorrection;
+  return {today:date,name:row.name,staffCode:row.staff_code,attendanceEnabled:mode.attendance_enabled,enrolled:row.enrolled,configured,locationNeedsCorrection,locationAccuracyLimit:configured?location.accuracyLimit(location.validateConfig(config)):null,record,cutoffClosed:cutoff.closed(now,row.rules),entryAllowed:mode.attendance_enabled&&configured&&row.enrolled&&!record?.status&&!cutoff.closed(now,row.rules),departureAllowed:mode.attendance_enabled&&configured&&row.enrolled&&record?.status==='Present'&&!!record.entry_at&&!record.departure_at&&!record.day_override};
  };
  app.locals.staffSelfAttendance=async(i,operation,body={})=>{
   if(i.role!=='staff')throw fail('Staff access required.',403);

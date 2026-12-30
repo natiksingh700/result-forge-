@@ -19,7 +19,7 @@ async function createSchool(label){
  const engine=(await import('@sparticuz/chromium')).default;
  const browser=await chromium.launch({executablePath:process.env.CHROME||await engine.executablePath(),args:[...engine.args,'--no-sandbox']});
  try{
-  const newContext=()=>browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.0'});
+  const newContext=()=>browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.1'});
   const open=async()=>{const ctx=await newContext();await ctx.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());return ctx.newPage()};
   async function testTyping(page,nav,field,second){
    const input=page.locator(field).first();await input.waitFor();assert(await page.locator(nav).isVisible());
@@ -62,7 +62,7 @@ async function createSchool(label){
   await admin.click('#staffUseLocation');await admin.waitForFunction(()=>document.querySelector('#staffLocationMessage').textContent.includes('Location permission denied'));
   assert.equal(await admin.locator('#staffLocationForm [name=latitude]').inputValue(),'27.1710000','denied access must not replace prior capture');
   await admin.waitForSelector('#staffUseLocation:enabled');
-  await admin.evaluate(()=>{navigator.geolocation.watchPosition=(ok)=>{setTimeout(()=>ok({coords:{latitude:27.172,longitude:78.032,accuracy:8}}),0);return 124;};window.dispatchEvent(new Event('rf-native-location-settings-return'));});
+  await admin.evaluate(()=>{navigator.geolocation.watchPosition=(ok)=>{setTimeout(()=>ok({coords:{latitude:27.172,longitude:78.032,accuracy:8},timestamp:Date.now()}),0);return 124;};window.dispatchEvent(new Event('rf-native-location-settings-return'));});
   await admin.waitForFunction(()=>document.querySelector('#staffLocationMessage').textContent.includes('GPS stopped'));
   assert.equal(await admin.locator('#staffLocationForm [name=latitude]').inputValue(),'27.1720000','returning from location settings retries previous capture');
   console.log('PASS school GPS coarse-to-precise capture, immediate stop, permission-denied guidance, return from native settings');
