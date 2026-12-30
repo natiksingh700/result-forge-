@@ -49,13 +49,28 @@ function matchFrames(reference,frames){
 // independently match the older portrait. This accommodates pose/lighting
 // variation without allowing a lone match or an arbitrary second face.
 // Supervised/admin face checks and both liveness and GPS remain unchanged.
-function matchSelfFrames(reference,frames){
+function matchSelfFrames(reference,frames,alternates=[]){
  if(!Array.isArray(frames)||frames.length<2)return false;
- const scores=frames.map(f=>similarity(reference,f));
- for(let i=0;i<frames.length;i++)for(let j=i+1;j<frames.length;j++){
-  if(Math.max(scores[i],scores[j])>=.50&&similarity(frames[i],frames[j])>=.65)return true;
+ // Every group is one independently captured live frame. A normalized or
+ // mirrored alternative never counts as an additional live capture.
+ const groups=frames.map((f,i)=>alternates[i]?[f,alternates[i]]:[f]);
+ for(let i=0;i<groups.length;i++)for(let j=i+1;j<groups.length;j++){
+  for(const x of groups[i])for(const y of groups[j]){
+   if(Math.max(similarity(reference,x),similarity(reference,y))>=.50&&similarity(x,y)>=.65)return true;
+  }
  }
  return false;
+}
+function scanAlternates(body,frames,{selfAttendance=false}={}){
+ if(!selfAttendance)return [];
+ return frames.map((f,i)=>{
+  const sample=body.frames[i]?.alternate;
+  if(sample==null)return null;
+  if(typeof sample.real!=='number'||typeof sample.live!=='number'||!Number.isFinite(sample.real)||!Number.isFinite(sample.live)||sample.real<.50||sample.live<.50||sample.real>1||sample.live>1)throw fail('Alternate face capture did not pass live verification.');
+  const v=vector(sample.embedding);
+  if(v.length!==f.length)throw fail('Alternate face capture has an incompatible template.');
+  return v;
+ });
 }
 function scanFrames(body,{selfAttendance=false}={}){
  const minimum=selfAttendance?0.50:0.65;
@@ -267,12 +282,12 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
    if(+scanTime<Date.parse(existing.entry_at))throw fail('Departure cannot be earlier than entry.',409);
   }
   if(!p.encrypted_data)throw fail('Face enrollment is missing.');
-  const frames=scanFrames(body||{},options);let ref;try{ref=crypt.open(p.encrypted_data,email+':'+p.id);}catch{throw fail('Face enrollment cannot be read. Re-enroll with staff consent.',409);}const ordinaryMatch=ref.model===MODEL&&matchFrames(ref.embedding,frames),multiMatch=ref.model===MODEL&&options.selfAttendance===true&&!ordinaryMatch&&matchSelfFrames(ref.embedding,frames);
-  if(!ordinaryMatch&&!multiMatch){
-   if(options.selfAttendance===true&&ref.model===MODEL&&frames.some(f=>similarity(ref.embedding,f)>=.50))throw fail('A live face matched the saved photo for '+p.name+', but the additional live captures did not consistently show the same face. Keep only your face centred in the camera and retry. Attendance was not marked.',422);
+  const frames=scanFrames(body||{},options),alternates=scanAlternates(body||{},frames,options);let ref;try{ref=crypt.open(p.encrypted_data,email+':'+p.id);}catch{throw fail('Face enrollment cannot be read. Re-enroll with staff consent.',409);}const ordinaryMatch=ref.model===MODEL&&matchFrames(ref.embedding,frames),multiMatch=ref.model===MODEL&&options.selfAttendance===true&&!ordinaryMatch&&matchSelfFrames(ref.embedding,frames),alternateMatch=ref.model===MODEL&&options.selfAttendance===true&&!ordinaryMatch&&!multiMatch&&matchSelfFrames(ref.embedding,frames,alternates);
+  if(!ordinaryMatch&&!multiMatch&&!alternateMatch){
+   if(options.selfAttendance===true&&ref.model===MODEL&&[...frames,...alternates.filter(Boolean)].some(f=>similarity(ref.embedding,f)>=.50))throw fail('A live face matched the saved photo for '+p.name+', but the additional live captures did not consistently show the same face. Keep only your face centred in the camera and retry. Attendance was not marked.',422);
    throw fail('Face did not match the saved staff photo for '+p.name+'. If this is you, ask your admin to use Change photo → Capture reference with your consent. Attendance was not marked.',422);
   }
-  if(body.review===true)return {faceChecked:true,multiMatch};
+  if(body.review===true)return {faceChecked:true,multiMatch,alternateMatch};
   const gpsNote=options.flexibleUncertainty?'Flexible GPS '+phase+': estimated point inside approved radius; location uncertainty crosses boundary.':'';
   const record=phase==='entry'
    ?(await c.query(`INSERT INTO staff_attendance_days(user_email,staff_id,attendance_date,status,method,recorded_at,entry_at,shift_rules,note)
@@ -280,7 +295,7 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
    :(await c.query(`UPDATE staff_attendance_days SET departure_at=$4,departure_method='camera',note=concat_ws(' · ',nullif(note,''),nullif($5,'')) WHERE user_email=$1 AND staff_id=$2 AND attendance_date=$3 RETURNING to_jsonb(staff_attendance_days)-'user_email' AS record`,[email,p.id,date,scanTime.toISOString(),gpsNote])).rows[0].record;
   await c.query("UPDATE staff_attendance_review_requests SET status='superseded',reviewed_at=$5 WHERE user_email=$1 AND staff_id=$2 AND attendance_date=$3 AND phase=$4 AND status='pending'",[email,p.id,date,phase,scanTime.toISOString()]);
   const decorated=shifts.decorate(record,scanTime);
-  await onAudit(phase==='entry'?'added':'edited',p.id,'Staff '+phase+' recorded: '+p.name+' · '+date+' · '+(phase==='entry'?'Entry recorded':decorated.day_result)+(multiMatch?' · Standard reference match with consistent additional live capture':''));
+  await onAudit(phase==='entry'?'added':'edited',p.id,'Staff '+phase+' recorded: '+p.name+' · '+date+' · '+(phase==='entry'?'Entry recorded':decorated.day_result)+(multiMatch?' · Standard reference match with consistent additional live capture':alternateMatch?' · Normalized mirrored face match with consistent live capture':''));
   return {already:false,phase,date,recordedAt:phase==='entry'?record.entry_at:record.departure_at,record:decorated,attendanceCount:p.attendance_count+(phase==='entry'?1:0)};
  }
  route('post','/scan',async(c,email,req)=>recordScan(c,email,req.body?.staffId,{...req.body,review:false},(action,id,summary)=>audit(c,req,action,id,summary)));
@@ -345,7 +360,7 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
     if(!result.faceChecked)throw fail('Attendance is already recorded. Refresh status.',409);
     const stamp=cutoff.clock().toISOString();
     await c.query('INSERT INTO staff_attendance_review_requests(user_email,staff_id,attendance_date,phase,requested_at,generation) VALUES($1,$2,$3,$4,$5,$6)',[email,id,date,phase,stamp,mode.attendance_generation]);
-    await c.query('INSERT INTO audit_events(user_email,actor_email,category,action,entity_type,entity_id,summary) VALUES($1,$2,$3,$4,$5,$6,$7)',[email,'staff-portal:'+id,'staff-attendance','added','staff_attendance',id,'GPS uncertain: '+phase+' requested for admin review · '+date+(result.multiMatch?' · Standard reference match with consistent additional live capture':'')]);
+    await c.query('INSERT INTO audit_events(user_email,actor_email,category,action,entity_type,entity_id,summary) VALUES($1,$2,$3,$4,$5,$6,$7)',[email,'staff-portal:'+id,'staff-attendance','added','staff_attendance',id,'GPS uncertain: '+phase+' requested for admin review · '+date+(result.multiMatch?' · Standard reference match with consistent additional live capture':result.alternateMatch?' · Normalized mirrored face match with consistent live capture':'')]);
     return {reviewRequested:true,recordedAt:stamp,selfAttendance:await getSelfStatus(c,email,id)};
    }
    const lowerLiveConfidence=body.frames.some(f=>f?.real<0.65||f?.live<0.65);
@@ -402,4 +417,4 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
  });
 
 }
-module.exports={setup,install,vector,similarity,cipherFor,validDate,today,enrollment,matchFrames,matchSelfFrames,scanFrames};
+module.exports={setup,install,vector,similarity,cipherFor,validDate,today,enrollment,matchFrames,matchSelfFrames,scanFrames,scanAlternates};
