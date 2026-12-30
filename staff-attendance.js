@@ -285,13 +285,21 @@ $('#staffCampusSearch').addEventListener('keydown',e=>{if(e.key==='Enter'){e.pre
 $('#staffCampusSearchBtn').addEventListener('click',async()=>{
  if(!campusMap||campusSearchBusy)return;
  const query=$('#staffCampusSearch').value.trim();if(query.length<3){campusSearchMessage('Enter at least 3 characters.');return;}
+ // A copied coordinate pair works even when external place search is down.
+ const pair=query.match(/^\(?\s*([+-]?\d+(?:\.\d+)?)\s*[,;]\s*([+-]?\d+(?:\.\d+)?)\s*\)?$/);
+ if(pair){
+  const lat=Number(pair[1]),lon=Number(pair[2]);
+  if(Math.abs(lat)>90||Math.abs(lon)>180||lat===lon){campusSearchMessage('Enter valid, different latitude and longitude values.');return;}
+  $('#staffCampusSearchResults').replaceChildren();$('#staffCampusSearchResults').hidden=true;
+  campusMap.setView([lat,lon],18);setCampusPin(L.latLng(lat,lon));campusSearchMessage('Coordinates located. Verify the school pin, then Use selected pin.');return;
+ }
  const token=campusMapEpoch,serial=++campusSearchSerial,results=$('#staffCampusSearchResults');
  campusSearchBusy=true;syncControls();results.replaceChildren();results.hidden=true;campusSearchMessage('Searching public map places…');
  try{
   const response=await request('/location-search','POST',{query});
   if(token!==campusMapEpoch||serial!==campusSearchSerial||!campusMap)return;
   const places=Array.isArray(response.results)?response.results:[];
-  if(!places.length){campusSearchMessage('No matching places. Try the village, city or address, or Search in Google Maps.');return;}
+  if(!places.length){campusSearchMessage('No matching places. Try the village or city, or Search in Google Maps and paste the school coordinates here.');return;}
   results.hidden=false;
   for(const place of places){
    const b=document.createElement('button');b.type='button';b.className='btn-secondary';
@@ -312,7 +320,7 @@ $('#staffCampusSearchBtn').addEventListener('click',async()=>{
     results.hidden=true;
    };
   }
-  campusSearchMessage('Select a matching place, then check the exact school pin. Map results: OpenStreetMap via Photon.');
+  campusSearchMessage(places[0]?.source==='saved-school'?'Your saved school pin is available. Select it and verify the actual campus.':'Select a matching place, then check the exact school pin. Map results: OpenStreetMap via Photon.');
  }catch(e){if(token===campusMapEpoch&&serial===campusSearchSerial)campusSearchMessage(e.message||'Search unavailable. Use Google Maps or locate the pin manually.');}
  finally{if(token===campusMapEpoch&&serial===campusSearchSerial){campusSearchBusy=false;syncControls();}}
 });
