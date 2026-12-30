@@ -230,7 +230,7 @@ function locationValues(){
 }
 function previewLocationAccuracy(){
  const r=Number($('#staffLocationForm').elements.radius.value);
- $('#staffLocationAccuracyHelp').textContent=Number.isInteger(r)&&r>=25&&r<=500?'Campus radius: '+r+' m. Staff GPS must be accurate to '+Math.min(50,r/2)+' m or better and fully within the campus. Choose a radius that covers the actual school grounds.':'Set the actual campus radius (25–500 m).';
+ $('#staffLocationAccuracyHelp').textContent=Number.isInteger(r)&&r>=25&&r<=500?'Campus radius: '+r+' m. Staff GPS estimated area must fit fully within this radius. For setting the school centre by GPS, accuracy must be '+Math.min(50,r/2)+' m or better. Choose a radius that covers the actual school grounds.':'Set the actual campus radius (25–500 m).';
 }
 function openLocationMap(p){
  const url=p?'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(p.latitude+','+p.longitude):'https://www.google.com/maps';

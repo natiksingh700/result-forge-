@@ -60,5 +60,24 @@ const clock=v=>fs.writeFileSync(process.env.RF_STAFF_TEST_CLOCK_FILE,v);
   await a.req('/review','POST',{staffId:a.teacher.id,date:'2026-12-29',phase:'entry',decision:'reject'});
   assert.equal((await a.teacher.req('')).record.status,'Absent');
   console.log('PASS pending entry is not automatically marked absent; rejected request follows existing working-day rule');
+  clock('2026-12-30T03:30:00Z');
+  await a.req('/location','PUT',{latitude:27.17,longitude:78.03,radius:200});
+  assert.equal((await a.third.req('')).locationAccuracyLimit,200);
+  await p.click('#rpSelfRefresh');await p.waitForFunction(()=>document.getElementById('rpSelfState').textContent.includes('2026-12-30'));
+  await p.click('#rpSelfStart');await p.waitForFunction(()=>!document.getElementById('rpSelfEntry').disabled);
+  await p.click('#rpSelfEntry');await p.waitForFunction(()=>document.getElementById('rpSelfAttendanceMessage').textContent.includes('marked successfully'),{},{timeout:30000});
+  assert((await a.third.req('')).record.entry_at);
+  assert.deepEqual((await a.third.req('')).reviews,[]);
+  // Even with the larger accuracy limit, a 185 m estimate centred 22 m
+  // from the pin crosses the 200 m campus circle and is never auto-marked.
+  const near=pos(185,27.1702);
+  await a.teacher.req('/challenge','POST',{phase:'entry',location:near},403);
+  const good=(await a.teacher.req('/challenge','POST',{phase:'entry',location:pos(185)})).challenge;
+  await a.teacher.req('/scan','POST',{phase:'entry',location:near,frames,challenge:good,model},403);
+  assert(!(await a.teacher.req('')).record);
+  const rc=(await a.teacher.req('/challenge','POST',{phase:'entry',review:true,location:near})).challenge;
+  const rr=await a.teacher.req('/scan','POST',{phase:'entry',review:true,frames,challenge:rc,model});assert(rr.reviewRequested);assert(!rr.selfAttendance.record);
+  console.log('PASS actual Android 185m on 200m campus automatically marks only if entire area fits; boundary blocked at challenge and scan, supervised review retained');
+
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
