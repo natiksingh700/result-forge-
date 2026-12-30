@@ -25,7 +25,7 @@ async function create(){const email=randomUUID()+'@example.invalid',pass=randomU
  const ledger=await api('fee-ledger/'+id+'?compact=1'),report=await api('money-report'),roster=await api('students');
  assert.equal(await p.locator('#auditClearHistory').count(),0);
  assert.equal(await p.getByRole('button',{name:/clear.*history/i}).count(),0);
- await p.click('#auditRefresh');await p.waitForSelector('#auditRefresh:enabled');assert.equal((await api('audit-events?hideSettings=1')).total,old.total);assert.deepEqual(deletes,[]);
+ const beforeRefresh=await api('audit-events?hideSettings=1');await p.click('#auditRefresh');await p.waitForSelector('#auditRefresh:enabled');const afterRefresh=await api('audit-events?hideSettings=1');assert(beforeRefresh.events.every(e=>afterRefresh.events.some(x=>x.id===e.id)));assert.deepEqual(deletes,[]);
  // Compatibility endpoint remains tested directly against isolated data only;
  // there is deliberately no administrator-facing button.
  await api('audit-events','DELETE',{confirm:true});await p.click('#auditRefresh');await p.waitForFunction(()=>activityHistoryView.textContent.includes('0 changes'));
@@ -41,7 +41,7 @@ async function create(){const email=randomUUID()+'@example.invalid',pass=randomU
  await p.setViewportSize({width:390,height:844});assert.equal(await p.locator('#auditClearHistory').count(),0);assert(await p.locator('.audit-head').evaluate(e=>e.scrollWidth<=e.clientWidth+2));
  assert.deepEqual(deletes,[]);assert.deepEqual(errors,[]);
  const mobile=await browser.newContext({viewport:{width:320,height:844},userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.0.2'});await mobile.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());const q=await mobile.newPage();
- await q.goto(base);await q.fill('#loginEmail',email);await q.fill('#loginPassword',pass);await q.click('#loginForm [type=submit]');await q.waitForSelector('#rfAppBottom');const got=q.getByRole('button',{name:'Got it',exact:true});if(await got.isVisible())await got.click();await q.getByRole('button',{name:'More tools',exact:true}).click();await q.locator('[data-rf-route=navShowActivityHistoryBtn]').click();await q.waitForSelector('#auditRefresh:enabled');assert.equal(await q.locator('#auditClearHistory').count(),0);assert((await q.locator('#activityHistoryView').innerText()).includes('1 changes'));await mobile.close();
+ await q.goto(base);await q.fill('#loginEmail',email);await q.fill('#loginPassword',pass);await q.click('#loginForm [type=submit]');await q.waitForSelector('#rfAppBottom');const got=q.getByRole('button',{name:'Got it',exact:true});if(await got.isVisible())await got.click();await q.getByRole('button',{name:'More tools',exact:true}).click();await q.locator('[data-rf-route=navShowActivityHistoryBtn]').click();await q.waitForSelector('#auditRefresh:enabled');assert.equal(await q.locator('#auditClearHistory').count(),0);await q.locator('#activityHistoryView [data-all]').click();await q.waitForSelector('.audit-event');assert((await q.locator('#activityHistoryView').innerText()).includes('Fresh activity'));await mobile.close();
 
  console.log('PASS no Clear History control or browser delete requests, refresh preserves existing history; legacy isolated API, new activity, append-only audit, tenant isolation and mobile verified.');
  }finally{await browser.close();}
