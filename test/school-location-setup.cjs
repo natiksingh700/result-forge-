@@ -64,6 +64,24 @@ async function createSchool(){
   console.log('PASS school map pair import, identical coordinates rejected, radius preview, save and API validation');
   await admin.click('#staffCampusMapOpen');await admin.waitForSelector('#staffCampusMap .leaflet-container, #staffCampusMap.leaflet-container');
   await admin.waitForSelector('#staffCampusMap svg path');
+  // Search is explicit and selecting a match only edits the map draft.
+  let searchCalls=0;
+  await ctx.route('**/api/staff-attendance/location-search',async r=>{
+   const query=r.request().postDataJSON().query;searchCalls++;
+   return r.fulfill({json:{results:query==='Unknown school'?[]:[
+    {title:'QA school campus',address:'Mathura, India',latitude:27.3401717,longitude:77.7428321,precise:true},
+    {title:'QA village',address:'Mathura, India',latitude:27.34,longitude:77.74,precise:false}
+   ]}});
+  });
+  await admin.fill('#staffCampusSearch','QA school Mathura');await admin.waitForTimeout(150);assert.equal(searchCalls,0);
+  await admin.press('#staffCampusSearch','Enter');await admin.getByRole('button',{name:/QA village/}).click();assert(await admin.locator('#staffCampusUsePin').isDisabled());
+  assert.match(await admin.locator('#staffCampusSearchStatus').innerText(),/Tap the exact school/i);
+  await admin.click('#staffCampusSearchBtn');await admin.getByRole('button',{name:/QA school campus/}).click();assert(await admin.locator('#staffCampusUsePin').isEnabled());
+  assert.equal((await call('staff-attendance','GET',undefined,a.auth)).j.schoolLocation.radius,200);
+  await admin.fill('#staffCampusSearch','Unknown school');await admin.click('#staffCampusSearchBtn');await admin.waitForFunction(()=>document.querySelector('#staffCampusSearchStatus').textContent.includes('No matching places'));
+  assert.equal(searchCalls,3);
+  console.log('PASS explicit map search, locality vs school result, no match, draft only');
+
   // Tap a different pin on the map and move the visual radius slider.
   await admin.locator('#staffCampusMap').click({position:{x:140,y:120}});
   await admin.locator('#staffCampusRadiusSlider').fill('175');assert.match(await admin.locator('#staffCampusRadiusOutput').innerText(),/175 m/i);
