@@ -1,16 +1,16 @@
 (() => {
 'use strict';
 const $=id=>document.getElementById(id),model='human-3.3.6-faceres';
-let api=null,enabled=false,active=false,current=null,stream=null,engine=null,loadPromise=null,epoch=0,busy=false,cancelLocation=null;
+let api=null,enabled=false,active=false,current=null,stream=null,engine=null,loadPromise=null,epoch=0,busy=false,cancelLocation=null,stickyMessage=false;
 const time=v=>v?new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',minute:'2-digit'}).format(new Date(v)):'—';
-function message(value,error=false){const n=$('rpSelfAttendanceMessage');n.textContent=value;n.classList.toggle('rf-self-error',error);}
+function message(value,error=false,sticky=false){stickyMessage=sticky;const n=$('rpSelfAttendanceMessage');n.textContent=value;n.classList.toggle('rf-self-error',error);}
 function controls(){const ready=enabled&&active&&!busy&&!!current;const allow=ready&&(current.entryAllowed||current.departureAllowed);$('rpSelfStart').disabled=!allow||!!stream;$('rpSelfEntry').disabled=!allow||!stream||!current.entryAllowed;$('rpSelfDeparture').disabled=!allow||!stream||!current.departureAllowed;$('rpSelfStop').disabled=!stream&&!busy;$('rpSelfRefresh').disabled=!enabled||busy;}
 function stop(){epoch++;cancelLocation?.();$('rpSelfReview').hidden=true;$('rpSelfReview').onclick=null;stream?.getTracks().forEach(t=>t.stop());stream=null;const video=$('rpSelfVideo');video.srcObject=null;video.hidden=true;busy=false;controls();}
-function render(s){current=s;$('rpSelfGPSMode').textContent=s.locationVerificationMode==='flexible'?'GPS verification: Flexible (estimated location point).':'GPS verification: Strict (entire estimated area).';
+function render(s,preserve=false){const keep=preserve&&stickyMessage&&current?.today===s.today&&current?.entryAllowed===s.entryAllowed&&current?.departureAllowed===s.departureAllowed&&current?.locationAccuracyLimit===s.locationAccuracyLimit;current=s;$('rpSelfGPSMode').textContent=s.locationVerificationMode==='flexible'?'GPS verification: Flexible · campus '+s.locationRadius+' m · accuracy limit '+s.locationAccuracyLimit+' m.':'GPS verification: Strict (entire estimated area).';
  const reviews=Array.isArray(s.reviews)?s.reviews:[];
  $('rpSelfReviewStatus').textContent=reviews.map(r=>(r.phase==='entry'?'Entry':'Departure')+' request: '+(r.status==='pending'?'Awaiting school admin approval (not marked yet)':r.status==='superseded'?'Attendance recorded normally':r.status.charAt(0).toUpperCase()+r.status.slice(1))).join(' · ');
-if(s.attendanceEnabled===false&&stream)stop();const rec=s.record;$('rpSelfState').textContent=s.today+' · '+(rec?.day_result||rec?.status||'Not marked');$('rpSelfEntryTime').textContent=time(rec?.entry_at);$('rpSelfDepartureTime').textContent=time(rec?.departure_at);if(s.attendanceEnabled===false)message('Staff attendance has been switched OFF by your school administrator. Previous attendance is unchanged.',true);else if(s.locationNeedsCorrection)message('School location needs correction. Ask your school administrator to save the correct school map pin.',true);else if(!s.configured)message('School location is not configured. Ask your school administrator.',true);else if(!s.enrolled)message('Face enrollment is missing. Ask your school administrator to enroll your face with consent.',true);else if(!s.entryAllowed&&!s.departureAllowed)message(rec?.departure_at?'Today’s attendance is complete.':(s.cutoffClosed&&!rec?'Entry cutoff passed. Contact your school administrator.':'No attendance action is currently available.'));else message(stream?'Camera ready. Select Entry or Departure.':'Start the camera at your school. Location and two live face frames are required.');controls();}
-async function refresh(){if(!active||!enabled||!api||busy)return;const token=epoch;try{const r=await api('/self-attendance');if(token===epoch&&enabled&&active)render(r);}catch(e){if(token===epoch){current=null;message(e.message,true);controls();}}}
+if(s.attendanceEnabled===false&&stream)stop();const rec=s.record;$('rpSelfState').textContent=s.today+' · '+(rec?.day_result||rec?.status||'Not marked');$('rpSelfEntryTime').textContent=time(rec?.entry_at);$('rpSelfDepartureTime').textContent=time(rec?.departure_at);if(s.attendanceEnabled===false)message('Staff attendance has been switched OFF by your school administrator. Previous attendance is unchanged.',true);else if(s.locationNeedsCorrection)message('School location needs correction. Ask your school administrator to save the correct school map pin.',true);else if(!s.configured)message('School location is not configured. Ask your school administrator.',true);else if(!s.enrolled)message('Face enrollment is missing. Ask your school administrator to enroll your face with consent.',true);else if(!s.entryAllowed&&!s.departureAllowed)message(rec?.departure_at?'Today’s attendance is complete.':(s.cutoffClosed&&!rec?'Entry cutoff passed. Contact your school administrator.':'No attendance action is currently available.'));else if(!keep)message(stream?'Camera ready. Select Entry or Departure.':'Start the camera at your school. Location and two live face frames are required.');controls();}
+async function refresh(){if(!active||!enabled||!api||busy)return;const token=epoch;try{const r=await api('/self-attendance');if(token===epoch&&enabled&&active)render(r,true);}catch(e){if(token===epoch){current=null;message(e.message,true);controls();}}}
 function close(){active=false;stop();current=null;message('');$('rpSelfGPSMode').textContent='';$('rpSelfReviewStatus').textContent='';$('rpSelfState').textContent='Loading today’s attendance…';$('rpSelfEntryTime').textContent=$('rpSelfDepartureTime').textContent='—';controls();}
 function open(){if(!enabled)return;if(!active){active=true;controls();refresh();}else if(!stream&&!busy)refresh();}
 function configure(on,fn,show){
@@ -37,7 +37,7 @@ function liveLocation(validate,phase){return new Promise((resolve,reject)=>{
   if(error)reject(Error(error));else resolve(result);
  };
  const cancel=()=>finish('Location check cancelled.');
- const timeoutError=()=>lastLocationError||(best<Infinity?'GPS accuracy is '+Math.ceil(best)+' m; your estimated location area must fit within the '+limit+' m campus radius. Enable precise location and Google Location Accuracy, move near a window or outdoors at school and retry.':'Could not get a fresh GPS location. Turn on device Location and Google Location Accuracy, then retry in an open area at school.');
+ const timeoutError=()=>lastLocationError||(best<Infinity?'GPS accuracy is '+Math.ceil(best)+' m; the GPS accuracy limit is '+limit+' m. Enable precise location and Google Location Accuracy, move near a window or outdoors at school and retry.':'Could not get a fresh GPS location. Turn on device Location and Google Location Accuracy, then retry in an open area at school.');
  const deadline=setTimeout(()=>{expired=true;if(!pending)finish(timeoutError());},45000);
  cancelLocation=cancel;
  try{
@@ -46,7 +46,7 @@ function liveLocation(validate,phase){return new Promise((resolve,reject)=>{
    const {latitude,longitude,accuracy}=p.coords||{},timestamp=p.timestamp,now=Date.now();
    if(!Number.isFinite(latitude)||Math.abs(latitude)>90||!Number.isFinite(longitude)||Math.abs(longitude)>180||!Number.isFinite(accuracy)||accuracy<=0||!Number.isFinite(timestamp)||timestamp<now-60000||timestamp>now+10000)return;
    best=Math.min(best,accuracy);
-   if(accuracy>limit){if(!pending){offerReview({latitude,longitude,accuracy,timestamp});message(lastLocationError||'GPS accuracy: '+Math.ceil(accuracy)+' m. Waiting for '+limit+' m or better (campus radius)…'+(!reviewButton.hidden?' If you are at school, you can request admin approval.':''));}return;}
+   if(accuracy>limit){if(!pending){offerReview({latitude,longitude,accuracy,timestamp});message(lastLocationError||'GPS accuracy: '+Math.ceil(accuracy)+' m. Waiting for '+limit+' m or better (GPS accuracy limit)…'+(!reviewButton.hidden?' If you are at school, you can request admin approval.':''));}return;}
    if(pending||now-lastAttempt<1000)return;
    pending=true;reviewButton.hidden=true;lastAttempt=now;
    try{
@@ -113,9 +113,9 @@ async function scan(phase){if(busy||!stream||!current?.[phase+'Allowed']||!activ
   }
   if(!activeToken(token))return;
   stop();render(result.selfAttendance);
-  if(result.reviewRequested)message('Request sent. Your attendance is not marked until the school administrator verifies you in person and approves.');
-  else message((phase==='entry'?'Entry':'Departure')+(result.already?' already marked':' marked successfully')+' · '+time(result.recordedAt)+'. Your school register has been updated.'+(result.flexibleUncertainty?' Flexible GPS estimate accepted.':''));
- }catch(e){if(activeToken(token)){stop();message(e.message||'Attendance could not be marked. Try again.',true);}}
+  if(result.reviewRequested)message('Request sent. Your attendance is not marked until the school administrator verifies you in person and approves.',false,true);
+  else message((phase==='entry'?'Entry':'Departure')+(result.already?' already marked':' marked successfully')+' · '+time(result.recordedAt)+'. Your school register has been updated.'+(result.flexibleUncertainty?' Flexible GPS estimate accepted.':''),false,true);
+ }catch(e){if(activeToken(token)){stop();message(e.message||'Attendance could not be marked. Try again.',true,true);}}
  finally{if(activeToken(token)){busy=false;controls();}}
 }
 $('rpSelfStart').onclick=start;$('rpSelfStop').onclick=()=>{stop();message('Camera stopped.');};$('rpSelfEntry').onclick=()=>scan('entry');$('rpSelfDeparture').onclick=()=>scan('departure');$('rpSelfRefresh').onclick=refresh;

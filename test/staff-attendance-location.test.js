@@ -50,3 +50,19 @@ test('explicit school flexible mode accepts only in-radius estimated point and b
  assert.deepEqual(validateSetup(flex),flex);
  assert.throws(()=>validateSetup({...c,verificationMode:'auto'}),/Strict or Flexible/);
 });
+test('flexible accuracy allowance is separate from the physical campus boundary',()=>{
+ const now=1760000000000,c={latitude:27.340277,longitude:77.736891,radius:200,verificationMode:'flexible'};
+ const p={latitude:c.latitude+.00176,longitude:c.longitude,accuracy:225,timestamp:now};
+ assert.throws(()=>checkLocation(c,p,now),/accuracy limit is 200 m/);
+ const allowed=validateSetup({...c,maxAccuracy:300});
+ assert.equal(accuracyLimit(allowed),300);assert(checkLocation(allowed,p,now));
+ assert.throws(()=>checkLocation(allowed,{...p,latitude:c.latitude+.00181},now),/outside or near/);
+ assert.throws(()=>checkLocation(allowed,{...p,accuracy:301},now),/accuracy limit is 300 m/);
+ assert.throws(()=>checkLocation(allowed,{...p,timestamp:now-61000},now),/fresh/);
+ assert.throws(()=>checkReviewLocation(allowed,p,now),/Mark attendance normally/);
+ assert(checkReviewLocation(allowed,{...p,accuracy:301},now));
+ assert.throws(()=>checkReviewLocation(allowed,{...p,latitude:c.latitude+.01},now),/clearly outside/);
+ assert.equal(accuracyLimit(validateSetup({...allowed,verificationMode:'strict'})),200);
+ assert.equal(validateSetup({...allowed,maxAccuracy:null}).maxAccuracy,undefined);
+ for(const bad of [24,501,'300',300.5])assert.throws(()=>validateSetup({...c,maxAccuracy:bad}),/accuracy limit/);
+});
