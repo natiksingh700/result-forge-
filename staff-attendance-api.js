@@ -232,7 +232,7 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
  fast('delete','/staff/:id/face',async(email,req)=>mutate(email,'revoke',req.params.id,{}));
  fast('delete','/staff/:id',async(email,req)=>{if(typeof req.body?.confirmCode!=='string')throw fail('Type the exact staff ID to confirm permanent deletion.');const count=req.body.expectedRecordCount;if(!Number.isInteger(count)||count<0||count>2147483647)throw fail('Attendance has changed. Refresh the register and confirm again.',409);return mutate(email,'delete',req.params.id,{code:req.body.confirmCode.trim().toUpperCase(),count});});
  fast('patch','/staff/:id',async(email,req)=>{if(req.body?.archived!==true)throw fail('Only archive is supported.');return mutate(email,'archive',req.params.id,{});});
- async function recordScan(c,email,staffId,body,onAudit){
+ async function recordScan(c,email,staffId,body,onAudit,options={}){
   const scanTime=cutoff.clock(),date=cutoff.today(scanTime),phase=body?.phase??'entry';
   if(!['entry','departure'].includes(phase))throw fail('Select Entry or Departure.');
   await requireEnabled(c,email);
@@ -254,10 +254,11 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
   if(!p.encrypted_data)throw fail('Face enrollment is missing.');
   const frames=scanFrames(body||{});let ref;try{ref=crypt.open(p.encrypted_data,email+':'+p.id);}catch{throw fail('Face enrollment cannot be read. Re-enroll with staff consent.',409);}if(ref.model!==MODEL||!matchFrames(ref.embedding,frames))throw fail('Face did not match the selected staff member. Try again in good light. If this is the same person, update their reference photo using the camera.',422);
   if(body.review===true)return {faceChecked:true};
+  const gpsNote=options.flexibleUncertainty?'Flexible GPS '+phase+': estimated point inside approved radius; location uncertainty crosses boundary.':'';
   const record=phase==='entry'
-   ?(await c.query(`INSERT INTO staff_attendance_days(user_email,staff_id,attendance_date,status,method,recorded_at,entry_at,shift_rules)
-     VALUES($1,$2,$3,'Present','camera',$4,$4,$5) RETURNING to_jsonb(staff_attendance_days)-'user_email' AS record`,[email,p.id,date,scanTime.toISOString(),rules])).rows[0].record
-   :(await c.query(`UPDATE staff_attendance_days SET departure_at=$4,departure_method='camera' WHERE user_email=$1 AND staff_id=$2 AND attendance_date=$3 RETURNING to_jsonb(staff_attendance_days)-'user_email' AS record`,[email,p.id,date,scanTime.toISOString()])).rows[0].record;
+   ?(await c.query(`INSERT INTO staff_attendance_days(user_email,staff_id,attendance_date,status,method,recorded_at,entry_at,shift_rules,note)
+     VALUES($1,$2,$3,'Present','camera',$4,$4,$5,$6) RETURNING to_jsonb(staff_attendance_days)-'user_email' AS record`,[email,p.id,date,scanTime.toISOString(),rules,gpsNote])).rows[0].record
+   :(await c.query(`UPDATE staff_attendance_days SET departure_at=$4,departure_method='camera',note=concat_ws(' · ',nullif(note,''),nullif($5,'')) WHERE user_email=$1 AND staff_id=$2 AND attendance_date=$3 RETURNING to_jsonb(staff_attendance_days)-'user_email' AS record`,[email,p.id,date,scanTime.toISOString(),gpsNote])).rows[0].record;
   await c.query("UPDATE staff_attendance_review_requests SET status='superseded',reviewed_at=$5 WHERE user_email=$1 AND staff_id=$2 AND attendance_date=$3 AND phase=$4 AND status='pending'",[email,p.id,date,phase,scanTime.toISOString()]);
   const decorated=shifts.decorate(record,scanTime);
   await onAudit(phase==='entry'?'added':'edited',p.id,'Staff '+phase+' recorded: '+p.name+' · '+date+' · '+(phase==='entry'?'Entry recorded':decorated.day_result));
@@ -271,10 +272,10 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
   return (await c.query('SELECT school_location FROM staff_attendance_rules WHERE user_email=$1',[email])).rows[0]?.school_location||null;
  }
  route('put','/location',async(c,email,req)=>{
-  const config=location.validateSetup(req.body),today=cutoff.today();
+  const previous=await campus(c,email),config=location.validateSetup({...req.body,verificationMode:req.body?.verificationMode??previous?.verificationMode}),today=cutoff.today();
   await c.query(`INSERT INTO staff_attendance_rules(user_email,effective_from,finalized_through,school_location)
     VALUES($1,$2,$2::date-1,$3) ON CONFLICT(user_email) DO UPDATE SET school_location=excluded.school_location`,[email,today,JSON.stringify(config)]);
-  await audit(c,req,'edited',email,'School self-attendance location configured · radius '+config.radius+' m');
+  await audit(c,req,'edited',email,'School self-attendance location configured · radius '+config.radius+' m · '+(config.verificationMode==='flexible'?'Flexible GPS (estimated point)':'Strict GPS (entire estimated area)'));
   return {schoolLocation:config};
  });
  const challenge=location.challenges(secret);
@@ -288,7 +289,7 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
   if(!row)throw fail('Staff member is no longer active.',401);
   const record=row.record?shifts.decorate(row.record,now):null,config=await campus(c,email),mode=await attendanceMode(c,email),locationNeedsCorrection=location.sameCoordinates(config),configured=!!config&&!locationNeedsCorrection;
   const reviews=(await c.query('SELECT phase,status,requested_at,reviewed_at FROM staff_attendance_review_requests WHERE user_email=$1 AND staff_id=$2 AND attendance_date=$3 ORDER BY requested_at',[email,id,date])).rows;
-  return {reviews,today:date,name:row.name,staffCode:row.staff_code,attendanceEnabled:mode.attendance_enabled,enrolled:row.enrolled,configured,locationNeedsCorrection,locationAccuracyLimit:configured?location.accuracyLimit(location.validateConfig(config)):null,record,cutoffClosed:cutoff.closed(now,row.rules),entryAllowed:mode.attendance_enabled&&configured&&row.enrolled&&!record?.status&&!cutoff.closed(now,row.rules),departureAllowed:mode.attendance_enabled&&configured&&row.enrolled&&record?.status==='Present'&&!!record.entry_at&&!record.departure_at&&!record.day_override};
+  return {reviews,today:date,name:row.name,staffCode:row.staff_code,attendanceEnabled:mode.attendance_enabled,enrolled:row.enrolled,configured,locationNeedsCorrection,locationAccuracyLimit:configured?location.accuracyLimit(location.validateConfig(config)):null,locationVerificationMode:config?.verificationMode==='flexible'?'flexible':'strict',record,cutoffClosed:cutoff.closed(now,row.rules),entryAllowed:mode.attendance_enabled&&configured&&row.enrolled&&!record?.status&&!cutoff.closed(now,row.rules),departureAllowed:mode.attendance_enabled&&configured&&row.enrolled&&record?.status==='Present'&&!!record.entry_at&&!record.departure_at&&!record.day_override};
  };
  app.locals.staffSelfAttendance=async(i,operation,body={})=>{
   if(i.role!=='staff')throw fail('Staff access required.',403);
@@ -328,10 +329,11 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
     await c.query('INSERT INTO audit_events(user_email,actor_email,category,action,entity_type,entity_id,summary) VALUES($1,$2,$3,$4,$5,$6,$7)',[email,'staff-portal:'+id,'staff-attendance','added','staff_attendance',id,'GPS uncertain: '+phase+' requested for admin review · '+date]);
     return {reviewRequested:true,recordedAt:stamp,selfAttendance:await getSelfStatus(c,email,id)};
    }
+   const flexibleUncertainty=config.verificationMode==='flexible'&&location.distance(config,body.location)+body.location.accuracy>config.radius;
    const result=await recordScan(c,email,id,{...body,review:false},(action,staffId,summary)=>c.query(
      'INSERT INTO audit_events(user_email,actor_email,category,action,entity_type,entity_id,summary) VALUES($1,$2,$3,$4,$5,$6,$7)',
-     [email,'staff-portal:'+id,'staff-attendance',action,'staff_attendance',staffId,summary+' · Staff self-attendance (location verified)']));
-   return {...result,selfAttendance:await getSelfStatus(c,email,id)};
+     [email,'staff-portal:'+id,'staff-attendance',action,'staff_attendance',staffId,summary+(flexibleUncertainty?' · Flexible GPS: estimated point inside approved radius; uncertainty crosses boundary':' · Staff self-attendance (reported GPS area inside radius)')]),{flexibleUncertainty});
+   return {...result,flexibleUncertainty,selfAttendance:await getSelfStatus(c,email,id)};
   });
  };
  // Pending requests are metadata only: no staff coordinates, images or live embeddings.
