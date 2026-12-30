@@ -43,15 +43,18 @@ function matchFrames(reference,frames){
  for(let i=0;i<candidates.length;i++)for(let j=i+1;j<candidates.length;j++)if(similarity(candidates[i],candidates[j])>=0.65)return true;
  return false;
 }
-// Self-attendance uses FaceRes's 0.50 identity threshold for two
-// independently live, mutually consistent captures. The earlier three-view
-// and extra 0.53 anchor condition caused unnecessary rejection of a genuine
-// staff member with a moderately different saved portrait. Admin camera
-// comparisons, liveness, enrolled identity and GPS are unchanged.
+// For staff self-attendance, one live frame must match the enrolled photo
+// at FaceRes's 0.50 identity threshold. A second independently live frame
+// must show the same face (pair similarity >=.65), but does not need to
+// independently match the older portrait. This accommodates pose/lighting
+// variation without allowing a lone match or an arbitrary second face.
+// Supervised/admin face checks and both liveness and GPS remain unchanged.
 function matchSelfFrames(reference,frames){
  if(!Array.isArray(frames)||frames.length<2)return false;
- const candidates=frames.filter(f=>similarity(reference,f)>=.50);
- for(let i=0;i<candidates.length;i++)for(let j=i+1;j<candidates.length;j++)if(similarity(candidates[i],candidates[j])>=.65)return true;
+ const scores=frames.map(f=>similarity(reference,f));
+ for(let i=0;i<frames.length;i++)for(let j=i+1;j<frames.length;j++){
+  if(Math.max(scores[i],scores[j])>=.50&&similarity(frames[i],frames[j])>=.65)return true;
+ }
  return false;
 }
 function scanFrames(body,{selfAttendance=false}={}){
@@ -265,7 +268,10 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
   }
   if(!p.encrypted_data)throw fail('Face enrollment is missing.');
   const frames=scanFrames(body||{},options);let ref;try{ref=crypt.open(p.encrypted_data,email+':'+p.id);}catch{throw fail('Face enrollment cannot be read. Re-enroll with staff consent.',409);}const ordinaryMatch=ref.model===MODEL&&matchFrames(ref.embedding,frames),multiMatch=ref.model===MODEL&&options.selfAttendance===true&&!ordinaryMatch&&matchSelfFrames(ref.embedding,frames);
-  if(!ordinaryMatch&&!multiMatch)throw fail('Face did not match the saved staff photo for '+p.name+'. If this is you, ask your admin to use Change photo → Capture reference with your consent. Attendance was not marked.',422);
+  if(!ordinaryMatch&&!multiMatch){
+   if(options.selfAttendance===true&&ref.model===MODEL&&frames.some(f=>similarity(ref.embedding,f)>=.50))throw fail('A live face matched the saved photo for '+p.name+', but the additional live captures did not consistently show the same face. Keep only your face centred in the camera and retry. Attendance was not marked.',422);
+   throw fail('Face did not match the saved staff photo for '+p.name+'. If this is you, ask your admin to use Change photo → Capture reference with your consent. Attendance was not marked.',422);
+  }
   if(body.review===true)return {faceChecked:true,multiMatch};
   const gpsNote=options.flexibleUncertainty?'Flexible GPS '+phase+': estimated point inside approved radius; location uncertainty crosses boundary.':'';
   const record=phase==='entry'
@@ -274,7 +280,7 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
    :(await c.query(`UPDATE staff_attendance_days SET departure_at=$4,departure_method='camera',note=concat_ws(' · ',nullif(note,''),nullif($5,'')) WHERE user_email=$1 AND staff_id=$2 AND attendance_date=$3 RETURNING to_jsonb(staff_attendance_days)-'user_email' AS record`,[email,p.id,date,scanTime.toISOString(),gpsNote])).rows[0].record;
   await c.query("UPDATE staff_attendance_review_requests SET status='superseded',reviewed_at=$5 WHERE user_email=$1 AND staff_id=$2 AND attendance_date=$3 AND phase=$4 AND status='pending'",[email,p.id,date,phase,scanTime.toISOString()]);
   const decorated=shifts.decorate(record,scanTime);
-  await onAudit(phase==='entry'?'added':'edited',p.id,'Staff '+phase+' recorded: '+p.name+' · '+date+' · '+(phase==='entry'?'Entry recorded':decorated.day_result)+(multiMatch?' · Two consistent face matches at standard identity confidence':''));
+  await onAudit(phase==='entry'?'added':'edited',p.id,'Staff '+phase+' recorded: '+p.name+' · '+date+' · '+(phase==='entry'?'Entry recorded':decorated.day_result)+(multiMatch?' · Standard reference match with consistent additional live capture':''));
   return {already:false,phase,date,recordedAt:phase==='entry'?record.entry_at:record.departure_at,record:decorated,attendanceCount:p.attendance_count+(phase==='entry'?1:0)};
  }
  route('post','/scan',async(c,email,req)=>recordScan(c,email,req.body?.staffId,{...req.body,review:false},(action,id,summary)=>audit(c,req,action,id,summary)));
@@ -339,7 +345,7 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
     if(!result.faceChecked)throw fail('Attendance is already recorded. Refresh status.',409);
     const stamp=cutoff.clock().toISOString();
     await c.query('INSERT INTO staff_attendance_review_requests(user_email,staff_id,attendance_date,phase,requested_at,generation) VALUES($1,$2,$3,$4,$5,$6)',[email,id,date,phase,stamp,mode.attendance_generation]);
-    await c.query('INSERT INTO audit_events(user_email,actor_email,category,action,entity_type,entity_id,summary) VALUES($1,$2,$3,$4,$5,$6,$7)',[email,'staff-portal:'+id,'staff-attendance','added','staff_attendance',id,'GPS uncertain: '+phase+' requested for admin review · '+date+(result.multiMatch?' · Two consistent face matches at standard identity confidence':'')]);
+    await c.query('INSERT INTO audit_events(user_email,actor_email,category,action,entity_type,entity_id,summary) VALUES($1,$2,$3,$4,$5,$6,$7)',[email,'staff-portal:'+id,'staff-attendance','added','staff_attendance',id,'GPS uncertain: '+phase+' requested for admin review · '+date+(result.multiMatch?' · Standard reference match with consistent additional live capture':'')]);
     return {reviewRequested:true,recordedAt:stamp,selfAttendance:await getSelfStatus(c,email,id)};
    }
    const lowerLiveConfidence=body.frames.some(f=>f?.real<0.65||f?.live<0.65);
