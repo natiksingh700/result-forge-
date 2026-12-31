@@ -76,4 +76,34 @@ window.rfFamilyEntry=async function(container,{onBack,onSaved,onBusy}){
  }catch(e){status.textContent=e.message;status.className='ff-error';}
 };
 
+// Edit the original report payment, never an individual child's allocation.
+window.rfFamilyEdit=async function(container,row,{onBack,onSaved,onBusy}){
+ container.replaceChildren();
+ const status=make('p','Loading original payment…','ff-note');status.setAttribute('role','status');container.append(btn('Back to payment',onBack),status);
+ const path='/'+encodeURIComponent(row.familyId)+'/payments/'+encodeURIComponent(row.familyPaymentId);
+ try{
+  const p=await api(path);
+  if(!container.isConnected||container.hidden||!container.contains(status))return;
+  status.textContent='';
+  const c=card(container,p.name),f=make('form',null,'ff-fields');c.append(make('p',p.academicYear+' · Original amount '+rupee(p.amount),'ff-note'),f);
+  const amount=field(f,'Actual amount received (₹)','number',p.amount),date=field(f,'Payment date','date',p.date),time=field(f,'Time (IST)','time',p.time),mode=field(f,'Payment mode','select',p.mode,['Cash','UPI','PhonePe','Google Pay','Paytm','Bank Transfer','Cheque','Card','Other'].map(x=>[x,x])),ref=field(f,'Reference (optional)','text',p.reference),notes=field(f,'Notes (optional)','text',p.notes);
+  amount.min='0.01';amount.step='0.01';amount.required=date.required=time.required=mode.required=true;date.max=clock().date;ref.maxLength=120;notes.maxLength=500;
+  if(!p.canReallocate)amount.disabled=date.disabled=time.disabled=true;
+  const hint=make('p','Mode, reference and notes corrections keep receipt numbers. Changing amount, date or time recalculates the split and issues replacement receipts; old receipts remain in history.','ff-note');
+  c.append(hint);
+  const save=make('button','Save Entry','btn-primary');save.type='submit';f.append(save);const back=container.querySelector('button');
+  f.onsubmit=async e=>{
+   e.preventDefault();if(save.disabled)return;
+   save.disabled=back.disabled=true;onBusy?.(true);status.className='ff-note';status.textContent='Saving…';
+   try{
+    const body={revision:p.revision,amount:amount.value,paymentDate:date.value,paymentTime:time.value,paymentMode:mode.value,transactionId:ref.value,remarks:notes.value};
+    const result=await api(path,'PUT',body);
+    if(!result.success)throw Error('Could not confirm the correction. Refresh the report before retrying.');
+    await onSaved?.(result);
+   }catch(e){status.className='ff-error';status.textContent=e.message;}
+   finally{onBusy?.(false);save.disabled=back.disabled=false;}
+  };
+ }catch(e){status.className='ff-error';status.textContent=e.message;}
+};
+
 })();
