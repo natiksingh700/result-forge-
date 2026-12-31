@@ -15,6 +15,8 @@ const tables = {
     regular_class_late_fee_rules: ['class_key','start_year','effective_month'],
     regular_late_fee_rules: ['student_id','start_year','effective_month'],
     fee_ledger_years: ['student_id', 'academic_year'],
+    family_fee_groups: ['id'],
+    family_fee_members: ['student_id','academic_year'],
     fee_ledger_month_discounts: ['student_id', 'academic_year', 'month'],
     rf_receipt_assets: ['asset_key'],
     rf_receipt_archive: ['kind','receipt_no'],
@@ -213,7 +215,7 @@ module.exports = (route, secret, audit) => {
                 'transport_ledger_payments',
                 'audit_events',
             ].includes(t);
-            const rows = ['former_due_accounts','rf_student_merges','rf_session_closures','rf_receipt_assets','rf_receipt_archive','regular_class_late_fee_rules','regular_late_fee_rules','portal_roll_numbers','portal_school_config','portal_assignments','portal_homework','portal_notices','portal_exam_marks','portal_result_ptm','portal_daily_reports','portal_class_teachers','portal_student_attendance','portal_homework_batches','school_payment_preferences','transfer_certificates','report_folder_archives','report_cashbook_names','student_session_profiles','student_session_history','transport_route_rates','transport_route_changes','transport_ledger_years','transport_ledger_month_discounts','transport_ledger_month_charges','transport_ledger_payments','extra_fee_payments','exam_fee_amounts','material_fee_catalog','material_fee_balances','school_supply_stock_removals','school_supply_stock','school_supply_issues','staff_directory_categories','staff_attendance_people','staff_attendance_days','staff_attendance_review_requests','staff_attendance_rules','staff_attendance_schedules','staff_attendance_workdays'].includes(t) && !Object.hasOwn(archive.data,t) ? [] : archive.data[t];
+            const rows = ['family_fee_groups','family_fee_members','former_due_accounts','rf_student_merges','rf_session_closures','rf_receipt_assets','rf_receipt_archive','regular_class_late_fee_rules','regular_late_fee_rules','portal_roll_numbers','portal_school_config','portal_assignments','portal_homework','portal_notices','portal_exam_marks','portal_result_ptm','portal_daily_reports','portal_class_teachers','portal_student_attendance','portal_homework_batches','school_payment_preferences','transfer_certificates','report_folder_archives','report_cashbook_names','student_session_profiles','student_session_history','transport_route_rates','transport_route_changes','transport_ledger_years','transport_ledger_month_discounts','transport_ledger_month_charges','transport_ledger_payments','extra_fee_payments','exam_fee_amounts','material_fee_catalog','material_fee_balances','school_supply_stock_removals','school_supply_stock','school_supply_issues','staff_directory_categories','staff_attendance_people','staff_attendance_days','staff_attendance_review_requests','staff_attendance_rules','staff_attendance_schedules','staff_attendance_workdays'].includes(t) && !Object.hasOwn(archive.data,t) ? [] : archive.data[t];
             if (!Array.isArray(rows)) throw invalid('Incomplete backup.');
             const cols = (await c.query('SELECT * FROM ' + t + ' LIMIT 0')).fields
                 .map((x) => x.name)

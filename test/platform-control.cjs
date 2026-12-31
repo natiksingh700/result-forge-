@@ -21,7 +21,7 @@ const control=(p,m='GET',b,s=200)=>call('platform-control/'+p,m,b,'',s,true);
  assert.equal((await control('status')).setupRequired,false);
  await control('setup','POST',{email:owner,password,code:setup},409);
  const list=await control('schools');assert(list.schools.some(x=>x.email===a.email)&&list.schools.some(x=>x.email===b.email));assert(!list.schools.some(x=>x.email==='demo@school.com'));
- assert.equal(Object.keys(list.features).length,19);
+ assert.equal(Object.keys(list.features).length,22);
  await control('lock','PUT',{email:a.email,feature:'unknown',locked:true},400);
  await control('lock','PUT',{email:'bad@example.invalid',feature:'homework',locked:true},404);
  const set=(feature,locked,email=a.email)=>control('lock','PUT',{email,feature,locked});

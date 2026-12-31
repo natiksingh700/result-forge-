@@ -164,6 +164,7 @@
                 <button type="button" class="btn-secondary tab-btn sidebar-item" id="navFeeSectionBtn" aria-expanded="false" aria-controls="feeSubnav"><i class="ph ph-wallet"></i><span>Fee Management</span><span class="account-chevron" aria-hidden="true">▾</span></button>
                 <div id="feeSubnav" hidden>
                     <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowFeeManagerBtn"><i class="ph ph-graduation-cap"></i><span>School Fee</span></button>
+                    <button type="button" class="btn-secondary tab-btn sidebar-item" id="navFamilyFeeBtn"><i class="ph ph-users-three"></i><span>Family Fee</span></button>
                     <button type="button" class="btn-secondary tab-btn sidebar-item" id="navLastYearDueBtn"><i class="ph ph-clock-counter-clockwise"></i><span>Last Year Due</span></button>
                     <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowTransportBtn"><i class="ph ph-bus"></i><span>Transportation Fee</span></button>
                     <button type="button" class="btn-secondary tab-btn sidebar-item" id="navShowUniformBtn"><i class="ph ph-t-shirt"></i><span>Uniform Fee</span></button>
@@ -1235,7 +1236,7 @@
                 </div>
                 <div id="reportDetails" hidden></div>
                 <form id="reportForm">
-                    <label>Entry for<select name="partyType" id="reportPartyType"><option value="other">Other person / item</option><option value="staff">Staff</option><option value="student">Student fee</option><option value="former-due">Last Year Due · Former student (name only)</option></select></label>
+                    <label>Entry for<select name="partyType" id="reportPartyType"><option value="other">Other person / item</option><option value="staff">Staff</option><option value="student">Student fee</option><option value="family-fee">Family Fee · Combined payment</option><option value="former-due">Last Year Due · Former student (name only)</option></select></label>
                     <div id="reportStudentPicker" hidden>
                         <p class="mr-hint">Student fees are saved in Fee Management and appear here as income. No separate student folder is created.</p>
                         <label>Fee type<select name="feeType" id="reportFeeType"><option value="school">School Fee</option><option value="transport">Transportation Fee</option><option value="uniform">Uniform Fee</option><option value="exam">Examination Fee</option><option value="material">Material Fee</option><option value="last-year-due">Last Year Due</option><option value="former-due">Last Year Due · Former student (name only)</option></select></label>
@@ -1318,7 +1319,7 @@
         <div id="activityHistoryView" class="hidden no-print" style="width:100%;margin:0;padding:0;"></div>
         <!-- Fee Management View -->
         <div id="feeManagerView" class="hidden no-print" style="width:100%;margin:0;padding:0;">
-            <section id="lastYearDueView" class="hidden"></section>
+            <section id="lastYearDueView" class="hidden"></section><section id="familyFeeView" class="hidden"></section>
             <section id="extraFeeView" class="hidden">
                 <header class="page-title"><h2 id="extraFeeTitle">Uniform Fee</h2><p id="extraFeeHint"></p><div class="extra-fee-header-actions"><button type="button" class="btn-secondary" id="extraAllStudentsOpen">All Students</button><button type="button" class="btn-secondary" id="extraSupplyOpen">Records &amp; Stock</button><button type="button" class="btn-secondary" id="extraFeeTransfer"><i class="ph ph-arrows-left-right"></i> Import / Export Fee Data</button></div></header>
                 <section id="materialCatalogPanel" class="option-card hidden" style="padding:16px;margin:12px 0;border-left:4px solid #3973be;">
@@ -1661,16 +1662,16 @@
         </div>
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-    <script src="result-publication-ui.js?v=2"></script><script src="staff-marks-ui.js?v=4"></script><script src="feature-access.js?v=10"></script><script src="school-state.js?v=4"></script><script src="results.js?v=4"></script>
+    <script src="result-publication-ui.js?v=2"></script><script src="staff-marks-ui.js?v=4"></script><script src="feature-access.js?v=11"></script><script src="school-state.js?v=4"></script><script src="results.js?v=4"></script>
     <script src="academic-calendar-ui.js?v=3"></script>
     <script src="student-merge-ui.js?v=1"></script>
-    <script src="document.js?v=2.66.32"></script>
+    <script src="document.js?v=2.66.33"></script>
     <script src="fee-request.js?v=2"></script>
-    <script src="professional-receipt.js?v=6"></script><script src="fee-category-edit-ui.js?v=1"></script><script src="fee-ledger.js?v=1.43"></script><script defer src="fee-office-ui.js?v=7"></script><script defer src="fee-dashboard.js?v=2.6"></script>
+    <script src="professional-receipt.js?v=7"></script><script src="fee-category-edit-ui.js?v=1"></script><script src="fee-ledger.js?v=1.44"></script><script defer src="fee-office-ui.js?v=7"></script><script defer src="fee-dashboard.js?v=2.6"></script><script defer src="family-fee-ui.js?v=1"></script>
     <script src="transport-register.js?v=17"></script>
     <script src="supply-ui.js?v=14"></script><script src="extra-fee-register.js?v=22.4"></script>
     <script src="activity-history.js?v=1.6"></script>
-    <script src="money-report.js?v=44"></script>
+    <script src="money-report.js?v=45"></script>
     <script src="profit-loss.js?v=6"></script>
     <script src="transfer-preview.js?v=1"></script><script src="transfer-tools.js?v=1.33"></script>
     <script src="gate-pass.js?v=2"></script>
@@ -1680,7 +1681,7 @@
     <script src="payment-settings.js?v=4"></script>
     <script src="fee-reminders.js?v=1"></script>
     <script defer src="portal-admin.js?v=19"></script>
-    <script src="app-layout.js?v=15"></script>
+    <script src="app-layout.js?v=16"></script>
     <script src="app-update.js?v=7"></script>
 <dialog id="rfPortalDialog" class="rf-portal-dialog"><header><h2 id="rfPortalDialogTitle"></h2><button type="button" id="rfPortalDialogClose" class="btn-secondary">Close</button></header><div id="rfPortalDialogBody"></div></dialog>
 </body>

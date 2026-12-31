@@ -5,7 +5,7 @@ const apkBuilder=require('./apk-builder');
 const features=Object.freeze({
  academics:'Student database, results & gate pass',admit_cards:'Admit cards',transfer_certificates:'Transfer certificates',
  student_attendance:'Student attendance',staff_management:'Staff database & staff attendance',staff_reports:'Staff daily reports',staff_marks:'Staff Marks & Results',
- homework:'Homework',regular_fee:'Regular school fee',transport_fee:'Transportation fee',uniform_fee:'Uniform fee',
+ homework:'Homework',regular_fee:'Regular school fee',transport_fee:'Transportation fee',family_fee:'Family fee',family_fee_annual:'Family fee · Annual plans',family_fee_monthly:'Family fee · Monthly plans',uniform_fee:'Uniform fee',
  exam_fee:'Examination fee',material_fee:'Material fee',accounting:'Account section / Daily Reports & Entry',profit_loss:'Loss & Profit',
  activity_history:'History & Activity',fee_qr:'School fee QR',student_portal:'Student login',staff_portal:'Staff login'
 });
@@ -42,6 +42,7 @@ function adminFeature(url,method){
  if(match('/api/portal-admin/qr'))return 'fee_qr';
  if(match('/api/portal-admin/staff-view'))return 'staff_portal';
  if(match('/api/staff-attendance'))return 'staff_management';
+ if(match('/api/family-fee'))return 'family_fee';
  if(match('/api/fee-ledger'))return 'regular_fee';
  if(match('/api/transport-ledger'))return 'transport_fee';
  if(match('/api/extra-fees')||match('/api/supply'))return feeFeatures[p.split('/')[3]];

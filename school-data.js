@@ -244,6 +244,7 @@ async function addPayment(c, email, sid, row, importing, occurrences) {
     }
     if (!importing && row.requestId) key = String(row.requestId);
     if (key && key.length > 120) throw bad('Invalid payment request.');
+    if(key?.startsWith('family:') && (await c.query("SELECT current_setting('app.rf_family_mutation',true) AS flag")).rows[0].flag!=='on')throw bad('Use Family Fee to record a family payment.');
     const prior = importing
         ? await receiptIdentity.findImportedReceipt(c,email,'school',receipt)
         : key ? (await c.query('SELECT * FROM fee_ledger_payments WHERE user_email=$1 AND student_id=$2 AND request_key=$3',[email,sid,key])).rows[0] : null;
@@ -396,6 +397,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
                     .status(method === 'post' ? 201 : 200)
                     .json(out);
             } catch (e) {
+                if(e.code==='P0001'&&e.message.includes('Family Fee'))return res.status(409).json({error:e.message});
                 if(e.code==='P0001'&&e.message.includes('closed fee session'))return res.status(409).json({error:'Reopen the closed fee session before making changes.'});
                 if(require('./student-quota').isQuotaError(e)||require('./staff-quota').isQuotaError(e))return res.status(409).json({error:e.message});
                 if (!e.status) console.error('School operation failed', e.code || e.message);
@@ -807,6 +809,7 @@ function install(app, { pool, requireAuth, dbReady, writeAuditEvent, secret }) {
     });
     require('./fee-notices').install(route);
     require('./fee-accounts').install(route,writeAuditEvent);
+    require('./family-fee').install(route,writeAuditEvent);
     require('./payment-history').install(route,writeAuditEvent);
     require('./receipt-versions').install(route);
     const transportFees=require('./transport-data').install(route,writeAuditEvent);

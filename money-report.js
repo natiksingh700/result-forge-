@@ -35,7 +35,7 @@
     const adjustmentLine=row=>row.feeMode==='annual'&&row.annualBreakdown?'Annual fee: '+rupees(row.annualBreakdown.regular)+(row.purpose==='Transportation fee'?'':' · Late fee: '+rupees(row.annualBreakdown.late)):allocationText(row)?'Fee month adjustment: '+allocationText(row):'';
     const originalPaymentLine=row=>row.originalPaymentAmount&&Math.round(row.originalPaymentAmount*100)!==Math.round(Number(row.amount)*100)?
         'Original payment '+rupees(row.originalPaymentAmount)+' · shown amount reflects active receipts in this payment mode':'';
-    const receiptLabel=row=>row.receiptNumbers?.length>1?row.receiptNumbers.length+(row.feeMode==='annual'?' linked original receipts':' linked monthly receipts')+(row.batchReference?' · Payment ref '+row.batchReference:''):row.receipt;
+    const receiptLabel=row=>row.receiptNumbers?.length>1?row.receiptNumbers.length+(row.familyId?' linked student receipts':row.feeMode==='annual'?' linked original receipts':' linked monthly receipts')+(row.batchReference?' · Payment ref '+row.batchReference:''):row.receipt;
     const sourceLabel=e=>e.formerDueYear?'Former student · Last Year Due payment':e.source==='fee'?feeTypes[feeTypeOf(e)]+' receipt':'Manual entry';
     const join = (parts) => parts.filter(Boolean).join(' · ');
     const day = (date) =>
@@ -973,6 +973,7 @@
             }).catch(()=>{if(selected===row&&!adjustmentLine(row))trace.textContent='Unable to load month adjustment. Open Fee Management to check.';});
 
         }
+        if(row.familyAllocations?.length){const head=element('p','Family payment · equal shares','mr-hint');box.append(head);for(const a of row.familyAllocations)box.append(element('p',a.student+' · '+a.className+' · '+rupees(a.amount)+' · '+a.receipt,'mr-hint'));const manage=element('button','Open Family Fee','mr-primary');manage.type='button';manage.onclick=()=>{dialog.close();$('navFamilyFeeBtn')?.click();window.openFamilyFee?.(row.familyId);};box.append(manage);}
         if(row.formerDueYear){
             box.append(element('p','Former student previous-year payment. Manage the total and remaining due in Fee Management → Last Year Due. Current student fees are unchanged.','mr-hint'));
         }
@@ -1365,6 +1366,7 @@
 
     $('reportRefresh').onclick = () => load();
     $('reportAdd').onclick = () => edit();
+    $('reportPartyType').addEventListener('change',e=>{if(e.target.value!=='family-fee')return;e.stopImmediatePropagation();dialog.close();$('navFamilyFeeBtn')?.click();e.target.value='other';},true);
     $('reportClose').onclick = () => dialog.close();
     dialog.oncancel = (event) => {
         if (saving) event.preventDefault();

@@ -56,7 +56,7 @@ app.get('/pdf-reader/:asset',(req,res)=>{
 const appManifest=fs.readFileSync(path.join(__dirname,'android','AndroidManifest.xml'),'utf8');
 const apkVersion=appManifest.match(/android:versionName="([0-9.]+)"/)?.[1]||'1.0.0';
 const appRevision=crypto.createHash('sha256').update(process.env.RENDER_GIT_COMMIT||'local').update(
-    ['index.html','role-portal.html','role-portal.js','portal-admin.js','result-publication-ui.js','portal.css','premium.css','assets/campus-premium.webp','app-layout.js','app-layout.css','app-appearance.css','app-typography.css','fee-ledger.js','fee-category-edit-ui.js','professional-receipt.js','school.css','app-update.js','android-app.js','session-startup.js','session-startup.css','platform-owner.js','mobile-keyboard.js','mobile-keyboard.css','platform-owner.html','server.js'].map(file=>fs.readFileSync(path.join(__dirname,file))).reduce((a,b)=>Buffer.concat([a,b]),Buffer.alloc(0))
+    ['index.html','role-portal.html','role-portal.js','portal-admin.js','result-publication-ui.js','portal.css','premium.css','assets/campus-premium.webp','app-layout.js','app-layout.css','app-appearance.css','app-typography.css','fee-ledger.js','family-fee-ui.js','fee-category-edit-ui.js','professional-receipt.js','school.css','app-update.js','android-app.js','session-startup.js','session-startup.css','platform-owner.js','mobile-keyboard.js','mobile-keyboard.css','platform-owner.html','server.js'].map(file=>fs.readFileSync(path.join(__dirname,file))).reduce((a,b)=>Buffer.concat([a,b]),Buffer.alloc(0))
 ).digest('hex').slice(0,24);
 app.get('/api/app-builder-ready',(_req,res)=>res.set('Cache-Control','no-store').json({ready:apkBuilder.ready()}));
 app.get('/api/app-version',(req,res)=>{
@@ -88,7 +88,7 @@ app.use((req,res,next)=>{
     if(['/platform-owner.html','/platform-owner.js'].includes(req.path))return res.sendStatus(404);
     if(req.path==='/platform-ui.js')return res.set('Cache-Control','no-cache, must-revalidate').sendFile(path.join(__dirname,'platform-owner.js'));
     if(req.path==='/feature-access.js')return res.sendFile(path.join(__dirname,'feature-access.js'));
-    if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:student-merge-ui|academic-calendar-ui|result-publication-ui|self-attendance-ui|fee-reminders|staff-marks-ui|supply-ui|portal-admin|role-portal|payment-settings|app-layout|app-appearance|app-update|android-app|session-startup|mobile-keyboard|activity-history|document|fee-dashboard|fee-office-ui|fee-category-edit-ui|professional-receipt|fee-ledger|transport-register|extra-fee-register|fee-request|money-report|profit-loss|results|school|school-state|transfer-tools|transfer-preview|transfer-certificate|gate-pass|staff-attendance|script)\.js)$/.test(req.path))return next();
+    if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:student-merge-ui|academic-calendar-ui|result-publication-ui|self-attendance-ui|fee-reminders|staff-marks-ui|supply-ui|portal-admin|role-portal|payment-settings|app-layout|app-appearance|app-update|android-app|session-startup|mobile-keyboard|activity-history|document|family-fee-ui|fee-dashboard|fee-office-ui|fee-category-edit-ui|professional-receipt|fee-ledger|transport-register|extra-fee-register|fee-request|money-report|profit-loss|results|school|school-state|transfer-tools|transfer-preview|transfer-certificate|gate-pass|staff-attendance|script)\.js)$/.test(req.path))return next();
     res.sendStatus(404);
 });
 app.use(express.static(__dirname, {
@@ -1015,7 +1015,7 @@ app.get('/api/school-profile',requireAuth,async(req,res)=>{
     catch(e){res.status(500).json({error:'Unable to load school details.'});}
 });
 // Session dates define the identity of historical records; never reinterpret an existing ledger.
-const calendarHistoryTables=['students','student_session_profiles','student_session_history','fee_ledger_years','fee_ledger_payments','transport_ledger_years','transport_route_rates','transport_route_changes','regular_class_late_fee_rules','portal_exam_marks','portal_result_ptm','portal_homework','portal_assignments','portal_student_attendance','portal_daily_reports','portal_homework_batches','extra_fee_payments','material_fee_balances','exam_fee_amounts','report_entries','former_due_accounts','school_supply_issues','school_supply_stock_removals','fee_ledger_month_discounts','transport_ledger_month_discounts','transport_ledger_month_charges','transport_ledger_payments','regular_late_fee_rules','transfer_certificates'];
+const calendarHistoryTables=['family_fee_groups','family_fee_members','students','student_session_profiles','student_session_history','fee_ledger_years','fee_ledger_payments','transport_ledger_years','transport_route_rates','transport_route_changes','regular_class_late_fee_rules','portal_exam_marks','portal_result_ptm','portal_homework','portal_assignments','portal_student_attendance','portal_daily_reports','portal_homework_batches','extra_fee_payments','material_fee_balances','exam_fee_amounts','report_entries','former_due_accounts','school_supply_issues','school_supply_stock_removals','fee_ledger_month_discounts','transport_ledger_month_discounts','transport_ledger_month_charges','transport_ledger_payments','regular_late_fee_rules','transfer_certificates'];
 async function calendarSettings(db,email){
     const row=(await db.query('SELECT '+calendarHistoryTables.map(t=>'EXISTS(SELECT 1 FROM '+t+' WHERE user_email=$1)').join(' OR ')+" OR EXISTS(SELECT 1 FROM audit_events WHERE user_email=$1 AND category IN ('student','fee')) AS locked",[email])).rows[0];
     return {startMonth:await calendar.read(db,email),feeModes:await calendar.readModes(db,email),locked:row.locked||email==='demo@school.com'};
@@ -1587,7 +1587,7 @@ app.get('/api/fee-ledger/class-summary', requireAuth, async (req, res) => {
     if(year!==null&&(!Number.isInteger(year)||year<1000||year>current))return res.status(400).json({error:'Choose a valid academic year.'});
     try {
         const [result,archivedResult,historyResult] = await Promise.all([pool.query(`
-            SELECT s.id AS student_id,s."classSection" AS current_class,p.start_year,p.admission_year,p.completed,p.admission_date::text AS admission_date, jsonb_build_object('feeAmount',s."resultData"::jsonb->'feeAmount','feeDiscount',s."resultData"::jsonb->'feeDiscount')::text AS fee_data,
+            SELECT s.id AS student_id,(SELECT g.name FROM family_fee_members m JOIN family_fee_groups g ON g.user_email=m.user_email AND g.id=m.group_id WHERE m.user_email=s.user_email AND m.student_id=s.id AND left(m.academic_year,4)=$2 LIMIT 1) AS family_name,(SELECT m.group_id FROM family_fee_members m WHERE m.user_email=s.user_email AND m.student_id=s.id AND left(m.academic_year,4)=$2 LIMIT 1) AS family_id,s."classSection" AS current_class,p.start_year,p.admission_year,p.completed,p.admission_date::text AS admission_date, jsonb_build_object('feeAmount',s."resultData"::jsonb->'feeAmount','feeDiscount',s."resultData"::jsonb->'feeDiscount')::text AS fee_data,
                 (SELECT COALESCE(SUM(y.opening_balance), 0) FROM fee_ledger_years y
                  WHERE y.user_email=s.user_email AND y.student_id=s.id AND ($2::text IS NULL OR left(y.academic_year,4)=$2)) AS opening_balance_total,
                 EXISTS(SELECT 1 FROM fee_ledger_years y WHERE y.user_email=s.user_email AND y.student_id=s.id AND ($2::text IS NULL OR left(y.academic_year,4)=$2) AND (y.opening_balance_source='manual' OR y.opening_balance<>0)) AS opening_balance_manual,
@@ -1810,6 +1810,7 @@ app.patch('/api/fee-ledger/:studentId/years/:academicYear', requireAuth, async (
         res.json({ year: updated.rows[0] });
     } catch (err) {
         if(err.status===400)return res.status(400).json({error:err.message});
+        if(err.code==='P0001'&&err.message.includes('Family Fee'))return res.status(409).json({error:err.message});
         console.error('Fee ledger opening balance update error:', err);
         res.status(500).json({ error: 'Unable to update opening balance.' });
     }
