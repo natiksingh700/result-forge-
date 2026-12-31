@@ -284,8 +284,9 @@ function install(app,{pool,dbReady,requireAuth,secret,writeAuditEvent}){
   if(!p.encrypted_data)throw fail('Face enrollment is missing.');
   const frames=scanFrames(body||{},options),alternates=scanAlternates(body||{},frames,options);let ref;try{ref=crypt.open(p.encrypted_data,email+':'+p.id);}catch{throw fail('Face enrollment cannot be read. Re-enroll with staff consent.',409);}const ordinaryMatch=ref.model===MODEL&&matchFrames(ref.embedding,frames),multiMatch=ref.model===MODEL&&options.selfAttendance===true&&!ordinaryMatch&&matchSelfFrames(ref.embedding,frames),alternateMatch=ref.model===MODEL&&options.selfAttendance===true&&!ordinaryMatch&&!multiMatch&&matchSelfFrames(ref.embedding,frames,alternates);
   if(!ordinaryMatch&&!multiMatch&&!alternateMatch){
-   if(options.selfAttendance===true&&ref.model===MODEL&&[...frames,...alternates.filter(Boolean)].some(f=>similarity(ref.embedding,f)>=.50))throw fail('A live face matched the saved photo for '+p.name+', but the additional live captures did not consistently show the same face. Keep only your face centred in the camera and retry. Attendance was not marked.',422);
-   throw fail('Face did not match the saved staff photo for '+p.name+'. If this is you, ask your admin to use Change photo → Capture reference with your consent. Attendance was not marked.',422);
+   const mismatch=message=>Object.assign(fail(message,422),{code:'ATTENDANCE_FACE_RETRY'});
+   if(options.selfAttendance===true&&ref.model===MODEL&&[...frames,...alternates.filter(Boolean)].some(f=>similarity(ref.embedding,f)>=.50))throw mismatch('A live face matched the saved photo for '+p.name+', but the additional live captures did not consistently show the same face. Keep only your face centred in the camera and retry. Attendance was not marked.');
+   throw mismatch('Face did not match the saved staff photo for '+p.name+'. Check that this is your account. If this keeps happening, ask your admin to use Change photo → Use camera for photo with your consent. Attendance was not marked.');
   }
   if(body.review===true)return {faceChecked:true,multiMatch,alternateMatch};
   const gpsNote=options.flexibleUncertainty?'Flexible GPS '+phase+': estimated point inside approved radius; location uncertainty crosses boundary.':'';
