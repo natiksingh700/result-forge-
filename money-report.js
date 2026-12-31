@@ -916,7 +916,7 @@
         $('reportDetails').hidden = editing;
         $('reportFamilyEntry').hidden=true;$('reportFamilyEntry').replaceChildren();
         $('reportFeeModeForm').hidden = true;
-        const canEditFee=selected.source==='fee'&&selected.studentId&&selected.receipt;
+        const canEditFee=selected.source==='fee'&&((selected.studentId&&selected.receipt)||(selected.familyId&&selected.familyPaymentId));
         $('reportActions').hidden = editing || !(selected.source==='manual'||canEditFee);
         $('reportDelete').hidden=selected.source!=='manual';
         $('reportConfirm').hidden = $('reportError').hidden = true;
@@ -978,7 +978,7 @@
         if(row.formerDueYear){
             box.append(element('p','Former student previous-year payment. Manage the total and remaining due in Fee Management → Last Year Due. Current student fees are unchanged.','mr-hint'));
         }
-        if (row.source === 'fee') {
+        if (row.source === 'fee' && !row.familyId) {
             box.append(
                 element('p', 'This receipt updates automatically. Manage it in Fee Management → '+feeTypes[feeTypeOf(row)]+'.', 'mr-hint'),
             );
@@ -1406,7 +1406,17 @@
         }catch(_){showError('Could not confirm the change. Close and refresh the report before trying again.');}
         finally{clearTimeout(timer);buttons.forEach(b=>b.disabled=false);saving=false;}
     };
-    $('reportEdit').onclick = () => selected.source==='fee'?editFeeMode(selected):edit(selected);
+    function editFamilyPayment(row){
+        showDialog('Edit Family Payment',true);form.hidden=true;
+        const parent=$('reportFamilyEntry');parent.hidden=false;
+        window.rfFamilyEdit(parent,row,{onBack:()=>details(row),onBusy:v=>{saving=v;},onSaved:async()=>{
+            saving=false;dialog.close();window.dispatchEvent(new Event('resultForge:activity-updated'));
+            await load(true);message('Family payment updated successfully.');
+            void window.refreshFeeRegisterLedgerTotals?.(true);
+            if(document.getElementById('familyFeeView')?.classList.contains('hidden')===false)void window.openFamilyFee?.(row.familyId);
+        }});
+    }
+    $('reportEdit').onclick = () => selected.familyId&&selected.familyPaymentId?editFamilyPayment(selected):selected.source==='fee'?editFeeMode(selected):edit(selected);
     $('reportDelete').onclick = () => {
         $('reportConfirm').hidden = false;
         $('reportActions').hidden = true;

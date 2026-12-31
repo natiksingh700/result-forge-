@@ -174,7 +174,7 @@ function install(route,audit){
   await audit(req,{category:'fee',action:'created',entityType:'family_fee',entityId:b.id,summary:'Family fee set · '+p.name+' · ₹'+p.total,afterData:p},c);
   return {success:true,id:b.id};
  });
- route('post','family-fee/:id/payments',async(c,email,b,req)=>{
+ async function receive(c,email,b,req,{correction=null}={}){
   await academic.ensure(c,email);const g=await getGroup(c,email,req.params.id);await unlocked(c,email,g.mode);
   if(g.academic_year!==academic.yearLabel(academic.yearForDate())||!uuid.test(b.requestId||''))throw fail('Choose the current family session and valid payment.');
   const school=require('./school-data'),people=await members(c,email,g),n=people.length;
@@ -222,8 +222,59 @@ function install(route,audit){
    result.push({familyOnly:true,amount:extra/100});
   }
   if(result.reduce((a,r)=>a+cents(r.amount),0)!==amount)throw fail('Family payment did not balance.',409);
-  await audit(req,{category:'fee',action:'added',entityType:'family_payment',entityId:b.requestId,summary:'Family payment · '+g.name+' · ₹'+amount/100+' divided among '+n+' students',afterData:{family:g.id,amount:amount/100,receipts:result}},c);
-  return {success:true,receipts:result};
+  await audit(req,{category:'fee',action:correction?'edited':'added',entityType:'family_payment',entityId:correction?.paymentId||b.requestId,summary:(correction?'Corrected family payment · ':'Family payment · ')+g.name+' · ₹'+amount/100, ...(correction?{beforeData:correction}:{}),afterData:{family:g.id,paymentId:b.requestId,amount:amount/100,date:values[1],time:values[2],mode:values[4],reference:values[5],notes:values[6],receipts:result}},c);
+  return {success:true,receipts:result,paymentId:b.requestId};
+ }
+ route('post','family-fee/:id/payments',receive);
+ // Read the entire original cash payment, including any family-only portion.
+ // Exact current revision protects against simultaneous edits and cancellations.
+ async function original(c,email,g,paymentId){
+  if(!uuid.test(paymentId||''))throw fail('Choose an original family payment.');
+  const prefix=groupKey(g.id,paymentId);
+  const rows=(await c.query(`SELECT id,student_id,receipt_no,amount,payment_date::text AS date,payment_time AS time,payment_mode AS mode,
+    COALESCE(transaction_id,'') AS reference,COALESCE(remarks,'') AS notes,request_key,
+    COALESCE(jsonb_array_length(receipt_versions),0) AS version,receipt_versions->0->'batch'->'family' AS family
+    FROM fee_ledger_payments WHERE user_email=$1 AND left(request_key,$2)=$3 ORDER BY id FOR UPDATE`,[email,prefix.length,prefix])).rows;
+  const extra=(await c.query(`SELECT x.amount,x.original_total,r.entry_date::text AS date,r.entry_time AS time,r.mode,COALESCE(r.reference,'') AS reference,COALESCE(r.notes,'') AS notes
+    FROM family_fee_extra_payments x JOIN report_entries r ON r.user_email=x.user_email AND r.id=x.payment_id
+    WHERE x.user_email=$1 AND x.group_id=$2 AND x.payment_id=$3 AND x.cancelled_at IS NULL FOR UPDATE OF x,r`,[email,g.id,paymentId])).rows[0];
+  if(!rows.length&&!extra)throw fail('This family payment changed or was cancelled. Refresh the report.',409);
+  const all=[...rows,...(extra?[extra]:[])],first=all[0],amount=all.reduce((n,r)=>n+cents(r.amount),0)/100;
+  if(rows.some(r=>r.family?.id!==g.id||r.family?.paymentId!==paymentId||cents(r.family?.total)!==cents(amount))||
+     extra&&cents(extra.original_total)!==cents(amount)||
+     all.some(r=>['date','time','mode','reference','notes'].some(k=>r[k]!==first[k])))throw fail('The original family payment is inconsistent. Review it before editing.',409);
+  const snapshot={family:g.id,paymentId,academicYear:g.academic_year,amount,date:first.date,time:first.time,mode:first.mode,reference:first.reference,notes:first.notes,receipts:rows.map(({id,student_id,receipt_no,amount,version})=>({id,student_id,receipt_no,amount,version})),familyExtra:extra?Number(extra.amount):0};
+  return {rows,extra,snapshot,revision:crypto.createHash('sha256').update(JSON.stringify(snapshot)).digest('hex')};
+ }
+ route('get','family-fee/:id/payments/:paymentId',async(c,email,b,req)=>{
+  const g=await getGroup(c,email,req.params.id);await unlocked(c,email,g.mode);await require('./platform-control').assertUnlocked(c,email,'accounting');
+  const p=await original(c,email,g,req.params.paymentId);
+  return {...p.snapshot,name:g.name,revision:p.revision,canReallocate:g.academic_year===academic.yearLabel(academic.yearForDate())};
+ });
+ route('put','family-fee/:id/payments/:paymentId',async(c,email,b,req)=>{
+  const g=await getGroup(c,email,req.params.id);await unlocked(c,email,g.mode);await require('./platform-control').assertUnlocked(c,email,'accounting');
+  const p=await original(c,email,g,req.params.paymentId),before=p.snapshot;
+  if(b.revision!==p.revision)throw fail('This payment has changed. Refresh the report and open it again.',409);
+  const values=require('./school-data').normalizeFeePayment({...b,academicYear:g.academic_year});
+  require('./payment-datetime').assertActualPaymentTime(values[1],values[2]);
+  const after={amount:values[3],date:values[1],time:values[2],mode:values[4],reference:values[5]||'',notes:values[6]||''};
+  if(Object.keys(after).every(k=>after[k]===before[k]))return {success:true,unchanged:true,paymentId:before.paymentId};
+  await c.query("SELECT set_config('app.rf_family_mutation','on',true)");
+  // Amount/date/time changes may affect allocation or receipt snapshots. Replace
+  // the complete original atomically, preserving old receipts in the archive.
+  if(['amount','date','time'].some(k=>after[k]!==before[k])){
+   if(g.academic_year!==academic.yearLabel(academic.yearForDate()))throw fail('Amount, date and time corrections are available only for the current family session.',409);
+   const replacementId=crypto.randomUUID(),reason='Family payment corrected; replacement '+replacementId;
+   for(const r of p.rows)await require('./fee-accounts').reverse(c,email,r.student_id,r.id,'school',{reason,state:'CANCELLED'});
+   if(p.extra){await c.query('DELETE FROM report_entries WHERE user_email=$1 AND id=$2',[email,before.paymentId]);await c.query('UPDATE family_fee_extra_payments SET cancelled_at=now() WHERE user_email=$1 AND payment_id=$2',[email,before.paymentId]);}
+   return receive(c,email,{...b,requestId:replacementId},req,{correction:before});
+  }
+  // Metadata-only corrections keep all child receipt numbers and allocations.
+  await c.query("SELECT set_config('app.rf_receipt_reason',$1,true),set_config('app.rf_receipt_actor',$2,true)",['Family payment details corrected in Daily Reports & Entry',email]);
+  for(const r of p.rows)await c.query('UPDATE fee_ledger_payments SET payment_mode=$3,transaction_id=$4,remarks=$5 WHERE user_email=$1 AND id=$2',[email,r.id,values[4],values[5],values[6]]);
+  if(p.extra)await c.query('UPDATE report_entries SET mode=$3,reference=$4,notes=$5 WHERE user_email=$1 AND id=$2',[email,before.paymentId,after.mode,after.reference,after.notes]);
+  await audit(req,{category:'fee',action:'edited',entityType:'family_payment',entityId:before.paymentId,summary:'Family payment details corrected · '+g.name+' · ₹'+before.amount,beforeData:before,afterData:{...before,...after}},c);
+  return {success:true,paymentId:before.paymentId};
  });
  route('delete','family-fee/:id/payments/:paymentId',async(c,email,b,req)=>{
   const g=await getGroup(c,email,req.params.id);await unlocked(c,email,g.mode);
