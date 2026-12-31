@@ -39,6 +39,7 @@
   ]},
   fees:{title:'Fees',icon:'fees',description:'Choose which type of fee to manage',items:[
    ['navShowFeeManagerBtn','School fee','Class-wise fees, receipts and dues','fees'],
+   ['navFamilyFeeBtn','Family Fee','Combined sibling fee and receipts','fees'],
    ['navLastYearDueBtn','Last Year Due','Previous session outstanding and payment receipts','fees'],
    ['navShowTransportBtn','Transportation fee','Routes, monthly charges and payments','bus'],
    ['navShowUniformBtn','Uniform fee','Sizes, purchases and receipts','shirt'],

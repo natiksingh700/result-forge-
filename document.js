@@ -508,7 +508,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         document.getElementById('navStaffSectionBtn')?.classList.toggle('account-active',staffActive);
         if(staffActive){document.getElementById('staffSubnav').hidden=false;document.getElementById('navStaffSectionBtn').setAttribute('aria-expanded','true');}
         if (activeId !== 'navShowActivityHistoryBtn') document.getElementById('activityHistoryView')?.classList.add('hidden');
-        if (['navShowFeeManagerBtn','navLastYearDueBtn','navShowTransportBtn','navShowUniformBtn','navShowExamBtn','navShowMaterialBtn'].includes(activeId)) document.getElementById('feeLedgerView')?.classList.add('hidden');
+        if (['navShowFeeManagerBtn','navLastYearDueBtn','navFamilyFeeBtn','navShowTransportBtn','navShowUniformBtn','navShowExamBtn','navShowMaterialBtn'].includes(activeId)) document.getElementById('feeLedgerView')?.classList.add('hidden');
         document.getElementById('moneyReportView')?.classList.toggle('hidden', activeId !== 'navShowReportBtn');
         document.getElementById('profitLossView')?.classList.toggle('hidden', activeId !== 'navShowProfitLossBtn');
         const accountActive = ['navShowReportBtn','navShowProfitLossBtn'].includes(activeId);
@@ -517,13 +517,13 @@ document.addEventListener('DOMContentLoaded', async () => {
             document.getElementById('accountSubnav').hidden=false;
             document.getElementById('navAccountSectionBtn').setAttribute('aria-expanded','true');
         }
-        const feeActive = ['navShowFeeManagerBtn','navLastYearDueBtn','navShowTransportBtn','navShowUniformBtn','navShowExamBtn','navShowMaterialBtn'].includes(activeId);
+        const feeActive = ['navShowFeeManagerBtn','navLastYearDueBtn','navFamilyFeeBtn','navShowTransportBtn','navShowUniformBtn','navShowExamBtn','navShowMaterialBtn'].includes(activeId);
         document.getElementById('navFeeSectionBtn')?.classList.toggle('account-active', feeActive);
         if(feeActive) {
             document.getElementById('feeSubnav').hidden=false;
             document.getElementById('navFeeSectionBtn').setAttribute('aria-expanded','true');
         }
-        ['userProfileWidget','navNoticeBoardBtn','navStaffRulesBtn','navStaffDatabaseBtn','navStaffAttendanceBtn','navStaffReportsBtn','navClassHomeworkBtn', 'navStudentAttendanceBtn', 'tabManageBtn', 'tabGenerateBtn', 'navStaffMarksBtn', 'navShowAdmitCardBtn', 'navShowFeeManagerBtn', 'navLastYearDueBtn', 'navShowTransportBtn', 'navShowUniformBtn', 'navShowExamBtn', 'navShowMaterialBtn', 'navShowReportBtn', 'navShowProfitLossBtn', 'navShowSavedResultsBtn', 'navShowSavedAdmitsBtn', 'navShowActivityHistoryBtn'].forEach(id => {
+        ['userProfileWidget','navNoticeBoardBtn','navStaffRulesBtn','navStaffDatabaseBtn','navStaffAttendanceBtn','navStaffReportsBtn','navClassHomeworkBtn', 'navStudentAttendanceBtn', 'tabManageBtn', 'tabGenerateBtn', 'navStaffMarksBtn', 'navShowAdmitCardBtn', 'navShowFeeManagerBtn', 'navLastYearDueBtn','navFamilyFeeBtn', 'navShowTransportBtn', 'navShowUniformBtn', 'navShowExamBtn', 'navShowMaterialBtn', 'navShowReportBtn', 'navShowProfitLossBtn', 'navShowSavedResultsBtn', 'navShowSavedAdmitsBtn', 'navShowActivityHistoryBtn'].forEach(id => {
             const el = document.getElementById(id);
             if (!el) return;
             const isActive = id === activeId;
@@ -4677,7 +4677,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 feeClassLateRules=Array.isArray(payload.classLateRules)?payload.classLateRules:[];window.rfCalendar.setFeeModes(payload.feeModes);
                 archivedFeeRows=Array.isArray(payload.archived)?payload.archived:[];
                 feeHistoryRows.forEach(item => {
-                    next.set(String(item.student_id), { carry:Number(item.schoolCarry||0),unread:item.unread,hasLedger:item.has_ledger,openingBalance: parseNonNegNum(item.opening_balance_total), openingAutomatic:!!item.opening_balance_automatic,proration:item.admission_proration||null, payments: parseNonNegNum(item.payments_total), discount: parseNonNegNum(item.discount_total), discountMonths: Array.isArray(item.discount_months) ? item.discount_months : [], lateFee:parseNonNegNum(item.late_fee),latePaid:parseNonNegNum(item.late_payment_total),lateDue:parseNonNegNum(item.late_fee_due),lateMonths:item.late_fee_months||[],lateRules:item.late_fee_rules||[], latestPaymentId: item.latest_payment_id || null });
+                    next.set(String(item.student_id), { familyId:item.family_id,familyName:item.family_name,carry:Number(item.schoolCarry||0),unread:item.unread,hasLedger:item.has_ledger,openingBalance: parseNonNegNum(item.opening_balance_total), openingAutomatic:!!item.opening_balance_automatic,proration:item.admission_proration||null, payments: parseNonNegNum(item.payments_total), discount: parseNonNegNum(item.discount_total), discountMonths: Array.isArray(item.discount_months) ? item.discount_months : [], lateFee:parseNonNegNum(item.late_fee),latePaid:parseNonNegNum(item.late_payment_total),lateDue:parseNonNegNum(item.late_fee_due),lateMonths:item.late_fee_months||[],lateRules:item.late_fee_rules||[], latestPaymentId: item.latest_payment_id || null });
                 });
                 updateFeeYearOptions(payload.years);
                 feeLedgerPaidTotals = next;
@@ -4739,7 +4739,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const paid=Math.round(((ledgerTotals?.payments||0)+(ledgerTotals?.latePaid||0))*100)/100;
         const net=Math.max(0,Math.round((fee-discount)*100)/100);
         const remaining=Math.max(0,Math.round((net-paid+Math.min(0,carry))*100)/100);
-        return historicalFeeView()&&!student.historicalFeeKnown?{base:null,admission:null,fee:null,discount,paid,net:null,remaining:null,unknownFee:true}:{ base,admission,late,fee, discount, paid, net, remaining };
+        return historicalFeeView()&&!student.historicalFeeKnown?{base:null,admission:null,fee:null,discount,paid,net:null,remaining:null,unknownFee:true}:{ base:ledgerTotals?.familyId?principal:base,admission:ledgerTotals?.familyId?0:admission,late,fee, discount, paid, net, remaining };
     };
     function setFeeSaveStatus(msg, isError = false) {
         const el = document.getElementById('feeSaveStatus');
@@ -4820,7 +4820,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     function renderFeeClassFolders(skipLedgerRefresh = false) {
         // A background school-fee refresh must never reveal the school register over transport.
-        if(['navLastYearDueBtn','navShowTransportBtn','navShowUniformBtn','navShowExamBtn','navShowMaterialBtn'].some(id=>document.getElementById(id)?.getAttribute('aria-current')==='page'))return;
+        if(['navLastYearDueBtn','navFamilyFeeBtn','navShowTransportBtn','navShowUniformBtn','navShowExamBtn','navShowMaterialBtn'].some(id=>document.getElementById(id)?.getAttribute('aria-current')==='page'))return;
         const foldersView = document.getElementById('feeFoldersView');
         const detailView = document.getElementById('feeDetailView');
         const grid = document.getElementById('feeClassFolderGrid');
@@ -5057,6 +5057,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             sub.style.cssText = 'font-size:12px;color:var(--text-muted);';
             sub.textContent = 'Father: ' + (student.fatherName || '—');
             nameCell.append(strong, sub);
+            if(ledgerNotice?.familyId){const family=document.createElement('button');family.type='button';family.className='btn-secondary';family.textContent='Family Fee · '+ledgerNotice.familyName;family.onclick=()=>{openFeeWorkspace('family');window.openFamilyFee?.(ledgerNotice.familyId);};nameCell.append(family);}
             const ledgerBtn = document.createElement('button');
             ledgerBtn.type = 'button';
             ledgerBtn.className = 'btn-secondary';
@@ -5087,7 +5088,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 input.className = 'fee-num-input';
                 input.dataset.feeField = field;
                 input.value = val;
-                input.readOnly=historicalFeeView();
+                input.readOnly=historicalFeeView()||!!ledgerNotice?.familyId;
                 const hasFeeLedger = field === 'feePaid';
                 if (hasFeeLedger) {
                     const receiptPart = feeLedgerPaidTotals.get(String(student.id))?.payments || 0;
@@ -5103,7 +5104,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     td.appendChild(breakdown);
                 }
                 input.addEventListener('input', () => {
-                    if(historicalFeeView())return;
+                    if(historicalFeeView()||ledgerNotice?.familyId)return;
                     const digitsOnly = String(input.value || '').replace(/,/g,''); if(!/^\d*(?:\.\d{0,2})?$/.test(digitsOnly))return setFeeSaveStatus('Use an amount with up to two decimal places.',true);
                     if (input.value !== digitsOnly) input.value = digitsOnly;
                     const num = parseNonNegNum(digitsOnly);
@@ -5145,7 +5146,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     function openFeeWorkspace(type) {
-        const prior=type==='prior',transport=type==='transport',extra=['uniform','exam','material'].includes(type);
+        const family=type==='family',prior=type==='prior',transport=type==='transport',extra=['uniform','exam','material'].includes(type);
         if(feeSaveTimer)void flushFeeSave();
         document.getElementById('generateView')?.classList.add('hidden');
         document.getElementById('manageView')?.classList.add('hidden');
@@ -5161,13 +5162,15 @@ document.addEventListener('DOMContentLoaded', async () => {
         const appContainer = document.querySelector('#mainAppWrapper .app-container');
         if (appContainer) appContainer.classList.remove('has-results');
         activeFeeClassKey = null;
-        if(!transport&&!extra&&!prior&&(schoolYearStart()!==currentFeeYear||getDb().some(x=>x.academicYearStart!=null&&x.academicYearStart!==schoolYearStart()))){
+        if(!transport&&!extra&&!prior&&!family&&(schoolYearStart()!==currentFeeYear||getDb().some(x=>x.academicYearStart!=null&&x.academicYearStart!==schoolYearStart()))){
             currentFeeYear=selectedFeeYear=schoolYearStart();feeLedgerPaidTotals.clear();
             fetchRoster().then(data=>{if(Array.isArray(data))renderFeeClassFolders();}).catch(()=>{});
         }
-        setActiveSidebarNav(({prior:'navLastYearDueBtn',transport:'navShowTransportBtn',uniform:'navShowUniformBtn',exam:'navShowExamBtn',material:'navShowMaterialBtn'})[type]||'navShowFeeManagerBtn');
+        setActiveSidebarNav(({prior:'navLastYearDueBtn',family:'navFamilyFeeBtn',transport:'navShowTransportBtn',uniform:'navShowUniformBtn',exam:'navShowExamBtn',material:'navShowMaterialBtn'})[type]||'navShowFeeManagerBtn');
         document.getElementById('extraFeeView').classList.add('hidden');
         document.getElementById('lastYearDueView').classList.toggle('hidden',!prior);
+        document.getElementById('familyFeeView').classList.toggle('hidden',!family);
+        if(family){for(const id of ['feeFoldersView','feeDetailView','transportRegisterView'])document.getElementById(id).classList.add('hidden');window.openFamilyFee?.();return;}
         if(prior){
             for(const id of ['feeFoldersView','feeDetailView','transportRegisterView'])document.getElementById(id).classList.add('hidden');
             window.openLastYearDue?.();return;
@@ -5187,6 +5190,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     }
     document.getElementById('navShowFeeManagerBtn')?.addEventListener('click',()=>openFeeWorkspace('school'));
+    document.getElementById('navFamilyFeeBtn')?.addEventListener('click',()=>openFeeWorkspace('family'));
     document.getElementById('navLastYearDueBtn')?.addEventListener('click',()=>openFeeWorkspace('prior'));
     document.getElementById('navShowTransportBtn')?.addEventListener('click',()=>openFeeWorkspace('transport'));
     document.getElementById('navShowUniformBtn')?.addEventListener('click',()=>openFeeWorkspace('uniform'));

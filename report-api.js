@@ -300,7 +300,7 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
                 archivedFolders:archives.rows,
                 directory:directory.rows,
                 registeredStaff,
-                entries: groupPayments(result.rows),
+                entries: groupPayments(result.rows,true),
                 salaries: salaries.rows,
                 payroll: payroll.rows,
                 automaticSalaryPayments,

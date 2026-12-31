@@ -134,6 +134,7 @@ async function applySchema(migration){
         await migration.query(require('./fee-notices').schema);
         await migration.query(require('./fee-session-close').schema);
         await migration.query(require('./regular-late-fee').schema);
+        await migration.query(require('./family-fee').schema);
         await migration.query(require('./extra-fee-data').schema);
         await migration.query(require('./school-supply').schema);
         // A receipt's class belongs to its allocated session, not the date cash

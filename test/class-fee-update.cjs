@@ -18,7 +18,7 @@ async function req(path,method='GET',body,status=200){const r=await fetch(base+'
  const browser=await chromium.launch({executablePath:process.env.CHROME,args:[...(await import('@sparticuz/chromium')).default.args,'--no-sandbox']});
  try{
  for(const mobile of [false,true]){
- const ctx=await browser.newContext(mobile?{viewport:{width:390,height:844},isMobile:true,hasTouch:true,userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.0.2'}:{viewport:{width:1440,height:900}});
+ const ctx=await browser.newContext(mobile?{viewport:{width:390,height:844},isMobile:true,hasTouch:true,userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.0.3'}:{viewport:{width:1440,height:900}});
  await ctx.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());const p=await ctx.newPage();p.on('dialog',d=>d.accept());const errors=[];p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(25000);await p.goto(base);await p.fill('#loginEmail',email);await p.fill('#loginPassword',pass);await p.click('#loginForm button[type=submit]');await p.waitForSelector(mobile?'#rfAppHub':'#newStudent');
  if(mobile){await p.getByText('Got it',{exact:true}).click({timeout:2000}).catch(()=>{});await p.click('#rfAppBottom [data-group=fees]');await p.click('[data-rf-route=navShowFeeManagerBtn]');}else{await p.click('#navFeeSectionBtn');await p.click('#navShowFeeManagerBtn');}
  await p.locator('#feeClassFolderGrid button').filter({hasText:'NURSERY / LKG'}).click();await p.waitForSelector('#feeTableBody tr');

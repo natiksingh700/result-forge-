@@ -8,12 +8,18 @@ const kindOf = row => row.purpose === 'Transportation fee' ? 'transport' :
     ['School fee','Late fee'].includes(row.purpose) ? 'school' : '';
 const requestGroup = key => typeof key === 'string' ?
     key.match(/^((?:staff:)?monthly:[a-f0-9]{32}:[a-f0-9]{32}):\d+$/)?.[1] : null;
-function groupPayments(rows) {
+function groupPayments(rows,groupFamily=false) {
     const result = [], groups = new Map();
     for (const row of rows) {
         const { requestKey, billingMonth, batch, manualAllocations, routeAtPayment, ...clean } = row;
         const kind = row.source === 'fee' && kindOf(row);
         if (!kind) { result.push(clean); continue; }
+        const family=groupFamily&&batch?.family&&require('./family-fee').parseKey(requestKey);
+        if(family){
+            const k=JSON.stringify(['family',family[1],family[2],row.date,row.time,row.mode]),f=batch.family;let item=groups.get(k);
+            if(!item){item={...clean,name:f.name,className:'Family · '+f.memberCount+' students',studentId:'',admission:'',purpose:'School fee',amount:'0.00',receiptNumbers:[],receiptRevisions:[],familyAllocations:[],familyId:f.id,familyPaymentId:f.paymentId,batchReference:f.paymentId.slice(-12).toUpperCase(),originalPaymentAmount:f.total,feeMode:f.mode};groups.set(k,item);result.push(item);}
+            item.amount=((cents(item.amount)+cents(row.amount))/100).toFixed(2);item.receiptNumbers.push(row.receipt);item.receiptRevisions.push({receipt:row.receipt,version:row.version});item.receipt=item.receiptNumbers.join(' · ');item.familyAllocations.push({student:row.name,className:row.className,amount:Number(row.amount),receipt:row.receipt});continue;
+        }
         const group = requestGroup(requestKey);
         // If a receipt mode has been corrected independently, keep each mode's
         // actual cash subtotal honest instead of misclassifying it.

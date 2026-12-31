@@ -10,7 +10,7 @@ const parse=v=>JSON.parse(v||'{}'),array=v=>JSON.parse(v||'[]');
 const absent=x=>x==null||typeof x==='string'&&!x.trim();
 // Unique key by student; logical years may have a short vs full year label.
 const configs={
- student_session_history:['start_year'],fee_ledger_years:['academic_year'],fee_ledger_month_discounts:['academic_year','month'],
+ family_fee_members:['academic_year'],student_session_history:['start_year'],fee_ledger_years:['academic_year'],fee_ledger_month_discounts:['academic_year','month'],
  regular_late_fee_rules:['start_year','effective_month'],transport_ledger_years:['academic_year'],
  transport_ledger_month_discounts:['academic_year','month'],transport_ledger_month_charges:['academic_year','month'],
  material_fee_balances:['academic_year'],exam_fee_amounts:['academic_year','exam_term'],
@@ -105,6 +105,7 @@ async function plan(c,email,targetId,sourceId){
   records[t]=rows;
  }
  const sides=t=>[records[t].filter(r=>r.student_id===targetId),records[t].filter(r=>r.student_id===sourceId)];
+ if(records.family_fee_members.length) conflicts.push('Family fee membership must be reviewed separately; merging linked pupils is not allowed.');
  const profile=mergeProfile(...sides('student_session_profiles'),conflicts);
  if(profile?.admission_year!=null){
   for(const t of moveTables)if(records[t].some(r=>r.academic_year&&Number(String(r.academic_year).slice(0,4))<profile.admission_year))conflicts.push('Existing records precede the retained admission session. Review admission date and historical fees.');

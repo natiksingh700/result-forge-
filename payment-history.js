@@ -2,7 +2,7 @@
 // One original cash transaction is identified only by a server-generated batch
 // fingerprint. Identical amounts, dates and names never prove a shared payment.
 const cents=n=>Math.round(Number(n||0)*100);
-const prefix=k=>typeof k==='string'?k.match(/^((?:staff:)?monthly:[a-f0-9]{32}:[a-f0-9]{32}):\d+$/)?.[1]:null;
+const prefix=k=>{const f=require('./family-fee').parseKey(k);return f?'family:'+f[1]+':'+f[2]:typeof k==='string'?k.match(/^((?:staff:)?monthly:[a-f0-9]{32}:[a-f0-9]{32}):\d+$/)?.[1]:null;};
 const identity=p=>JSON.stringify([p.academic_year,String(p.payment_date).slice(0,10),p.payment_time,prefix(p.request_key)||'single:'+p.id]);
 function groups(rows,views,type){
  const lookup=new Map();for(const v of views){const id=String(v.id);if(!lookup.has(id))lookup.set(id,[]);lookup.get(id).push(v);}
@@ -13,7 +13,7 @@ function groups(rows,views,type){
   if(!g.modes.includes(p.payment_mode))g.modes.push(p.payment_mode);
   g.receipts.push({id:String(p.id),amount:Number(p.amount),receipt_no:p.receipt_no});
   const originalBatch=p.original_batch||p.receipt_versions?.[0]?.batch;
-  if(cents(originalBatch?.total)>0)g.original_total=Number(originalBatch.total);
+  if(cents(originalBatch?.total)>0)g.original_total=Number(originalBatch.total);if(originalBatch?.family)g.family=originalBatch.family;
   if(require('./school-calendar').annual(p.academic_year,type))continue;
   const v=lookup.get(String(p.id))||[],late=p.payment_component==='late_fee';
   const fine=late&&Array.isArray(originalBatch?.lateMonths)&&originalBatch.lateMonths.reduce((n,x)=>n+cents(x.amount),0)===cents(p.amount);
