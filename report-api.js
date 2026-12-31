@@ -267,6 +267,19 @@ function installReport(app, { pool, dbReady, requireAuth, writeAuditEvent }) {
             `,
                 [req.user.email, from, to],
             );
+            // A family-only extra remains a canonical cashbook entry so profit
+            // and loss includes it once. Project it into the original family
+            // payment only when the immutable school-scoped link exists.
+            const familyExtraIds=result.rows.filter(r=>r.source==='manual'&&r.purpose==='Family fee extra').map(r=>r.id);
+            if(familyExtraIds.length){
+                const extras=(await client.query(`SELECT x.payment_id,x.amount,x.original_total,x.member_count,g.id AS family_id,g.name,g.mode,g.academic_year
+                  FROM family_fee_extra_payments x JOIN family_fee_groups g ON g.user_email=x.user_email AND g.id=x.group_id
+                  WHERE x.user_email=$1 AND x.payment_id=ANY($2::uuid[]) AND x.cancelled_at IS NULL`,[req.user.email,familyExtraIds])).rows;
+                for(const x of extras){
+                    const row=result.rows.find(r=>r.source==='manual'&&r.id===x.payment_id);if(!row)continue;
+                    Object.assign(row,{source:'fee',purpose:'School fee',year:x.academic_year,requestKey:'family:'+x.family_id+':'+x.payment_id+':999:0',batch:{family:{id:x.family_id,name:x.name,mode:x.mode,total:Number(x.original_total),memberCount:x.member_count,share:Number(x.amount),paymentId:x.payment_id,allocation:'class-fee',extra:true}}});
+                }
+            }
             const salaries = await client.query(
                 'SELECT name,staff_ref AS "staffRef",period,amount FROM school_salaries WHERE user_email=$1',
                 [req.user.email],
