@@ -136,14 +136,15 @@ function renderFees(){
  const materialYears=material.filter(p=>!yearSelect.value||p.academic_year===yearSelect.value),materialDue=materialYears.reduce((sum,p)=>sum+Math.round(Number(p.due||0)*100),0)/100;
  const uniformYears=uniform.filter(p=>!yearSelect.value||p.academic_year===yearSelect.value),uniformDue=uniformYears.reduce((sum,p)=>sum+Math.round(Number(p.due||0)*100),0)/100;
  const regularYears=regular.filter(p=>!yearSelect.value||p.academic_year===yearSelect.value);
- const annualYears=regularYears.filter(y=>y.fee_mode==='annual'),annualPrimary=regularYears[0]?.fee_mode==='annual',annualDue=annualYears.reduce((n,y)=>n+Number(y.due||0),0),annualPaid=annualYears.reduce((n,y)=>n+Number(y.paid||0)+Number(y.late_fee_paid||0),0);
+ const familyYears=regularYears.filter(y=>y.family_fee),familyPrimary=!!regularYears[0]?.family_fee,familyPaid=familyYears.reduce((n,y)=>n+Number(y.paid||0)+Number(y.late_fee_paid||0),0),familyDue=familyYears.reduce((n,y)=>n+Number(y.due||0),0),familyShare=familyYears.reduce((n,y)=>n+Number(y.family_fee.agreed_share||0),0);
+ const annualYears=regularYears.filter(y=>y.fee_mode==='annual'&&!y.family_fee),annualPrimary=regularYears[0]?.fee_mode==='annual'&&!familyPrimary,annualDue=annualYears.reduce((n,y)=>n+Number(y.due||0),0),annualPaid=annualYears.reduce((n,y)=>n+Number(y.paid||0)+Number(y.late_fee_paid||0),0);
  const transportYears=transport.filter(p=>!yearSelect.value||p.academic_year===yearSelect.value),transportAnnualYears=transportYears.filter(y=>y.fee_mode==='annual'),transportAnnualPrimary=transportYears[0]?.fee_mode==='annual',transportOptions=transportYears.filter(y=>y.fee_mode!=='annual').flatMap(y=>y.months.map(m=>({...m,academic_year:y.academic_year}))).sort((a,b)=>a.month.localeCompare(b.month));
  const nowMonth=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()).slice(0,7);
  if(!transportOptions.some(m=>m.month===feeTransportMonth))feeTransportMonth=transportOptions.some(m=>m.month===nowMonth)?nowMonth:transportOptions.at(-1)?.month||'';
  const transportMonth=transportOptions.find(m=>m.month===feeTransportMonth);
  // The student view is monthly only. Preserve the selected billing month when
  // fresh receipts arrive; leave the annual totals untouched in the admin API.
- const regularOptions=regularYears.filter(y=>y.fee_mode!=='annual').flatMap(y=>{
+ const regularOptions=regularYears.filter(y=>y.fee_mode!=='annual'&&!y.family_fee).flatMap(y=>{
   const start=Number(y.academic_year.slice(0,4)),byMonth=new Map((y.late_fee_months||[]).map(m=>[m.month,m]));
   return Array.from({length:12},(_,i)=>{
    const m=window.rfCalendar.months(start)[i],charge=byMonth.get(m);
@@ -180,20 +181,34 @@ function renderFees(){
  for(const [type,label] of categories){
   const rows=activeRows.filter(p=>p.category===type),total=rows.reduce((sum,p)=>sum+Math.round(Number(p.amount)*100),0)/100;
   const card=el('button');card.type='button';card.dataset.feeType=type;card.setAttribute('aria-pressed',String(type===feeCategory));
-  const paid=type==='transport'&&transportAnnualPrimary?transportAnnualYears.reduce((n,y)=>n+Number(y.annual_balance?.paid||0),0):type==='transport'&&transportMonth?Number(transportMonth.paid):type==='regular'?(annualPrimary?annualPaid:Number(regularMonth?.regular_paid||0)):total;
-  card.append(el('strong',label),el('span',feeCurrency.format(paid)),el('small',type==='transport'&&transportAnnualPrimary?'Paid · Annual session':type==='transport'&&transportMonth?'Paid · '+monthLabel(feeTransportMonth):type==='regular'?(annualPrimary?'Paid · Annual session':'Paid · '+monthLabel(feeRegularMonth)):rows.length+' payment'+(rows.length===1?'':'s')+' recorded'));
+  const paid=type==='transport'&&transportAnnualPrimary?transportAnnualYears.reduce((n,y)=>n+Number(y.annual_balance?.paid||0),0):type==='transport'&&transportMonth?Number(transportMonth.paid):type==='regular'?(familyPrimary?familyPaid:annualPrimary?annualPaid:Number(regularMonth?.regular_paid||0)):total;
+  card.append(el('strong',label),el('span',feeCurrency.format(paid)),el('small',type==='transport'&&transportAnnualPrimary?'Paid · Annual session':type==='transport'&&transportMonth?'Paid · '+monthLabel(feeTransportMonth):type==='regular'?(familyPrimary?'Paid · Your family fee share':annualPrimary?'Paid · Annual session':'Paid · '+monthLabel(feeRegularMonth)):rows.length+' payment'+(rows.length===1?'':'s')+' recorded'));
   if(type==='transport'&&transportAnnualPrimary)card.append(el('small','Session fee '+feeCurrency.format(transportAnnualYears.reduce((n,y)=>n+Number(y.annual_balance?.fee||0),0))));
   if(type==='transport'&&!transportAnnualPrimary&&transportMonth?.configured)card.append(el('small','Monthly fee '+feeCurrency.format(Number(transportMonth.amount))));
-  if(type==='regular'&&!annualPrimary&&regularMonth?.installment!=null)card.append(el('small','Monthly fee '+feeCurrency.format(Number(regularMonth.installment))));
-  const due=type==='exam'?examDue:type==='regular'?(annualPrimary?annualDue:regularDue):type==='material'?materialDue:type==='uniform'?uniformDue:type==='transport'?(transportAnnualPrimary?transportAnnualYears.reduce((n,y)=>n+Number(y.annual_balance?.due||0),0):Number(transportMonth?.due||0)):0;
-  const upcoming=type==='transport'&&!transportAnnualPrimary&&feeTransportMonth>nowMonth||type==='regular'&&!annualPrimary&&feeRegularMonth>nowMonth;
+  if(type==='regular'&&familyPrimary)card.append(el('small','Your agreed annual share '+feeCurrency.format(familyShare)));
+  if(type==='regular'&&!familyPrimary&&!annualPrimary&&regularMonth?.installment!=null)card.append(el('small','Monthly fee '+feeCurrency.format(Number(regularMonth.installment))));
+  const due=type==='exam'?examDue:type==='regular'?(familyPrimary?familyDue:annualPrimary?annualDue:regularDue):type==='material'?materialDue:type==='uniform'?uniformDue:type==='transport'?(transportAnnualPrimary?transportAnnualYears.reduce((n,y)=>n+Number(y.annual_balance?.due||0),0):Number(transportMonth?.due||0)):0;
+  const upcoming=type==='transport'&&!transportAnnualPrimary&&feeTransportMonth>nowMonth||type==='regular'&&!familyPrimary&&!annualPrimary&&feeRegularMonth>nowMonth;
   if(due>0)card.append(el('small',(upcoming?'Upcoming ':'DUE ')+feeCurrency.format(due),upcoming?'':'rf-fee-due-pulse'));
-  if(type==='regular'&&!annualPrimary&&regularDue==null)card.append(el('small','Monthly fee not set'));
+  if(type==='regular'&&!familyPrimary&&!annualPrimary&&regularDue==null)card.append(el('small','Monthly fee not set'));
   card.onclick=()=>{feeCategory=type;renderFees();root.querySelector('[data-fee-type="'+type+'"]')?.focus();};root.append(card);
  }
  const name=categories.find(([k])=>k===feeCategory)?.[1]||'Fee';let visible=activeRows.filter(p=>p.category===feeCategory);
  history.replaceChildren();
  if(feeCategory==='regular'){
+  if(familyYears.length){
+   history.append(el('h3','Your family fee share'));
+   for(const y of familyYears){
+    const row=el('article',undefined,'rp-fee-payment'),d=el('div');row.dataset.familyFeeShare=y.academic_year;
+    d.append(el('strong',y.academic_year+' · '+(y.family_fee.mode==='monthly'?'Monthly family plan':'Annual family plan')),el('small','Your agreed annual fee: '+feeCurrency.format(y.family_fee.agreed_share)),el('small','Your paid amount: '+feeCurrency.format(Number(y.paid||0)+Number(y.late_fee_paid||0))),el('small','Your outstanding amount only; siblings’ balances are not added to yours.'));
+    if(Number(y.late_fee_due)>0)d.append(el('small','Late fee due: '+feeCurrency.format(Number(y.late_fee_due))));
+    row.append(d,el('strong',Number(y.due)>0?'DUE '+feeCurrency.format(Number(y.due)):'Paid',Number(y.due)>0?'rf-fee-due-pulse':'rp-fee-amount'));history.append(row);
+   }
+   const familyPayments=(feeData.annualCashGroups||[]).filter(g=>familyYears.some(y=>y.academic_year.slice(0,4)===g.academic_year.slice(0,4)));
+   if(familyPayments.length)history.append(el('h3','Your payments received'));
+   for(const g of familyPayments){const row=el('article',undefined,'rp-fee-payment'),d=el('div');row.dataset.familyPayment=g.id;d.append(el('strong',feeDate(g.payment_date)+' · '+feeCurrency.format(g.amount)),el('small',g.modes.join(' / ')));if(g.family)d.append(el('small','Family received '+feeCurrency.format(g.family.total)+' · '+g.family.memberCount+' children · Your share '+feeCurrency.format(g.family.share)));const receipt=el('button','View original receipt','btn-secondary');receipt.type='button';receipt.onclick=()=>window.rfProfessionalReceipt(g.receipts.map(r=>({...r,type:'school'})),{load:item=>api('/receipt-document?'+new URLSearchParams({type:item.type,id:item.id,receipt:item.receipt_no}))});d.append(receipt);row.append(d);history.append(row);}
+   visible=visible.filter(p=>!familyYears.some(y=>y.academic_year.slice(0,4)===p.academic_year?.slice(0,4)));
+  }
   if(annualYears.length){
    history.append(el('h3','Annual school fee balance'));
    for(const y of annualYears){const row=el('article',undefined,'rp-fee-payment'),detail=el('div');row.dataset.annualFee=y.academic_year;detail.append(el('strong',y.academic_year),el('small','Session fee: '+(y.fee==null?'Not set':feeCurrency.format(Number(y.opening_balance)))),el('small','Discount: '+feeCurrency.format(Number(y.discount||0))),el('small','Regular fee paid: '+feeCurrency.format(Number(y.paid||0))),el('small','Late fee charged: '+feeCurrency.format(Number(y.late_fee||0))+' · Paid: '+feeCurrency.format(Number(y.late_fee_paid||0))+' · Due: '+feeCurrency.format(Number(y.late_fee_due||0))),el('small','Payments count against the entire academic session. No monthly split.'));row.append(detail,el('strong',y.due==null?'Fee not set':Number(y.due)>0?'DUE '+feeCurrency.format(Number(y.due)):'Paid',Number(y.due)>0?'rf-fee-due-pulse':'rp-fee-amount'));history.append(row);}
@@ -223,7 +238,7 @@ function renderFees(){
    if(!feeRegularAll)actualHistory('regular',feeRegularMonth,regularMonth.academic_year);
    const toggle=el('button',feeRegularAll?'Show selected month receipts':'Show all receipt dates');toggle.type='button';toggle.onclick=()=>{feeRegularAll=!feeRegularAll;renderFees();};history.append(toggle);
    if(!feeRegularAll)visible=(feeData.monthlyReceipts||visible).filter(p=>p.category==='regular'&&p.academic_year?.slice(0,4)===regularMonth.academic_year.slice(0,4)&&(p.billing_month||String(p.payment_date).slice(0,7))===feeRegularMonth);
-  }else if(!annualYears.length)history.append(el('p','Your school has not configured monthly regular fees.','rp-fee-status'));
+  }else if(!annualYears.length&&!familyYears.length)history.append(el('p','Your school has not configured monthly regular fees.','rp-fee-status'));
  }
  if(feeCategory==='transport'){
   if(transportAnnualYears.length){
@@ -275,7 +290,7 @@ function renderFees(){
  if(feeCategory==='transport'&&transportAnnualYears.length&&!transportOptions.length)return;
  history.append(el('h3',name+' · payment history'));
  if(feeCategory==='regular'||feeCategory==='transport')history.append(el('h3',(feeCategory==='regular'?feeRegularAll:feeTransportAll)?'Original receipt history':'Fee allocation history'));
- if(!visible.length&&feeCategory==='regular'&&annualYears.some(y=>(feeData.annualCashGroups||[]).some(g=>g.academic_year.slice(0,4)===y.academic_year.slice(0,4))))return;
+ if(!visible.length&&feeCategory==='regular'&&[...familyYears,...annualYears].some(y=>(feeData.annualCashGroups||[]).some(g=>g.academic_year.slice(0,4)===y.academic_year.slice(0,4))))return;
  if(!visible.length){const empty=el('div',undefined,'rp-empty'),hasPayments=activeRows.some(p=>p.category===feeCategory),monthly=feeCategory==='regular'||feeCategory==='transport';empty.append(el('strong',hasPayments?'No receipts in this view':'No payments recorded'));if(hasPayments&&monthly)empty.append(el('p','Actual payments may be adjusted to other fee months.'));history.append(empty);return;}
  for(const p of visible){const row=el('article',undefined,'rp-fee-payment'),details=el('div');row.dataset.feeReceipt=p.id;details.append(el('strong',feeDate(p.payment_date)+' · '+feeTime(p.payment_time)),el('small',[p.payment_mode,p.academic_year].filter(Boolean).join(' · ')));if(p.billing_month)details.append(el('small','Fee month: '+monthLabel(p.billing_month)));if(p.allocation_view)details.append(el('small','From '+feeCurrency.format(p.original_amount)+' receipt · '+p.allocation_breakdown.map(a=>monthLabel(a.month)+' '+feeCurrency.format(a.amount)).join(' · ')));if(p.item)details.append(el('small',p.item));if(feeCategory==='uniform'){
    const exact=p.uniform_purchase,groups=exact?[exact]:(uniformYears.find(y=>y.academic_year===p.academic_year)?.price_breakdown||[]).filter(g=>Number(g.size)===Number(p.uniform_size));

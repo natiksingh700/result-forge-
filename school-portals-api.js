@@ -706,7 +706,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  });
  async function regularFeeBalances(email,id,payments){
   const params=[email,id],current=academic.yearForDate();
-  const [profile,history,settings,discounts,ledgerYears,lateRules,monthDiscounts]=await Promise.all([
+  const [profile,history,settings,discounts,ledgerYears,lateRules,monthDiscounts,familyMemberships]=await Promise.all([
    pool.query(`SELECT p.*,s."classSection",s."resultData" FROM student_session_profiles p JOIN students s
      ON s.user_email=p.user_email AND s.id=p.student_id WHERE p.user_email=$1 AND p.student_id=$2`,params),
    pool.query('SELECT start_year,base_fee,admission_fee,legacy_discount,admission_prorated FROM student_session_history WHERE user_email=$1 AND student_id=$2',params),
@@ -714,7 +714,8 @@ function install(app,{pool,dbReady,requireAuth,secret}){
    pool.query('SELECT left(academic_year,4)::integer AS session,SUM(amount) AS amount FROM fee_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 GROUP BY left(academic_year,4)',params),
    pool.query(`SELECT left(academic_year,4)::integer AS session,SUM(opening_balance) AS opening_balance,BOOL_OR(opening_balance_source='manual' OR opening_balance<>0) AS manual FROM fee_ledger_years WHERE user_email=$1 AND student_id=$2 GROUP BY left(academic_year,4)`,params),
    require('./regular-late-fee').rulesFor(pool,email,id),
-   pool.query('SELECT academic_year,month,amount FROM fee_ledger_month_discounts WHERE user_email=$1 AND student_id=$2',params)
+   pool.query('SELECT academic_year,month,amount FROM fee_ledger_month_discounts WHERE user_email=$1 AND student_id=$2',params),
+   pool.query('SELECT m.academic_year,m.net_share,g.mode FROM family_fee_members m JOIN family_fee_groups g ON g.user_email=m.user_email AND g.id=m.group_id WHERE m.user_email=$1 AND m.student_id=$2',params)
   ]);
   const p=profile.rows[0],rows=payments.filter(r=>r.category==='regular'),start=r=>Number(r.academic_year.slice(0,4)),hist=new Map(history.rows.map(r=>[r.start_year,r]));
   const dueYears=new Set([...hist.keys(),...discounts.rows.map(r=>r.session),...ledgerYears.rows.map(r=>r.session),...rows.map(start)]);if(p&&!p.completed)dueYears.add(current);
@@ -727,7 +728,8 @@ function install(app,{pool,dbReady,requireAuth,secret}){
    const openingRow=ledgerYears.rows.find(r=>r.session===y),opening=require('./regular-late-fee').openingAmount(openingRow?.opening_balance,openingRow?.manual,info);
    const late=require('./regular-late-fee').calculate({year:y,base:opening.automatic?info?.base:opening.amount,admission:opening.automatic?info?.admission:0,admissionFirst:opening.automatic&&!!info?.prorated,admissionDate:p?.admission_date?new Date(p.admission_date).toISOString().slice(0,10):null,rules:lateRules.filter(r=>r.start_year===y),payments:rows.filter(r=>start(r)===y).map(r=>({...r,date:new Date(r.payment_date).toISOString().slice(0,10),payment_component:r.item==='Late Fee'?'late_fee':'regular'})),discounts:monthDiscounts.rows.filter(r=>start(r)===y),legacyDiscount:hasLedger?0:info?.discount});
    const total=info||openingRow?cents(opening.amount)+cents(late.total):null,configured=total!==null&&total>0,net=configured?Math.max(0,total-discount):null;
-   out.push({academic_year:academic.yearLabel(y),fee_mode:calendar.feeMode(y),opening_balance:opening.amount,opening_balance_automatic:opening.automatic,fee:configured?total/100:null,annualBalance:late.annual||null,late_fee:late.total,late_fee_paid:late.paid,late_fee_due:late.due,late_fee_months:late.months,discount:discount/100,paid:paid/100,due:net==null?null:late.annual?late.annual.total_due:Math.max(0,total-cents(late.total)-discount-paid)/100+late.due});
+   const memberFamily=familyMemberships.rows.find(r=>Number(r.academic_year.slice(0,4))===y);
+   out.push({academic_year:academic.yearLabel(y),fee_mode:calendar.feeMode(y),family_fee:memberFamily?{mode:memberFamily.mode,agreed_share:Number(memberFamily.net_share)}:null,opening_balance:opening.amount,opening_balance_automatic:opening.automatic,fee:configured?total/100:null,annualBalance:late.annual||null,late_fee:late.total,late_fee_paid:late.paid,late_fee_due:late.due,late_fee_months:late.months,discount:discount/100,paid:paid/100,due:net==null?null:late.annual?late.annual.total_due:Math.max(0,total-cents(late.total)-discount-paid)/100+late.due});
   }
   return out;
  }
@@ -777,11 +779,11 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   const regularFees=await regularFeeBalances(i.user_email,i.member_id,payments.rows);
   const l=await platform.locks(pool,i.user_email);
   const allocation=require('./receipt-allocations'),safeRows=payments.rows.filter(r=>!l.has(platform.feeFeatures[r.category])).map(({created_at,...row})=>row);
-  const annualYears=regularFees.filter(y=>y.fee_mode==='annual').map(y=>y.academic_year.slice(0,4)),annualRows=!l.has('regular_fee')&&annualYears.length?(await pool.query("SELECT id,academic_year,payment_date::text,payment_time,amount,payment_mode,receipt_no,request_key,payment_component,receipt_versions->0->'batch' AS original_batch FROM fee_ledger_payments WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=ANY($3::text[]) ORDER BY payment_date DESC,payment_time DESC,id DESC",[i.user_email,i.member_id,annualYears])).rows:[];
+  const annualYears=regularFees.filter(y=>y.fee_mode==='annual'||y.family_fee).map(y=>y.academic_year.slice(0,4)),annualRows=!l.has('regular_fee')&&annualYears.length?(await pool.query("SELECT id,academic_year,payment_date::text,payment_time,amount,payment_mode,receipt_no,request_key,payment_component,receipt_versions->0->'batch' AS original_batch FROM fee_ledger_payments WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=ANY($3::text[]) ORDER BY payment_date DESC,payment_time DESC,id DESC",[i.user_email,i.member_id,annualYears])).rows:[];
   const transportAnnualYears=transportMonths.filter(y=>y.fee_mode==='annual').map(y=>y.academic_year.slice(0,4)),annualTransportRows=!l.has('transport_fee')&&transportAnnualYears.length?(await pool.query("SELECT id,academic_year,payment_date::text,payment_time,amount,payment_mode,receipt_no,request_key,receipt_versions->0->'batch' AS original_batch FROM transport_ledger_payments WHERE user_email=$1 AND student_id=$2 AND left(academic_year,4)=ANY($3::text[]) ORDER BY payment_date DESC,payment_time DESC,id DESC",[i.user_email,i.member_id,transportAnnualYears])).rows:[];
   const annualTransportCashGroups=require('./payment-history').groups(annualTransportRows,[],'transport');
   const annualCashGroups=require('./payment-history').groups(annualRows,[],'school').map(g=>({...g,late:annualRows.filter(p=>g.receipts.some(r=>r.id===String(p.id))&&p.payment_component==='late_fee').reduce((n,p)=>n+Math.round(Number(p.amount)*100),0)/100}));
-  const monthlyReceipts=[...allocation.byYears(regularFees,safeRows.filter(r=>r.category==='regular'),'school'),...allocation.byYears(transportMonths.map(y=>({...y,monthly_balances:y})),safeRows.filter(r=>r.category==='transport'),'transport')];
+  const monthlyReceipts=[...allocation.byYears(regularFees.filter(y=>!y.family_fee),safeRows.filter(r=>r.category==='regular'),'school'),...allocation.byYears(transportMonths.map(y=>({...y,monthly_balances:y})),safeRows.filter(r=>r.category==='transport'),'transport')];
   return {monthlyReceipts,annualCashGroups,annualTransportCashGroups,locked:[...l],transportEnabled:!l.has('transport_fee')&&!!transport.rows[0]?.enabled,payments:payments.rows.filter(r=>!l.has(platform.feeFeatures[r.category])).map(({created_at,...row})=>row),examFees:l.has('exam_fee')?[]:examFees.rows,regularFees:l.has('regular_fee')?[]:regularFees,transportMonths:l.has('transport_fee')?[]:transportMonths,materialFees:l.has('material_fee')?[]:materialFees.rows,uniformFees:l.has('uniform_fee')?[]:uniformFees,uniformIssues:[],materialIssues:l.has('material_fee')?[]:materialIssues,asOf:new Date().toISOString()};
  });
  memberRoute('get','/subjects',async(i,req)=>{

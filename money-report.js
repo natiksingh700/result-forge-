@@ -914,6 +914,7 @@
     function showDialog(title, editing) {
         $('reportDialogTitle').textContent = title;
         $('reportDetails').hidden = editing;
+        $('reportFamilyEntry').hidden=true;$('reportFamilyEntry').replaceChildren();
         $('reportFeeModeForm').hidden = true;
         const canEditFee=selected.source==='fee'&&selected.studentId&&selected.receipt;
         $('reportActions').hidden = editing || !(selected.source==='manual'||canEditFee);
@@ -1366,8 +1367,9 @@
 
     $('reportRefresh').onclick = () => load();
     $('reportAdd').onclick = () => edit();
-    $('reportPartyType').addEventListener('change',e=>{if(e.target.value!=='family-fee')return;e.stopImmediatePropagation();dialog.close();$('navFamilyFeeBtn')?.click();e.target.value='other';},true);
-    $('reportClose').onclick = () => dialog.close();
+    $('reportPartyType').addEventListener('change',e=>{if(e.target.value!=='family-fee')return;e.stopImmediatePropagation();form.hidden=true;const parent=$('reportFamilyEntry');parent.hidden=false;$('reportDialogTitle').textContent='Add Family Payment';window.rfFamilyEntry(parent,{onBack:()=>{if(!saving)edit();},onBusy:v=>{saving=v;},onSaved:async()=>{saving=false;dialog.close();await load(false);message('Family payment saved successfully.');void window.refreshFeeRegisterLedgerTotals?.(true);}});},true);
+    $('reportClose').onclick = () => {if(!saving)dialog.close();};
+    dialog.addEventListener('close',()=>{$('reportFamilyEntry').hidden=true;$('reportFamilyEntry').replaceChildren();});
     dialog.oncancel = (event) => {
         if (saving) event.preventDefault();
     };

@@ -37,7 +37,8 @@ END $$;
 DROP TRIGGER IF EXISTS rf_family_receipt_guard ON fee_ledger_payments;
 CREATE TRIGGER rf_family_receipt_guard BEFORE UPDATE OR DELETE ON fee_ledger_payments FOR EACH ROW EXECUTE FUNCTION rf_guard_family_receipt();
 `;
-const planTotal=(mode,amount)=>cents(amount)*(mode==='monthly'?12:1);
+// Both modes use the single negotiated annual fee. The mode controls the family view, never multiplies the amount.
+const planTotal=(mode,amount)=>cents(amount);
 const parseKey=k=>typeof k==='string'&&k.match(/^family:([0-9a-f-]{36}):([0-9a-f-]{36}):\d+:\d+$/i);
 const groupKey=(g,r)=>'family:'+g+':'+r+':';
 async function unlocked(c,email,mode){await require('./platform-control').assertUnlocked(c,email,'family_fee','regular_fee',...(mode?['family_fee_'+mode]:[]));}
@@ -50,6 +51,7 @@ async function roster(c,email,year){
 }
 async function preview(c,email,b){
  const school=require('./school-data'),year=academic.yearForDate(),label=academic.yearLabel(year),name=school.tidy(b.name),ids=b.studentIds;
+ if(b.amountBasis!=='annual')throw fail('Refresh the app: now enter the combined ANNUAL fee for either mode.',409);
  if(b.academicYear!==label||!name||name.length>120||!['monthly','annual'].includes(b.mode)||!school.money(b.amount)||cents(b.amount)<=0||planTotal(b.mode,b.amount)>10000000000||!Array.isArray(ids)||ids.length<2||ids.length>25||ids.some(x=>typeof x!=='string')||new Set(ids).size!==ids.length)throw fail('Enter a family name, 2–25 students and a valid combined fee.');
  await unlocked(c,email,b.mode);
  const members=await roster(c,email,year),chosen=ids.slice().sort().map(id=>members.find(r=>r.id===id));
@@ -63,7 +65,7 @@ async function preview(c,email,b){
   details.push({...r,oldOpening:bal.eligibleCents/100,netShare:amounts[i]/100,openingShare:(amounts[i]+cents(x.discount))/100,paid:Number(x.paid),discount:Number(x.discount),latePaid:Number(x.late_paid)});
  }
  const total=planTotal(b.mode,b.amount)/100;
- const out={name,mode:b.mode,amount:Number(b.amount),academicYear:label,total,members:details};
+ const out={name,mode:b.mode,amountBasis:'annual',amount:Number(b.amount),academicYear:label,total,members:details};
  return {...out,revision:crypto.createHash('sha256').update(JSON.stringify(out)).digest('hex')};
 }
 async function members(c,email,group){
@@ -92,13 +94,14 @@ async function detail(c,email,g){
  const batches=new Map();for(const r of rows){const key=parseKey(r.request_key),id=key?.[1]===g.id?key[2]:'receipt:'+r.id;let b=batches.get(id);if(!b)batches.set(id,b={id,date:r.date,time:r.time,mode:r.mode,amount:0,originalTotal:r.batch?.family?.total||null,parts:[],family:!!key});b.amount=(cents(b.amount)+cents(r.amount))/100;b.parts.push({studentId:r.student_id,studentName:people.find(m=>m.student_id===r.student_id)?.current_name,amount:Number(r.amount),receipt:r.receipt_no,component:r.payment_component});}
  const gross=people.reduce((n,m)=>n+cents(m.opening),0),discount=people.reduce((n,m)=>n+cents(m.discount),0),principal=people.reduce((n,m)=>n+cents(m.paid),0),latePaid=people.reduce((n,m)=>n+cents(m.late_paid),0),net=Math.max(0,gross-discount),remaining=Math.max(0,net-principal);
  let available=principal;const months=g.mode==='monthly'?require('./transport-billing').sessionMonths(year).map((month,i)=>{const charge=split(net,12)[i],paid=Math.min(charge,available);available-=paid;return {month,charge:charge/100,paid:paid/100,due:(charge-paid)/100};}):[];
- return {...g,people,net:net/100,paid:(principal+latePaid)/100,principalPaid:principal/100,remaining:(remaining+lateDue)/100,advance:Math.max(0,principal-net)/100,lateDue:lateDue/100,lateCharged:lateCharged/100,months,payments:[...batches.values()]};
+ const annualTotal=people.reduce((n,m)=>n+cents(m.net_share),0)/100;
+ return {...g,annualTotal,amount:g.mode==='monthly'?Math.round(cents(annualTotal)/12)/100:annualTotal,people,net:net/100,paid:(principal+latePaid)/100,principalPaid:principal/100,remaining:(remaining+lateDue)/100,advance:Math.max(0,principal-net)/100,lateDue:lateDue/100,lateCharged:lateCharged/100,months,payments:[...batches.values()]};
 }
 function install(route,audit){
  route('get','family-fee',async(c,email,b,req)=>{
   await unlocked(c,email);const year=academic.yearForDate(),label=academic.yearLabel(year);
-  const groups=(await c.query('SELECT * FROM family_fee_groups WHERE user_email=$1 ORDER BY academic_year DESC,name,id',[email])).rows;
-  return {academicYear:label,students:await roster(c,email,year),groups:groups.map(g=>({id:g.id,name:g.name,mode:g.mode,amount:g.amount,academic_year:g.academic_year}))};
+  const groups=(await c.query(`SELECT g.*,COALESCE((SELECT sum(m.net_share) FROM family_fee_members m WHERE m.user_email=g.user_email AND m.group_id=g.id),0) AS annual_total FROM family_fee_groups g WHERE g.user_email=$1 ORDER BY g.academic_year DESC,g.name,g.id`,[email])).rows;
+  return {academicYear:label,students:await roster(c,email,year),groups:groups.map(g=>({id:g.id,name:g.name,mode:g.mode,annualTotal:Number(g.annual_total),amount:g.mode==='monthly'?Math.round(cents(g.annual_total)/12)/100:Number(g.annual_total),academic_year:g.academic_year}))};
  });
  route('get','family-fee/:id',async(c,email,b,req)=>{await unlocked(c,email);return detail(c,email,await getGroup(c,email,req.params.id));});
  route('post','family-fee/preview',async(c,email,b)=>{await academic.ensure(c,email);return preview(c,email,b);});
