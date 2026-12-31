@@ -53,7 +53,7 @@ function render(doc,container,record,version,allocation,duplicate){
  if(derived)grid.append(field('Original cash receipt',allocation.original_receipt_no+' · '+currency(allocation.original_amount),true),field('Current allocation',allocation.allocation_breakdown?.map(a=>fmtMonth(a.month)+': '+currency(a.amount)).join(' · '),true));
  const received=derived?allocation.amount:f.amount,batch=version.batch,amount=text('div','','amount');amount.append(text('span',derived?'Amount allocated to this month':batch?'This receipt allocation · '+fee:'Amount received · '+fee),text('strong',currency(received)));
  container.append(grid);
- if(batch?.family){const f=batch.family,box=text('div','','batch-summary');box.append(text('strong','Family payment: '+currency(f.total)),text('p',f.memberCount+' students · This student’s equal share: '+currency(f.share)),text('p','Family payment reference: '+f.paymentId.slice(-12).toUpperCase()+' · '+(f.mode==='annual'?'Annual':'Monthly')+' family plan'));container.append(box);}
+ if(batch?.family){const f=batch.family,box=text('div','','batch-summary');box.append(text('strong','Family payment: '+currency(f.total)),text('p',f.memberCount+' students · This student’s allocated share: '+currency(f.share)),text('p','Family payment reference: '+f.paymentId.slice(-12).toUpperCase()+' · '+(f.mode==='annual'?'Annual':'Monthly')+' family plan'));container.append(box);}
  if(batch&&Array.isArray(batch.parts)){
   const summary=text('div','','batch-summary');
   summary.append(text('strong','Original payment total: '+currency(batch.total)+' · '+fmtDate(batch.date)),text('p','One payment · Reference '+batch.reference+' · '+(batch.time||'')+' IST'));

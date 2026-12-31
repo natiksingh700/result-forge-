@@ -200,7 +200,7 @@ function renderFees(){
    history.append(el('h3','Your family fee share'));
    for(const y of familyYears){
     const row=el('article',undefined,'rp-fee-payment'),d=el('div');row.dataset.familyFeeShare=y.academic_year;
-    d.append(el('strong',y.academic_year+' · '+(y.family_fee.mode==='monthly'?'Monthly family plan':'Annual family plan')),el('small','Your agreed annual fee: '+feeCurrency.format(y.family_fee.agreed_share)),el('small','Your paid amount: '+feeCurrency.format(Number(y.paid||0)+Number(y.late_fee_paid||0))),el('small','Your outstanding amount only; siblings’ balances are not added to yours.'));
+    d.append(el('strong',y.academic_year+' · '+(y.family_fee.mode==='monthly'?'Monthly family plan':'Annual family plan')),el('small','Class annual fee: '+feeCurrency.format(Number(y.opening_balance))),el('small','Discount: '+feeCurrency.format(Number(y.discount||0))),el('small','Your agreed annual fee: '+feeCurrency.format(y.family_fee.agreed_share)),el('small','Your paid amount: '+feeCurrency.format(Number(y.paid||0)+Number(y.late_fee_paid||0))),el('small','Your outstanding amount only; siblings’ balances are not added to yours.'));
     if(Number(y.late_fee_due)>0)d.append(el('small','Late fee due: '+feeCurrency.format(Number(y.late_fee_due))));
     row.append(d,el('strong',Number(y.due)>0?'DUE '+feeCurrency.format(Number(y.due)):'Paid',Number(y.due)>0?'rf-fee-due-pulse':'rp-fee-amount'));history.append(row);
    }

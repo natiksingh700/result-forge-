@@ -974,7 +974,7 @@
             }).catch(()=>{if(selected===row&&!adjustmentLine(row))trace.textContent='Unable to load month adjustment. Open Fee Management to check.';});
 
         }
-        if(row.familyAllocations?.length){const head=element('p','Family payment · equal shares','mr-hint');box.append(head);for(const a of row.familyAllocations)box.append(element('p',a.student+' · '+a.className+' · '+rupees(a.amount)+' · '+a.receipt,'mr-hint'));const manage=element('button','Open Family Fee','mr-primary');manage.type='button';manage.onclick=()=>{dialog.close();$('navFamilyFeeBtn')?.click();window.openFamilyFee?.(row.familyId);};box.append(manage);}
+        if(row.familyAllocations?.length){const head=element('p','Family payment · allocated shares','mr-hint');box.append(head);for(const a of row.familyAllocations)box.append(element('p',a.student+' · '+a.className+' · '+rupees(a.amount)+(a.receipt?' · '+a.receipt:''),'mr-hint'));const manage=element('button','Open Family Fee','mr-primary');manage.type='button';manage.onclick=()=>{dialog.close();$('navFamilyFeeBtn')?.click();window.openFamilyFee?.(row.familyId);};box.append(manage);}
         if(row.formerDueYear){
             box.append(element('p','Former student previous-year payment. Manage the total and remaining due in Fee Management → Last Year Due. Current student fees are unchanged.','mr-hint'));
         }
