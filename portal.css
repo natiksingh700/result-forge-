@@ -356,3 +356,8 @@ html.rf-android-app #rpDashboard:not([data-rp-view=home]):not([data-rp-view=driv
 .driver-location-card .driver-name-button{appearance:none;background:none;border:0;box-shadow:none;color:inherit;font:inherit;font-weight:750;padding:0;margin:0;text-align:left;cursor:pointer}
 .driver-location-card .driver-name-button:hover{text-decoration:underline}
 body.dark #driverLocationMapWrap,[data-theme=dark] #driverLocationMapWrap{background:#18263a;color:#e9f0fa}
+
+.driver-location-alert{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px;margin:12px 0;border:1px solid #d77d23;border-radius:12px;background:#fff2dd;color:#783900}
+.driver-location-alert[hidden]{display:none!important}
+.driver-location-alert p{margin:4px 0;font-weight:600;overflow-wrap:anywhere}
+body.dark .driver-location-alert,[data-theme=dark] .driver-location-alert{background:#402e18;color:#ffdaaa}
