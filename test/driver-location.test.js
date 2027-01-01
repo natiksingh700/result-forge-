@@ -1,5 +1,5 @@
 'use strict';
-const {test}=require('node:test'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto'),{location,isDriver}=require('../driver-location');
+const {test}=require('node:test'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto'),{location,isDriver,dutyStart}=require('../driver-location');
 test('driver designation and valid fresh bounded GPS sample',()=>{
  assert(isDriver({designation:'Driver'}));assert(isDriver({designation:'Teacher',secondary_designation:'Bus Driver'}));assert(!isDriver({designation:'Teacher'}));
  const now=Date.now(),body={shareId:randomUUID(),latitude:27.3,longitude:77.7,accuracy:20,timestamp:now};
@@ -17,6 +17,8 @@ test('consented foreground duty share survives recent-task removal but never sil
  assert(!/finish\(|stopSelf\(|stopForeground\(|requestStop\(/.test(task));
  assert.match(service,/onDestroy\(\)\{finish\(/);
  assert.match(service,/return START_NOT_STICKY/);
- assert.match(service,/MAX_DUTY=8L\*60\*60\*1000/);
+ assert.match(service,/MAX_DUTY=13L\*60\*60\*1000/);
  assert.match(service,/Stop sharing/);
 });
+
+test('reconnect consent is bounded to the original 13-hour duty',()=>{const now=Date.now();const started=now-30*60000;assert.deepEqual(dutyStart({resumeAfterOffline:true,dutyStartedAt:started},now),{resumable:true,startedAt:new Date(started).toISOString()});assert.throws(()=>dutyStart({resumeAfterOffline:true,dutyStartedAt:now-13*3600000},now),{status:409});assert.throws(()=>dutyStart({resumeAfterOffline:true,dutyStartedAt:now+60000},now),{status:409});assert.equal(dutyStart({},now).resumable,false);});

@@ -24,6 +24,25 @@ const reading=(id=randomUUID(),latitude=27.3402)=>({shareId:id,consent:true,lati
  await db.query("UPDATE driver_live_locations SET latitude=27.3502, motion='stopped' WHERE user_email=$1",[a.email]);const offline=await a.api(adminPath+'/'+d.id+'/place');assert.equal(offline.placeSource,'geonames');assert(offline.place&&offline.nearby.length);
  await d.api('stop','POST',{shareId:loc.shareId});assert.equal((await read(a,d.id)).latitude,null);await a.api(adminPath+'/'+d.id+'/place','GET',undefined,404);await d.api('update','POST',reading(loc.shareId),409);
  const next=reading();await d.api('start','POST',next);await db.query("UPDATE driver_live_locations SET expires_at=now()-interval '1 second' WHERE user_email=$1",[a.email]);assert.equal((await read(a,d.id)).latitude,null);await d.api('update','POST',reading(next.shareId),409);
+ // A consented duty survives a long outage, but its expired GPS is wiped
+ // and the original 13-hour start time cannot be extended by reconnect.
+ const duty={...reading(),resumeAfterOffline:true,dutyStartedAt:Date.now()-30*60000};
+ await d.api('start','POST',duty);
+ const lease=async()=> (await db.query('SELECT started_at,latitude,longitude,accuracy,motion,resumable,expires_at FROM driver_live_locations WHERE user_email=$1 AND staff_id=$2',[a.email,d.id])).rows[0];
+ const started=+(await lease()).started_at;assert.equal(started,duty.dutyStartedAt);
+ await db.query("UPDATE driver_live_locations SET expires_at=now()-interval '1 second',captured_at=now()-interval '30 minutes',updated_at=now()-interval '30 minutes' WHERE user_email=$1",[a.email]);
+ const waiting=await read(a,d.id);assert.equal(waiting.latitude,null);assert.equal(waiting.duty_active,true);for(const k of ['latitude','longitude','accuracy'])assert.equal((await lease())[k],null);
+ await a.api(adminPath+'/'+d.id+'/place','GET',undefined,404);await other.api('update','POST',reading(duty.shareId),409);
+ await d.api('update','POST',reading(duty.shareId,27.342));assert.equal((await read(a,d.id)).latitude,27.342);assert.equal((await read(a,d.id)).motion,'unknown');assert.equal(+(await lease()).started_at,started);
+ await d.api('start','POST',{...reading(duty.shareId),resumeAfterOffline:true,dutyStartedAt:Date.now()});assert.equal(+(await lease()).started_at,started);
+ await db.query("UPDATE driver_live_locations SET started_at=now()-interval '12 hours 59 minutes 40 seconds',updated_at=now()-interval '10 seconds',captured_at=now()-interval '10 seconds' WHERE user_email=$1",[a.email]);
+ await d.api('update','POST',reading(duty.shareId));let end=await lease();assert.equal(+end.expires_at,+end.started_at+13*3600000);
+ await db.query("UPDATE driver_live_locations SET started_at=now()-interval '13 hours 1 minute',expires_at=now()-interval '1 second' WHERE user_email=$1",[a.email]);
+ assert.equal((await read(a,d.id)).duty_active,false);await d.api('update','POST',reading(duty.shareId),409);
+ const stopDuty={...reading(),resumeAfterOffline:true,dutyStartedAt:Date.now()};await d.api('start','POST',stopDuty);
+ await db.query("UPDATE driver_live_locations SET expires_at=now()-interval '1 second' WHERE user_email=$1",[a.email]);await read(a,d.id);
+ await d.api('stop','POST',{shareId:stopDuty.shareId});assert.equal((await read(a,d.id)).duty_active,false);await d.api('update','POST',reading(stopDuty.shareId),409);
+ console.log('PASS 30-minute outage, stale GPS erasure, same consent resumes, 13-hour cap, explicit Stop and legacy expiry');
  const lock=reading();await d.api('start','POST',lock);await db.query("INSERT INTO rf_school_feature_locks(user_email,feature) VALUES($1,'driver_location')",[a.email]);await a.api(adminPath,'GET',undefined,423);await d.api('update','POST',reading(lock.shareId),423);await d.api('stop','POST',{shareId:lock.shareId});await db.query("DELETE FROM rf_school_feature_locks WHERE user_email=$1 AND feature='driver_location'",[a.email]);assert.equal((await read(a,d.id)).latitude,null);
  const logout=reading();await d.api('start','POST',logout);await call('portal/logout','POST',{role:'staff'},d.token);assert.equal((await read(a,d.id)).latitude,null);
  console.log('PASS driver consent, tenant and role isolation, update, stop, expiry, lock, logout and no backup history');
@@ -43,6 +62,11 @@ const reading=(id=randomUUID(),latitude=27.3402)=>({shareId:id,consent:true,lati
    await p.waitForFunction(old=>document.querySelector('#driverLocationMapGoogle').getAttribute('href')!==old&&document.querySelector('#driverLocationMapGoogle').href.includes('27.3414'),originalLink,{timeout:30000});
    assert(await p.locator('#driverLocationMapWrap').isVisible());assert(await p.locator('#driverLocationMapStatus').innerText().then(t=>t.includes('15 m')));assert.match(await p.locator('#driverLocationMotion').innerText(),/Moving/);await p.waitForFunction(()=>/^(Toward|Along) /.test(document.getElementById('driverLocationDirection').textContent),{},{timeout:35000});
    await p.locator('#driverLocationMapClose').click();await p.getByRole('button',{name:'View live location for QA Driver',exact:true}).click();await p.waitForSelector('#driverLocationMapWrap[open]');assert(await p.locator('#driverLocationMapGoogle').getAttribute('href').then(x=>x.includes('27.3414')));
+   // Simulate a real browser network interruption longer than the pin TTL
+   // without a wall-clock 90-second wait; keep the original duty consent.
+   await driver.setOffline(true);await db.query("UPDATE driver_live_locations SET expires_at=now()-interval '1 second',captured_at=now()-interval '2 minutes',updated_at=now()-interval '2 minutes' WHERE user_email=$1",[a.email]);
+   await p.locator('#driverLocationMapRefresh').click();await p.getByText(/has no recent GPS update/).waitFor();assert(await p.locator('#driverLocationMapGoogle').isHidden());assert(await q.locator('#rpDriverShareStop').isEnabled());
+   await driver.setOffline(false);await driver.setGeolocation({latitude:27.3418,longitude:77.7369,accuracy:10});await p.waitForFunction(()=>document.querySelector('#driverLocationMapGoogle').href.includes('27.3418'),{},{timeout:35000});assert(await p.locator('#driverLocationMapGoogle').isVisible());assert(await q.locator('#rpDriverShareStart').isDisabled());
    await q.locator('#rpDriverShareStop').click();await q.getByText('Location sharing is off.',{exact:true}).waitFor();await p.locator('#driverLocationMapRefresh').click();await p.getByText(/is not currently sharing location/).waitFor();assert(await p.locator('#driverLocationMapGoogle').isHidden());await p.locator('#driverLocationMapClose').click();await p.getByText('○ Not sharing',{exact:true}).waitFor();await p.locator('#driverLocationAlert').waitFor({state:'visible'});assert.match(await p.locator('#driverLocationAlertText').innerText(),/QA Driver/);await p.locator('#driverLocationAlertDismiss').click();assert(await p.locator('#driverLocationAlert').isHidden());await p.locator('#driverLocationRefresh').click();assert(await p.locator('#driverLocationAlert').isHidden());
    await q.evaluate(()=>{
     let serial=0,active=new Map();window.rfTestWatchCount=0;

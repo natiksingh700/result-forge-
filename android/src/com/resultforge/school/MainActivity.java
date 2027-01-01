@@ -468,12 +468,12 @@ public final class MainActivity extends Activity {
         static final String CHANNEL="rf_driver_location";
         private static final String STOP="com.resultforge.driver.STOP";
         private static final int NOTIFY=407;
-        private static final long MAX_DUTY=8L*60*60*1000;
+        private static final long MAX_DUTY=13L*60*60*1000;
         private static volatile Share active;
         private static volatile String lastMessage="Location sharing is off.";
         private static class Share {
             final String token,endpoint,id=UUID.randomUUID().toString();
-            final long started=SystemClock.elapsedRealtime();
+            final long started=SystemClock.elapsedRealtime(),dutyStartedAt=System.currentTimeMillis();
             volatile boolean stopping=false;
             volatile String message="Waiting for a fresh GPS location…";
             volatile boolean confirmed=false;
@@ -498,7 +498,7 @@ public final class MainActivity extends Activity {
         }
         static JSONObject status(String token)throws Exception{
             Share s=active;boolean own=s!=null&&s.token.equals(token);
-            return new JSONObject().put("active",own&&!s.stopping).put("confirmed",own&&s.confirmed&&!s.stopping)
+            return new JSONObject().put("active",own&&!s.stopping).put("confirmed",own&&s.confirmed&&!s.stopping&&SystemClock.elapsedRealtime()-s.lastSuccess<90000)
               .put("message",own?s.message:lastMessage);
         }
         static void requestStop(Context ctx,String token){
@@ -569,7 +569,10 @@ public final class MainActivity extends Activity {
             NotificationManager nm=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);
             if(Build.VERSION.SDK_INT>=24&&nm!=null&&!nm.areNotificationsEnabled()){finish("Sharing notification disabled. Sharing stopped.");return;}
             if(Build.VERSION.SDK_INT>=26&&nm!=null){NotificationChannel ch=nm.getNotificationChannel(CHANNEL);if(ch!=null&&ch.getImportance()==NotificationManager.IMPORTANCE_NONE){finish("Sharing notification disabled. Sharing stopped.");return;}}
-            if((!s.confirmed&&now-s.started>90000)||(s.confirmed&&now-s.lastSuccess>90000)){finish("No recent GPS or network update. Sharing expired; start again on duty.");return;}
+            if((!s.confirmed&&now-s.started>90000)||(s.confirmed&&now-s.lastSuccess>90000)){
+                String waiting="Duty sharing ON · waiting for network/GPS. Automatically resumes during this duty.";
+                if(!waiting.equals(s.message))report(s,waiting);
+            }
             Location fix=latest;
             if(!busy&&fix!=null&&fix.getTime()>lastSample&&now-lastAttempt>=8000&&System.currentTimeMillis()-fix.getTime()<45000){
                 busy=true;lastAttempt=now;lastSample=fix.getTime();final boolean first=!s.confirmed;
@@ -577,7 +580,7 @@ public final class MainActivity extends Activity {
                 executor.execute(()->{
                     int code=0;boolean success=false;
                     try{
-                        JSONObject body=new JSONObject().put("shareId",s.id).put("consent",first).put("latitude",point.getLatitude()).put("longitude",point.getLongitude()).put("accuracy",point.getAccuracy()).put("timestamp",point.getTime());
+                        JSONObject body=new JSONObject().put("shareId",s.id).put("consent",first).put("resumeAfterOffline",true).put("dutyStartedAt",s.dutyStartedAt).put("latitude",point.getLatitude()).put("longitude",point.getLongitude()).put("accuracy",point.getAccuracy()).put("timestamp",point.getTime());
                         if(!s.stopping){code=post(s,first?"start":"update",body);success=code>=200&&code<300;}
                     }catch(Exception ignored){}
                     final int status=code;final boolean ok=success;
@@ -585,7 +588,7 @@ public final class MainActivity extends Activity {
                         busy=false;if(finished||share!=s||s.stopping)return;
                         if(ok){s.confirmed=true;s.lastSuccess=SystemClock.elapsedRealtime();report(s,"Live GPS sharing ON · accuracy "+(int)Math.ceil(point.getAccuracy())+" m");}
                         else if(status==401||status==403||status==409||status==423){finish("School login or duty sharing expired. Sharing stopped.");}
-                        else report(s,"Waiting for network or a fresh GPS update…");
+                        else report(s,"Duty sharing ON · waiting for network/GPS. Automatically resumes during this duty.");
                     });
                 });
             }
