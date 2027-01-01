@@ -93,9 +93,47 @@ if(driver){
 }
 const root=$('driverLocationView');
 if(!root)return;
-let timer=null,expiryTimer=null,generation=0,loading=false,request,selected='',map=null,marker=null,circle=null,leafletPromise=null,lastRows=[],mapLoading=false,mapEpoch=0,previouslyLive=new Map(),stoppedDrivers=new Map();
+let timer=null,expiryTimer=null,generation=0,loading=false,request,selected='',map=null,marker=null,circle=null,leafletPromise=null,lastRows=[],mapLoading=false,mapEpoch=0,previouslyLive=new Map(),stoppedDrivers=new Map(),placeGeneration=0,placePending=false,placeAttempt=0,placeResult=null,placeKey='';
 const list=$('driverLocationList'),summary=$('driverLocationSummary'),status=$('driverLocationStatus'),mapWrap=$('driverLocationMapWrap'),mapStatus=$('driverLocationMapStatus'),mapTitle=$('driverLocationMapTitle'),mapGoogle=$('driverLocationMapGoogle'),mapBox=$('driverLocationMap'),tileStatus=$('driverLocationTileStatus');
-function clearPin(){mapEpoch++;mapLoading=false;map?.remove();map=marker=circle=null;mapBox.hidden=true;mapBox.replaceChildren();mapGoogle.hidden=true;mapGoogle.removeAttribute('href');tileStatus.textContent='';}
+const trip=$('driverLocationTripDetails'),motionText=$('driverLocationMotion'),placeText=$('driverLocationPlace'),directionText=$('driverLocationDirection'),placeNote=$('driverLocationPlaceNote');
+const cellKey=r=>[Math.round(Number(r.latitude)/.002),Math.round(Number(r.longitude)/.002)].join(',');
+const motionLabel=r=>r.motion==='moving'?'Moving'+(Number.isFinite(Number(r.speed_kmh))&&r.speed_kmh!=null?' · about '+Math.round(Number(r.speed_kmh))+' km/h':''):r.motion==='stopped'?'Stopped / stationary':'Checking movement…';
+function clearPlace(){placeGeneration++;placePending=false;placeAttempt=0;placeResult=null;placeKey='';trip.hidden=true;placeText.textContent='';directionText.textContent='';motionText.textContent='';}
+function paintTrip(r){
+ if(!r||r.latitude==null||!mapWrap.open)return;
+ trip.hidden=false;motionText.textContent=motionLabel(r);motionText.dataset.motion=r.motion||'unknown';
+ const key=cellKey(r);
+ if(placeResult&&placeKey===key){
+  placeText.textContent=placeResult.place?'Near '+placeResult.place:'Place name not available yet';
+  const headingChanged=r.bearing!=null&&placeResult.bearing!=null&&Math.abs(((Number(r.bearing)-Number(placeResult.bearing)+540)%360)-180)>50;
+  const dir=r.motion==='moving'&&!headingChanged?placeResult.direction:null;
+  directionText.textContent=r.motion==='stopped'?'Not moving':r.motion==='moving'?(dir?(dir.type==='toward'?'Toward ':'Along ')+dir.label:'Direction by road/area not confirmed yet'):'Waiting for reliable movement';
+ }else{
+  placeText.textContent='Finding current road / area…';directionText.textContent=r.motion==='stopped'?'Not moving':'Waiting for named direction';
+ }
+ placeNote.textContent='Movement and travel direction are GPS estimates. Place names refer to the approximate map area.';
+ if(marker){const label=el('span',r.name+' · '+(placeResult&&placeKey===key&&placeResult.road?placeResult.road:motionLabel(r)));marker.bindTooltip(label,{permanent:true,direction:'top',className:'rf-driver-pin-label',offset:[0,-9]}).openTooltip();}
+}
+async function loadPlace(r){
+ if(placePending||!mapWrap.open||document.hidden||selected!==r.id)return;
+ const key=cellKey(r),now=Date.now();
+ // Selected driver only. Throttle map-name lookups while the exact GPS pin
+ // and movement continue to refresh on the normal ten-second poll.
+ const newMotion=r.motion==='moving'&&placeResult?.motion!=='moving',newHeading=r.motion==='moving'&&r.bearing!=null&&placeResult?.bearing!=null&&Math.abs(((Number(r.bearing)-Number(placeResult.bearing)+540)%360)-180)>50;
+ if(placeAttempt&&now-placeAttempt<(placeKey!==key?25000:newMotion||newHeading?15000:60000))return;
+ placePending=true;placeAttempt=now;const epoch=placeGeneration,id=r.id;
+ try{
+  const res=await request('/api/portal-admin/driver-location/'+encodeURIComponent(id)+'/place',{cache:'no-store'}),d=await res.json();
+  if(epoch!==placeGeneration||selected!==id||!mapWrap.open)return;
+  if(!res.ok)throw Error(d.error||'Map name lookup unavailable');
+  const current=lastRows.find(x=>x.id===id);
+  if(!current||current.latitude==null||cellKey(current)!==key||d.retry)return;
+  placeKey=key;placeResult={...d,bearing:r.bearing,motion:r.motion};paintTrip(current);
+ }catch(e){
+  if(epoch===placeGeneration&&mapWrap.open&&selected===id){placeKey=key;placeResult={place:null,direction:null,bearing:r.bearing,motion:r.motion};const current=lastRows.find(x=>x.id===id);if(current)paintTrip(current);}
+ }finally{if(epoch===placeGeneration)placePending=false;}
+}
+function clearPin(){clearPlace();mapEpoch++;mapLoading=false;map?.remove();map=marker=circle=null;mapBox.hidden=true;mapBox.replaceChildren();mapGoogle.hidden=true;mapGoogle.removeAttribute('href');tileStatus.textContent='';}
 function removeMap(){selected='';clearPin();if(mapWrap.open)mapWrap.close();mapStatus.textContent='';}
 function loadMapLibrary(){
  if(window.L)return Promise.resolve(window.L);
@@ -108,14 +146,15 @@ const googleURL=r=>'https://www.google.com/maps/search/?api=1&query='+encodeURIC
 function showPin(r){
  if(!map||selected!==r.id||r.latitude==null)return;
  const point=[Number(r.latitude),Number(r.longitude)],accuracy=Number(r.accuracy);
- if(!marker){marker=window.L.circleMarker(point,{radius:9,color:'#fff',weight:3,fillColor:'#1664df',fillOpacity:1}).addTo(map);circle=window.L.circle(point,{radius:accuracy,color:'#1664df',fillOpacity:.13,weight:1}).addTo(map);map.setView(point,15);}
+ if(!marker){marker=window.L.circleMarker(point,{radius:9,color:'#fff',weight:3,fillColor:'#1664df',fillOpacity:1}).addTo(map);circle=window.L.circle(point,{radius:accuracy,color:'#1664df',fillOpacity:.13,weight:1}).addTo(map);map.setView(point,17);}
  else{const previous=marker.getLatLng();marker.setLatLng(point);circle.setLatLng(point).setRadius(accuracy);if(previous.lat!==point[0]||previous.lng!==point[1])map.panTo(point,{animate:false});}
+ paintTrip(r);
 }
 async function paintMap(r){
  if(!mapWrap.open||!selected)return;
  if(!r||r.latitude==null||r.longitude==null){clearPin();mapStatus.textContent=(r?.name||'Driver')+' is not currently sharing location. Waiting for a fresh GPS update.';return;}
  mapTitle.textContent=r.name+' · Live Location';mapStatus.textContent='Updated '+fmt(r.captured_at)+' IST · GPS accuracy '+Math.ceil(r.accuracy)+' m';
- mapGoogle.href=googleURL(r);mapGoogle.hidden=false;
+ mapGoogle.href=googleURL(r);mapGoogle.hidden=false;paintTrip(r);void loadPlace(r);
  if(map){showPin(r);return;}if(mapLoading)return;
  mapLoading=true;const epoch=++mapEpoch;mapBox.hidden=false;tileStatus.textContent='Loading map…';
  try{await loadMapLibrary();if(epoch!==mapEpoch||!mapWrap.open||selected!==r.id)return;
@@ -124,7 +163,7 @@ async function paintMap(r){
   const tiles=window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors'});
   tiles.on('tileload',()=>{if(epoch===mapEpoch)tileStatus.textContent='';});
   tiles.on('tileerror',()=>{if(epoch===mapEpoch)tileStatus.textContent='Street map tiles unavailable. GPS pin still updates; open the latest point in Google Maps if needed.';});
-  tiles.addTo(map);showPin(current);map.invalidateSize();
+  tiles.addTo(map);showPin(current);map.invalidateSize();requestAnimationFrame(()=>{if(epoch===mapEpoch)map?.invalidateSize();});
  }catch(e){if(epoch===mapEpoch){mapBox.hidden=true;tileStatus.textContent='Map unavailable. Open the latest point in Google Maps.';}}
  finally{if(epoch===mapEpoch)mapLoading=false;}
 }
@@ -154,7 +193,7 @@ function render(rows){
  list.replaceChildren();
  for(const r of rows){
   const active=r.latitude!=null&&r.longitude!=null,c=el('article',null,'option-card driver-location-card');const name=el('h3'),nameLink=btn(r.name,()=>viewMap(r.id));nameLink.className='driver-name-button';nameLink.setAttribute('aria-label','View live location for '+r.name);name.append(nameLink);c.append(name,el('p','Staff ID: '+r.staff_code),el('strong',active?'● Live location':'○ Not sharing','driver-location-state '+(active?'driver-live':'')));
-  if(active){c.append(el('p','Updated '+fmt(r.captured_at)+' IST · GPS accuracy '+Math.ceil(r.accuracy)+' m'));
+  if(active){c.append(el('p',motionLabel(r)),el('p','Updated '+fmt(r.captured_at)+' IST · GPS accuracy '+Math.ceil(r.accuracy)+' m'));
    c.append(btn('View live map',()=>viewMap(r.id)));const a=el('a','Open in Google Maps','btn-secondary');a.href=googleURL(r);a.target='_blank';a.rel='noopener noreferrer';c.append(a);
   }else c.append(el('p','Waiting for the driver to start sharing.'));
   list.append(c);
