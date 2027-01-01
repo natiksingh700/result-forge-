@@ -93,7 +93,7 @@ if(driver){
 }
 const root=$('driverLocationView');
 if(!root)return;
-let timer=null,expiryTimer=null,generation=0,loading=false,request,selected='',map=null,marker=null,circle=null,leafletPromise=null,lastRows=[],mapLoading=false,mapEpoch=0;
+let timer=null,expiryTimer=null,generation=0,loading=false,request,selected='',map=null,marker=null,circle=null,leafletPromise=null,lastRows=[],mapLoading=false,mapEpoch=0,previouslyLive=new Map(),stoppedDrivers=new Map();
 const list=$('driverLocationList'),summary=$('driverLocationSummary'),status=$('driverLocationStatus'),mapWrap=$('driverLocationMapWrap'),mapStatus=$('driverLocationMapStatus'),mapTitle=$('driverLocationMapTitle'),mapGoogle=$('driverLocationMapGoogle'),mapBox=$('driverLocationMap'),tileStatus=$('driverLocationTileStatus');
 function clearPin(){mapEpoch++;mapLoading=false;map?.remove();map=marker=circle=null;mapBox.hidden=true;mapBox.replaceChildren();mapGoogle.hidden=true;mapGoogle.removeAttribute('href');tileStatus.textContent='';}
 function removeMap(){selected='';clearPin();if(mapWrap.open)mapWrap.close();mapStatus.textContent='';}
@@ -137,9 +137,19 @@ function viewMap(id){
 $('driverLocationMapClose').onclick=removeMap;
 $('driverLocationMapRefresh').onclick=()=>void refresh();
 mapWrap.addEventListener('close',()=>{if(!mapWrap.open){selected='';clearPin();mapStatus.textContent='';}});
+const alertBox=$('driverLocationAlert'),alertText=$('driverLocationAlertText');
+function paintAlerts(){
+ if(!alertBox)return;
+ alertBox.hidden=!stoppedDrivers.size;alertText.textContent=[...stoppedDrivers.values()].map(r=>r.name+' · '+fmt(r.at)+' IST').join(' | ');
+}
+$('driverLocationAlertDismiss')?.addEventListener('click',()=>{stoppedDrivers.clear();paintAlerts();});
 function render(rows){
  lastRows=rows;
  const live=rows.filter(r=>r.latitude!=null&&r.longitude!=null);
+ const current=new Map(live.map(r=>[r.id,r.name]));
+ for(const [id,name] of previouslyLive)if(!current.has(id))stoppedDrivers.set(id,{name,at:new Date().toISOString()});
+ for(const id of current.keys())stoppedDrivers.delete(id);
+ previouslyLive=current;paintAlerts();
  summary.textContent=rows.length+' drivers · '+live.length+' sharing live location';
  list.replaceChildren();
  for(const r of rows){
@@ -160,8 +170,8 @@ async function refresh(g=generation){
  }catch(e){if(g===generation){lastRows=[];list.replaceChildren();clearPin();if(mapWrap.open)mapStatus.textContent='Location could not be refreshed. No stale pin is shown.';summary.textContent='Location unavailable';status.textContent=e.message;}}
  finally{clearTimeout(timeout);if(g===generation)loading=false;}
 }
-window.openDriverLocation=api=>{request=api;clearInterval(timer);generation++;loading=false;lastRows=[];list.replaceChildren();removeMap();status.textContent='Loading drivers…';void refresh();timer=setInterval(()=>void refresh(),10000);clearInterval(expiryTimer);expiryTimer=setInterval(()=>{if(lastRows.some(r=>r.latitude!=null&&Date.now()>=r.localExpiry))render(lastRows.map(r=>r.latitude!=null&&Date.now()>=r.localExpiry?{...r,latitude:null,longitude:null,accuracy:null}:r));},1000);};
-window.closeDriverLocation=()=>{generation++;clearInterval(timer);clearInterval(expiryTimer);timer=expiryTimer=null;loading=false;lastRows=[];list.replaceChildren();removeMap();};
+window.openDriverLocation=api=>{request=api;clearInterval(timer);generation++;loading=false;lastRows=[];previouslyLive.clear();stoppedDrivers.clear();paintAlerts();list.replaceChildren();removeMap();status.textContent='Loading drivers…';void refresh();timer=setInterval(()=>void refresh(),10000);clearInterval(expiryTimer);expiryTimer=setInterval(()=>{if(lastRows.some(r=>r.latitude!=null&&Date.now()>=r.localExpiry))render(lastRows.map(r=>r.latitude!=null&&Date.now()>=r.localExpiry?{...r,latitude:null,longitude:null,accuracy:null}:r));},1000);};
+window.closeDriverLocation=()=>{generation++;clearInterval(timer);clearInterval(expiryTimer);timer=expiryTimer=null;loading=false;lastRows=[];previouslyLive.clear();stoppedDrivers.clear();paintAlerts();list.replaceChildren();removeMap();};
 $('driverLocationRefresh').onclick=()=>void refresh();
 document.addEventListener('visibilitychange',()=>{if(document.hidden){lastRows=[];list.replaceChildren();removeMap();}else if(timer)void refresh();});
 })();

@@ -614,7 +614,11 @@ public final class MainActivity extends Activity {
             synchronized(DriverLocationService.class){if(active==s)active=null;}
             stopSelf();
         }
-        @Override public void onTaskRemoved(Intent rootIntent){finish("App closed. Duty sharing stopped.");super.onTaskRemoved(rootIntent);}
+        // The driver explicitly started this duty share and has a persistent
+        // Stop notification. Swiping the UI task away is not a Stop action.
+        // The service is not restarted after force-stop, process death or
+        // reboot; normal destruction still performs best-effort cleanup.
+        @Override public void onTaskRemoved(Intent rootIntent){super.onTaskRemoved(rootIntent);}
         @Override public void onDestroy(){finish("Duty sharing stopped.");executor.shutdown();super.onDestroy();}
     }
 

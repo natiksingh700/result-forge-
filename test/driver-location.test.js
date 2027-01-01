@@ -6,3 +6,17 @@ test('driver designation and valid fresh bounded GPS sample',()=>{
  assert.deepEqual(location(body,now),[body.shareId,27.3,77.7,20,new Date(now).toISOString()]);
  for(const patch of [{timestamp:now-46000},{timestamp:now+11000},{latitude:100},{longitude:500},{accuracy:-1},{shareId:'wrong'},{latitude:'27'}])assert.throws(()=>location({...body,...patch},now));
 });
+
+test('consented foreground duty share survives recent-task removal but never silently restarts',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const manifest=fs.readFileSync(path.join(__dirname,'../android/AndroidManifest.xml'),'utf8');
+ const native=fs.readFileSync(path.join(__dirname,'../android/src/com/resultforge/school/MainActivity.java'),'utf8');
+ const service=native.slice(native.indexOf('public static final class DriverLocationService'));
+ assert.match(manifest,/<service[^>]+DriverLocationService[^>]+android:exported="false"[^>]+android:foregroundServiceType="location"[^>]+android:stopWithTask="false"/);
+ const task=service.match(/onTaskRemoved\(Intent rootIntent\)\{([^}]+)\}/)[1];
+ assert(!/finish\(|stopSelf\(|stopForeground\(|requestStop\(/.test(task));
+ assert.match(service,/onDestroy\(\)\{finish\(/);
+ assert.match(service,/return START_NOT_STICKY/);
+ assert.match(service,/MAX_DUTY=8L\*60\*60\*1000/);
+ assert.match(service,/Stop sharing/);
+});
