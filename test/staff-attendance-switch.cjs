@@ -9,13 +9,13 @@ async function school(name){
  const add=async(name,code,role)=>req('staff-attendance/staff','POST',{name,code,role,...face});
  const teacher=await add('QA Teacher','T1','Teacher'),driver=await add('QA Driver','D1','Bus Driver'),peon=await add('QA Peon','P1','Peon'),other=await add('QA Clerk','C1','Clerk');
  const staff=async(p)=>{const c=await req('portal-admin/credential','POST',{role:'staff',memberId:p.id,action:'reveal'});const login=await call('portal/login','POST',{role:'staff',rollNumber:p.roll_number,password:c.password});const personal=p.roll_number;assert.equal(c.password,personal);await call('portal/password','POST',{password:'MyPrivatePass123!'},login.token,403);return {...p,token:login.token,personal,req:(path,m,b,s)=>call('portal/self-attendance'+path,m,b,login.token,s)};};
- return {email,pass,token,req,teacher:await staff(teacher),driver:await staff(driver),peon,other};
+ return {email,pass,token,req,teacher:await staff(teacher),driver:await staff(driver),peon:await staff(peon),other};
 }
 const pos=(latitude=27.17,longitude=78.03,accuracy=10,timestamp=Date.now())=>({latitude,longitude,accuracy,timestamp});
 const frames=(v=embedding)=>[{embedding:v,real:.9,live:.9},{embedding:v,real:.9,live:.9}];
 (async()=>{
  const clock=process.env.RF_STAFF_TEST_CLOCK_FILE;assert(clock);fs.writeFileSync(clock,'2026-12-28T03:30:00Z');
- const a=await school('Switch School A'),b=await school('Switch School B'),t=a.teacher,d=a.driver;
+ const a=await school('Switch School A'),b=await school('Switch School B'),t=a.teacher,d=a.peon;
  for(const school of [a,b])await school.req('staff-attendance/location','PUT',{latitude:27.17,longitude:78.03,radius:100});
  assert.equal((await a.req('staff-attendance')).attendanceEnabled,true);
  const entry=await t.req('/challenge','POST',{phase:'entry',location:pos()});

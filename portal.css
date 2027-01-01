@@ -381,3 +381,13 @@ body.dark #driverLocationMotion[data-motion=stopped],[data-theme=dark] #driverLo
 #driverLocationMap .maplibregl-canvas{max-width:none!important;max-height:none!important;margin:0!important}
 .driver-nearby-card{grid-column:1/-1}
 #driverLocationNearby{font-size:14px;font-weight:600}
+
+/* Driver accounts open directly into their single duty workspace, on web
+   and native app. Keep Stop and sign-out visible, including when locked. */
+#rpDriverActions{display:none}
+body[data-driver-only=true] #rpDashboard :is(.rf-member-hero,#rpSchoolNotices,#rpAppHome,.rp-dashboard-grid,#rpAccountCard){display:none!important}
+body[data-driver-only=true] #rpTop nav a{display:none!important}
+body[data-driver-only=true] #rpDriverActions{display:flex;justify-content:flex-end;margin:16px 0}
+body[data-driver-only=true] #rpDriverUnavailable[hidden]{display:none!important}
+body:not([data-driver-only=true]) #rpDriverUnavailable{display:none!important}
+html.rf-android-app body[data-driver-only=true] #rpTop:not([hidden])~#rpMain:not([hidden]) #rpDashboard #rpAppNav{grid-template-columns:minmax(0,1fr)!important}

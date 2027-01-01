@@ -574,7 +574,8 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   }
   return {...r,must_change:r.role==='staff'?false:r.must_change,member,tokenHash};
  }
- const memberRoute=(method,path,handler,allowChange=false)=>app[method]('/api/portal'+path,respond(async req=>{const i=await identity(req);if(i.must_change&&!allowChange)throw fail('Change your temporary password first.',403);const feature=platform.memberFeature(path);if(feature&&i.locked.includes(feature))throw platform.lockedError(feature);return calendar.run(i.academic_start_month,()=>handler(i,req),i.regular_fee_modes);}));
+ const driverOnly=i=>i.role==='staff'&&require('./driver-location').isDriver(i.member);
+ const memberRoute=(method,path,handler,allowChange=false)=>app[method]('/api/portal'+path,respond(async req=>{const i=await identity(req);if(i.must_change&&!allowChange)throw fail('Change your temporary password first.',403);if(driverOnly(i)&&path!=='/dashboard'&&!path.startsWith('/driver-location/'))throw fail('Driver accounts have access only to Driver Location.',403);const feature=platform.memberFeature(path);if(feature&&i.locked.includes(feature))throw platform.lockedError(feature);return calendar.run(i.academic_start_month,()=>handler(i,req),i.regular_fee_modes);}));
  require('./driver-location').install({pool,admin,memberRoute});
  require('./fee-staff').install({admin,memberRoute,pool,platform,getMember});
  require('./staff-marks').install({pool,admin,memberRoute,classes,subjectsFor,rollSync});
@@ -698,6 +699,7 @@ function install(app,{pool,dbReady,requireAuth,secret}){
  memberRoute('get','/dashboard',async i=>{
   const rolled=await rollSync(i.user_email);const member=rolled?await getMember(pool,i.user_email,i.role,i.member_id):i.member;if(!member)throw fail('Account no longer active.',401);
   const locked=new Set(i.locked),yr=academic.yearForDate(),profile=(await pool.query('SELECT school_name,school_address,school_phone,school_contact_email FROM user_settings WHERE email=$1',[i.user_email])).rows[0]||{};
+  if(driverOnly({...i,member}))return {role:i.role,driverOnly:true,profile:{school_name:profile.school_name},member:{id:member.id,name:member.name,designation:member.designation,secondary_designation:member.secondary_designation},locked:[...locked],homework:[],notices:[],classes:[],assignments:[],classTeacherClasses:[],today:school.todayInIndia(),year:academic.yearLabel(yr),academicStartMonth:calendar.month()};
   if(i.role==='student'){
    const [homework,qr,todayAttendance,schoolNotices]=await Promise.all([pool.query('SELECT id,subject_name,title,details,due_date,teacher_name,created_at FROM portal_homework WHERE user_email=$1 AND session_year=$2 AND class_key=$3 ORDER BY due_date DESC,created_at DESC LIMIT 500',[i.user_email,yr,norm(member.class_section)]),pool.query('SELECT qr_image FROM portal_school_config WHERE user_email=$1',[i.user_email]),pool.query('SELECT attendance_date::text AS attendance_date,class_key,status,teacher_name,updated_at FROM portal_student_attendance WHERE user_email=$1 AND student_id=$2 AND attendance_date=$3',[i.user_email,i.member_id,school.todayInIndia()]),notices.active(pool,i.user_email)]);
    return {role:i.role,profile,member,notices:schoolNotices,year:academic.yearLabel(yr),academicStartMonth:calendar.month(),today:school.todayInIndia(),locked:[...locked],todayAttendance:locked.has('student_attendance')?null:todayAttendance.rows[0]||null,homework:locked.has('homework')?[]:homework.rows,qr:locked.has('fee_qr')?null:qr.rows[0]?.qr_image||null};

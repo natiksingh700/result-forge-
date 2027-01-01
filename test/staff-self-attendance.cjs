@@ -9,13 +9,13 @@ async function school(name){
  const add=async(name,code,role)=>req('staff-attendance/staff','POST',{name,code,role,...face});
  const teacher=await add('QA Teacher','T1','Teacher'),driver=await add('QA Driver','D1','Bus Driver'),peon=await add('QA Peon','P1','Peon'),other=await add('QA Clerk','C1','Clerk');
  const staff=async(p)=>{const c=await req('portal-admin/credential','POST',{role:'staff',memberId:p.id,action:'reveal'});const login=await call('portal/login','POST',{role:'staff',rollNumber:p.roll_number,password:c.password});const personal=p.roll_number;assert.equal(c.password,personal);await call('portal/password','POST',{password:'MyPrivatePass123!'},login.token,403);return {...p,token:login.token,personal,req:(path,m,b,s)=>call('portal/self-attendance'+path,m,b,login.token,s)};};
- return {email,pass,token,req,teacher:await staff(teacher),driver:await staff(driver),peon,other};
+ return {email,pass,token,req,teacher:await staff(teacher),driver:await staff(driver),peon:await staff(peon),other};
 }
 const pos=(latitude=27.17,longitude=78.03,accuracy=10,timestamp=Date.now())=>({latitude,longitude,accuracy,timestamp});
 const frames=(v=embedding)=>[{embedding:v,real:.9,live:.9},{embedding:v,real:.9,live:.9}];
 (async()=>{
  fs.writeFileSync(process.env.RF_STAFF_TEST_CLOCK_FILE,'2026-12-28T03:30:00Z');
- const a=await school('QA School A'),b=await school('QA School B'),t=a.teacher,d=a.driver;
+ const a=await school('QA School A'),b=await school('QA School B'),t=a.teacher,d=a.peon;
  assert.equal((await t.req('')).configured,false);
  await t.req('/challenge','POST',{phase:'entry',location:pos()},409);
  await a.req('staff-attendance/location','PUT',{latitude:27.17,longitude:78.03,radius:100});
@@ -99,7 +99,7 @@ const frames=(v=embedding)=>[{embedding:v,real:.9,live:.9},{embedding:v,real:.9,
   await p.waitForFunction(()=>document.getElementById('rpSelfAttendanceMessage').textContent.includes('marked successfully'),{},{timeout:30000});
   assert.equal(challengeRequests,native?2:1);assert.equal(await p.evaluate(()=>window.qaFaceAttempts),9,'recover automatically with four positive captures and two normalized alternatives');if(native){await p.waitForFunction(()=>nativeMessages.filter(m=>m.type==='location-start').length===4&&nativeMessages.filter(m=>m.type==='location-stop').length===4);}
   const live=await a.req('staff-attendance');assert(live.todayRecords.find(r=>r.staff_id===d.id)?.entry_at);
-  await admin.bringToFront();await admin.locator('#staffCategoryTabs [data-category=driver]').click();try{await admin.waitForFunction(()=>document.querySelector('#staffList').textContent.includes('Awaiting departure'),{},{timeout:25000});}catch(e){console.log(await admin.locator('#staffList').innerText(),await admin.locator('#staffDate').inputValue());throw e;}
+  await admin.bringToFront();await admin.locator('#staffCategoryTabs [data-category=peon]').click();try{await admin.waitForFunction(()=>document.querySelector('#staffList').textContent.includes('Awaiting departure'),{},{timeout:25000});}catch(e){console.log(await admin.locator('#staffList').innerText(),await admin.locator('#staffDate').inputValue());throw e;}
   assert.equal(await admin.locator('#staffList tr').count(),1);
   console.log('PASS '+(native?'native location bridge (mock provider)':'Android-UA browser fallback')+': actual login, own attendance tab, camera + coarse GPS rejection, cancellation and automatic precise GPS recovery + automatic normalized alternate face matching, same admin register automatic refresh, all role categories, mobile overflow check.');
  }finally{await browser.close();}
