@@ -50,18 +50,18 @@ if(driver){
   }
   const provider=window.RFAndroidLocation?.available()?window.RFAndroidLocation:navigator.geolocation;
   if(!provider){message('Location is unavailable. Open the app or enable location permission.');return;}
-  const s={id:crypto.randomUUID(),provider,request:api,last:0,lastSent:0,started:false,sending:null};
+  const s={id:crypto.randomUUID(),provider,request:api,last:0,lastSent:0,started:false,sending:null,dutyStartedAt:Date.now(),dutyDeadline:performance.now()+13*3600000};
   session=s;controls();message('Getting GPS location… Keep this screen open.');
-  s.deadline=setTimeout(()=>{if(session===s&&!s.started)void end(s,'Could not get a fresh GPS location. Check permissions and try again.');},45000);
+  s.deadline=setTimeout(()=>{if(session===s&&!s.started)message('Duty sharing ON · waiting for network/GPS. Keep this screen open.');},45000);
   const send=p=>{
    if(session!==s||document.hidden||s.sending||Date.now()-s.lastSent<8000)return;
    const c=p.coords||{},timestamp=p.timestamp;
    if(![c.latitude,c.longitude,c.accuracy,timestamp].every(Number.isFinite)||timestamp<=s.last||timestamp<Date.now()-45000||timestamp>Date.now()+10000)return;
    s.lastSent=Date.now();s.last=timestamp;
    const first=!s.started;
-   s.sending=s.request('/driver-location/'+(first?'start':'update'),'POST',{shareId:s.id,consent:first,latitude:c.latitude,longitude:c.longitude,accuracy:c.accuracy,timestamp})
+   s.sending=s.request('/driver-location/'+(first?'start':'update'),'POST',{shareId:s.id,consent:first,resumeAfterOffline:true,dutyStartedAt:s.dutyStartedAt,latitude:c.latitude,longitude:c.longitude,accuracy:c.accuracy,timestamp})
     .then(r=>{if(session!==s)return;s.started=true;s.expiresAt=Date.parse(r.expires_at);clearTimeout(s.deadline);message('Sharing live location with your school admin · '+Math.ceil(c.accuracy)+' m accuracy · updated '+fmt(r.updated_at)+' IST');})
-    .catch(e=>{if(session!==s)return;if([401,403,409,423].includes(e.status))void end(s,e.message);else message('Location update not confirmed. Retrying while this screen is open…');})
+    .catch(e=>{if(session!==s)return;if([401,403,409,423].includes(e.status))void end(s,e.message);else message('Duty sharing ON · waiting for network/GPS. Automatically resumes while this screen is open.');})
     .finally(()=>{s.sending=null;});
   };
   // The existing Android native location watch deliberately times out after
@@ -79,11 +79,11 @@ if(driver){
    catch(e){void end(s,'Unable to start location sharing.');}
   }
   watch();
-  s.timer=setInterval(()=>{if(session!==s)return;if(document.hidden||s.started&&Date.now()>=s.expiresAt){void end(s,'Location sharing expired. Start again when ready.');return;}if(s.latest)send(s.latest);},3000);
+  s.timer=setInterval(()=>{if(session!==s)return;if(document.hidden||performance.now()>=s.dutyDeadline){void end(s,'Duty sharing ended. Start again when on duty.');return;}if(s.started&&Date.now()>=s.expiresAt)message('Duty sharing ON · waiting for network/GPS. Automatically resumes while this screen is open.');if(s.latest)send(s.latest);},3000);
  };
  stop.onclick=()=>{if(native()&&(nativeActive||nativeBusy))void stopNative();else leave();};
  window.addEventListener('pagehide',leave);
- document.addEventListener('visibilitychange',()=>{if(document.hidden&&session?.started)leave();else if(!document.hidden)void checkNative();});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&session)leave();else if(!document.hidden)void checkNative();});
  // The native GPS bridge supports one foreground watch. Do not overlap it
  // with staff attendance, and do not collect while away from the sharing UI.
  $('rpSelfStart')?.addEventListener('click',leave,true);
@@ -181,7 +181,7 @@ function showPin(r){
 }
 async function paintMap(r){
  if(!mapWrap.open||!selected)return;
- if(!r||r.latitude==null||r.longitude==null){clearPin();mapStatus.textContent=(r?.name||'Driver')+' is not currently sharing location. Waiting for a fresh GPS update.';return;}
+ if(!r||r.latitude==null||r.longitude==null){clearPin();mapStatus.textContent=(r?.name||'Driver')+(r?.duty_active?' has no recent GPS update. Duty sharing may resume when network/GPS returns.':' is not currently sharing location. Waiting for a fresh GPS update.');return;}
  mapTitle.textContent=r.name+' · Live Location';mapStatus.textContent='Updated '+fmt(r.captured_at)+' IST · GPS accuracy '+Math.ceil(r.accuracy)+' m';
  mapGoogle.href=googleURL(r);mapGoogle.hidden=false;paintTrip(r);void loadPlace(r);
  if(map){showPin(r);return;}if(mapLoading)return;
@@ -220,13 +220,13 @@ function render(rows){
  for(const [id,name] of previouslyLive)if(!current.has(id))stoppedDrivers.set(id,{name,at:new Date().toISOString()});
  for(const id of current.keys())stoppedDrivers.delete(id);
  previouslyLive=current;paintAlerts();
- summary.textContent=rows.length+' drivers · '+live.length+' sharing live location';
+ summary.textContent=rows.length+' drivers · '+live.length+' sharing live location'+(rows.some(r=>r.duty_active&&r.latitude==null)?' · '+rows.filter(r=>r.duty_active&&r.latitude==null).length+' waiting for network/GPS':'');
  list.replaceChildren();
  for(const r of rows){
-  const active=r.latitude!=null&&r.longitude!=null,c=el('article',null,'option-card driver-location-card');const name=el('h3'),nameLink=btn(r.name,()=>viewMap(r.id));nameLink.className='driver-name-button';nameLink.setAttribute('aria-label','View live location for '+r.name);name.append(nameLink);c.append(name,el('p','Staff ID: '+r.staff_code),el('strong',active?'● Live location':'○ Not sharing','driver-location-state '+(active?'driver-live':'')));
+  const active=r.latitude!=null&&r.longitude!=null,c=el('article',null,'option-card driver-location-card');const name=el('h3'),nameLink=btn(r.name,()=>viewMap(r.id));nameLink.className='driver-name-button';nameLink.setAttribute('aria-label','View live location for '+r.name);name.append(nameLink);c.append(name,el('p','Staff ID: '+r.staff_code),el('strong',active?'● Live location':r.duty_active?'◉ No recent GPS':'○ Not sharing','driver-location-state '+(active?'driver-live':'')));
   if(active){c.append(el('p',motionLabel(r)),el('p','Updated '+fmt(r.captured_at)+' IST · GPS accuracy '+Math.ceil(r.accuracy)+' m'));
    c.append(btn('View live map',()=>viewMap(r.id)));const a=el('a','Open in Google Maps','btn-secondary');a.href=googleURL(r);a.target='_blank';a.rel='noopener noreferrer';c.append(a);
-  }else c.append(el('p','Waiting for the driver to start sharing.'));
+  }else c.append(el('p',r.duty_active?'Waiting for a fresh GPS/network update. Duty may still be active.':'Waiting for the driver to start sharing.'));
   list.append(c);
  }
  if(!rows.length)list.append(el('p','No active drivers. Add Driver in Staff Database first.'));
