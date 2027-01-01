@@ -154,8 +154,8 @@ function loadVectorLibrary(){
  if(window.L?.maplibreGL)return Promise.resolve();
  if(vectorPromise)return vectorPromise;
  vectorPromise=new Promise((resolve,reject)=>{
-  const css=el('link');css.rel='stylesheet';css.href='/assets/maplibre-gl-5.24.0.css';document.head.append(css);
-  const first=el('script');first.src='/assets/maplibre-gl-5.24.0.js';first.onerror=reject;
+  const css=el('link');css.rel='stylesheet';css.href='/assets/maplibre-gl-5.24.2.css';document.head.append(css);
+  const first=el('script');first.src='/assets/maplibre-gl-5.24.2.js';first.onerror=reject;
   first.onload=()=>{const second=el('script');second.src='/assets/leaflet-maplibre-gl-0.1.4.js';second.onload=resolve;second.onerror=reject;document.head.append(second);};document.head.append(first);
  }).catch(e=>{vectorPromise=null;throw e;});return vectorPromise;
 }
