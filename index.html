@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="profit-loss.css?v=1">
     <link rel="stylesheet" href="app-layout.css?v=1">
     <link rel="stylesheet" href="payment-settings.css?v=3">
-    <link rel="stylesheet" href="portal.css?v=27"><link rel="stylesheet" href="/supply-ui.css?v=10">
+    <link rel="stylesheet" href="portal.css?v=28"><link rel="stylesheet" href="/supply-ui.css?v=10">
     <link rel="stylesheet" href="premium.css?v=1">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
@@ -325,7 +325,7 @@
             </section>
             <section id="driverLocationView" class="hidden no-print">
   <div class="option-card"><h2>Driver Location</h2><p>View live GPS shared voluntarily by drivers during their duty. No student or parent access. Locations expire when updates stop.</p><button id="driverLocationRefresh" type="button" class="btn-secondary">Refresh</button><p id="driverLocationSummary" role="status"></p><p id="driverLocationStatus" role="status"></p></div>
-  <div id="driverLocationMapWrap" class="option-card" hidden><p id="driverLocationMapStatus" role="status"></p><div id="driverLocationMap" style="height:360px;max-height:55vh;border-radius:12px;background:#e7eef6"></div><small>Map tiles are provided by OpenStreetMap. Zoom and pan as needed.</small></div>
+  <dialog id="driverLocationMapWrap" aria-labelledby="driverLocationMapTitle"><header class="driver-map-header"><h2 id="driverLocationMapTitle">Driver Live Location</h2><button id="driverLocationMapClose" type="button" class="btn-secondary" aria-label="Close live map">Close ×</button></header><p id="driverLocationMapStatus" role="status"></p><div id="driverLocationMap" hidden></div><p id="driverLocationTileStatus" role="status"></p><div class="driver-map-actions"><button id="driverLocationMapRefresh" type="button" class="btn-secondary">Refresh location</button><a id="driverLocationMapGoogle" class="btn-secondary" target="_blank" rel="noopener noreferrer" hidden>Open latest point in Google Maps</a></div><small>Automatically follows the live GPS point. Map tiles: OpenStreetMap.</small></dialog>
   <div id="driverLocationList" class="driver-location-list"></div>
 </section>
 <section id="staffAttendanceView" class="hidden no-print">
@@ -1671,7 +1671,7 @@
     <script src="result-publication-ui.js?v=2"></script><script src="staff-marks-ui.js?v=4"></script><script src="feature-access.js?v=12"></script><script src="school-state.js?v=4"></script><script src="results.js?v=4"></script>
     <script src="academic-calendar-ui.js?v=3"></script>
     <script src="student-merge-ui.js?v=1"></script>
-    <script src="driver-location-ui.js?v=1"></script><script src="document.js?v=2.66.35"></script>
+    <script src="driver-location-ui.js?v=2"></script><script src="document.js?v=2.66.35"></script>
     <script src="fee-request.js?v=2"></script>
     <script src="professional-receipt.js?v=8"></script><script src="fee-category-edit-ui.js?v=1"></script><script src="fee-ledger.js?v=1.44"></script><script defer src="fee-office-ui.js?v=7"></script><script defer src="fee-dashboard.js?v=2.6"></script><script defer src="family-fee-ui.js?v=4"></script>
     <script src="transport-register.js?v=17"></script>
