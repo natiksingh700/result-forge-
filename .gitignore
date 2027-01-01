@@ -8,3 +8,7 @@ test_*.png
 android/.builder-sdk/
 *.p12
 *.jks
+
+# Private public-geography build cache (not driver data)
+.map-places/
+.map-places.tmp/

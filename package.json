@@ -6,13 +6,14 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "start": "node server.js",
-    "postinstall": "bash android/setup-builder.sh || echo \"Android builder tools unavailable; school portal remains operational\""
+    "postinstall": "(bash scripts/prepare-map-places.sh || echo \"Using bundled public place names\"); bash android/setup-builder.sh || echo \"Android builder tools unavailable; school portal remains operational\""
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "@maplibre/maplibre-gl-leaflet": "0.1.4",
     "@vladmandic/human": "3.3.6",
     "bcrypt": "^6.0.0",
     "compression": "^1.8.2",
@@ -20,6 +21,7 @@
     "dotenv": "^16.4.5",
     "express": "^5.2.1",
     "jpeg-js": "0.4.4",
+    "maplibre-gl": "5.24.0",
     "pdfjs-dist": "4.10.38",
     "pg": "^8.13.1",
     "puppeteer": "^25.1.0"
