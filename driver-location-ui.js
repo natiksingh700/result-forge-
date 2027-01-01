@@ -6,10 +6,20 @@ const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.te
 const btn=(text,click)=>{const b=el('button',text,'btn-secondary');b.type='button';b.onclick=click;return b;};
 const driver=$('rpDriverLocation');
 if(driver){
- let api,enabled=false,session=null;
+ let api,enabled=false,session=null,nativeActive=false,nativeBusy=false,getToken=()=>'',nativeTimer=null,nativeEpoch=0;
  const status=$('rpDriverShareStatus'),start=$('rpDriverShareStart'),stop=$('rpDriverShareStop');
  const message=t=>status.textContent=t;
- const controls=()=>{start.disabled=!!session||!enabled;stop.disabled=!session;driver.dataset.sharing=String(!!session);};
+ const native=()=>window.RFAndroidDriverLocation?.available();
+ const controls=()=>{const sharing=!!session||nativeActive;start.disabled=sharing||nativeBusy||!enabled;stop.disabled=(!sharing&&!nativeBusy);driver.dataset.sharing=String(sharing||nativeBusy);};
+ async function checkNative(){
+  if(!enabled||!native()||document.hidden||nativeBusy||!getToken())return;
+  const token=getToken(),g=nativeEpoch;try{const r=await window.RFAndroidDriverLocation.status(token);if(g!==nativeEpoch||token!==getToken())return;nativeActive=!!r.active;if(!session)message(r.message||'Location sharing is off.');controls();}catch{}
+ }
+ async function stopNative(token=getToken()){
+  if(!native()||!token)return;const g=++nativeEpoch;nativeBusy=false;nativeActive=false;controls();
+  try{await window.RFAndroidDriverLocation.stop(token);if(g===nativeEpoch&&!session)message('Location sharing is off.');}
+  catch{if(g===nativeEpoch)message('Could not confirm stop. Use the Stop button in the Android sharing notification.');}
+ }
  async function end(s,text='Location sharing is off.'){
   if(!s)return;
   if(session===s){session=null;controls();message(text);}
@@ -21,9 +31,23 @@ if(driver){
   catch{if(!session&&enabled)message(text+' The server will hide any remaining pin after expiry (within 90 seconds).');}
  }
  function leave(){if(session)void end(session);}
- function configure(ok,request){api=request;enabled=!!ok;driver.hidden=!enabled;if(!enabled)leave();controls();}
- start.onclick=()=>{
-  if(!enabled||session||document.hidden)return;
+ function configure(ok,request,tokenProvider){
+  const oldToken=getToken();api=request;if(tokenProvider)getToken=tokenProvider;enabled=!!ok;driver.hidden=!enabled;clearInterval(nativeTimer);
+  if(!enabled){leave();if(native()&&oldToken)void stopNative(oldToken);}else{void checkNative();nativeTimer=setInterval(checkNative,3000);}
+  controls();
+ }
+ window.addEventListener('rf-native-driver-ready',checkNative);
+ window.addEventListener('focus',checkNative);
+ start.onclick=async()=>{
+  if(!enabled||session||nativeActive||nativeBusy||document.hidden)return;
+  if(native()){
+   const token=getToken();if(!token){message('Sign in again.');return;}
+   const g=++nativeEpoch;nativeBusy=true;controls();message('Starting duty GPS sharing… Allow precise location and sharing notifications.');
+   try{const r=await window.RFAndroidDriverLocation.start(token);if(g!==nativeEpoch||!enabled){await window.RFAndroidDriverLocation.stop(token);return;}nativeActive=!!r.active;message(r.message||'Duty sharing started.');}
+   catch(e){if(g===nativeEpoch)message(e.message||'Could not start duty sharing.');}
+   finally{if(g===nativeEpoch){nativeBusy=false;controls();void checkNative();}}
+   return;
+  }
   const provider=window.RFAndroidLocation?.available()?window.RFAndroidLocation:navigator.geolocation;
   if(!provider){message('Location is unavailable. Open the app or enable location permission.');return;}
   const s={id:crypto.randomUUID(),provider,request:api,last:0,lastSent:0,started:false,sending:null};
@@ -57,9 +81,9 @@ if(driver){
   watch();
   s.timer=setInterval(()=>{if(session!==s)return;if(document.hidden||s.started&&Date.now()>=s.expiresAt){void end(s,'Location sharing expired. Start again when ready.');return;}if(s.latest)send(s.latest);},3000);
  };
- stop.onclick=leave;
+ stop.onclick=()=>{if(native()&&(nativeActive||nativeBusy))void stopNative();else leave();};
  window.addEventListener('pagehide',leave);
- document.addEventListener('visibilitychange',()=>{if(document.hidden&&session?.started)leave();});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&session?.started)leave();else if(!document.hidden)void checkNative();});
  // The native GPS bridge supports one foreground watch. Do not overlap it
  // with staff attendance, and do not collect while away from the sharing UI.
  $('rpSelfStart')?.addEventListener('click',leave,true);

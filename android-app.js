@@ -9,13 +9,18 @@
     textScale.name = 'text-scale';
     textScale.content = 'scale';
     document.head.appendChild(textScale);
-    let port = null, nativeGps = false, counter = 0, gpsCounter = 0, queue = Promise.resolve();
+    let port = null, nativeGps = false, nativeDuty = false, counter = 0, gpsCounter = 0, queue = Promise.resolve();
     const gpsWatches = new Map();
     const pending = new Map(), blobs = new Map();
     window.addEventListener('message', event => {
-        if (!['resultforge-native-v1','resultforge-native-v2'].includes(event.data) || event.ports.length !== 1) return;
+        // Android WebView's native postWebMessage has no WindowProxy source.
+        // A web frame or opener must never obtain the driver bearer via a fake
+        // native handshake.
+        if(event.data==='resultforge-native-v3'&&(event.source!==null||(event.origin&&event.origin!=='null'&&event.origin!==location.origin)))return;
+        if (!['resultforge-native-v1','resultforge-native-v2','resultforge-native-v3'].includes(event.data) || event.ports.length !== 1) return;
         for(const req of gpsWatches.values())req.error({code:2,message:'Location connection changed. Retry.'});gpsWatches.clear();
-        nativeGps=event.data==='resultforge-native-v2';
+        nativeDuty=event.data==='resultforge-native-v3';
+        nativeGps=event.data==='resultforge-native-v2'||nativeDuty;
         if (port) port.close();
         port = event.ports[0];
         port.onmessage = ({data}) => {
@@ -28,14 +33,15 @@
             }
             const req = pending.get(reply.id); if (!req) return;
             pending.delete(reply.id); clearTimeout(req.timer);
-            reply.ok ? req.resolve() : req.reject(Error(reply.error || 'App action failed.'));
+            reply.ok ? req.resolve(reply.data) : req.reject(Error(reply.error || 'App action failed.'));
         };
+        if(nativeDuty)window.dispatchEvent(new Event('rf-native-driver-ready'));
     });
     function call(type, fields = {}) {
         if (!port) return Promise.reject(Error('The app is still connecting. Please try again.'));
         return new Promise((resolve, reject) => {
             const id = String(++counter);
-            const timer = setTimeout(() => { pending.delete(id); reject(Error('App action timed out. Retry.')); }, 30000);
+            const timer = setTimeout(() => { pending.delete(id); reject(Error('App action timed out. Retry.')); }, type==='driver-sharing-start'?120000:30000);
             pending.set(id,{resolve,reject,timer});
             try { port.postMessage(JSON.stringify({id,type,...fields})); }
             catch (e) { clearTimeout(timer);pending.delete(id);reject(e); }
@@ -49,6 +55,12 @@
             return watchId;
         },
         clearWatch(watchId){gpsWatches.delete(String(watchId));if(port&&nativeGps)call('location-stop',{watchId:String(watchId)}).catch(()=>{});}
+    };
+    window.RFAndroidDriverLocation={
+        available:()=>!!port&&nativeDuty,
+        start:token=>call('driver-sharing-start',{token,consent:true}),
+        status:token=>call('driver-sharing-status',{token}),
+        stop:token=>call('driver-sharing-stop',{token})
     };
     const show = e => alert(e?.message || 'App action failed. Please try again.');
     const create = URL.createObjectURL.bind(URL), revoke = URL.revokeObjectURL.bind(URL);

@@ -97,7 +97,7 @@ function renderSchoolNotices(items){
 }
 function render(r){
  void window.rfStaffFees?.(api,r).then(available=>{if(dash===r){feeOfficeAvailable=available;renderAppNavigation(r);}});
- dash=r;window.rfDriverLocation?.configure(driverLocationAvailable(),api);renderSchoolNotices(r.notices);window.rfCalendar.set(r.academicStartMonth);const m=r.member;$('rpDashboard').dataset.role=r.role;
+ dash=r;window.rfDriverLocation?.configure(driverLocationAvailable(),api,()=>token);renderSchoolNotices(r.notices);window.rfCalendar.set(r.academicStartMonth);const m=r.member;$('rpDashboard').dataset.role=r.role;
  $('rpTopLabel').textContent=r.role==='staff'?'Staff workspace':'Student workspace';
  $('rpDashboardKicker').textContent=r.role==='staff'?'STAFF WORKSPACE':'STUDENT WORKSPACE';
  $('rpDashboardHeading').textContent=r.role==='staff'?'Teaching dashboard':'My student dashboard';

@@ -3,6 +3,20 @@ package com.resultforge.school;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Service;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.pm.ServiceInfo;
+import android.os.IBinder;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
+import java.util.ArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import android.content.Intent;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
@@ -33,7 +47,7 @@ import java.io.*;
 public final class MainActivity extends Activity {
     private static final String ORIGIN="https://result-forge.onrender.com";
     private static final String HOME=ORIGIN+"/";
-    private static final int CAMERA=101, PICK=102, SAVE=103, LOCATION=104, NATIVE_LOCATION=105;
+    private static final int CAMERA=101, PICK=102, SAVE=103, LOCATION=104, NATIVE_LOCATION=105, DRIVER_PERMISSIONS=106;
     private static final long MAX_EXPORT=100L*1024*1024;
     private FrameLayout frame;
     private LinearLayout root, popupContainer, errorPanel;
@@ -51,6 +65,8 @@ public final class MainActivity extends Activity {
     private String gpsWatchId;
     private boolean gpsForeground;
     private final Runnable gpsDeadline=()->finishGps(3,"GPS fix timed out. Move outdoors at school and retry.");
+    private WebMessagePort driverPermissionPort;
+    private String driverPermissionId,driverPermissionToken,driverPermissionEndpoint;
     private ValueCallback<Uri[]> filePicker;
     private File exportFile;
     private FileOutputStream exportStream;
@@ -211,11 +227,48 @@ public final class MainActivity extends Activity {
                 if(port==bound && own(main.getUrl()))handle(p,m.getData());
             }
         });
-        main.postWebMessage(new WebMessage("resultforge-native-v2",new WebMessagePort[]{ports[1]}),Uri.parse(ORIGIN));
+        main.postWebMessage(new WebMessage("resultforge-native-v3",new WebMessagePort[]{ports[1]}),Uri.parse(ORIGIN));
     }
-    private void closePort(){stopGps();if(port!=null){try{port.close();}catch(Exception ignored){}port=null;}if(!saving)clearExport();}
+    private void closePort(){stopGps();clearDriverPermission();if(port!=null){try{port.close();}catch(Exception ignored){}port=null;}if(!saving)clearExport();}
     private void ack(WebMessagePort p,String id,boolean ok,String error){
         try{JSONObject j=new JSONObject();j.put("id",id).put("ok",ok);if(error!=null)j.put("error",error);p.postMessage(new WebMessage(j.toString()));}catch(Exception ignored){}
+    }
+    private void ackData(WebMessagePort p,String id,JSONObject data){
+        try{p.postMessage(new WebMessage(new JSONObject().put("id",id).put("ok",true).put("data",data).toString()));}catch(Exception ignored){}
+    }
+    private String driverEndpoint()throws IOException{
+        if(!own(main.getUrl()))throw new IOException("Open your staff portal.");
+        Uri u=Uri.parse(main.getUrl());String path=u.getPath();
+        if(!"staff".equals(u.getQueryParameter("role"))||path==null||!path.matches("(?:/school/[a-z0-9][a-z0-9-]{0,47})?/role-portal\\.html"))throw new IOException("Open your driver login first.");
+        return ORIGIN+path.substring(0,path.length()-"/role-portal.html".length())+"/api/portal/driver-location/";
+    }
+    private void clearDriverPermission(){driverPermissionPort=null;driverPermissionId=driverPermissionToken=driverPermissionEndpoint=null;}
+    private boolean driverNotificationsAllowed(){
+        NotificationManager nm=(NotificationManager)getSystemService(Context.NOTIFICATION_SERVICE);
+        if(nm==null)return false;
+        if(Build.VERSION.SDK_INT>=24&&!nm.areNotificationsEnabled())return false;
+        if(Build.VERSION.SDK_INT>=26){NotificationChannel ch=nm.getNotificationChannel(DriverLocationService.CHANNEL);if(ch!=null&&ch.getImportance()==NotificationManager.IMPORTANCE_NONE)return false;}
+        return true;
+    }
+    private void beginDriverSharing(WebMessagePort p,String id,JSONObject j)throws Exception{
+        if(!gpsForeground||p!=port||popup!=null||!j.optBoolean("consent"))throw new IOException("Start duty sharing while the app is visible.");
+        String token=j.getString("token"),endpoint=driverEndpoint();
+        if(!token.matches("[A-Za-z0-9_-]{43}"))throw new IOException("Sign in to your driver portal again.");
+        if(driverPermissionPort!=null)throw new IOException("Finish the location permission prompt first.");
+        if(!deviceLocationEnabled())throw new IOException("Turn on device Location, then tap Start sharing.");
+        ArrayList<String> needed=new ArrayList<>();
+        if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){needed.add(Manifest.permission.ACCESS_FINE_LOCATION);needed.add(Manifest.permission.ACCESS_COARSE_LOCATION);}
+        if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)needed.add(Manifest.permission.POST_NOTIFICATIONS);
+        if(!needed.isEmpty()){
+            driverPermissionPort=p;driverPermissionId=id;driverPermissionToken=token;driverPermissionEndpoint=endpoint;
+            requestPermissions(needed.toArray(new String[0]),DRIVER_PERMISSIONS);return;
+        }
+        launchDriverService(p,id,token,endpoint);
+    }
+    private void launchDriverService(WebMessagePort p,String id,String token,String endpoint)throws Exception{
+        if(p!=port||!endpoint.equals(driverEndpoint())||!gpsForeground||isFinishing())throw new IOException("Return to your driver portal and tap Start sharing.");
+        if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED||!driverNotificationsAllowed())throw new IOException("Allow precise location and driver sharing notifications to continue.");
+        DriverLocationService.start(this,token,endpoint);ackData(p,id,DriverLocationService.status(token));
     }
     private void handle(WebMessagePort p,String message){
         String id="";
@@ -224,6 +277,14 @@ public final class MainActivity extends Activity {
             JSONObject j=new JSONObject(message);id=j.optString("id");String type=j.getString("type");
             switch(type){
                 case "print": print(j.optBoolean("popup"));break;
+                case "driver-sharing-start":beginDriverSharing(p,id,j);return;
+                case "driver-sharing-status":driverEndpoint();ackData(p,id,DriverLocationService.status(j.optString("token")));return;
+                case "driver-sharing-stop":
+                    String stopToken=j.optString("token");
+                    if(driverPermissionPort!=null&&stopToken.equals(driverPermissionToken)){
+                        ack(driverPermissionPort,driverPermissionId,false,"Duty sharing cancelled.");clearDriverPermission();
+                    }
+                    DriverLocationService.requestStop(this,stopToken);ackData(p,id,DriverLocationService.status(stopToken));return;
                 case "location-start":
                     startGps(p,j.getString("watchId"));
                     break;
@@ -369,6 +430,10 @@ public final class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int request,String[] perms,int[] grants){
         super.onRequestPermissionsResult(request,perms,grants);
+        if(request==DRIVER_PERMISSIONS&&driverPermissionPort!=null){
+            WebMessagePort p=driverPermissionPort;String id=driverPermissionId,token=driverPermissionToken,endpoint=driverPermissionEndpoint;clearDriverPermission();
+            try{launchDriverService(p,id,token,endpoint);}catch(Exception e){ack(p,id,false,e.getMessage());}
+        }
         if(request==NATIVE_LOCATION && gpsPort!=null){
             if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED)requestGpsProviders();
             else{finishGps(1,"Allow precise location in Android app settings and retry.");showLocationSettings(true);}
@@ -393,4 +458,164 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onSaveInstanceState(Bundle state){main.saveState(state);super.onSaveInstanceState(state);}
     @Override protected void onDestroy(){denyPendingLocation();if(cameraRequest!=null)cameraRequest.deny();if(filePicker!=null)filePicker.onReceiveValue(null);closePort();closePopup();main.destroy();super.onDestroy();}
+    /**
+     * Explicit duty sharing only. Start while the activity is visible, use a
+     * location foreground service and persistent Stop notification, and never
+     * persist the bearer, restart on boot, or collect outside a duty session.
+     * The existing 90-second server lease independently hides stale pins.
+     */
+    public static final class DriverLocationService extends Service {
+        static final String CHANNEL="rf_driver_location";
+        private static final String STOP="com.resultforge.driver.STOP";
+        private static final int NOTIFY=407;
+        private static final long MAX_DUTY=8L*60*60*1000;
+        private static volatile Share active;
+        private static volatile String lastMessage="Location sharing is off.";
+        private static class Share {
+            final String token,endpoint,id=UUID.randomUUID().toString();
+            final long started=SystemClock.elapsedRealtime();
+            volatile boolean stopping=false;
+            volatile String message="Waiting for a fresh GPS location…";
+            volatile boolean confirmed=false;
+            volatile long lastSuccess=0;
+            Share(String t,String e){token=t;endpoint=e;}
+        }
+        private final Handler handler=new Handler(Looper.getMainLooper());
+        private final ExecutorService executor=Executors.newSingleThreadExecutor();
+        private LocationManager manager;
+        private LocationListener listener;
+        private Share share;
+        private Location latest;
+        private long lastSample=0,lastAttempt=0;
+        private boolean busy=false,finished=false;
+        static synchronized void start(Context ctx,String token,String endpoint)throws IOException{
+            if(active!=null){if(active.token.equals(token)&&!active.stopping)return;throw new IOException("Another duty share is active on this device. Stop it using the notification first.");}
+            Share s=new Share(token,endpoint);active=s;
+            try{
+                Intent i=new Intent(ctx,DriverLocationService.class);
+                if(Build.VERSION.SDK_INT>=26)ctx.startForegroundService(i);else ctx.startService(i);
+            }catch(Exception e){active=null;throw new IOException("Could not start duty sharing. Open the driver portal and retry.");}
+        }
+        static JSONObject status(String token)throws Exception{
+            Share s=active;boolean own=s!=null&&s.token.equals(token);
+            return new JSONObject().put("active",own&&!s.stopping).put("confirmed",own&&s.confirmed&&!s.stopping)
+              .put("message",own?s.message:lastMessage);
+        }
+        static void requestStop(Context ctx,String token){
+            Share s=active;if(s==null||!s.token.equals(token))return;
+            s.stopping=true;
+            try{ctx.startService(new Intent(ctx,DriverLocationService.class).setAction(STOP).putExtra("share",s.id));}catch(Exception ignored){}
+        }
+        @Override public IBinder onBind(Intent intent){return null;}
+        @Override public int onStartCommand(Intent intent,int flags,int startId){
+            Share s=active;
+            if(intent!=null&&STOP.equals(intent.getAction())){
+                if(s!=null&&s.id.equals(intent.getStringExtra("share"))){share=s;finish("Location sharing stopped.");}
+                else if(s==null)stopSelf();
+                return START_NOT_STICKY;
+            }
+            if(s==null){stopSelf();return START_NOT_STICKY;}
+            if(share==s&&!finished)return START_NOT_STICKY;
+            share=s;finished=false;
+            try{
+                NotificationManager nm=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);
+                if(Build.VERSION.SDK_INT>=26){NotificationChannel channel=new NotificationChannel(CHANNEL,"Driver duty location",NotificationManager.IMPORTANCE_LOW);channel.setDescription("Visible while you share duty GPS with your school admin.");nm.createNotificationChannel(channel);}
+                Notification n=notification(s);
+                if(Build.VERSION.SDK_INT>=29)startForeground(NOTIFY,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);else startForeground(NOTIFY,n);
+                if(s.stopping){finish("Location sharing stopped.");return START_NOT_STICKY;}
+                manager=(LocationManager)getSystemService(LOCATION_SERVICE);
+                if(manager==null)throw new IOException("Location is unavailable.");
+                listener=new LocationListener(){
+                    public void onLocationChanged(Location fix){
+                        if(finished||share!=s||s.stopping||fix==null||!fix.hasAccuracy()||fix.getAccuracy()<=0||Float.isInfinite(fix.getAccuracy())||Float.isNaN(fix.getAccuracy()))return;
+                        if(fix.isFromMockProvider()){finish("Mock location detected. Sharing stopped.");return;}
+                        long age=SystemClock.elapsedRealtimeNanos()-fix.getElapsedRealtimeNanos();
+                        if(age>=0&&age<15_000_000_000L)latest=new Location(fix);
+                    }
+                    public void onProviderEnabled(String provider){}
+                    public void onProviderDisabled(String provider){}
+                    public void onStatusChanged(String provider,int status,Bundle extras){}
+                };
+                boolean requested=false;
+                for(String provider:new String[]{LocationManager.GPS_PROVIDER,"fused",LocationManager.NETWORK_PROVIDER})try{
+                    if(manager.isProviderEnabled(provider)){manager.requestLocationUpdates(provider,2000L,0f,listener,Looper.getMainLooper());requested=true;}
+                }catch(IllegalArgumentException ignored){}
+                if(!requested)throw new IOException("Turn on device Location before sharing.");
+                handler.post(tick);
+            }catch(Exception e){finish("Location service could not start. Check precise location and notifications.");}
+            return START_NOT_STICKY;
+        }
+        private Notification notification(Share s){
+            Intent stop=new Intent(this,DriverLocationService.class).setAction(STOP).putExtra("share",s.id);
+            PendingIntent end=PendingIntent.getService(this,71,stop,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+            Intent open=new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            PendingIntent launch=PendingIntent.getActivity(this,72,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+            Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
+            return b.setSmallIcon(android.R.drawable.ic_menu_mylocation).setContentTitle("Driver duty location sharing")
+                .setContentText(s.message).setStyle(new Notification.BigTextStyle().bigText(s.message+" Your school admin only. Tap Stop when duty ends."))
+                .setContentIntent(launch).setOngoing(true).setOnlyAlertOnce(true).setPriority(Notification.PRIORITY_LOW)
+                .setVisibility(Notification.VISIBILITY_PRIVATE).addAction(android.R.drawable.ic_menu_close_clear_cancel,"Stop sharing",end).build();
+        }
+        private void report(Share s,String message){
+            if(finished||share!=s||s.stopping)return;
+            s.message=message;
+            try{((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(NOTIFY,notification(s));}catch(Exception ignored){}
+        }
+        private final Runnable tick=new Runnable(){@Override public void run(){
+            Share s=share;if(s==null||finished)return;
+            long now=SystemClock.elapsedRealtime();
+            if(s.stopping||now-s.started>=MAX_DUTY){finish("Duty sharing ended.");return;}
+            if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){finish("Location permission removed. Sharing stopped.");return;}
+            NotificationManager nm=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);
+            if(Build.VERSION.SDK_INT>=24&&nm!=null&&!nm.areNotificationsEnabled()){finish("Sharing notification disabled. Sharing stopped.");return;}
+            if(Build.VERSION.SDK_INT>=26&&nm!=null){NotificationChannel ch=nm.getNotificationChannel(CHANNEL);if(ch!=null&&ch.getImportance()==NotificationManager.IMPORTANCE_NONE){finish("Sharing notification disabled. Sharing stopped.");return;}}
+            if((!s.confirmed&&now-s.started>90000)||(s.confirmed&&now-s.lastSuccess>90000)){finish("No recent GPS or network update. Sharing expired; start again on duty.");return;}
+            Location fix=latest;
+            if(!busy&&fix!=null&&fix.getTime()>lastSample&&now-lastAttempt>=8000&&System.currentTimeMillis()-fix.getTime()<45000){
+                busy=true;lastAttempt=now;lastSample=fix.getTime();final boolean first=!s.confirmed;
+                final Location point=new Location(fix);
+                executor.execute(()->{
+                    int code=0;boolean success=false;
+                    try{
+                        JSONObject body=new JSONObject().put("shareId",s.id).put("consent",first).put("latitude",point.getLatitude()).put("longitude",point.getLongitude()).put("accuracy",point.getAccuracy()).put("timestamp",point.getTime());
+                        if(!s.stopping){code=post(s,first?"start":"update",body);success=code>=200&&code<300;}
+                    }catch(Exception ignored){}
+                    final int status=code;final boolean ok=success;
+                    handler.post(()->{
+                        busy=false;if(finished||share!=s||s.stopping)return;
+                        if(ok){s.confirmed=true;s.lastSuccess=SystemClock.elapsedRealtime();report(s,"Live GPS sharing ON · accuracy "+(int)Math.ceil(point.getAccuracy())+" m");}
+                        else if(status==401||status==403||status==409||status==423){finish("School login or duty sharing expired. Sharing stopped.");}
+                        else report(s,"Waiting for network or a fresh GPS update…");
+                    });
+                });
+            }
+            handler.postDelayed(this,2000);
+        }};
+        private static int post(Share s,String endpoint,JSONObject body)throws Exception{
+            HttpURLConnection c=(HttpURLConnection)new URL(s.endpoint+endpoint).openConnection();
+            // Endpoint is constructed from the verified portal origin, not
+            // supplied by callers. Never follow redirects with a bearer.
+            c.setInstanceFollowRedirects(false);c.setConnectTimeout(10000);c.setReadTimeout(10000);c.setRequestMethod("POST");
+            c.setRequestProperty("Authorization","Bearer "+s.token);c.setRequestProperty("Content-Type","application/json");c.setDoOutput(true);
+            try{byte[] bytes=body.toString().getBytes(StandardCharsets.UTF_8);c.setFixedLengthStreamingMode(bytes.length);try(OutputStream out=c.getOutputStream()){out.write(bytes);}return c.getResponseCode();}
+            finally{c.disconnect();}
+        }
+        private void finish(String message){
+            if(finished)return;finished=true;Share s=share;
+            handler.removeCallbacksAndMessages(null);
+            if(manager!=null&&listener!=null)try{manager.removeUpdates(listener);}catch(Exception ignored){}
+            manager=null;listener=null;latest=null;lastMessage=message;
+            if(s!=null){s.stopping=true;s.message=message;
+                // Queue STOP after any in-flight START/UPDATE. A stopped share
+                // ID cannot recreate or cancel another active duty session.
+                try{executor.execute(()->{try{post(s,"stop",new JSONObject().put("shareId",s.id));}catch(Exception ignored){}});}catch(Exception ignored){}
+            }
+            stopForeground(true);
+            synchronized(DriverLocationService.class){if(active==s)active=null;}
+            stopSelf();
+        }
+        @Override public void onTaskRemoved(Intent rootIntent){finish("App closed. Duty sharing stopped.");super.onTaskRemoved(rootIntent);}
+        @Override public void onDestroy(){finish("Duty sharing stopped.");executor.shutdown();super.onDestroy();}
+    }
+
 }
