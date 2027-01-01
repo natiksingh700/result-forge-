@@ -46,6 +46,27 @@ const reading=(id=randomUUID(),latitude=27.3402)=>({shareId:id,consent:true,lati
     window.RFAndroidLocation={available:()=>true,watchPosition(ok,fail){const id=++serial;window.rfTestWatchCount++;const run=setTimeout(()=>ok({coords:{latitude:27.3402+id/10000,longitude:77.7369,accuracy:20},timestamp:Date.now()}),100);const deadline=id===1?setTimeout(()=>fail({code:3,message:'GPS fix timed out'}),8500):null;active.set(id,[run,deadline]);return id;},clearWatch(id){for(const t of active.get(id)||[])clearTimeout(t);active.delete(id);}};
    });await q.locator('#rpDriverShareStart').click();await q.getByText(/Sharing live location with your school admin/).waitFor();await q.waitForFunction(()=>window.rfTestWatchCount===2,{},{timeout:15000});await q.getByText(/Sharing live location with your school admin/).waitFor();assert.equal((await read(a,d.id)).latitude,27.3404);
    await q.locator('#rpAppNav [data-view=home]').click();await q.locator('#rpAppNav [data-view=account]').click();await p.locator('#driverLocationRefresh').click();await p.getByText('○ Not sharing',{exact:true}).waitFor();
+   // Simulate the v3 native bridge lifecycle. The server API and older
+   // Android/browser movement were exercised above; a live Android service
+   // still needs a physical screen-off test.
+   await q.evaluate(()=>{
+    const fake=new MessageChannel();window.postMessage('resultforge-native-v3',location.origin,[fake.port2]);
+   });
+   await q.waitForTimeout(150);assert.equal(await q.evaluate(()=>window.RFAndroidDriverLocation.available()),false);
+   await q.evaluate(()=>{
+    window.rfNativeStarts=0;window.rfNativeStops=0;let running=false;
+    const bridge=new MessageChannel();bridge.port1.onmessage=e=>{const j=JSON.parse(e.data);if(!/^[A-Za-z0-9_-]{43}$/.test(j.token)){bridge.port1.postMessage(JSON.stringify({id:j.id,ok:false,error:'Invalid test token'}));return;}
+      if(j.type==='driver-sharing-start'){if(j.consent!==true)throw Error('Consent missing');window.rfNativeStarts++;running=true;}
+      if(j.type==='driver-sharing-stop'){window.rfNativeStops++;running=false;}
+      bridge.port1.postMessage(JSON.stringify({id:j.id,ok:true,data:{active:running,confirmed:running,message:running?'Live duty GPS sharing ON':'Location sharing is off.'}}));
+    };
+    // Mimic Android's native message event (no web WindowProxy source).
+    window.dispatchEvent(new MessageEvent('message',{data:'resultforge-native-v3',origin:'null',source:null,ports:[bridge.port2]}));
+   });
+   await q.locator('#rpAppNav [data-view=driverLocation]').click();await q.locator('#rpDriverShareStart').click();await q.getByText('Live duty GPS sharing ON',{exact:true}).waitFor();
+   await q.locator('#rpAppNav [data-view=account]').click();assert.equal(await q.evaluate(()=>window.rfNativeStops),0);
+   await q.locator('#rpAppNav [data-view=driverLocation]').click();assert(await q.locator('#rpDriverShareStart').isDisabled());await q.locator('#rpDriverShareStop').click();await q.getByText('Location sharing is off.',{exact:true}).waitFor();
+   assert.deepEqual(await q.evaluate(()=>[window.rfNativeStarts,window.rfNativeStops]),[1,1]);
    await driver.close();await admin.close();console.log('PASS desktop admin navigation, Android driver start and stop, map pin and leave-screen stop (GPS simulated)');
   }finally{await browser.close();}
  }
