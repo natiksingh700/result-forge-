@@ -376,3 +376,8 @@ body.dark .driver-location-alert,[data-theme=dark] .driver-location-alert{backgr
 .driver-place-note{grid-column:1/-1;font-size:12px;color:var(--text-muted,#526780)}
 body.dark #driverLocationMotion[data-motion=moving],[data-theme=dark] #driverLocationMotion[data-motion=moving]{color:#64e3aa}
 body.dark #driverLocationMotion[data-motion=stopped],[data-theme=dark] #driverLocationMotion[data-motion=stopped]{color:#ffd190}
+#driverLocationMap .leaflet-tooltip.rf-driver-place-label{font:700 12px/1.2 system-ui,sans-serif;color:#253d38;text-shadow:0 1px white;background:#fffdf2e8;border:1px solid #acc7ae;box-shadow:none;border-radius:5px;padding:3px 5px;white-space:nowrap}
+#driverLocationMap .leaflet-tooltip.rf-driver-pin-label{font-size:14px;max-width:250px;min-width:95px}
+#driverLocationMap .maplibregl-canvas{max-width:none!important;max-height:none!important;margin:0!important}
+.driver-nearby-card{grid-column:1/-1}
+#driverLocationNearby{font-size:14px;font-weight:600}

@@ -25,3 +25,12 @@ test('named direction is based on inferred movement, never cardinal or asserted 
  const a=await describe(r,lookup);assert.equal(a.place,'First Road, Market, Test City');assert.deepEqual(a.direction,{label:'Station Area, Test City',type:'toward'});assert(calls[1].latitude>r.latitude);assert(forward(27,77,90).longitude>77);
  const stopped=await describe({...r,motion:'stopped',bearing:null},lookup);assert.equal(stopped.direction,null);
 });
+test('named village takes precedence over county in reverse results',()=>{
+ assert.equal(placeFrom({features:[{properties:{osm_key:'place',osm_value:'village',name:'Mahuan',county:'Mathura',state:'Uttar Pradesh'}}]}).label,'Mahuan, Mathura, Uttar Pradesh');
+});
+test('geocoder outage falls back to real public village names and nearby labels',async()=>{
+ const lookup={lookup:async()=>null,keyFor:p=>JSON.stringify(grid(p.latitude,p.longitude))};
+ const a=await describe({latitude:27.34,longitude:77.736,motion:'stopped',captured_at:new Date(now)},lookup);
+ assert.match(a.place,/Mahwān|Mahuan/i);assert.equal(a.placeSource,'geonames');assert(a.nearby.some(x=>/Fatiha/i.test(x.name)));assert(a.nearby.every(x=>x.distanceKm>=0));
+ assert.equal(a.direction,null);
+});

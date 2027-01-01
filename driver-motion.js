@@ -31,7 +31,8 @@ function placeFrom(json){
  const f=Array.isArray(json?.features)?json.features.filter(x=>x?.properties):[];
  if(!f.length)return null;
  const properties=f.map(x=>x.properties),p=properties[0];
- const locality=trim(p.locality||p.district||p.suburb||p.city||p.town||p.village||p.county);
+ const namedPlace=properties.find(x=>x.osm_key==='place'&&['village','hamlet','suburb','neighbourhood','town','city','locality'].includes(x.osm_value));
+ const locality=trim((p.osm_key==='place'&&p.name)||p.locality||p.district||p.suburb||p.village||p.town||p.city||namedPlace?.name||p.county);
  const city=trim(p.city||p.town||p.village||p.county),state=trim(p.state);
  // No house numbers or private household/address names. Named street or
  // public locality / highway is enough for the written map estimate.
@@ -63,7 +64,7 @@ function createLookup({fetchImpl=globalThis.fetch,now=Date.now,wait=ms=>new Prom
     const response=await fetchImpl(url,{headers:{Accept:'application/json','User-Agent':'VidyaAxis school map (coarse area lookup)'},redirect:'error',signal:AbortSignal.timeout(6500)});
     if(response.ok)result=placeFrom(await response.json());
    }catch{} // Never log sensitive coordinates or fail the live GPS view.
-   cache.set(key,{until:now()+(result?600000:60000),value:result});
+   cache.set(key,{until:now()+(result?600000:20000),value:result});
    while(cache.size>160)cache.delete(cache.keys().next().value);
    return result;
   });
@@ -72,13 +73,16 @@ function createLookup({fetchImpl=globalThis.fetch,now=Date.now,wait=ms=>new Prom
  }
  return {lookup,keyFor};
 }
-async function describe(row,lookup){
- const current=await lookup.lookup({latitude:Number(row.latitude),longitude:Number(row.longitude)});
+async function describe(row,lookup,{nearby=require('./india-map-places').nearby}={}){
+ const q=grid(Number(row.latitude),Number(row.longitude)),names=nearby(Number(q.lat),Number(q.lon));
+ const fallback=near=>near[0]?{road:'',area:near[0].name,city:'',label:near[0].name,source:'geonames'}:null;
+ const current=(await lookup.lookup({latitude:Number(row.latitude),longitude:Number(row.longitude)}))||fallback(names);
  let toward=null;
  if(current&&row.motion==='moving'&&row.bearing!=null&&Number.isFinite(Number(row.bearing))){
   const ahead=forward(Number(row.latitude),Number(row.longitude),Number(row.bearing));
   if(lookup.keyFor(ahead)!==lookup.keyFor(row)){
-   const result=await lookup.lookup(ahead);
+   const aq=grid(ahead.latitude,ahead.longitude);
+   const result=(await lookup.lookup(ahead))||fallback(nearby(Number(aq.lat),Number(aq.lon)));
    if(result){
     if(result.area&&result.area!==current.area)toward={label:result.area+(result.city&&result.city!==result.area?', '+result.city:''),type:'toward'};
     else if(result.road&&result.road!==current.road)toward={label:result.road,type:'toward'};
@@ -86,6 +90,6 @@ async function describe(row,lookup){
   }
   if(!toward&&current.road)toward={label:current.road,type:'along'};
  }
- return {place:current?.label||null,road:current?.road||null,area:current?.area||null,direction:toward,capturedAt:row.captured_at};
+ return {place:current?.label||null,road:current?.road||null,area:current?.area||null,placeSource:current?.source||'photon',nearby:names.slice(0,8),direction:toward,capturedAt:row.captured_at};
 }
 module.exports={movement,forward,grid,placeFrom,createLookup,describe};
