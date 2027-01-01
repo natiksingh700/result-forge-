@@ -4,7 +4,7 @@ const whiteLabel=require('./white-label');
 const apkBuilder=require('./apk-builder');
 const features=Object.freeze({
  academics:'Student database, results & gate pass',admit_cards:'Admit cards',transfer_certificates:'Transfer certificates',
- student_attendance:'Student attendance',staff_management:'Staff database & staff attendance',staff_reports:'Staff daily reports',staff_marks:'Staff Marks & Results',
+ student_attendance:'Student attendance',staff_management:'Staff database & staff attendance',driver_location:'Driver Location',staff_reports:'Staff daily reports',staff_marks:'Staff Marks & Results',
  homework:'Homework',regular_fee:'Regular school fee',transport_fee:'Transportation fee',family_fee:'Family fee',family_fee_annual:'Family fee · Annual plans',family_fee_monthly:'Family fee · Monthly plans',uniform_fee:'Uniform fee',
  exam_fee:'Examination fee',material_fee:'Material fee',accounting:'Account section / Daily Reports & Entry',profit_loss:'Loss & Profit',
  activity_history:'History & Activity',fee_qr:'School fee QR',student_portal:'Student login',staff_portal:'Staff login'
@@ -36,6 +36,7 @@ async function assertUnlocked(db,email,...keys){if(!keys.length)return;const r=a
 function adminFeature(url,method){
  const p=url.toLowerCase(),match=(prefix)=>p===prefix||p.startsWith(prefix+'/');
  if(match('/api/portal-admin/student-attendance')||match('/api/portal-admin/class-teacher'))return 'student_attendance';
+ if(match('/api/portal-admin/driver-location'))return 'driver_location';
  if(match('/api/portal-admin/staff-marks'))return 'staff_marks';
  if(match('/api/portal-admin/daily-reports'))return 'staff_reports';
  if(match('/api/portal-admin/assignment')||match('/api/portal-admin/class-homework'))return 'homework';

@@ -234,6 +234,7 @@ async function applySchema(migration){
         await portals.setupTables(migration);
         await staffAttendance.setup(migration);
         await portals.setupTriggers(migration);
+        await migration.query(require('./driver-location').schema);
         await migration.query(require('./fee-staff').schema);
         await paymentSettings.setup(migration);
         await feeReminders.setup(migration);

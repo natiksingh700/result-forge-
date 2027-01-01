@@ -1,0 +1,45 @@
+'use strict';
+const assert=require('node:assert/strict'),{randomUUID}=require('node:crypto'),{Pool}=require('pg');
+assert.equal(process.env.RF_DISPOSABLE,'yes');assert.equal(new URL(process.env.DATABASE_URL).hostname,'127.0.0.1');
+const base='http://127.0.0.1:'+(process.env.PORT||5159)+'/',db=new Pool({connectionString:process.env.DATABASE_URL});
+async function call(path,method='GET',body,token='',status){const r=await fetch(base+'api/'+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const j=await r.json();assert(status?r.status===status:r.ok,path+' '+r.status+' '+JSON.stringify(j));return j;}
+async function school(){const email=randomUUID()+'@example.invalid',pass=randomUUID();await call('auth/signup','POST',{email,pass,inviteCode:process.env.SIGNUP_CODE});const {token}=await call('auth/login','POST',{email,pass});return {email,pass,token,api:(p,m,b,s)=>call(p,m,b,token,s)};}
+async function staff(a,role,code){const p=await a.api('staff-attendance/staff','POST',{name:'QA '+role,code,role});const {token}=await call('portal/login','POST',{role:'staff',rollNumber:p.roll_number,password:p.roll_number});return {...p,token,api:(p,m,b,s)=>call('portal/driver-location/'+p,m,b,token,s)};}
+const reading=(id=randomUUID(),latitude=27.3402)=>({shareId:id,consent:true,latitude,longitude:77.7369,accuracy:24,timestamp:Date.now()});
+(async()=>{
+ const a=await school(),b=await school(),d=await staff(a,'Driver','D1'),peon=await staff(a,'Peon','P1'),other=await staff(b,'Driver','D2');
+ const adminPath='portal-admin/driver-location';
+ const read=async(a,id)=> (await a.api(adminPath)).drivers.find(x=>x.id===id);
+ assert.equal((await a.api(adminPath)).drivers.length,1);assert.equal((await read(a,d.id)).latitude,null);
+ const loc=reading();await d.api('start','POST',{...loc,consent:false},400);await peon.api('start','POST',loc,403);
+ await call(adminPath,'GET',undefined,d.token,401);
+ await d.api('start','POST',loc);
+ assert.equal((await read(a,d.id)).latitude,loc.latitude);assert.equal((await b.api(adminPath)).drivers.some(x=>x.id===d.id),false);assert.equal((await read(b,other.id)).latitude,null);
+ await other.api('update','POST',reading(loc.shareId),409);
+ await db.query("UPDATE driver_live_locations SET updated_at=now()-interval '5 seconds' WHERE user_email=$1",[a.email]);
+ await d.api('update','POST',reading(loc.shareId,27.341));assert.equal((await read(a,d.id)).latitude,27.341);
+ const backup=await a.api('school-backup');assert(!Object.hasOwn(backup.archive.data,'driver_live_locations'));
+ await d.api('stop','POST',{shareId:loc.shareId});assert.equal((await read(a,d.id)).latitude,null);await d.api('update','POST',reading(loc.shareId),409);
+ const next=reading();await d.api('start','POST',next);await db.query("UPDATE driver_live_locations SET expires_at=now()-interval '1 second' WHERE user_email=$1",[a.email]);assert.equal((await read(a,d.id)).latitude,null);await d.api('update','POST',reading(next.shareId),409);
+ const lock=reading();await d.api('start','POST',lock);await db.query("INSERT INTO rf_school_feature_locks(user_email,feature) VALUES($1,'driver_location')",[a.email]);await a.api(adminPath,'GET',undefined,423);await d.api('update','POST',reading(lock.shareId),423);await d.api('stop','POST',{shareId:lock.shareId});await db.query("DELETE FROM rf_school_feature_locks WHERE user_email=$1 AND feature='driver_location'",[a.email]);assert.equal((await read(a,d.id)).latitude,null);
+ const logout=reading();await d.api('start','POST',logout);await call('portal/logout','POST',{role:'staff'},d.token);assert.equal((await read(a,d.id)).latitude,null);
+ console.log('PASS driver consent, tenant and role isolation, update, stop, expiry, lock, logout and no backup history');
+ if(process.env.CHROME){
+  const {chromium}=require('playwright-core'),browser=await chromium.launch({executablePath:process.env.CHROME,args:[...(await import('@sparticuz/chromium')).default.args,'--no-sandbox']});
+  try{
+   const admin=await browser.newContext({viewport:{width:1366,height:900}}),driver=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.0.3',geolocation:{latitude:27.3402,longitude:77.7369,accuracy:20},permissions:['geolocation']});
+   for(const ctx of [admin,driver])await ctx.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
+   const p=await admin.newPage(),q=await driver.newPage();for(const page of [p,q])page.on('pageerror',e=>console.log('PAGE ERROR',e.message));
+   await p.goto(base);await p.fill('#loginEmail',a.email);await p.fill('#loginPassword',a.pass);await p.click('#loginForm button[type=submit]');await p.waitForSelector('#mainAppWrapper');await p.getByText('Got it',{exact:true}).click({timeout:1500}).catch(()=>{});await p.locator('#navStaffSectionBtn').click();await p.locator('#navDriverLocationBtn').click();await p.getByText('○ Not sharing',{exact:true}).waitFor();
+   await q.goto(base+'role-portal.html?role=staff');await q.fill('#rpRollNumber',d.roll_number);await q.fill('#rpPassword',d.roll_number);await q.click('#rpLoginForm button[type=submit]');await q.waitForSelector('#rpAppNav [data-view=driverLocation]');await q.locator('#rpAppNav [data-view=driverLocation]').click();await q.waitForSelector('#rpDriverShareStart:enabled');await q.locator('#rpDriverShareStart').click();await q.getByText(/Sharing live location with your school admin/).waitFor();
+   await p.locator('#driverLocationRefresh').click();await p.getByText('● Live location',{exact:true}).waitFor();await p.getByRole('button',{name:'View live map'}).click();await p.waitForSelector('#driverLocationMap .leaflet-interactive');assert(await p.getByRole('link',{name:'Open in Google Maps'}).isVisible());
+   await q.locator('#rpDriverShareStop').click();await q.getByText('Location sharing is off.',{exact:true}).waitFor();await p.locator('#driverLocationRefresh').click();await p.getByText('○ Not sharing',{exact:true}).waitFor();assert(await p.locator('#driverLocationMapWrap').isHidden());
+   await q.evaluate(()=>{
+    let serial=0,active=new Map();window.rfTestWatchCount=0;
+    window.RFAndroidLocation={available:()=>true,watchPosition(ok,fail){const id=++serial;window.rfTestWatchCount++;const run=setTimeout(()=>ok({coords:{latitude:27.3402+id/10000,longitude:77.7369,accuracy:20},timestamp:Date.now()}),100);const deadline=id===1?setTimeout(()=>fail({code:3,message:'GPS fix timed out'}),8500):null;active.set(id,[run,deadline]);return id;},clearWatch(id){for(const t of active.get(id)||[])clearTimeout(t);active.delete(id);}};
+   });await q.locator('#rpDriverShareStart').click();await q.getByText(/Sharing live location with your school admin/).waitFor();await q.waitForFunction(()=>window.rfTestWatchCount===2,{},{timeout:15000});await q.getByText(/Sharing live location with your school admin/).waitFor();assert.equal((await read(a,d.id)).latitude,27.3404);
+   await q.locator('#rpAppNav [data-view=home]').click();await q.locator('#rpAppNav [data-view=account]').click();await p.locator('#driverLocationRefresh').click();await p.getByText('○ Not sharing',{exact:true}).waitFor();
+   await driver.close();await admin.close();console.log('PASS desktop admin navigation, Android driver start and stop, map pin and leave-screen stop (GPS simulated)');
+  }finally{await browser.close();}
+ }
+})().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>db.end());

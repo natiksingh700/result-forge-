@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="profit-loss.css?v=1">
     <link rel="stylesheet" href="app-layout.css?v=1">
     <link rel="stylesheet" href="payment-settings.css?v=3">
-    <link rel="stylesheet" href="portal.css?v=25"><link rel="stylesheet" href="/supply-ui.css?v=10">
+    <link rel="stylesheet" href="portal.css?v=27"><link rel="stylesheet" href="/supply-ui.css?v=10">
     <link rel="stylesheet" href="premium.css?v=1">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
@@ -155,6 +155,7 @@
                     <button type="button" class="btn-secondary tab-btn sidebar-item" id="navStaffRulesBtn"><i class="ph ph-clock"></i><span>Attendance Rules &amp; School Timings</span></button>
                     <button type="button" class="btn-secondary tab-btn sidebar-item" id="navStaffDatabaseBtn"><i class="ph ph-users"></i><span>Staff Database</span></button>
                     <button type="button" class="btn-secondary tab-btn sidebar-item" id="navStaffAttendanceBtn"><i class="ph ph-calendar-check"></i><span>Staff Attendance</span></button>
+                    <button type="button" class="btn-secondary tab-btn sidebar-item" id="navDriverLocationBtn"><i class="ph ph-map-pin"></i><span>Driver Location</span></button>
                     <button type="button" class="btn-secondary tab-btn sidebar-item" id="navStaffReportsBtn"><i class="ph ph-notebook"></i><span>Staff Reports</span></button>
                     <button type="button" class="btn-secondary tab-btn sidebar-item" id="navClassHomeworkBtn"><i class="ph ph-book-open"></i><span>Class Homework</span></button>
                 </div>
@@ -322,7 +323,12 @@
                     <div id="schoolNoticeList"></div>
                 </div>
             </section>
-            <section id="staffAttendanceView" class="hidden no-print">
+            <section id="driverLocationView" class="hidden no-print">
+  <div class="option-card"><h2>Driver Location</h2><p>View live GPS shared voluntarily by drivers during their duty. No student or parent access. Locations expire when updates stop.</p><button id="driverLocationRefresh" type="button" class="btn-secondary">Refresh</button><p id="driverLocationSummary" role="status"></p><p id="driverLocationStatus" role="status"></p></div>
+  <div id="driverLocationMapWrap" class="option-card" hidden><p id="driverLocationMapStatus" role="status"></p><div id="driverLocationMap" style="height:360px;max-height:55vh;border-radius:12px;background:#e7eef6"></div><small>Map tiles are provided by OpenStreetMap. Zoom and pan as needed.</small></div>
+  <div id="driverLocationList" class="driver-location-list"></div>
+</section>
+<section id="staffAttendanceView" class="hidden no-print">
  <header class="page-title"><h2 id="staffPageTitle">Staff Database</h2><p id="staffPageDescription">Manage staff and their enrolled face photos.</p></header>
  <p id="staffMessage" role="status" aria-live="polite"></p>
  <p id="staffDemo" class="staffNotice" hidden>Shared demo: enrollment and attendance changes are disabled to protect staff privacy. Sign in to a private school account to try them.</p>
@@ -1662,10 +1668,10 @@
         </div>
 
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-    <script src="result-publication-ui.js?v=2"></script><script src="staff-marks-ui.js?v=4"></script><script src="feature-access.js?v=11"></script><script src="school-state.js?v=4"></script><script src="results.js?v=4"></script>
+    <script src="result-publication-ui.js?v=2"></script><script src="staff-marks-ui.js?v=4"></script><script src="feature-access.js?v=12"></script><script src="school-state.js?v=4"></script><script src="results.js?v=4"></script>
     <script src="academic-calendar-ui.js?v=3"></script>
     <script src="student-merge-ui.js?v=1"></script>
-    <script src="document.js?v=2.66.34"></script>
+    <script src="driver-location-ui.js?v=1"></script><script src="document.js?v=2.66.35"></script>
     <script src="fee-request.js?v=2"></script>
     <script src="professional-receipt.js?v=8"></script><script src="fee-category-edit-ui.js?v=1"></script><script src="fee-ledger.js?v=1.44"></script><script defer src="fee-office-ui.js?v=7"></script><script defer src="fee-dashboard.js?v=2.6"></script><script defer src="family-fee-ui.js?v=4"></script>
     <script src="transport-register.js?v=17"></script>
@@ -1681,7 +1687,7 @@
     <script src="payment-settings.js?v=4"></script>
     <script src="fee-reminders.js?v=1"></script>
     <script defer src="portal-admin.js?v=19"></script>
-    <script src="app-layout.js?v=16"></script>
+    <script src="app-layout.js?v=17"></script>
     <script src="app-update.js?v=7"></script>
 <dialog id="rfPortalDialog" class="rf-portal-dialog"><header><h2 id="rfPortalDialogTitle"></h2><button type="button" id="rfPortalDialogClose" class="btn-secondary">Close</button></header><div id="rfPortalDialogBody"></div></dialog>
 </body>

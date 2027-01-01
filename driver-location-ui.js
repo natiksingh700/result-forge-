@@ -1,0 +1,125 @@
+(()=>{
+'use strict';
+const $=id=>document.getElementById(id);
+const fmt=t=>t?new Date(t).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:'Asia/Kolkata'}):'—';
+const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
+const btn=(text,click)=>{const b=el('button',text,'btn-secondary');b.type='button';b.onclick=click;return b;};
+const driver=$('rpDriverLocation');
+if(driver){
+ let api,enabled=false,session=null;
+ const status=$('rpDriverShareStatus'),start=$('rpDriverShareStart'),stop=$('rpDriverShareStop');
+ const message=t=>status.textContent=t;
+ const controls=()=>{start.disabled=!!session||!enabled;stop.disabled=!session;driver.dataset.sharing=String(!!session);};
+ async function end(s,text='Location sharing is off.'){
+  if(!s)return;
+  if(session===s){session=null;controls();message(text);}
+  if(s.watch!=null)s.provider.clearWatch(s.watch);
+  clearTimeout(s.deadline);clearTimeout(s.rearm);clearInterval(s.timer);
+  // The identifier belongs only to this explicit start; an old stop cannot
+  // cancel a newer sharing session after an account or device change.
+  try{const pending=s.sending;await s.request('/driver-location/stop','POST',{shareId:s.id});if(pending){await pending.catch(()=>{});await s.request('/driver-location/stop','POST',{shareId:s.id});}}
+  catch{if(!session&&enabled)message(text+' The server will hide any remaining pin after expiry (within 90 seconds).');}
+ }
+ function leave(){if(session)void end(session);}
+ function configure(ok,request){api=request;enabled=!!ok;driver.hidden=!enabled;if(!enabled)leave();controls();}
+ start.onclick=()=>{
+  if(!enabled||session||document.hidden)return;
+  const provider=window.RFAndroidLocation?.available()?window.RFAndroidLocation:navigator.geolocation;
+  if(!provider){message('Location is unavailable. Open the app or enable location permission.');return;}
+  const s={id:crypto.randomUUID(),provider,request:api,last:0,lastSent:0,started:false,sending:null};
+  session=s;controls();message('Getting GPS location… Keep this screen open.');
+  s.deadline=setTimeout(()=>{if(session===s&&!s.started)void end(s,'Could not get a fresh GPS location. Check permissions and try again.');},45000);
+  const send=p=>{
+   if(session!==s||document.hidden||s.sending||Date.now()-s.lastSent<8000)return;
+   const c=p.coords||{},timestamp=p.timestamp;
+   if(![c.latitude,c.longitude,c.accuracy,timestamp].every(Number.isFinite)||timestamp<=s.last||timestamp<Date.now()-45000||timestamp>Date.now()+10000)return;
+   s.lastSent=Date.now();s.last=timestamp;
+   const first=!s.started;
+   s.sending=s.request('/driver-location/'+(first?'start':'update'),'POST',{shareId:s.id,consent:first,latitude:c.latitude,longitude:c.longitude,accuracy:c.accuracy,timestamp})
+    .then(r=>{if(session!==s)return;s.started=true;s.expiresAt=Date.parse(r.expires_at);clearTimeout(s.deadline);message('Sharing live location with your school admin · '+Math.ceil(c.accuracy)+' m accuracy · updated '+fmt(r.updated_at)+' IST');})
+    .catch(e=>{if(session!==s)return;if([401,403,409,423].includes(e.status))void end(s,e.message);else message('Location update not confirmed. Retrying while this screen is open…');})
+    .finally(()=>{s.sending=null;});
+  };
+  // The existing Android native location watch deliberately times out after
+  // 48 seconds for attendance. Re-arm it during this separately consented
+  // foreground share; never re-arm on permission denial or in the background.
+  function watch(){
+   if(session!==s||document.hidden)return;
+   try{s.watch=provider.watchPosition(p=>{if(session!==s)return;s.latest=p;send(p);},e=>{
+    if(session!==s)return;
+    if(e.code===1){void end(s,(e.message||'Location permission denied.')+' Sharing is off.');return;}
+    message('Waiting for fresh GPS. Keep Location on and this screen open.');
+    if(s.watch!=null)provider.clearWatch(s.watch);s.watch=null;
+    clearTimeout(s.rearm);s.rearm=setTimeout(watch,1500);
+   },{enableHighAccuracy:true,maximumAge:0,timeout:20000});}
+   catch(e){void end(s,'Unable to start location sharing.');}
+  }
+  watch();
+  s.timer=setInterval(()=>{if(session!==s)return;if(document.hidden||s.started&&Date.now()>=s.expiresAt){void end(s,'Location sharing expired. Start again when ready.');return;}if(s.latest)send(s.latest);},3000);
+ };
+ stop.onclick=leave;
+ window.addEventListener('pagehide',leave);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&session?.started)leave();});
+ // The native GPS bridge supports one foreground watch. Do not overlap it
+ // with staff attendance, and do not collect while away from the sharing UI.
+ $('rpSelfStart')?.addEventListener('click',leave,true);
+ $('rpSelfEntry')?.addEventListener('click',leave,true);
+ $('rpSelfDeparture')?.addEventListener('click',leave,true);
+ window.rfDriverLocation={configure,leave};
+}
+const root=$('driverLocationView');
+if(!root)return;
+let timer=null,expiryTimer=null,generation=0,loading=false,request,selected='',map=null,marker=null,circle=null,leafletPromise=null,lastRows=[];
+const list=$('driverLocationList'),summary=$('driverLocationSummary'),status=$('driverLocationStatus'),mapWrap=$('driverLocationMapWrap'),mapStatus=$('driverLocationMapStatus');
+function removeMap(){selected='';map?.remove();map=marker=circle=null;mapWrap.hidden=true;mapStatus.textContent='';}
+function loadMapLibrary(){
+ if(window.L)return Promise.resolve(window.L);
+ if(leafletPromise)return leafletPromise;
+ leafletPromise=new Promise((resolve,reject)=>{const css=el('link');css.rel='stylesheet';css.href='/assets/leaflet-1.9.4.css';document.head.append(css);
+  const script=el('script');script.src='/assets/leaflet-1.9.4.js';script.onload=()=>resolve(window.L);script.onerror=()=>{leafletPromise=null;script.remove();css.remove();reject(Error('Map could not load.'));};document.head.append(script);});
+ return leafletPromise;
+}
+function showPin(r){
+ if(!map||selected!==r.id)return;
+ if(r.latitude==null||r.longitude==null){removeMap();return;}
+ const point=[Number(r.latitude),Number(r.longitude)],accuracy=Number(r.accuracy);
+ if(!marker){marker=window.L.circleMarker(point,{radius:9,color:'#fff',weight:3,fillColor:'#1664df',fillOpacity:1}).addTo(map);circle=window.L.circle(point,{radius:accuracy,color:'#1664df',fillOpacity:.13,weight:1}).addTo(map);map.setView(point,15);}
+ else{marker.setLatLng(point);circle.setLatLng(point).setRadius(accuracy);map.panTo(point,{animate:false});}
+ mapStatus.textContent=r.name+' · Updated '+fmt(r.captured_at)+' IST · Accuracy '+Math.ceil(accuracy)+' m';
+}
+async function viewMap(id){
+ const g=generation;removeMap();selected=id;mapWrap.hidden=false;mapStatus.textContent='Loading map…';
+ try{await loadMapLibrary();if(g!==generation||selected!==id)return;const r=lastRows.find(x=>x.id===id);if(!r||r.latitude==null){removeMap();return;}
+  map=window.L.map($('driverLocationMap'),{scrollWheelZoom:false});
+  window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors'}).addTo(map);
+  showPin(r);map.invalidateSize();
+ }catch(e){mapStatus.textContent='Map unavailable. You can use the Google Maps button for the latest shared point.';}
+}
+function render(rows){
+ lastRows=rows;
+ const live=rows.filter(r=>r.latitude!=null&&r.longitude!=null);
+ summary.textContent=rows.length+' drivers · '+live.length+' sharing live location';
+ list.replaceChildren();
+ for(const r of rows){
+  const active=r.latitude!=null&&r.longitude!=null,c=el('article',null,'option-card driver-location-card');c.append(el('h3',r.name),el('p','Staff ID: '+r.staff_code),el('strong',active?'● Live location':'○ Not sharing','driver-location-state '+(active?'driver-live':'')));
+  if(active){c.append(el('p','Updated '+fmt(r.captured_at)+' IST · GPS accuracy '+Math.ceil(r.accuracy)+' m'));
+   c.append(btn('View live map',()=>viewMap(r.id)));const a=el('a','Open in Google Maps','btn-secondary');a.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(r.latitude+','+r.longitude);a.target='_blank';a.rel='noopener noreferrer';c.append(a);
+  }else c.append(el('p','Waiting for the driver to start sharing.'));
+  list.append(c);
+ }
+ if(!rows.length)list.append(el('p','No active drivers. Add Driver in Staff Database first.'));
+ if(selected){const r=live.find(x=>x.id===selected);if(r)showPin(r);else removeMap();}
+}
+async function refresh(g=generation){
+ if(loading||root.classList.contains('hidden')||document.hidden)return;
+ loading=true;const ctl=new AbortController(),timeout=setTimeout(()=>ctl.abort(),12000);
+ try{const res=await request('/api/portal-admin/driver-location',{cache:'no-store',signal:ctl.signal}),data=await res.json();if(g!==generation)return;if(!res.ok)throw Error(data.error||'Driver location unavailable.');
+  render((data.drivers||[]).map(r=>({...r,localExpiry:r.expires_at?Date.now()+Math.max(0,Date.parse(r.expires_at)-Date.parse(data.serverTime)):0})));status.textContent='Updated '+fmt(data.serverTime)+' IST · Refreshes every 10 seconds';
+ }catch(e){if(g===generation){lastRows=[];list.replaceChildren();removeMap();summary.textContent='Location unavailable';status.textContent=e.message;}}
+ finally{clearTimeout(timeout);if(g===generation)loading=false;}
+}
+window.openDriverLocation=api=>{request=api;clearInterval(timer);generation++;loading=false;lastRows=[];list.replaceChildren();removeMap();status.textContent='Loading drivers…';void refresh();timer=setInterval(()=>void refresh(),10000);clearInterval(expiryTimer);expiryTimer=setInterval(()=>{if(lastRows.some(r=>r.latitude!=null&&Date.now()>=r.localExpiry))render(lastRows.map(r=>r.latitude!=null&&Date.now()>=r.localExpiry?{...r,latitude:null,longitude:null,accuracy:null}:r));},1000);};
+window.closeDriverLocation=()=>{generation++;clearInterval(timer);clearInterval(expiryTimer);timer=expiryTimer=null;loading=false;lastRows=[];list.replaceChildren();removeMap();};
+$('driverLocationRefresh').onclick=()=>void refresh();
+document.addEventListener('visibilitychange',()=>{if(document.hidden){lastRows=[];list.replaceChildren();removeMap();}else if(timer)void refresh();});
+})();
