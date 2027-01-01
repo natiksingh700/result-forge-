@@ -9,13 +9,13 @@ async function school(name){
  const add=async(name,code,role)=>req('staff-attendance/staff','POST',{name,code,role,...face});
  const teacher=await add('QA Teacher','T1','Teacher'),driver=await add('QA Driver','D1','Bus Driver'),peon=await add('QA Peon','P1','Peon'),other=await add('QA Clerk','C1','Clerk');
  const staff=async(p)=>{const c=await req('portal-admin/credential','POST',{role:'staff',memberId:p.id,action:'reveal'});const login=await call('portal/login','POST',{role:'staff',rollNumber:p.roll_number,password:c.password});const personal=p.roll_number;assert.equal(c.password,personal);await call('portal/password','POST',{password:'MyPrivatePass123!'},login.token,403);return {...p,token:login.token,personal,req:(path,m,b,s)=>call('portal/self-attendance'+path,m,b,login.token,s)};};
- return {email,pass,token,req,teacher:await staff(teacher),driver:await staff(driver),peon,other};
+ return {email,pass,token,req,teacher:await staff(teacher),driver:await staff(driver),peon:await staff(peon),other};
 }
 const pos=(latitude=27.17,longitude=78.03,accuracy=10,timestamp=Date.now())=>({latitude,longitude,accuracy,timestamp});
 const frames=(v=embedding)=>[{embedding:v,real:.9,live:.9},{embedding:v,real:.9,live:.9}];
 (async()=>{
  const clock=process.env.RF_STAFF_TEST_CLOCK_FILE;assert(clock);fs.writeFileSync(clock,'2026-12-28T03:30:00Z');
- const a=await school('Switch School A'),b=await school('Switch School B'),t=a.teacher,d=a.driver;
+ const a=await school('Switch School A'),b=await school('Switch School B'),t=a.teacher,d=a.peon;
  for(const school of [a,b])await school.req('staff-attendance/location','PUT',{latitude:27.17,longitude:78.03,radius:100});
  assert.equal((await a.req('staff-attendance')).attendanceEnabled,true);
  const entry=await t.req('/challenge','POST',{phase:'entry',location:pos()});
@@ -60,11 +60,11 @@ const frames=(v=embedding)=>[{embedding:v,real:.9,live:.9},{embedding:v,real:.9,
  if(process.env.CHROME){
   const browser=await chromium.launch({executablePath:process.env.CHROME,args:[...(await import('@sparticuz/chromium')).default.args,'--no-sandbox']});
   try{
-   const ac=await browser.newContext({viewport:{width:390,height:844},userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.0.2'});await ac.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
+   const ac=await browser.newContext({viewport:{width:390,height:844},userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.0.6'});await ac.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
    const admin=await ac.newPage();await admin.goto(base);await admin.fill('#loginEmail',a.email);await admin.fill('#loginPassword',a.pass);await admin.click('#loginForm button[type=submit]');await admin.waitForSelector('#rfAppBottom');await admin.click('#rfAppBottom [data-group=staff]');await admin.click('[data-rf-route=navStaffAttendanceBtn]');const sw=admin.locator('#staffAttendanceSwitch');await admin.waitForSelector('#staffAttendanceSwitch:enabled');assert.equal(await sw.getAttribute('aria-checked'),'true');
    await sw.click();await admin.waitForFunction(()=>document.querySelector('#staffAttendanceSwitch').getAttribute('aria-checked')==='false');assert(!await admin.locator('#staffAttendanceWrite').isVisible());
    assert(await admin.locator('#staffExport').isVisible());
-   const sc=await browser.newContext({viewport:{width:390,height:844},userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.0.2'});await sc.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());const staff=await sc.newPage();await staff.goto(base+'role-portal.html?role=staff');await staff.fill('#rpRollNumber',d.roll_number);await staff.fill('#rpPassword',d.personal);await staff.click('#rpLoginForm button[type=submit]');await staff.waitForSelector('#rpAppNav [data-view=selfAttendance]');await staff.click('#rpAppNav [data-view=selfAttendance]');await staff.getByText(/switched OFF by your school administrator/).waitFor();assert(await staff.locator('#rpSelfStart').isDisabled());
+   const sc=await browser.newContext({viewport:{width:390,height:844},userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 ResultForgeAndroid/1.0.6'});await sc.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());const staff=await sc.newPage();await staff.goto(base+'role-portal.html?role=staff');await staff.fill('#rpRollNumber',d.roll_number);await staff.fill('#rpPassword',d.personal);await staff.click('#rpLoginForm button[type=submit]');await staff.waitForSelector('#rpAppNav [data-view=selfAttendance]');await staff.click('#rpAppNav [data-view=selfAttendance]');await staff.getByText(/switched OFF by your school administrator/).waitFor();assert(await staff.locator('#rpSelfStart').isDisabled());
    await admin.bringToFront();await sw.click();await admin.waitForFunction(()=>document.querySelector('#staffAttendanceSwitch').getAttribute('aria-checked')==='true');assert(await admin.locator('#staffAttendanceWrite').isVisible());await staff.bringToFront();await staff.click('#rpSelfRefresh');await staff.waitForFunction(()=>!document.getElementById('rpSelfStart').disabled);
    console.log('PASS Android admin slide and live staff portal OFF/ON, history export retained.');
   }finally{await browser.close();}
