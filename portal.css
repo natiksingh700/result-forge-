@@ -332,3 +332,14 @@ html[data-theme=dark] #rpSchoolNotices,html[data-theme=dark] #rpSchoolNotices .r
 @media(prefers-reduced-motion:reduce){
  #rpSchoolNotices:not([hidden])::after,#rpSchoolNotices:not([hidden]) .rf-school-notice::after{animation:none;opacity:1}
 }
+
+/* Driver sharing: only foreground Home or Driver Location, clear stop state. */
+.driver-location-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:12px;margin-top:12px}
+.driver-location-card{min-width:0;padding:16px;overflow-wrap:anywhere}
+.driver-location-card p{margin:8px 0}
+.driver-location-card button,.driver-location-card a{display:inline-block;margin:8px 8px 0 0;text-decoration:none}
+.driver-location-state{font-weight:700;color:var(--text-main,#344c68)}
+.driver-location-state.driver-live{color:#139564}
+#driverLocationMapWrap[hidden],#rpDriverLocation[hidden]{display:none!important}
+html.rf-android-app #rpDashboard:not([data-rp-view=home]):not([data-rp-view=driverLocation]) #rpDriverLocation{display:none!important}
+#rpDriverLocation[data-sharing=true]{border:2px solid #139564}

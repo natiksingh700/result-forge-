@@ -503,8 +503,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         if(studentActive){document.getElementById('studentSubnav').hidden=false;document.getElementById('navStudentSectionBtn').setAttribute('aria-expanded','true');}
         document.getElementById('studentAttendanceView')?.classList.toggle('hidden',activeId!=='navStudentAttendanceBtn');
         if(activeId!=='navStudentAttendanceBtn')window.closeStudentAttendance?.();
-        const staffActive=['navStaffRulesBtn','navStaffAttendanceBtn','navStaffDatabaseBtn','navStaffReportsBtn','navClassHomeworkBtn'].includes(activeId);
-        if(!staffActive){document.getElementById('staffAttendanceView')?.classList.add('hidden');window.closeStaffAttendance?.();}
+        document.getElementById('driverLocationView')?.classList.toggle('hidden',activeId!=='navDriverLocationBtn');
+        if(activeId!=='navDriverLocationBtn')window.closeDriverLocation?.();
+        const staffActive=['navDriverLocationBtn','navStaffRulesBtn','navStaffAttendanceBtn','navStaffDatabaseBtn','navStaffReportsBtn','navClassHomeworkBtn'].includes(activeId);
+        if(!staffActive||activeId==='navDriverLocationBtn'){document.getElementById('staffAttendanceView')?.classList.add('hidden');window.closeStaffAttendance?.();}
         document.getElementById('navStaffSectionBtn')?.classList.toggle('account-active',staffActive);
         if(staffActive){document.getElementById('staffSubnav').hidden=false;document.getElementById('navStaffSectionBtn').setAttribute('aria-expanded','true');}
         if (activeId !== 'navShowActivityHistoryBtn') document.getElementById('activityHistoryView')?.classList.add('hidden');
@@ -523,7 +525,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             document.getElementById('feeSubnav').hidden=false;
             document.getElementById('navFeeSectionBtn').setAttribute('aria-expanded','true');
         }
-        ['userProfileWidget','navNoticeBoardBtn','navStaffRulesBtn','navStaffDatabaseBtn','navStaffAttendanceBtn','navStaffReportsBtn','navClassHomeworkBtn', 'navStudentAttendanceBtn', 'tabManageBtn', 'tabGenerateBtn', 'navStaffMarksBtn', 'navShowAdmitCardBtn', 'navShowFeeManagerBtn', 'navLastYearDueBtn','navFamilyFeeBtn', 'navShowTransportBtn', 'navShowUniformBtn', 'navShowExamBtn', 'navShowMaterialBtn', 'navShowReportBtn', 'navShowProfitLossBtn', 'navShowSavedResultsBtn', 'navShowSavedAdmitsBtn', 'navShowActivityHistoryBtn'].forEach(id => {
+        ['userProfileWidget','navNoticeBoardBtn','navStaffRulesBtn','navStaffDatabaseBtn','navDriverLocationBtn','navStaffAttendanceBtn','navStaffReportsBtn','navClassHomeworkBtn', 'navStudentAttendanceBtn', 'tabManageBtn', 'tabGenerateBtn', 'navStaffMarksBtn', 'navShowAdmitCardBtn', 'navShowFeeManagerBtn', 'navLastYearDueBtn','navFamilyFeeBtn', 'navShowTransportBtn', 'navShowUniformBtn', 'navShowExamBtn', 'navShowMaterialBtn', 'navShowReportBtn', 'navShowProfitLossBtn', 'navShowSavedResultsBtn', 'navShowSavedAdmitsBtn', 'navShowActivityHistoryBtn'].forEach(id => {
             const el = document.getElementById(id);
             if (!el) return;
             const isActive = id === activeId;
@@ -558,6 +560,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
 
         document.getElementById('navNoticeBoardBtn')?.addEventListener('click',()=>{resetTabs();for(const id of ['feeLedgerView','transportRegisterView','extraFeeView'])document.getElementById(id)?.classList.add('hidden');setActiveSidebarNav('navNoticeBoardBtn');window.openSchoolNotices?.(apiFetch);window.scrollTo(0,0);});
+        document.getElementById('navDriverLocationBtn')?.addEventListener('click',()=>{resetTabs();for(const id of ['feeLedgerView','transportRegisterView','extraFeeView'])document.getElementById(id)?.classList.add('hidden');setActiveSidebarNav('navDriverLocationBtn');window.openDriverLocation?.(apiFetch);window.scrollTo(0,0);});
         for(const [id,mode] of [['navStaffRulesBtn','rules'],['navStaffDatabaseBtn','database'],['navStaffAttendanceBtn','attendance'],['navStaffReportsBtn','reports'],['navClassHomeworkBtn','homework']]) document.getElementById(id)?.addEventListener('click',()=>{const view=document.getElementById('staffAttendanceView');if(!view.classList.contains('hidden')){setActiveSidebarNav(id);window.switchStaffSection(mode);}else{resetTabs();document.getElementById('feeLedgerView')?.classList.add('hidden');document.getElementById('transportRegisterView')?.classList.add('hidden');document.getElementById('extraFeeView')?.classList.add('hidden');view.classList.remove('hidden');setActiveSidebarNav(id);window.openStaffAttendance(apiFetch,mode);}window.scrollTo(0,0);});
         tabGenerateBtn.addEventListener('click', () => {
             resetTabs();

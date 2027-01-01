@@ -54,6 +54,7 @@
    ['navStaffRulesBtn','Attendance rules & school timings','Opening, closing and full/half-day rules','attendance'],
    ['navStaffDatabaseBtn','Staff database','Staff details and face enrollment','staff'],
    ['navStaffAttendanceBtn','Staff attendance','Camera attendance, calendar and history','attendance'],
+   ['navDriverLocationBtn','Driver Location','Live GPS shared by on-duty drivers','bus'],
    ['navStaffReportsBtn','Staff reports','Daily class and subject teaching reports','doc'],
    ['navClassHomeworkBtn','Class homework','Submitted and pending class subjects','doc']
   ]},
