@@ -83,7 +83,7 @@ app.get('/download/resultforge.apk',(req,res)=>{
 app.get('/download/fee-reminders-n8n.json',(_req,res)=>res.download(path.join(__dirname,'workflows','resultforge-whatsapp-fee-reminders.json'),'resultforge-whatsapp-fee-reminders.json'));
 // Private owner workspace: deliberately no links from any login screen.
 app.get('/platform-control',(req,res)=>res.set({'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}).type('html').send(fs.readFileSync(path.join(__dirname,'platform-owner.html'),'utf8').replace('__RF_APP_RELEASE__',appRevision)));
-const driverMapAssets={'maplibre-gl-5.24.0.js':'maplibre-gl/dist/maplibre-gl.js','maplibre-gl-5.24.0.css':'maplibre-gl/dist/maplibre-gl.css','leaflet-maplibre-gl-0.1.4.js':'@maplibre/maplibre-gl-leaflet/dist/leaflet-maplibre-gl.js'};
+const driverMapAssets={'maplibre-gl-5.24.2.js':'maplibre-gl/dist/maplibre-gl.js','maplibre-gl-5.24.2.css':'maplibre-gl/dist/maplibre-gl.css','leaflet-maplibre-gl-0.1.4.js':'@maplibre/maplibre-gl-leaflet/dist/leaflet-maplibre-gl.js'};
 for(const [name,file] of Object.entries(driverMapAssets))app.get('/assets/'+name,(_req,res)=>res.set('Cache-Control','public, max-age=31536000, immutable').sendFile(path.join(__dirname,'node_modules',file)));
 // Only publish browser assets. Keep tests and server modules private.
 app.use((req,res,next)=>{
