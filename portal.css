@@ -390,4 +390,12 @@ body[data-driver-only=true] #rpTop nav a{display:none!important}
 body[data-driver-only=true] #rpDriverActions{display:flex;justify-content:flex-end;margin:16px 0}
 body[data-driver-only=true] #rpDriverUnavailable[hidden]{display:none!important}
 body:not([data-driver-only=true]) #rpDriverUnavailable{display:none!important}
-html.rf-android-app body[data-driver-only=true] #rpTop:not([hidden])~#rpMain:not([hidden]) #rpDashboard #rpAppNav{grid-template-columns:minmax(0,1fr)!important}
+html.rf-android-app body[data-driver-only=true] #rpTop:not([hidden])~#rpMain:not([hidden]) #rpDashboard #rpAppNav{display:flex!important;justify-content:space-around!important}
+html.rf-android-app body[data-driver-only=true] #rpAppNav button{flex:1;min-width:0}
+html.rf-android-app body[data-driver-only=true] #rpDashboard:not([data-rp-view=driverLocation]) #rpDriverUnavailable{display:none!important}
+.rp-driver-records{margin:14px 0}
+.rp-driver-records[hidden]{display:none!important}
+.rp-driver-day{margin:7px 0}
+.rp-driver-day .rp-homework-meta{justify-content:space-between}
+.rp-driver-day-status{font-weight:700}
+.rp-driver-records .rf-profile-grid{grid-template-columns:repeat(2,minmax(0,1fr))}

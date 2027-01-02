@@ -54,7 +54,7 @@ function adminFeature(url,method){
  if((match('/api/students')&&method!=='GET')||match('/api/migrate'))return 'academics';
  return null;
 }
-function memberFeature(path){if(path.startsWith('/supply/'))return feeFeatures[path.split('/')[2]];if(path==='/staff-marks')return 'staff_marks';if(['/class-attendance','/student-attendance'].includes(path))return 'student_attendance';if(path.startsWith('/daily-reports'))return 'staff_reports';if(path.startsWith('/homework'))return 'homework';if(path==='/profile')return 'academics';return null;}
+function memberFeature(path){if(path==='/driver-records/attendance')return 'staff_management';if(path==='/driver-records/salary')return 'accounting';if(path.startsWith('/supply/'))return feeFeatures[path.split('/')[2]];if(path==='/staff-marks')return 'staff_marks';if(['/class-attendance','/student-attendance'].includes(path))return 'student_attendance';if(path.startsWith('/daily-reports'))return 'staff_reports';if(path.startsWith('/homework'))return 'homework';if(path==='/profile')return 'academics';return null;}
 const roleFeature=role=>role==='staff'?'staff_portal':'student_portal';
 async function checkSchoolRecordChange(db,email,before,after){
  const l=await locks(db,email),eq=require('node:util').isDeepStrictEqual;
