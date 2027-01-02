@@ -575,8 +575,9 @@ function install(app,{pool,dbReady,requireAuth,secret}){
   return {...r,must_change:r.role==='staff'?false:r.must_change,member,tokenHash};
  }
  const driverOnly=i=>i.role==='staff'&&require('./driver-location').isDriver(i.member);
- const memberRoute=(method,path,handler,allowChange=false)=>app[method]('/api/portal'+path,respond(async req=>{const i=await identity(req);if(i.must_change&&!allowChange)throw fail('Change your temporary password first.',403);if(driverOnly(i)&&path!=='/dashboard'&&!path.startsWith('/driver-location/'))throw fail('Driver accounts have access only to Driver Location.',403);const feature=platform.memberFeature(path);if(feature&&i.locked.includes(feature))throw platform.lockedError(feature);return calendar.run(i.academic_start_month,()=>handler(i,req),i.regular_fee_modes);}));
+ const memberRoute=(method,path,handler,allowChange=false)=>app[method]('/api/portal'+path,respond(async req=>{const i=await identity(req);if(i.must_change&&!allowChange)throw fail('Change your temporary password first.',403);if(driverOnly(i)&&path!=='/dashboard'&&!path.startsWith('/driver-location/')&&!['/driver-records/attendance','/driver-records/salary'].includes(path))throw fail('This section is unavailable to driver accounts.',403);const feature=platform.memberFeature(path);if(feature&&i.locked.includes(feature))throw platform.lockedError(feature);return calendar.run(i.academic_start_month,()=>handler(i,req),i.regular_fee_modes);}));
  require('./driver-location').install({pool,admin,memberRoute});
+ require('./driver-records').install({pool,memberRoute});
  require('./fee-staff').install({admin,memberRoute,pool,platform,getMember});
  require('./staff-marks').install({pool,admin,memberRoute,classes,subjectsFor,rollSync});
  require('./school-supply').installMember({pool,memberRoute,service:app.locals.supplyRecords});
