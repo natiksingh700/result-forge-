@@ -17,13 +17,19 @@ function salarySummary(settings,entries,month){
  const dated=relevant.filter(r=>r.period.length===10).sort((a,b)=>b.period.localeCompare(a.period));
  const datewise=!!dated[0]&&(!monthly||dated[0].period.slice(0,7)>=monthly.period);
  const days=dated.filter(r=>r.period.slice(0,7)===month),workDates=new Set(days.map(r=>r.period));
- let paid=0;
+ const payments=[];
+ // Use the exact same qualifying transactions for the history and the net
+ // received total. Only safe personal payment fields leave the server.
  for(const r of entries){
-  if(r.pay_kind==='salary'||r.pay_kind==='advance')paid+=cents(r.amount);
-  else if(r.pay_kind==='refund'||r.pay_kind==='advance-refund')paid-=cents(r.amount);
-  else if(r.pay_kind===''&&r.direction==='out'&&!r.salary_excluded&&!r.former_due_year&&workDates.has(r.date))paid+=cents(r.amount);
+  let kind=r.pay_kind;
+  if(kind===''&&r.direction==='out'&&!r.salary_excluded&&!r.former_due_year&&workDates.has(r.date))kind='salary';
+  if(!['salary','advance','refund','advance-refund'].includes(kind))continue;
+  const amount=cents(r.amount)*(kind.endsWith('refund')?-1:1);
+  payments.push({kind,amount:amount/100,date:r.date||null,time:r.time||null,mode:r.mode||null});
  }
- return {month,totalSalary:datewise?(days.length?days.reduce((sum,r)=>sum+cents(r.amount),0)/100:null):monthly?Number(monthly.amount):null,salaryReceived:paid/100,salaryType:datewise?'datewise':'monthly'};
+ payments.sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||String(b.time||'').localeCompare(String(a.time||'')));
+ const paid=payments.reduce((n,r)=>n+cents(r.amount),0);
+ return {month,totalSalary:datewise?(days.length?days.reduce((sum,r)=>sum+cents(r.amount),0)/100:null):monthly?Number(monthly.amount):null,salaryReceived:paid/100,salaryType:datewise?'datewise':'monthly',payments};
 }
 function install({pool,memberRoute}){
  const own=i=>{if(i.role!=='staff'||!require('./driver-location').isDriver(i.member))throw fail('Driver access required.',403);};
@@ -51,8 +57,8 @@ function install({pool,memberRoute}){
    const settings=(await c.query('SELECT period,amount FROM school_salaries WHERE user_email=$1 AND party=$2 AND left(period,7)<=$3',[i.user_email,party,month])).rows;
    // Include only canonical salary allocations for the selected work month,
    // and eligible general expense entries on configured daily wage dates.
-   const rows=(await c.query(`SELECT name,staff_ref,amount,pay_kind,direction,salary_excluded,former_due_year,to_char(entry_date,'YYYY-MM-DD') AS date
-     FROM report_entries WHERE user_email=$1 AND lower(btrim(staff_ref))=$3 AND ((pay_kind<>'' AND left(period,7)=$2) OR (pay_kind='' AND direction='out' AND NOT salary_excluded AND entry_date >= ($2||'-01')::date AND entry_date < ($2||'-01')::date+interval '1 month'))`,[i.user_email,month,finance.norm(ref)])).rows.filter(r=>partyKey(r.name,r.staff_ref)===party);
+   const rows=(await c.query(`SELECT name,staff_ref,amount,pay_kind,direction,salary_excluded,former_due_year,to_char(entry_date,'YYYY-MM-DD') AS date,entry_time AS time,mode
+     FROM report_entries WHERE user_email=$1 AND lower(btrim(staff_ref))=$3 AND ((pay_kind<>'' AND left(period,7)=$2) OR (pay_kind='' AND direction='out' AND NOT salary_excluded AND entry_date >= ($2||'-01')::date AND entry_date < ($2||'-01')::date+interval '1 month')) ORDER BY entry_date DESC,entry_time DESC,id DESC`,[i.user_email,month,finance.norm(ref)])).rows.filter(r=>partyKey(r.name,r.staff_ref)===party);
    const result=salarySummary(settings,rows,month);
    await c.query('COMMIT');return {...result,today};
   }catch(e){await c.query('ROLLBACK').catch(()=>{});throw e;}finally{c.release();}

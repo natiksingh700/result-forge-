@@ -91,7 +91,7 @@ function resetDriverRecords(){
   driverRecordRequests[k]++;driverRecordLoading[k]=null;
   $('rpDriver'+k).hidden=true;$('rpDriver'+k+'Month').value='';$('rpDriver'+k+'Status').textContent='';
  }
- $('rpDriverToday').replaceChildren();$('rpDriverAttendanceRows').replaceChildren();$('rpDriverSalaryTotals').replaceChildren();
+ $('rpDriverToday').replaceChildren();$('rpDriverAttendanceRows').replaceChildren();$('rpDriverSalaryTotals').replaceChildren();$('rpDriverSalaryHistory').replaceChildren();
 }
 function driverRecordVisible(k){return !!token&&driverOnly()&&!lockedFeature(k==='Attendance'?'staff_management':'accounting')&&(!inApp||appView==='driver'+k);}
 function driverDate(d){return new Date(d+'T00:00:00Z').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});}
@@ -112,19 +112,29 @@ function drawDriverAttendance(data){
 function drawDriverSalary(data){
  const root=$('rpDriverSalaryTotals'),money=n=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(n);
  root.replaceChildren();for(const [label,value] of [['Total Salary',data.totalSalary==null?'Not set':money(data.totalSalary)],['Salary Received',money(data.salaryReceived)]]){const item=el('div');item.append(el('small',label),el('strong',value));root.append(item);}
+ const history=$('rpDriverSalaryHistory'),labels={salary:'Salary payment',advance:'Advance payment',refund:'Salary refund','advance-refund':'Advance refund'};
+ const frag=document.createDocumentFragment();
+ for(const p of data.payments||[]){
+  const row=el('article',undefined,'rf-portal-entry rp-driver-day'),head=el('div',undefined,'rp-homework-meta');
+  head.append(el('strong',labels[p.kind]||'Payment'),el('strong',money(p.amount),'rp-driver-day-status'));
+  row.append(head,el('small',[p.date?driverDate(p.date):'Date not recorded',p.time?feeTime(p.time):'',p.mode||'Mode not recorded'].filter(Boolean).join(' · ')));
+  frag.append(row);
+ }
+ if(!frag.childNodes.length)frag.append(el('p','No salary payments recorded for this month.'));
+ history.replaceChildren(frag);
 }
 async function loadDriverRecord(k,force=false){
  if(!driverRecordVisible(k))return;
  const input=$('rpDriver'+k+'Month'),status=$('rpDriver'+k+'Status'),month=input.value,active=token;
  if(driverRecordLoading[k]===month&&!force)return;
  const generation=++driverRecordRequests[k];driverRecordLoading[k]=month;
- if(force){if(k==='Attendance'){$('rpDriverAttendanceRows').replaceChildren();$('rpDriverToday').replaceChildren();}else $('rpDriverSalaryTotals').replaceChildren();status.textContent='Loading…';}
+ if(force){if(k==='Attendance'){$('rpDriverAttendanceRows').replaceChildren();$('rpDriverToday').replaceChildren();}else {$('rpDriverSalaryTotals').replaceChildren();$('rpDriverSalaryHistory').replaceChildren();}status.textContent='Loading…';}
  try{
   const r=await api('/driver-records/'+k.toLowerCase()+'?month='+encodeURIComponent(month));
   if(token!==active||generation!==driverRecordRequests[k]||input.value!==month||!driverRecordVisible(k))return;
   if(k==='Attendance')drawDriverAttendance(r);else drawDriverSalary(r);
   status.textContent=k==='Attendance'&&!r.attendanceEnabled?'Attendance is currently switched off by your school.':'';
- }catch(e){if(token===active&&generation===driverRecordRequests[k]&&driverRecordVisible(k)){status.textContent=e.message;if(k==='Attendance'){$('rpDriverAttendanceRows').replaceChildren();$('rpDriverToday').replaceChildren();}else $('rpDriverSalaryTotals').replaceChildren();}}
+ }catch(e){if(token===active&&generation===driverRecordRequests[k]&&driverRecordVisible(k)){status.textContent=e.message;if(k==='Attendance'){$('rpDriverAttendanceRows').replaceChildren();$('rpDriverToday').replaceChildren();}else {$('rpDriverSalaryTotals').replaceChildren();$('rpDriverSalaryHistory').replaceChildren();}}}
  finally{if(generation===driverRecordRequests[k])driverRecordLoading[k]=null;}
 }
 function renderDriverRecords(){
