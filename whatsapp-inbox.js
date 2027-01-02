@@ -31,6 +31,9 @@
  #sum,.amount{font-size:13px;color:var(--green);font-weight:650;margin-left:auto}
  #review{padding:12px 16px max(14px,env(safe-area-inset-bottom));background:var(--surface);display:grid;gap:9px;font-size:13px;overflow-y:auto;max-height:50%;flex-shrink:0}
  #review label{display:flex;align-items:center;gap:8px}#review select{margin-left:auto}#review input{accent-color:var(--green);width:18px;height:18px;flex:none}
+ #periods summary{cursor:pointer;color:var(--green);font-weight:600;padding:7px 0}
+ #periods label{min-height:36px;cursor:pointer;border-bottom:1px solid var(--line)}
+ #periodList strong{margin-left:auto}
  #draftNote:empty{display:none}#sendAs,#draftNote{color:var(--muted)}
  #openWA{display:flex;gap:10px;align-items:center;justify-content:center;background:#00775d;color:white;padding:12px 14px;border-radius:25px;font-weight:600;text-decoration:none;font-size:15px}
  #openWA[aria-disabled]{opacity:.48;cursor:not-allowed}.draft{max-width:94%;padding:14px;line-height:1.55}
@@ -46,6 +49,8 @@
  <footer hidden><input type="file" id="pick" hidden accept="image/png,image/jpeg,application/pdf"><button id="attach" aria-label="Attach image or PDF"></button>
  <textarea rows="1" maxlength="4096" placeholder="Type a message" aria-label="Message"></textarea><button id="send" aria-label="Send"></button></footer>
  <section hidden id="review">
+ <details id="periods"><summary id="periodSummary"></summary>
+ <label><input type="checkbox" id="allDues">All dues</label><div id="periodList"></div></details>
  <label>Message template<select id="language"><option value="en">English</option><option value="hi">हिन्दी</option><option value="hinglish">Hinglish</option><option value="short">Short reminder</option></select></label>
  <div id="sendAs"></div>
  <label><input type="checkbox" id="consent">I checked the parent’s number and permission to receive reminders.</label>
@@ -205,15 +210,48 @@
  const tel=s=>s?'+'+s.replace(/^91(\d{5})(\d{5})$/,'91 $1 $2'):'No valid mobile number';
  const fmtDay=s=>new Date(s+'T12:00:00+05:30').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Kolkata'});
  const language=$('#language'),grade=$('#grade'),review=$('#review'),openWA=$('#openWA'),confirm=$('#consent'),note=$('#draftNote');
+ const allDues=$('#allDues'),periodList=$('#periodList');
+ let choices=[];
+ const subtotal=items=>Object.values(items).reduce((a,b)=>a+b,0);
+ function periodLabel(key,hi=false){
+   if(key==='other')return hi?'अन्य शुल्क':'Other fees';
+   if(key.startsWith('annual-')){
+     const year=Number(key.slice(7));
+     return (hi?'वार्षिक शुल्क ':'Annual ')+year+'–'+(year+1);
+   }
+   return new Date(key+'-01T12:00:00Z').toLocaleDateString(hi?'hi-IN':'en-IN',{month:'short',year:'numeric',timeZone:'UTC'});
+ }
+ function resetChoices(row){
+   periodList.replaceChildren();choices=[];$('#periods').open=false;
+   if(!row)return;
+   for(const key of Object.keys(row.periods).sort()){
+     const box=el('input'),label=el('label');
+     box.type='checkbox';box.checked=true;box.onchange=previewDue;
+     label.append(box,el('span','',periodLabel(key)),el('strong','',money(subtotal(row.periods[key]))));
+     choices.push({box,key});periodList.append(label);
+   }
+ }
+ allDues.onchange=()=>{for(const {box} of choices)box.checked=allDues.checked;previewDue();};
+ function portion(row){
+   const keys=choices.filter(x=>x.box.checked).map(x=>x.key);
+   const total=keys.reduce((n,key)=>n+subtotal(row.periods[key]),0);
+   return {keys,total,partial:keys.length!==choices.length};
+ }
  function template(row,data,lang){
    const school=data.school||'School office',name=[row.name,row.grade].filter(Boolean).join(' · '),day=fmtDay(data.today);
-   const amount=money(row.total);
+   const {keys,total,partial}=portion(row),amount=money(total);
+   const heading=partial?'Selected dues':'Total due';
    const labels={'Regular fee':'स्कूल फीस','Late fee':'विलंब शुल्क','Transport fee':'वाहन शुल्क','Half-yearly exam fee':'अर्धवार्षिक परीक्षा शुल्क','Yearly exam fee':'वार्षिक परीक्षा शुल्क','Material fee':'सामग्री शुल्क','Uniform fee':'यूनिफॉर्म शुल्क'};
-   const lines=Object.entries(row.amounts).map(([k,v])=>(lang==='hi'?labels[k]||k:k)+' – '+money(v)).join('\n');
-   if(lang==='hi')return '*'+school+'*\n\nआदरणीय अभिभावक,\n'+name+' की '+day+' तक की बकाया फीस का विवरण नीचे दिया गया है।\n\n'+lines+'\n*कुल बकाया – '+amount+'*\n\nकृपया बकाया फीस जमा करें। यदि भुगतान हो चुका है, तो कृपया स्कूल कार्यालय को सूचित करें।\nधन्यवाद।';
-   if(lang==='short')return '*'+school+'*\nDear Parent, the outstanding fee for '+name+' as of '+day+' is *'+amount+'*. Please clear the balance or contact the school office if already paid. Thank you.';
-   if(lang==='hinglish')return '*'+school+'*\n\nNamaste,\n'+name+' ki '+day+' tak ki pending fees\n\n'+lines+'\n*Total due – '+amount+'*\n\nKripya baaki fees jama kar dein. Agar payment ho gaya hai toh school office ko bata dein. Dhanyavaad.';
-   return '*'+school+'*\n\nDear Parent,\nHere is the outstanding fee for '+name+' as of '+day+'.\n\n'+lines+'\n*Total due – '+amount+'*\n\nPlease clear the balance. If you have already paid, please let the school office know. Thank you.';
+   const lines=keys.map(key=>{
+     const items=row.periods[key];
+     const breakdown=Object.entries(items).map(([k,v])=>(lang==='hi'?labels[k]||k:k)+' '+money(v)).join(' + ');
+     const detail=lang==='short'||(Object.keys(items).length===1&&items['Regular fee'])?'':' ('+breakdown+')';
+     return periodLabel(key,lang==='hi')+' – '+money(subtotal(items))+detail;
+   }).join('\n');
+   if(lang==='hi')return '*'+school+'*\n\nआदरणीय अभिभावक,\n'+name+' की '+day+' तक की बकाया फीस का विवरण\n\n'+lines+'\n*'+(partial?'चयनित बकाया':'कुल बकाया')+' – '+amount+'*\n\nकृपया यह राशि जमा करें। यदि भुगतान हो चुका है, तो कृपया स्कूल कार्यालय को सूचित करें।\nधन्यवाद।';
+   if(lang==='short')return '*'+school+'*\n'+name+' · '+day+'\n'+lines+'\n*'+heading+' – '+amount+'*\nPlease pay or inform the school if already paid.';
+   if(lang==='hinglish')return '*'+school+'*\n\nNamaste,\n'+name+' ki '+day+' tak ki pending fees\n\n'+lines+'\n*'+heading+' – '+amount+'*\n\nKripya baaki fees jama kar dein. Agar payment ho gaya hai toh school office ko bata dein. Dhanyavaad.';
+   return '*'+school+'*\n\nDear Parent,\nFee reminder for '+name+' as of '+day+'.\n\n'+lines+'\n*'+heading+' – '+amount+'*\n\nPlease clear the balance. If you have already paid, please let the school office know. Thank you.';
  }
  function invalidate(){
    generation++;readyUntil=0;confirm.checked=false;confirm.disabled=false;
@@ -239,12 +277,23 @@
  function chooseDue(row){
    invalidate();selected=row;review.hidden=!row;log.hidden=!row;
    d.classList.toggle('chat',!!row);$('main header').hidden=!row;$('#welcome').hidden=!!row;
-   log.replaceChildren();manualList();
+   log.replaceChildren();manualList();resetChoices(row);
    if(!row)return;
    $('main .avatar').textContent=Array.from(row.name||'?')[0].toUpperCase();
-   $('main b').textContent=row.name+' · '+money(row.total);
+
    $('main small').textContent=[row.grade,tel(row.phone)].filter(Boolean).join(' · ');
    $('main small').title=$('main small').textContent;
+   previewDue();
+ }
+ function previewDue(){
+   invalidate();log.replaceChildren();
+   const row=selected,{keys,total,partial}=portion(row);
+   allDues.checked=!partial;allDues.indeterminate=partial&&keys.length>0;
+   $('main b').textContent=row.name+' · '+money(total);
+   $('#periodSummary').textContent='Choose months · '+(partial?keys.length+' of '+choices.length:'All dues')+' · '+money(total);
+   if(!keys.length){
+     confirm.disabled=true;log.append(empty('Select at least one due','Choose the months to include in this reminder.'));return;
+   }
    log.append(el('span','date','Draft · '+fmtDay(manual.today)),el('div','bubble out draft',template(row,manual,language.value)));
    $('#sendAs').textContent='Use WhatsApp Business '+tel(manual.sender)+'. Check the sender, then press Send in WhatsApp.';
    confirm.disabled=!row.phone||row.phone===manual.sender;
@@ -252,7 +301,7 @@
    log.scrollTop=0;
  }
  function clearDue(){
-   invalidate();manual=selected=null;
+   invalidate();manual=selected=null;resetChoices(null);$('#periodSummary').textContent='';
    review.hidden=$('#manualFilters').hidden=$('#sender').hidden=true;
    $('main small').title='';$('#sender').textContent=$('#sendAs').textContent=$('#sum').textContent='';
    grade.replaceChildren();$('.filters').hidden=false;$('#search').placeholder='Search student, parent or number';
@@ -284,11 +333,11 @@
      if(e===epoch&&d.open){clearDue();list.replaceChildren(empty('Could not load fees',err.message));}
    }
  }
- language.onchange=()=>{if(selected)chooseDue(selected);};
+ language.onchange=()=>{if(selected)previewDue();};
  grade.onchange=()=>chooseDue(null);
  $('#search').oninput=()=>manual?chooseDue(null):drawList();
  confirm.onchange=async()=>{
-   if(!confirm.checked||!selected)return invalidate();
+   if(!confirm.checked||!selected||!portion(selected).total)return invalidate();
    const n=++generation,old=selected;
    confirm.disabled=true;note.textContent='Checking today’s balance…';
    try{

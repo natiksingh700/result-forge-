@@ -27,10 +27,10 @@ function tuition(p,meta,settings,year,today,data){
   }):h?{base:h.base_fee,admission:h.admission_fee,discount:h.legacy_discount,prorated:h.admission_prorated}:null;
   if(!info&&!ledger)continue;
   const opening=regular.openingAmount(ledger?.opening_balance,ledger?.opening_balance_source==='manual',info);
-  result.push(regular.calculate({year:y,base:opening.automatic?info.base:opening.amount,
+  result.push({start_year:y,...regular.calculate({year:y,base:opening.automatic?info.base:opening.amount,
    admission:opening.automatic?info.admission:0,admissionFirst:opening.automatic&&!!info.prorated,
    admissionDate:p.admission_date,rules:rules.filter(x=>x.start_year===y),payments:receipts,
-   discounts:waivers,legacyDiscount:hasLedger?0:info?.discount,today}));
+   discounts:waivers,legacyDiscount:hasLedger?0:info?.discount,today})});
  }
  return result;
 }
@@ -80,9 +80,9 @@ async function load(c,email,id,today,{locks,config,dueExtras,summaryAmounts,phon
   const wrap=fn=>({rows:fn(sid)});
   const travel=transport.calculateStudentTransport({...p,resultData:JSON.stringify(meta)},wrap(years),wrap(trips),wrap(travelDiscounts),wrap(changes),rates,wrap(overrides))
    .filter(x=>Number(x.academic_year.slice(0,4))<=year);
-  const amounts=summaryAmounts(school,travel,dueExtras(wrap(extras),config,p,today,year),today,locks);
+  const periods={},amounts=summaryAmounts(school,travel,dueExtras(wrap(extras),config,p,today,year),today,locks,periods);
   const total=Object.values(amounts).reduce((a,b)=>a+b,0);
-  if(total>0)rows.push({id:sid,name:p.name,grade:p.class_name,phone:phoneFor(meta),amounts,total});
+  if(total>0)rows.push({id:sid,name:p.name,grade:p.class_name,phone:phoneFor(meta),amounts,total,periods});
  }
  return rows;
 }

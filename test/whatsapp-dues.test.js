@@ -43,3 +43,25 @@ test('batch result includes unpaid students, excludes locked fees and fully paid
  const data=await get();assert.deepEqual(data.map(x=>x.id),['a','c']);assert.equal(data[0].phone,'919000000000');assert.equal(data[1].phone,null);
  opts.locks.add('regular_fee');assert.deepEqual(await get(),[]);
 });
+test('manual drafts split unpaid months across January and reconcile every category in paise',()=>{
+ const date='2027-01-02',periods={},academic_year='2026-2027';
+ const years=tuition(school,{feeAmount:12000},{},2026,date,{...ledger,
+   payments:[{academic_year,date:'2026-04-01',amount:7500}],
+   discounts:[{academic_year,month:'12',amount:125}]});
+ const transport=[{months:['2026-12','2027-01','2027-02'].map(month=>({month,configured:true,due:250}))}];
+ const amounts=summaryAmounts(years,transport,[],date,new Set(),periods);
+ assert.deepEqual(periods,{
+  '2026-11':{'Regular fee':50000},
+  '2026-12':{'Regular fee':87500,'Transport fee':25000},
+  '2027-01':{'Regular fee':100000,'Transport fee':25000}
+ });
+ assert.deepEqual(amounts,{'Regular fee':237500,'Transport fee':50000});
+});
+test('annual, late and non-monthly dues stay separate, locked items are excluded',()=>{
+ const periods={};
+ summaryAmounts([{start_year:2025,annual:{due:80},due:5},{months:[{month:'2026-11',regular_due:0,late_due:10}]}],
+  [{academic_year:'2025-2026',annual_balance:{due:20}}],
+  [{name:'Material fee',amount:5,due:'2026-10-01'},{name:'Uniform fee',amount:2,due:'2026-10-01',lock:'uniform'}],
+  '2027-01-02',new Set(['uniform']),periods);
+ assert.deepEqual(periods,{'annual-2025':{'Regular fee':8000,'Late fee':500,'Transport fee':2000},'2026-11':{'Late fee':1000},other:{'Material fee':500}});
+});
