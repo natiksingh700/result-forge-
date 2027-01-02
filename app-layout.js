@@ -21,6 +21,7 @@
   theme:'<path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11z"/>',
   logout:'<path d="M13 4H5v16h8m-1-8h9m-3-3 3 3-3 3"/>',
   history:'<path d="M3 11a9 9 0 1 1 3 7m-3-7V5m0 6h6m3-4v5l3 2"/>',
+  chat:'<path d="M4 17a10 10 0 1 1 4 4l-6 1zM8 10h8M8 14h5"/>',
   school:'<path d="m2 10 10-7 10 7M4 10v11h16V10M9 21v-6h6v6M12 8v3"/>'
  };
  function icon(n){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(icons[n]||icons.doc)+'</svg>';}
@@ -59,6 +60,7 @@
    ['navClassHomeworkBtn','Class homework','Submitted and pending class subjects','doc']
   ]},
   more:{title:'More',icon:'more',description:'School account, documents and settings',items:[
+   ['rfInbox','WhatsApp Inbox','Read and reply to parents','chat'],
    ['navNoticeBoardBtn','Notice Board','Post school announcements','doc'],
    ['navShowActivityHistoryBtn','History & activity','Review edits and recorded events','history'],
    ['tcOpen','Transfer certificate','Create and print TCs','doc'],
@@ -107,7 +109,7 @@
   if(id==='themeToggleBtn'){trigger(id);return;}
   if(id==='rfCheckUpdate'){window.RFCheckAppUpdate?.();return;}
   if(id==='logoutBtn'){trigger(id);return;}
-  if(['tcOpen','gateOpen'].includes(id)){trigger(id);return;}
+  if(['rfInbox','tcOpen','gateOpen'].includes(id)){trigger(id);return;}
   mode='workspace';app.dataset.rfAppPage='workspace';
   if(id==='instName'){trigger('tabGenerateBtn');const toggle=$('rfInstitutionSettings')?.querySelector('.rf-app-settings-toggle');if(toggle?.getAttribute('aria-expanded')==='false')toggle.click();requestAnimationFrame(()=>$('instName').scrollIntoView({block:'center'}));}
   else if(id==='newStudent'){trigger('tabManageBtn');$('newStudent').click();}
@@ -155,10 +157,11 @@
    const profile=node('button','rf-app-profile');profile.type='button';profile.setAttribute('aria-label','School Admin account settings');profile.addEventListener('click',()=>window.openAccountSettings?.());const picture=node('span','rf-app-glyph');picture.innerHTML=icon('profile');
    const info=node('span','rf-app-card-copy');info.append(node('strong','','School Admin · Settings'),node('small','',$('userEmailText').textContent||''));profile.append(picture,info);hub.append(profile);
   }
-  const list=node('div','rf-app-list');for(const [id,label,desc,ico] of groups[group].items){const b=card(label,desc,ico,()=>open(id));b.dataset.rfRoute=id;list.append(b);}
+  const list=node('div','rf-app-list');for(const [id,label,desc,ico] of groups[group].items){const b=card(label,desc,ico,()=>open(id));b.dataset.rfRoute=id;if(id==='rfInbox'&&$('rfInbox')?.dataset.count)b.querySelector('small').textContent=$('rfInbox').dataset.count+' unread messages';list.append(b);}
   hub.append(list);
  }
  function backAction(){
+  if(window.rfInboxBack?.())return true;
   const dialog=[...document.querySelectorAll('dialog[open]')].pop();
   if(dialog){if(typeof dialog.requestClose==='function')dialog.requestClose();else dialog.close();return true;}
   if(mode==='hub'){if(group==='home')return false;showHub('home');return true;}
