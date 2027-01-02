@@ -11,7 +11,7 @@ function groups(rows,views,type){
   if(!g){g={id:String(p.id),academic_year:p.academic_year,payment_date:p.payment_date,payment_time:p.payment_time,amount:0,original_total:null,modes:[],receipts:[],allocations:[]};map.set(key,g);}
   g.amount=(cents(g.amount)+cents(p.amount))/100;
   if(!g.modes.includes(p.payment_mode))g.modes.push(p.payment_mode);
-  g.receipts.push({id:String(p.id),amount:Number(p.amount),receipt_no:p.receipt_no});
+  g.receipts.push({id:String(p.id),amount:Number(p.amount),receipt_no:p.receipt_no,version:p.version??p.receipt_versions?.length??0});
   const originalBatch=p.original_batch||p.receipt_versions?.[0]?.batch;
   if(cents(originalBatch?.total)>0)g.original_total=Number(originalBatch.total);if(originalBatch?.family)g.family=originalBatch.family;
   if(require('./school-calendar').annual(p.academic_year,type))continue;

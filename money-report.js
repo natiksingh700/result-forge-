@@ -1381,28 +1381,36 @@
         select.replaceChildren(...paymentModes.map(mode=>new Option(mode,mode)));
         if(!paymentModes.includes(row.mode))select.prepend(new Option('Choose payment mode',''));
         select.value=paymentModes.includes(row.mode)?row.mode:'';
-        $('reportFeeModeForm').hidden=false;
-        select.focus();
+        const amount=$('reportFeeEditAmount'),reason=$('reportFeeEditReason');
+        amount.value=Number(row.amount).toFixed(2);reason.value='';
+        amount.oninput=()=>{const changed=Math.round(Number(amount.value)*100)!==Math.round(Number(row.amount)*100);$('reportFeeEditReasonLabel').hidden=!changed;reason.required=changed;$('reportFeeAmountHint').textContent=changed?(['school','transport'].includes(feeTypeOf(row))?'The corrected total is allocated again; old receipts remain in cancellation history. No refund is recorded.':'The same receipt and purchase details remain; paid and due update.'):'Correct the payment amount or mode. Actual payment date and student stay unchanged.';};
+        amount.oninput();$('reportFeeModeForm').hidden=false;
+        amount.focus();
     }
     $('reportFeeModeForm').onsubmit=async event=>{
         event.preventDefault();
         if(saving||selected?.source!=='fee')return;
         const row=selected,mode=$('reportFeeEditMode').value;
         if(!paymentModes.includes(mode))return showError('Choose a payment mode.');
-        if(mode===row.mode){details(row);return;}
+        const amount=$('reportFeeEditAmount').value,reason=$('reportFeeEditReason').value.trim(),amountChanged=Math.round(Number(amount)*100)!==Math.round(Number(row.amount)*100);
+        if(!/^\d{1,10}(\.\d{1,2})?$/.test(amount)||Number(amount)<=0)return showError('Enter a valid positive amount.');
+        if(amountChanged&&!reason)return showError('Enter the reason for correcting the amount.');
+        if(mode===row.mode&&!amountChanged){details(row);return;}
         saving=true;
         const buttons=dialog.querySelectorAll('button');buttons.forEach(b=>b.disabled=true);$('reportError').hidden=true;
         const timeout=new AbortController(),timer=setTimeout(()=>timeout.abort(),20000);
         try{
-            const res=await request(endpoint+'/fee-mode',{method:'PUT',headers:{'Content-Type':'application/json'},signal:timeout.signal,body:JSON.stringify({kind:feeTypeOf(row),studentId:row.studentId,year:row.year,mode,previousMode:row.mode,amount:row.amount,receipts:row.receiptRevisions||[{receipt:row.receipt,version:row.version}]})});
+            const res=await request(endpoint+'/fee-mode',{method:'PUT',headers:{'Content-Type':'application/json'},signal:timeout.signal,body:JSON.stringify({kind:feeTypeOf(row),studentId:row.studentId,year:row.year,mode,previousMode:row.mode,amount:row.amount,...(amountChanged?{newAmount:amount,reason}:{}),receipts:row.receiptRevisions||[{receipt:row.receipt,version:row.version}]})});
             const result=await res.json();
-            if(!res.ok||!result.success)return showError(result.error||'Could not save the payment mode.');
+            if(!res.ok||!result.success)return showError(result.error||'Could not save the payment correction.');
             dialog.close();
             if(isModeFolder())folder=modeFolder(mode);
             window.dispatchEvent(new Event('resultForge:activity-updated'));
             await load(true);
             void window.refreshTransportRegister?.(true);
             void window.refreshFeeRegisterLedgerTotals?.(true);
+            void window.refreshExtraFeeRegister?.(feeTypeOf(row));
+            if(amountChanged)message('Payment amount updated successfully.');
         }catch(_){showError('Could not confirm the change. Close and refresh the report before trying again.');}
         finally{clearTimeout(timer);buttons.forEach(b=>b.disabled=false);saving=false;}
     };

@@ -573,7 +573,7 @@
             if(g)printReceipt(g.receipts.map(r=>data.payments.find(p=>String(p.id)===String(r.id))).filter(Boolean));
         });
         root.querySelectorAll('[data-delete-cash-payment]').forEach(b=>b.onclick=()=>{const g=cashEntries(year,month).find(x=>String(x.id)===b.dataset.deleteCashPayment);if(g)void deleteOriginal(g);});
-        root.querySelectorAll('[data-delete-cash-payment]').forEach(b=>{const g=cashEntries(year,month).find(x=>String(x.id)===b.dataset.deleteCashPayment);if(!g)return;const edit=document.createElement('button');edit.type='button';edit.className='btn-secondary';edit.textContent='Edit category';edit.dataset.editFeeCategory=g.id;edit.onclick=()=>{const currentStudent=student.id,version=openVersion,type=ledgerType;window.rfEditFeeCategory({studentId:currentStudent,from:type,amount:g.amount,date:day(g.payment_date),year:g.academic_year,receipts:g.receipts.map(r=>r.receipt_no)},async result=>{if(version===openVersion){await refreshDerivedBalances();if(version===openVersion)renderMonth({keepPayment:true});}void refreshRegister(type);void refreshRegister(result.to);void window.refreshExtraFeeRegister?.(result.to);});};b.before(edit);});
+        root.querySelectorAll('[data-delete-cash-payment]').forEach(b=>{const g=cashEntries(year,month).find(x=>String(x.id)===b.dataset.deleteCashPayment);if(!g)return;const edit=document.createElement('button');edit.type='button';edit.className='btn-secondary';edit.textContent='Edit category';edit.dataset.editFeeCategory=g.id;edit.onclick=()=>{const currentStudent=student.id,version=openVersion,type=ledgerType;window.rfEditFeeCategory({studentId:currentStudent,from:type,amount:g.amount,date:day(g.payment_date),year:g.academic_year,receipts:g.receipts.map(r=>r.receipt_no)},async result=>{if(version===openVersion){await refreshDerivedBalances();if(version===openVersion)renderMonth({keepPayment:true});}void refreshRegister(type);void refreshRegister(result.to);void window.refreshExtraFeeRegister?.(result.to);});};b.before(edit);const amountEdit=document.createElement('button');amountEdit.type='button';amountEdit.className='btn-secondary';amountEdit.textContent='Edit amount';amountEdit.dataset.editCashAmount=g.id;amountEdit.onclick=()=>openCashAmount(g);b.before(amountEdit);});
         root.querySelectorAll('[data-toggle-cash-split]').forEach(b=>{
             const details=root.querySelector('[data-cash-split="'+b.dataset.toggleCashSplit+'"]');
             b.onclick=()=>{if(details)details.open=!details.open;};
@@ -680,9 +680,7 @@
         });
         root.querySelectorAll('[data-remove-file]').forEach(b=>b.onclick=()=>{if(confirm('Remove the voucher from this payment?'))updateDetails(b.dataset.removeFile,{voucher:null});});
         root.querySelectorAll('[data-correct]').forEach(b=>b.onclick=()=>{
-            const p=data.payments.find(r=>String(r.id)===b.dataset.correct);if(!p)return;
-            const amount=prompt('Correct the full original receipt amount (₹)',p.amount);if(!amount)return;
-            const reason=prompt('Why is this amount changing?')?.trim();if(reason)updateDetails(p.id,{amount,previous:p.amount,reason});
+            const g=(data.cash_groups||[]).find(x=>x.receipts.some(r=>String(r.id)===b.dataset.correct));if(g)openCashAmount(g);
         });
         root.querySelectorAll('[data-refund]').forEach(b=>{b.disabled=!!student.archived;b.onclick=()=>deletePayment(b.dataset.refund,'REFUNDED');});
         root.querySelectorAll('[data-delete-payment]').forEach(
@@ -745,6 +743,30 @@
             control.value = previous;
             alert(err.message || 'Unable to update payment mode.');
         } finally {unlock();}
+    }
+    function openCashAmount(g){
+        if(student.archived)return;
+        if(g.family)return alert('Edit this original family payment in Daily Reports & Entry.');
+        if(g.modes.length!==1)return alert('Correct the original payment mode in Daily Reports & Entry first.');
+        const dialog=document.createElement('dialog');dialog.className='rf-portal-dialog';dialog.id='ledgerCashAmountDialog';
+        dialog.innerHTML='<h2>Edit Entry</h2><p>'+esc(dateLabel(g.payment_date))+' · '+money(g.amount)+' · '+esc(g.modes[0])+'</p><p>The full received amount will be corrected and reallocated. Original receipts remain in cancellation history, no refund is recorded.</p><form><div class="form-group"><label>Amount received (₹)<input name="amount" type="number" required min="0.01" max="9999999999.99" step="0.01" value="'+esc(Number(g.amount).toFixed(2))+'"></label></div><div class="form-group"><label>Correction reason<input name="reason" required maxlength="500"></label></div><p role="status"></p><button class="btn-primary" type="submit">Save Entry</button> <button class="btn-secondary" type="button">Cancel</button></form>';
+        document.body.append(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+        const form=dialog.querySelector('form'),cancel=form.querySelector('[type=button]'),save=form.querySelector('[type=submit]'),status=form.querySelector('[role=status]'),version=openVersion,type=ledgerType;
+        cancel.onclick=()=>dialog.close();
+        form.onsubmit=async e=>{
+            e.preventDefault();if(version!==openVersion)return dialog.close();
+            const newAmount=form.elements.amount.value,reason=form.elements.reason.value.trim();
+            if(!reason||Number(newAmount)<=0)return;
+            if(Math.round(Number(newAmount)*100)===Math.round(Number(g.amount)*100))return dialog.close();
+            const unlock=lockLedgerWrite();if(!unlock)return;
+            save.disabled=cancel.disabled=true;dialog.oncancel=e=>e.preventDefault();status.textContent='Saving…';++loadVersion;
+            try{
+                await api(ledgerPath()+encodeURIComponent(student.id)+'/original-payments/'+encodeURIComponent(g.id)+'/amount',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:type,studentId:String(student.id),year:g.academic_year,mode:g.modes[0],previousMode:g.modes[0],amount:g.amount,newAmount,reason,receipts:g.receipts.map(r=>({receipt:r.receipt_no,version:r.version}))})});
+                if(version===openVersion){await refreshDerivedBalances();if(version===openVersion)renderMonth({keepPayment:true,keepDiscount:true});}
+                notifyActivity();void refreshRegister(type);dialog.close();alert('Payment amount updated successfully.');
+            }catch(err){status.textContent=err.message||'Unable to correct amount.';save.disabled=cancel.disabled=false;dialog.oncancel=null;}finally{unlock();}
+        };
+        dialog.showModal();
     }
     async function deleteOriginal(g){
         if(student.archived)return;

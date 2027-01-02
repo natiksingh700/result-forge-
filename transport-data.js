@@ -470,7 +470,7 @@ function install(route,writeAuditEvent){
   const fields=req.query.compact==='1'?`id,user_email,student_id,academic_year,payment_date,payment_time,amount,payment_mode,transaction_id,remarks,receipt_no,request_key,student_snapshot,created_at,billing_month,manual_allocations,receipt_versions->0->'batch' AS original_batch,voucher_data IS NOT NULL AND voucher_data <> '' AS "hasVoucher"`:'*';
   const [ys,ps,ds,cs]=await Promise.all([
    c.query(`SELECT *,rf_fee_class(user_email,student_id,academic_year,class_section) AS resolved_class FROM transport_ledger_years WHERE user_email=$1 AND student_id=$2 ORDER BY academic_year DESC`,[email,s.id]),
-   c.query(`SELECT ${fields},rf_fee_class(user_email,student_id,academic_year,student_snapshot->>'class') AS resolved_class FROM transport_ledger_payments WHERE user_email=$1 AND student_id=$2 ORDER BY payment_date DESC,payment_time DESC,id DESC`,[email,s.id]),
+   c.query(`SELECT ${fields},COALESCE(jsonb_array_length(receipt_versions),0) AS version,rf_fee_class(user_email,student_id,academic_year,student_snapshot->>'class') AS resolved_class FROM transport_ledger_payments WHERE user_email=$1 AND student_id=$2 ORDER BY payment_date DESC,payment_time DESC,id DESC`,[email,s.id]),
    c.query('SELECT * FROM transport_ledger_month_discounts WHERE user_email=$1 AND student_id=$2 ORDER BY academic_year DESC,month',[email,s.id]),
    c.query('SELECT academic_year,month,amount FROM transport_ledger_month_charges WHERE user_email=$1 AND student_id=$2',[email,s.id])]);
   const years=ys.rows.map(y=>({...y,class_section:y.resolved_class||''})),charges=cs.rows;
