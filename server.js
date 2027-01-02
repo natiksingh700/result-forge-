@@ -36,6 +36,10 @@ app.use(cors({exposedHeaders:['X-Roster-Version']}));
  // Do not compress credential or recovery responses; never cache private data.
  app.use(compression({threshold:1024,filter:(req,res)=>req.method==='GET'&&
   (!req.path.startsWith('/api/')||/^\/api\/(?:students|settings|school-records|fee-ledger|transport-ledger|extra-fees|money-report|profit-loss|portal-admin|portal|staff-attendance|audit-events)(?:\/|$)/.test(req.path))&&compression.filter(req,res)}));
+const inbox=require('./whatsapp-inbox-api');
+app.get('/api/whatsapp/webhook',inbox.verify);
+app.post('/api/whatsapp/webhook',express.raw({type:'application/json',limit:'3mb',inflate:false}),
+    (req,res)=>inbox.receive(req,res,pool,dbReady));
 app.use(express.json({ limit: '50mb' }));
 app.use(whiteLabel.middleware({query:(...args)=>pool.query(...args)},()=>dbReady));
 app.get('/brand-logo',whiteLabel.logo);
@@ -90,7 +94,7 @@ app.use((req,res,next)=>{
     if(['/platform-owner.html','/platform-owner.js'].includes(req.path))return res.sendStatus(404);
     if(req.path==='/platform-ui.js')return res.set('Cache-Control','no-cache, must-revalidate').sendFile(path.join(__dirname,'platform-owner.js'));
     if(req.path==='/feature-access.js')return res.sendFile(path.join(__dirname,'feature-access.js'));
-    if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:driver-location-ui|student-merge-ui|academic-calendar-ui|result-publication-ui|self-attendance-ui|fee-reminders|staff-marks-ui|supply-ui|portal-admin|role-portal|payment-settings|app-layout|app-appearance|app-update|android-app|session-startup|mobile-keyboard|activity-history|document|family-fee-ui|fee-dashboard|fee-office-ui|fee-category-edit-ui|professional-receipt|fee-ledger|transport-register|extra-fee-register|fee-request|money-report|profit-loss|results|school|school-state|transfer-tools|transfer-preview|transfer-certificate|gate-pass|staff-attendance|script)\.js)$/.test(req.path))return next();
+    if(req.path==='/'||req.path.startsWith('/api/')||/^\/(?:assets\/[\w.-]+|[\w.-]+\.(?:html|css|png|webp|svg|ico|csv)|(?:driver-location-ui|student-merge-ui|academic-calendar-ui|result-publication-ui|self-attendance-ui|whatsapp-inbox|fee-reminders|staff-marks-ui|supply-ui|portal-admin|role-portal|payment-settings|app-layout|app-appearance|app-update|android-app|session-startup|mobile-keyboard|activity-history|document|family-fee-ui|fee-dashboard|fee-office-ui|fee-category-edit-ui|professional-receipt|fee-ledger|transport-register|extra-fee-register|fee-request|money-report|profit-loss|results|school|school-state|transfer-tools|transfer-preview|transfer-certificate|gate-pass|staff-attendance|script)\.js)$/.test(req.path))return next();
     res.sendStatus(404);
 });
 app.use(express.static(__dirname, {
@@ -525,6 +529,7 @@ staffAttendance.install(app,{pool,dbReady,requireAuth,secret:AUTH_TOKEN_SECRET,w
 portals.install(app,{pool,dbReady,requireAuth,secret:AUTH_TOKEN_SECRET});
 platform.install(app,{pool,dbReady,requireAuth,secret:AUTH_TOKEN_SECRET});
 feeReminders.install(app,{pool,dbReady,requireAuth});
+inbox.install(app,{pool,requireAuth,phoneFor:feeReminders.phoneFor});
 // Payment collection was cancelled. Retain legacy preference table only for signed backup compatibility.
 app.all('/api/payment-settings',requireAuth,(_req,res)=>res.status(410).json({error:'Online payment settings are no longer available.'}));
 
