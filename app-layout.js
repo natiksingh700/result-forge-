@@ -60,7 +60,7 @@
    ['navClassHomeworkBtn','Class homework','Submitted and pending class subjects','doc']
   ]},
   more:{title:'More',icon:'more',description:'School account, documents and settings',items:[
-   ['rfInbox','WhatsApp Inbox','Read and reply to parents','chat'],
+   ['rfInbox','WhatsApp Inbox','Fee reminders and parent messages','chat'],
    ['navNoticeBoardBtn','Notice Board','Post school announcements','doc'],
    ['navShowActivityHistoryBtn','History & activity','Review edits and recorded events','history'],
    ['tcOpen','Transfer certificate','Create and print TCs','doc'],
