@@ -41,12 +41,31 @@ function slotFor(today=billing.indiaDay(),offset=1){
 const phoneDigest=(email,sid,number)=>hash(email+'|'+sid+'|'+number);
 const money=n=>'₹'+(n/100).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const oneLine=s=>String(s||'').replace(/[\r\n\t]+/g,' ').replace(/\s+/g,' ').trim().slice(0,180);
-function summaryAmounts(regularYears,transportYears,extras,today,enabledLocks=new Set()){
+function summaryAmounts(regularYears,transportYears,extras,today,enabledLocks=new Set(),periods){
  const month=today.slice(0,7),result={};
- const put=(key,n)=>{if(n>0)result[key]=n;};
- if(!enabledLocks.has('regular_fee')){let r=0,l=0;for(const year of regularYears){if(year.annual){r+=cents(year.annual.due);l+=cents(year.due);}else for(const m of year.months||[])if(m.month<=month){r+=cents(m.regular_due);l+=cents(m.late_due);}}put('Regular fee',r);put('Late fee',l);}
- if(!enabledLocks.has('transport_fee')){let t=0;for(const year of transportYears){if(year.annual_balance)t+=cents(year.annual_balance.due);else for(const m of year.months||[])if(m.month<=month&&m.configured&&m.due!==null)t+=cents(m.due);}put('Transport fee',t);}
- for(const {name,amount,lock,due} of extras)if(!enabledLocks.has(lock)&&due&&due<=today)put(name,(result[name]||0)+cents(amount));
+ const put=(key,n,period)=>{
+  if(!(n>0))return;
+  result[key]=(result[key]||0)+n;
+  if(periods){
+   const part=periods[period]??={};
+   part[key]=(part[key]||0)+n;
+  }
+ };
+ if(!enabledLocks.has('regular_fee'))for(const year of regularYears){
+  if(year.annual){
+   const key='annual-'+year.start_year;
+   put('Regular fee',cents(year.annual.due),key);
+   put('Late fee',cents(year.due),key);
+  }else for(const m of year.months||[])if(m.month<=month){
+   put('Regular fee',cents(m.regular_due),m.month);
+   put('Late fee',cents(m.late_due),m.month);
+  }
+ }
+ if(!enabledLocks.has('transport_fee'))for(const year of transportYears){
+  if(year.annual_balance)put('Transport fee',cents(year.annual_balance.due),'annual-'+String(year.academic_year).slice(0,4));
+  else for(const m of year.months||[])if(m.month<=month&&m.configured&&m.due!==null)put('Transport fee',cents(m.due),m.month);
+ }
+ for(const {name,amount,lock,due} of extras)if(!enabledLocks.has(lock)&&due&&due<=today)put(name,cents(amount),'other');
  return result;
 }
 async function profileRow(c,email,sid){
