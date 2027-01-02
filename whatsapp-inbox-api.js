@@ -7,7 +7,12 @@ const clean = (v,n=4096) => typeof v==='string' ? v.replace(/\0/g,'').trim().sli
 const error = (status,message) => Object.assign(new Error(message),{publicStatus:status});
 const types = {'image/jpeg':'jpg','image/png':'png','application/pdf':'pdf'};
 const maxBytes=5*1024*1024;
+function manualSender(school,env=process.env){
+  return school&&String(school)===env.WA_SCHOOL_ID&&number(env.WA_MANUAL_SENDER)?env.WA_MANUAL_SENDER:null;
+}
 function config(env=process.env){
+  // A manual sender must never fall back to the previous virtual number.
+  if(manualSender(env.WA_SCHOOL_ID,env))return null;
   const {WA_SCHOOL_ID:school,WA_PHONE_ID:phone,WA_ACCOUNT_ID:account,WA_APP_SECRET:secret,
     WA_VERIFY_TOKEN:verifyToken,WA_ACCESS_TOKEN:token,WA_GRAPH_VERSION:version='v25.0'}=env;
   if(![school,phone,account].every(x=>/^[1-9]\d{0,19}$/.test(x)) ||
@@ -228,4 +233,4 @@ function install(app,{pool,requireAuth,phoneFor}){
     await download(c,row,res);
   });
 }
-module.exports={install,verify,receive,authentic,events,canReply,validFile,reply,config};
+module.exports={manualSender,install,verify,receive,authentic,events,canReply,validFile,reply,config};

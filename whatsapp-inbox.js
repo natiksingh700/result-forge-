@@ -25,16 +25,33 @@
  .preview span{overflow-wrap:anywhere;flex:1}.file{display:flex;padding:8px;background:#68877b17;border-radius:7px;font-size:14px;max-width:100%;overflow-wrap:anywhere}.hint,#notice{padding:10px 16px;font-size:13px;text-align:center;color:var(--muted);background:var(--surface)}#notice{background:#fff0c8;color:#553700}#notice:empty,[hidden],#back{display:none!important}
  @media(max-width:740px){dialog[open]{width:100vw;height:100vh;height:100dvh;border-radius:0;display:flex}aside,main{width:100%}dialog:not(.chat) main,dialog.chat aside{display:none}dialog.chat #back{display:flex!important}main header{gap:6px;padding:8px;min-height:60px}.avatar{height:41px;width:41px}.bubble{max-width:88%}footer{gap:4px;padding-inline:7px}textarea{font-size:16px}}
  @media(prefers-color-scheme:dark){dialog{--ink:#edf4f6;--muted:#afc0c7;--surface:#1f2c34;--line:#33434b;--bar:#111b21;--wall:#0b141a;--out:#005c4b;--green:#62e2b0;--selected:#31474a}.read{color:#6ddaff}.failed{color:#ffaaaa}}
+ #manualFilters{display:flex;align-items:center;gap:6px;padding:6px 14px 14px;border-bottom:1px solid var(--line)}
+ #manualFilters select{max-width:46%}select{border:1px solid var(--line);border-radius:18px;padding:8px 12px;background:var(--bar);color:inherit;font:inherit;font-size:14px}
+ #sender{font-size:13px;padding:0 15px 12px;color:var(--green);font-weight:600}
+ #sum,.amount{font-size:13px;color:var(--green);font-weight:650;margin-left:auto}
+ #review{padding:12px 16px max(14px,env(safe-area-inset-bottom));background:var(--surface);display:grid;gap:9px;font-size:13px;overflow-y:auto;max-height:50%;flex-shrink:0}
+ #review label{display:flex;align-items:center;gap:8px}#review select{margin-left:auto}#review input{accent-color:var(--green);width:18px;height:18px;flex:none}
+ #draftNote:empty{display:none}#sendAs,#draftNote{color:var(--muted)}
+ #openWA{display:flex;gap:10px;align-items:center;justify-content:center;background:#00775d;color:white;padding:12px 14px;border-radius:25px;font-weight:600;text-decoration:none;font-size:15px}
+ #openWA[aria-disabled]{opacity:.48;cursor:not-allowed}.draft{max-width:94%;padding:14px;line-height:1.55}
+ @media(max-height:540px){#review{gap:4px;padding:6px 10px}#openWA{padding:6px}main header{min-height:46px;padding:2px 8px}}
  </style>
  <dialog aria-label="WhatsApp Inbox"><aside><header><h1>WhatsApp</h1><button id="refresh" aria-label="Refresh"></button><button id="close" aria-label="Close inbox"></button></header>
- <label class="search"><span id="lens"></span><input id="search" type="search" placeholder="Search student, parent or number" aria-label="Search chats"></label>
- <div class="filters"><button class="on" id="all">All</button><button id="unread">Unread</button></div><div id="list"></div></aside>
+ <div id="sender" hidden></div><label class="search"><span id="lens"></span><input id="search" type="search" placeholder="Search student, parent or number" aria-label="Search chats"></label>
+ <div class="filters"><button class="on" id="all">All</button><button id="unread">Unread</button></div><div id="manualFilters" hidden><select id="grade" aria-label="Filter by class"></select><span id="sum"></span></div><div id="list"></div></aside>
  <main><div id="welcome" class="empty"></div>
  <header hidden><button id="back" aria-label="Back to chats"></button><div class="avatar"></div><div class="copy"><b></b><small></small></div><button id="exit" aria-label="Close"></button></header>
  <div id="log" hidden></div><div role="status" id="notice"></div><div class="hint" hidden></div>
  <div class="preview" hidden><span></span><button id="remove" aria-label="Remove file"></button></div>
  <footer hidden><input type="file" id="pick" hidden accept="image/png,image/jpeg,application/pdf"><button id="attach" aria-label="Attach image or PDF"></button>
- <textarea rows="1" maxlength="4096" placeholder="Type a message" aria-label="Message"></textarea><button id="send" aria-label="Send"></button></footer></main></dialog>`;
+ <textarea rows="1" maxlength="4096" placeholder="Type a message" aria-label="Message"></textarea><button id="send" aria-label="Send"></button></footer>
+ <section hidden id="review">
+ <label>Message template<select id="language"><option value="en">English</option><option value="hi">हिन्दी</option><option value="hinglish">Hinglish</option><option value="short">Short reminder</option></select></label>
+ <div id="sendAs"></div>
+ <label><input type="checkbox" id="consent">I checked the parent’s number and permission to receive reminders.</label>
+ <div id="draftNote" role="status"></div>
+ <a id="openWA" rel="noopener noreferrer" referrerpolicy="no-referrer" aria-disabled="true">Open WhatsApp ↗</a>
+ </section></main></dialog>`;
  const $=s=>root.querySelector(s),d=$('dialog'),list=$('#list'),log=$('#log'),input=$('textarea'),pick=$('#pick'),badge=trigger.querySelector('b');
  const paths={close:'M6 6l12 12M6 18L18 6',back:'M20 12H4m7-7-7 7 7 7',lens:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0zm-2 5 6 6',refresh:'M21 11a9 9 0 1 0-2 7M21 4v7h-7',send:'M3 3l18 9-18 9 3-9zM6 12h15',attach:'M9 13l7-7a3 3 0 0 1 4 4L10 20A5 5 0 0 1 3 13L14 2',chat:'M4 17a10 10 0 1 1 4 4l-6 1zM8 10h8M8 14h5'};
  function icon(k){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),p=document.createElementNS(svg.namespaceURI,'path');svg.setAttribute('viewBox','0 0 24 24');p.setAttribute('d',paths[k]);svg.append(p);return svg;}
@@ -45,17 +62,17 @@
  let session,peer='',chats=[],onlyUnread=false,seq=0,epoch=0,until=0,busy=false,messages=[],more=false,configured=false;
  function showBadge(n){
    trigger.dataset.count=n?String(n):'';
-   for(const item of document.querySelectorAll('[data-rf-route="rfInbox"] small'))item.textContent=n?n+' unread messages':'Read and reply to parents';
+   for(const item of document.querySelectorAll('[data-rf-route="rfInbox"] small'))item.textContent=n?n+' unread messages':'Fee reminders and parent messages';
    badge.hidden=!n;badge.textContent=n>99?'99+':String(n);}
  async function api(url,body,blob=false){
    const auth=token();
    if(!auth||d.open&&auth!==session){close();throw Error('Sign in again.');}
-   const r=await fetch('/api/whatsapp/'+url,{method:body?'POST':'GET',cache:'no-store',headers:{Authorization:'Bearer '+auth,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
+   const r=await fetch(url.startsWith('manual')?'/api/fee-reminders/'+url:'/api/whatsapp/'+url,{method:body?'POST':'GET',cache:'no-store',headers:{Authorization:'Bearer '+auth,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
    if(auth!==token()||r.status===401){close();throw Error('Sign in again.');}
    if(!r.ok)throw Error((await r.json().catch(()=>null))?.error||'Connection interrupted.');
    return blob?r.blob():r.json();
  }
- function close(){if(!token()||token()!==session)showBadge(0);epoch++;seq++;session=null;chats=[];peer='';messages=[];input.value='';pick.value='';$('#search').value='';log.replaceChildren();list.replaceChildren();$('main b').textContent=$('main small').textContent=$('main .avatar').textContent=$('.preview span').textContent='';d.close();}
+ function close(){clearDue();if(!token()||token()!==session)showBadge(0);epoch++;seq++;session=null;chats=[];peer='';messages=[];input.value='';pick.value='';$('#search').value='';log.replaceChildren();list.replaceChildren();$('main b').textContent=$('main small').textContent=$('main .avatar').textContent=$('.preview span').textContent='';d.close();}
  const name=x=>x.profile||x.students?.[0]||'+'+x.peer;
  const initials=x=>name(x).split(/\s+/).slice(0,2).map(s=>Array.from(s)[0]).join('').toUpperCase();
  const time=s=>new Date(s).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});
@@ -76,7 +93,7 @@
    showBadge(chats.reduce((n,x)=>n+x.unread,0));
  }
  function filter(flag){onlyUnread=flag;$('#all').classList.toggle('on',!flag);$('#unread').classList.toggle('on',flag);drawList();}
- $('#all').onclick=()=>filter(false);$('#unread').onclick=()=>filter(true);$('#search').oninput=drawList;
+ $('#all').onclick=()=>filter(false);$('#unread').onclick=()=>filter(true);
  function compose(){
    const active=!!peer&&Date.now()<until;
    $('footer').hidden=!active;$('.hint').hidden=!peer||active;
@@ -181,21 +198,142 @@
    }catch(err){if(epoch===e)$('#notice').textContent=err.message;}
    finally{if(epoch===e){busy=false;compose();await refresh();}}
  };
- $('#close').onclick=$('#exit').onclick=close;$('#back').onclick=()=>select(null);$('#refresh').onclick=refresh;
- window.rfInboxBack=()=>{if(!d.open)return false;if(peer&&!busy)select(null);else close();return true;};
+ // In manual mode we hand a reviewed draft to the logged-in WhatsApp account.
+ // No Cloud API request, automated dispatch, or synthetic delivery receipt.
+ let manual=null,selected=null,generation=0,readyUntil=0;
+ const money=paise=>'₹'+(paise/100).toLocaleString('en-IN',{maximumFractionDigits:2});
+ const tel=s=>s?'+'+s.replace(/^91(\d{5})(\d{5})$/,'91 $1 $2'):'No valid mobile number';
+ const fmtDay=s=>new Date(s+'T12:00:00+05:30').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Kolkata'});
+ const language=$('#language'),grade=$('#grade'),review=$('#review'),openWA=$('#openWA'),confirm=$('#consent'),note=$('#draftNote');
+ function template(row,data,lang){
+   const school=data.school||'School office',name=[row.name,row.grade].filter(Boolean).join(' · '),day=fmtDay(data.today);
+   const amount=money(row.total);
+   const labels={'Regular fee':'स्कूल फीस','Late fee':'विलंब शुल्क','Transport fee':'वाहन शुल्क','Half-yearly exam fee':'अर्धवार्षिक परीक्षा शुल्क','Yearly exam fee':'वार्षिक परीक्षा शुल्क','Material fee':'सामग्री शुल्क','Uniform fee':'यूनिफॉर्म शुल्क'};
+   const lines=Object.entries(row.amounts).map(([k,v])=>(lang==='hi'?labels[k]||k:k)+' – '+money(v)).join('\n');
+   if(lang==='hi')return '*'+school+'*\n\nआदरणीय अभिभावक,\n'+name+' की '+day+' तक की बकाया फीस का विवरण नीचे दिया गया है।\n\n'+lines+'\n*कुल बकाया – '+amount+'*\n\nकृपया बकाया फीस जमा करें। यदि भुगतान हो चुका है, तो कृपया स्कूल कार्यालय को सूचित करें।\nधन्यवाद।';
+   if(lang==='short')return '*'+school+'*\nDear Parent, the outstanding fee for '+name+' as of '+day+' is *'+amount+'*. Please clear the balance or contact the school office if already paid. Thank you.';
+   if(lang==='hinglish')return '*'+school+'*\n\nNamaste,\n'+name+' ki '+day+' tak ki pending fees\n\n'+lines+'\n*Total due – '+amount+'*\n\nKripya baaki fees jama kar dein. Agar payment ho gaya hai toh school office ko bata dein. Dhanyavaad.';
+   return '*'+school+'*\n\nDear Parent,\nHere is the outstanding fee for '+name+' as of '+day+'.\n\n'+lines+'\n*Total due – '+amount+'*\n\nPlease clear the balance. If you have already paid, please let the school office know. Thank you.';
+ }
+ function invalidate(){
+   generation++;readyUntil=0;confirm.checked=false;confirm.disabled=false;
+   openWA.removeAttribute('href');openWA.setAttribute('aria-disabled','true');note.textContent='';
+ }
+ function manualList(){
+   const query=$('#search').value.toLowerCase().trim(),filter=grade.value;
+   const rows=manual.students.filter(x=>(!filter||x.grade===filter)&&
+     ([x.name,x.grade,x.id,x.phone].join(' ').toLowerCase().includes(query)||
+      (/^[+\d -]+$/.test(query)&&query.replace(/\D/g,'')&&x.phone?.includes(query.replace(/\D/g,'')))));
+   $('#sum').textContent=rows.length+' due · '+money(rows.reduce((n,r)=>n+r.total,0));
+   const offset=list.scrollTop;list.replaceChildren();
+   for(const row of rows){
+     const btn=el('button','contact'+(selected?.id===row.id?' active':''));
+     const copy=el('div','copy');
+     copy.append(el('b','',row.name),el('small','',[row.grade,tel(row.phone)].filter(Boolean).join(' · ')));
+     btn.append(el('span','avatar',Array.from(row.name||'?')[0].toUpperCase()),copy,el('strong','amount',money(row.total)));
+     btn.onclick=()=>chooseDue(row);list.append(btn);
+   }
+   list.scrollTop=offset;
+   if(!rows.length)list.append(empty(query||filter?'No matching dues':'No fees due',query||filter?'Try another name or class.':'No unpaid fees are due through '+fmtDay(manual.today)+'.'));
+ }
+ function chooseDue(row){
+   invalidate();selected=row;review.hidden=!row;log.hidden=!row;
+   d.classList.toggle('chat',!!row);$('main header').hidden=!row;$('#welcome').hidden=!!row;
+   log.replaceChildren();manualList();
+   if(!row)return;
+   $('main .avatar').textContent=Array.from(row.name||'?')[0].toUpperCase();
+   $('main b').textContent=row.name+' · '+money(row.total);
+   $('main small').textContent=[row.grade,tel(row.phone)].filter(Boolean).join(' · ');
+   $('main small').title=$('main small').textContent;
+   log.append(el('span','date','Draft · '+fmtDay(manual.today)),el('div','bubble out draft',template(row,manual,language.value)));
+   $('#sendAs').textContent='Use WhatsApp Business '+tel(manual.sender)+'. Check the sender, then press Send in WhatsApp.';
+   confirm.disabled=!row.phone||row.phone===manual.sender;
+   if(confirm.disabled)note.textContent='Update the parent’s mobile number in Student Database first.';
+   log.scrollTop=0;
+ }
+ function clearDue(){
+   invalidate();manual=selected=null;
+   review.hidden=$('#manualFilters').hidden=$('#sender').hidden=true;
+   $('main small').title='';$('#sender').textContent=$('#sendAs').textContent=$('#sum').textContent='';
+   grade.replaceChildren();$('.filters').hidden=false;$('#search').placeholder='Search student, parent or number';
+ }
+ async function loadDue(){
+   const e=epoch;generation++;
+   if(manual){chooseDue(null);list.replaceChildren(empty('Updating dues…',''));}
+   const guard=generation;
+   try{
+     const data=await api('manual');
+     if(e!==epoch||guard!==generation||!d.open)return;
+     if(!data.manual){clearDue();return refresh();}
+     manual=data;$('.filters').hidden=true;$('#manualFilters').hidden=$('#sender').hidden=false;
+     $('#search').placeholder='Search student, class or mobile';
+     $('#sender').textContent='WhatsApp Business  ·  '+tel(data.sender);
+     if(!document.documentElement.classList.contains('rf-android-app')){
+       const web=el('a','','Open WhatsApp Web ↗');
+       web.href='https://web.whatsapp.com/';web.target='_blank';web.rel='noopener noreferrer';
+       web.style.cssText='display:block;color:inherit;margin-top:5px;width:fit-content';
+       $('#sender').append(web);
+     }
+     $('#welcome').replaceChildren(empty('Fee reminders','Choose a student to preview their balance. Send manually from the school’s WhatsApp Business account. Replies stay in WhatsApp.'));
+     const old=grade.value;
+     grade.replaceChildren(new Option('All classes',''));
+     for(const name of [...new Set(data.students.map(x=>x.grade).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'en',{numeric:true})))grade.add(new Option(name,name));
+     grade.value=old||'';if(grade.selectedIndex<0)grade.selectedIndex=0;
+     chooseDue(null);
+   }catch(err){
+     if(e===epoch&&d.open){clearDue();list.replaceChildren(empty('Could not load fees',err.message));}
+   }
+ }
+ language.onchange=()=>{if(selected)chooseDue(selected);};
+ grade.onchange=()=>chooseDue(null);
+ $('#search').oninput=()=>manual?chooseDue(null):drawList();
+ confirm.onchange=async()=>{
+   if(!confirm.checked||!selected)return invalidate();
+   const n=++generation,old=selected;
+   confirm.disabled=true;note.textContent='Checking today’s balance…';
+   try{
+     const data=await api('manual?student='+encodeURIComponent(old.id));
+     if(generation!==n||!d.open)return;
+     if(!data.manual||data.sender!==manual.sender||data.today!==manual.today||data.school!==manual.school){await loadDue();return;}
+     const row=data.students[0];
+     if(!row){
+       manual.students=manual.students.filter(x=>x.id!==old.id);chooseDue(null);
+       list.prepend(el('div','hint','No balance due for '+old.name+'. Draft removed.'));return;
+     }
+     if(JSON.stringify(row)!==JSON.stringify(old)){
+       manual.students=manual.students.map(x=>x.id===old.id?row:x);chooseDue(row);
+       note.textContent='Details changed. Check the updated draft and confirm again.';return;
+     }
+     if(!/^[1-9]\d{7,14}$/.test(row.phone)||row.phone===data.sender)throw Error('Check the registered parent number.');
+     readyUntil=Date.now()+60000;
+     openWA.href='https://wa.me/'+row.phone+'?text='+encodeURIComponent(template(row,data,language.value));
+     openWA.removeAttribute('aria-disabled');note.textContent='Balance checked. Ready to open WhatsApp.';
+   }catch(err){if(generation===n){invalidate();note.textContent=err.message;}}
+   finally{if(generation===n)confirm.disabled=false;}
+ };
+ openWA.onclick=e=>{
+   if(!readyUntil||Date.now()>=readyUntil||session!==token()||!confirm.checked){
+     e.preventDefault();invalidate();note.textContent='Confirm the parent and recheck the balance.';return;
+   }
+   const n=generation;
+   setTimeout(()=>{if(n===generation){invalidate();note.textContent='Check WhatsApp to confirm whether you sent the message.';}},0);
+ };
+ if(!document.documentElement.classList.contains('rf-android-app'))openWA.target='_blank';
+ $('#close').onclick=$('#exit').onclick=close;$('#back').onclick=()=>manual?chooseDue(null):select(null);$('#refresh').onclick=()=>manual||!configured?loadDue():refresh();
+ window.rfInboxBack=()=>{if(!d.open)return false;if(manual&&selected)chooseDue(null);else if(peer&&!busy)select(null);else close();return true;};
  d.oncancel=e=>{e.preventDefault();window.rfInboxBack();};
  trigger.onclick=()=>{
    if(d.open||!token())return;
    if(document.getElementById('mainAppWrapper')?.classList.contains('drawer-open'))document.getElementById('closeNav')?.click();
    session=token();busy=false;epoch++;d.showModal();filter(false);select(null);
    $('#welcome').replaceChildren(empty('WhatsApp Inbox','Select a conversation to read and reply.'));
-   list.replaceChildren(empty('Loading chats…',''));refresh();$('#close').focus();
+   list.replaceChildren(empty('Loading…',''));loadDue();$('#close').focus();
  };
  let last='';
  async function poll(){
    if(token()!==last){if(d.open&&session!==token())close();showBadge(0);last=token();}
    if(document.hidden||!last)return;
-   if(d.open){if(!busy)await refresh();}
+   if(d.open){if(!manual&&configured&&!busy)await refresh();}
    else try{const r=await api('count');if(!d.open&&token()===last)showBadge(r.count);}catch{showBadge(0);}
  }
  document.addEventListener('visibilitychange',poll);
@@ -208,7 +346,7 @@
  window.visualViewport?.addEventListener('resize',resize);
  window.visualViewport?.addEventListener('scroll',resize);
  resize();
- setInterval(()=>{if(d.open&&token()!==session)close();if(d.open&&until&&Date.now()>=until){until=0;compose();}if(!token()&&!badge.hidden)showBadge(0);},1000);
+ setInterval(()=>{if(d.open&&token()!==session)close();if(readyUntil&&Date.now()>=readyUntil){invalidate();note.textContent='Check the balance again before sending.';}if(d.open&&until&&Date.now()>=until){until=0;compose();}if(!token()&&!badge.hidden)showBadge(0);},1000);
  poll();
  setInterval(()=>{if(d.open)poll();},6000);
  setInterval(()=>{if(!d.open)poll();},40000);

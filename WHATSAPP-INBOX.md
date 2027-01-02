@@ -3,7 +3,17 @@
 Admin website → Communication → WhatsApp Inbox. Android admin → More → WhatsApp Inbox.
 The first release binds one Meta sender to one school on this deployment. Other schools cannot access those conversations. No bulk sending, billing changes or scheduled reminders are enabled by installing this feature.
 
-## Connect the school
+## Manual reminders with the school phone
+
+Set WA_SCHOOL_ID and WA_MANUAL_SENDER (country code and digits only) for the school's own WhatsApp Business session. This mode disables the virtual Cloud sender and webhooks. The number shown in the portal is a reminder of which account to open. A click-to-chat link cannot change or verify the WhatsApp account logged in on the device.
+
+Open WhatsApp Inbox, filter dues by class, choose a student and review the draft. Confirm the parent contact and permission. The server checks the latest ledger again. If the balance or contact changed, review the updated draft. Select Open WhatsApp, check the sender and recipient in WhatsApp Business, then press Send there. The phone number and draft are included in the WhatsApp link, so use a trusted school device. Chats and replies stay in WhatsApp. Opening a draft never marks it as sent.
+
+Monthly dues include installments through the current month. Annual fees use outstanding balances. Exam fees follow configured deadlines. Uniform dues require an explicit amount and date. Feature locks still apply. Refresh the list after recording payments.
+
+## Optional Cloud API mode
+
+Remove WA_MANUAL_SENDER only when intentionally switching to a verified Cloud API sender.
 
 1. In Meta, confirm the production sender, display name and account. Give a dedicated system user access to that account and app, with the WhatsApp messaging permission. Use its access token instead of a temporary test token.
 2. In the Render web service Environment, set the following server secrets. Never share their values in tickets, screenshots, chat or source control.

@@ -77,6 +77,11 @@ async function dueForCalendar(c,email,p,config,consent,today){
   const r=payments.rows.filter(x=>yearStart(x.academic_year)===y),d=discounts.rows.filter(x=>yearStart(x.academic_year)===y),hasLedger=!!(r.length||d.length||ledgers.rows.some(x=>yearStart(x.academic_year)===y));
   regularYears.push(regular.calculate({year:y,base:info.base,admission:info.admission,admissionDate:p.admission_date,rules:rules.filter(x=>x.start_year===y),payments:r,discounts:d,legacyDiscount:hasLedger?0:info.discount,today}));
  }
+ const extra=dueExtras(extraRows,config,consent,today,current);
+ return summaryAmounts(regularYears,transportYears,extra,today,lock);
+}
+function dueExtras(extraRows,config,consent,today,current){
+ const yearStart=x=>Number(String(x).slice(0,4));
  const extra=[];for(const e of extraRows.rows){const year=yearStart(e.academic_year);if(year>current)continue;
   if(e.category==='exam'){
    // Fee amount is not a calendar deadline. For this session require the
@@ -91,7 +96,7 @@ async function dueForCalendar(c,email,p,config,consent,today){
   const paid=cents(extraRows.rows.find(r=>r.category==='uniform'&&yearStart(r.academic_year)===current)?.due);
   extra.push({name:'Uniform fee',lock:'uniform_fee',amount:Math.max(0,cents(consent.uniform_amount)-paid)/100,due:consent.uniform_due});
  }
- return summaryAmounts(regularYears,transportYears,extra,today,lock);
+ return extra;
 }
 const configSelect='SELECT user_email,enabled,token_hash,end_offset,template_name,language,exam_half_due::text,exam_year_due::text FROM rf_fee_reminder_settings';
 const defaultConfig=email=>({user_email:email,enabled:false,token_hash:null,end_offset:1,template_name:'school_fee_reminder',language:'en',exam_half_due:null,exam_year_due:null});
@@ -102,6 +107,21 @@ function install(app,{pool,dbReady,requireAuth}){
  const response=fn=>async(req,res)=>{res.set('Cache-Control','no-store');try{await dbReady;res.json(await fn(req));}catch(e){if(!e.status)console.error('Fee reminder error:',e.code||'internal');res.status(e.status||503).json({error:e.status?e.message:'Fee reminder temporarily unavailable.'});}};
  const tx=async(email,fn)=>school.transaction(pool,async c=>{await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);await access.assertActive(c,email);return fn(c);});
  const admin=(method,path,fn)=>app[method]('/api/fee-reminders/'+path,requireAuth,response(req=>tx(req.user.email,async c=>{const email=req.user.email;await access.assertAdminSession(c,email,req.user.sid);if(email==='demo@school.com'&&method!=='get')throw bad('Demo is read-only.',403);return fn(c,email,req);})));
+ // Manual drafts use the authenticated school and today's balances. They never
+ // create worker jobs or submit a message to a provider.
+ admin('get','manual',async(c,email,req)=>{
+  const id=req.query.student;
+  if(id!==undefined&&(typeof id!=='string'||!id||id.length>200))throw bad('Invalid student.');
+  const owner=(await c.query('SELECT u.id,s.school_name FROM users u LEFT JOIN user_settings s ON s.email=u.email WHERE u.email=$1',[email])).rows[0];
+  const sender=require('./whatsapp-inbox-api').manualSender(owner?.id);
+  if(!sender||email==='demo@school.com')return {manual:false};
+  return calendar.runFor(c,email,async()=>{
+   await academic.ensure(c,email);
+   const today=billing.indiaDay(),config=await readConfig(c,email),locks=await platform.locks(c,email);
+   const students=await require('./whatsapp-dues').load(c,email,id,today,{locks,config,dueExtras,summaryAmounts,phoneFor});
+   return {manual:true,sender,school:oneLine(owner.school_name),today,students};
+  });
+ });
  admin('get','settings',async(c,email)=>{
   await academic.ensure(c,email);
   const config=await readConfig(c,email),students=(await c.query(`SELECT s.id,s."studentName" AS name,s."classSection" AS class_name,s."resultData" AS data,

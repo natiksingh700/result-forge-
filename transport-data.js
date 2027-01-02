@@ -144,7 +144,11 @@ async function studentMonthlyBalances(c,email,sid){
   c.query('SELECT * FROM transport_route_rates WHERE user_email=$1 ORDER BY start_year DESC',[email]),
   c.query('SELECT academic_year,month,amount FROM transport_ledger_month_charges WHERE user_email=$1 AND student_id=$2',[email,sid])
  ]);
- const s=student.rows[0];if(!s)return [];
+ return calculateStudentTransport(student.rows[0],years,payments,discounts,changes,rates,overrides);
+}
+function calculateStudentTransport(s,years,payments,discounts,changes,rates,overrides){
+ const academic=require('./academic-session');
+ if(!s)return [];
  const active=isTransport(s),current=academic.yearForDate(),byStart=y=>Number(String(y).slice(0,4));
  const starts=new Set([...years.rows,...payments.rows,...discounts.rows,...overrides.rows].map(r=>byStart(r.academic_year)));if(active)starts.add(current);
  const result=[];for(const year of [...starts].sort((a,b)=>b-a)){
@@ -736,4 +740,4 @@ function install(route,writeAuditEvent){
  });
  return {recordPayment};
 }
-module.exports={schema,install,snapshotYear,isTransport,routeKey,rateTotal,recordRouteChange,studentMonthlyBalances};
+module.exports={schema,install,calculateStudentTransport,snapshotYear,isTransport,routeKey,rateTotal,recordRouteChange,studentMonthlyBalances};
